@@ -76,17 +76,21 @@ function Terminals-Near([int] $x, [int] $z) {
     $read = Ctl blocks ($x - 12) 99 ($z - 12) ($x + 12) 108 ($z + 12) | ConvertFrom-Json
     foreach ($b in $read.blocks) { if ($b[3] -match "^$terminal(\[|$)") { , @([int] $b[0], [int] $b[1], [int] $b[2]) } }
 }
-function Terminals-In-Chests {
+function Count-Of([string] $data, [string] $id) {
     $sum = 0
-    foreach ($c in $chests) {
-        $data = (Cmd "data get block $($c -join ' ') Items").chat -join ' '
-        foreach ($entry in [regex]::Matches($data, "\{[^{}]*id: `"$terminal`"[^{}]*\}")) {
-            if ($entry.Value -notmatch 'count: (\d+)') { throw "No count in $($entry.Value)" }
-            $sum += [int] $Matches[1]
-        }
+    foreach ($entry in [regex]::Matches($data, "\{[^{}]*id: `"$id`"[^{}]*\}")) {
+        if ($entry.Value -notmatch 'count: (\d+)') { throw "No count in $($entry.Value)" }
+        $sum += [int] $Matches[1]
     }
     $sum
 }
+function Held-In-Chests([string] $id) {
+    $sum = 0
+    foreach ($c in $chests) { $sum += Count-Of ((Cmd "data get block $($c -join ' ') Items").chat -join ' ') $id }
+    $sum
+}
+function Terminals-In-Chests { Held-In-Chests $terminal }
+function Held-Anywhere([string] $id) { (Held-In-Chests $id) + (Count-Of ((Cmd 'data get entity @s Inventory').chat -join ' ') $id) }
 function No-Loose-Terminal {
     $data = (Cmd 'data get entity @s Inventory').chat -join ' '
     (Passes "execute unless entity @e[type=minecraft:item,nbt={Item:{id:`"$terminal`"}}]") -and -not $data.Contains($terminal)
@@ -111,7 +115,9 @@ function Missing-Parts([string] $file, [int] $ox, [int] $oy, [int] $oz) {
     for ($i = 0; $i -lt $bytes.Length; $i += 5) {
         $entry = $imp.palette[$bytes[$i + 3] + 256 * $bytes[$i + 4]]
         $key = "$($x0 + $bytes[$i]),$($y0 + $bytes[$i + 1]),$($z0 + $bytes[$i + 2])"
-        if ("$($have[$key])".Split('[')[0] -ne $entry[0]) { "$($entry[0]) at $key, there: $(if ($have[$key]) { $have[$key] } else { 'air' })" }
+        # Dirt that grew grass or was tilled is still the building's dirt, as the mod counts it.
+        $there = "$($have[$key])".Split('[')[0]
+        if ($there -ne $entry[0] -and -not ($entry[0] -eq 'minecraft:dirt' -and $there -in 'minecraft:grass_block', 'minecraft:dirt_path', 'minecraft:farmland')) { "$($entry[0]) at $key, there: $(if ($have[$key]) { $have[$key] } else { 'air' })" }
     }
 }
 function Order-Id([string] $reply) { if ($reply -notmatch 'Order #(\d+)') { throw "No order: $reply" }; [int] $Matches[1] }
@@ -126,16 +132,13 @@ function Look-From([double] $x, [double] $y, [double] $z, [double] $yaw, [double
 }
 
 if ($part -eq 'order') {
-    Expect '488-1 a new hut bill lists one terminal', '488-1 a real builder places all but the terminal and the order stays open', '488-1 one terminal added: it is placed and the order completes', '488-3 the new terminal is on the hub grid and shows the hub stock'
-    # A lumber hut: the builder cannot reach one roof slab of medievaloak.farm1 (s-order-6).
+    Expect '488-1 a new hut bill lists one terminal', '488-1 a real builder places all but the terminal and the order stays open', '488-1 one terminal added: it is placed and the order completes', '488-1 every block of the farm stands, with no cable ever in stock', '488-3 the new terminal is on the hub grid and shows the hub stock'
     try {
         Build-Pasted 'networkhub1' 0 0 | Out-Null
         Build-Pasted 'build1' -24 0 | Out-Null
         Make-Stockpile
         Recruit-Builder
-        # With none in stock the road-cable jobs keep the builder from any block it does not carry (report).
-        Stock $cable 256
-        $reply = Say 'foundry build medievaloak.lumber1 -24 100 24 0'
+        $reply = Say 'foundry build medievaloak.farm1 -24 100 24 0'
         $id = Order-Id $reply
         $listed = Stock-Bill $reply
         $checks['488-1 a new hut bill lists one terminal'] = $listed -eq 1
@@ -155,14 +158,15 @@ if ($part -eq 'order') {
         $row = Order-Row $id
         Note "without a terminal: $($row.line)"
         Say "foundry info $script:builder" | Out-Null
+        # The road-cable jobs that have no cable to lay are on the list.
+        Say 'foundry jobs' | Out-Null
         if ($row -and $row.total - $row.placed -ne 1) {
-            Say 'foundry jobs' | Out-Null
-            foreach ($line in Missing-Parts 'medievaloak/lumber1' -24 100 24) { Note "not standing: $line" }
+            foreach ($line in Missing-Parts 'medievaloak/farm1' -24 100 24) { Note "not standing: $line" }
         }
         $done = $done -and $row
         $checks['488-1 a real builder places all but the terminal and the order stays open'] = $done -and $row -and $row.total - $row.placed -eq 1 -and @(Terminals-Near -24 24).Count -eq 0 -and (Terminals-In-Chests) -eq 0
-        Look-From -24.5 112 24.5 0 90 '122-488-lumber-before-above'
-        Look-From -24.5 101 28.5 180 30 '122-488-lumber-before-cell'
+        Look-From -24.5 112 24.5 0 90 '122-488-farm-before-above'
+        Look-From -24.5 101 28.5 180 30 '122-488-farm-before-cell'
 
         Stock $terminal 1
         $done = Sprint-Until { Keep-Fed; $null -eq (Order-Row $id) } 6000
@@ -172,18 +176,24 @@ if ($part -eq 'order') {
             Note "terminals in the chests: $(Terminals-In-Chests); game time $(Game-Time)"
         }
         $found = @(Terminals-Near -24 24)
-        foreach ($t in $found) { Note "lumber terminal at $($t -join ' ')" }
+        foreach ($t in $found) { Note "farm terminal at $($t -join ' ')" }
         $checks['488-1 one terminal added: it is placed and the order completes'] = $done -and $found.Count -eq 1 -and (Terminals-In-Chests) -eq 0 -and (No-Loose-Terminal)
-        Look-From -24.5 112 24.5 0 90 '123-488-lumber-after-above'
-        Look-From -24.5 101 28.5 180 30 '123-488-lumber-after-cell'
+        $short = @(Missing-Parts 'medievaloak/farm1' -24 100 24)
+        foreach ($line in $short) { Note "not standing: $line" }
+        $held = Held-Anywhere $cable
+        Note "infrastructure cable in the chests and on the player: $held; blocks not standing: $($short.Count)"
+        $checks['488-1 every block of the farm stands, with no cable ever in stock'] = $done -and $short.Count -eq 0 -and $found.Count -eq 1 -and $held -eq 0
+        Look-From -24.5 112 24.5 0 90 '123-488-farm-after-above'
+        Look-From -24.5 101 28.5 180 30 '123-488-farm-after-cell'
     } catch { Note "group 488-1 stopped: $_" }
 
-    # Power and a cell by hand; the builder lays the cable. Then the seven go in at the hub and show at the lumber hut.
+    # Power and a cell by hand; the builder lays the cable. Then the seven go in at the hub and show at the farm.
     try {
         $spoke = @(Terminals-Near -24 24)[0]
         $hub = Terminal-In 0 0
-        if (-not $spoke -or -not $hub) { throw 'No lumber hut or hub terminal to cable' }
+        if (-not $spoke -or -not $hub) { throw 'No farm or hub terminal to cable' }
         $spoke = @($spoke)
+        Stock $cable 256
         Cmd "setblock $($hub[0] - 1) $($hub[1] - 1) $($hub[2]) ae2:creative_energy_cell" | Out-Null
         $drive = Find-Drive
         Cmd "item replace block $($drive -join ' ') container.0 with ae2:item_storage_cell_1k" | Out-Null
@@ -194,7 +204,7 @@ if ($part -eq 'order') {
         Put-In $hub 'minecraft:cobblestone' 7 '124-488-hub-insert'
         # The network also holds what the builder dug, so read the cell's own count of cobblestone.
         $stored = (In-Net 'minecraft:cobblestone') -eq 7
-        $checks['488-3 the new terminal is on the hub grid and shows the hub stock'] = $stored -and (On-Hub-Grid $spoke) -and ((Shows-Seven $spoke '125-488-lumber-seven') -or (Shows-Seven $spoke '125-488-lumber-seven'))
+        $checks['488-3 the new terminal is on the hub grid and shows the hub stock'] = $stored -and (On-Hub-Grid $spoke) -and ((Shows-Seven $spoke '125-488-farm-seven') -or (Shows-Seven $spoke '125-488-farm-seven'))
     } catch { Note "group 488-3 stopped: $_" }
 }
 

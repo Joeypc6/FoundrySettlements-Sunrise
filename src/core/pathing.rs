@@ -603,10 +603,16 @@ impl Walker {
         self.planned = None;
     }
 
-    /// Stops following; answers the doors it held open and the colonist at `at` is not standing in.
+    /// Stops following; answers the held doors to shut. One stood in at `at` stays held for a later stop or walk.
     pub fn release(&mut self, at: Vec3) -> Vec<Pos> {
         let inside = |p: &Pos| p[0] == at[0].floor() as i32 && p[2] == at[2].floor() as i32;
-        std::mem::take(&mut self.opened).into_iter().filter(|p| !inside(p)).collect()
+        let (stood, shut) = std::mem::take(&mut self.opened).into_iter().partition(inside);
+        *self = Walker { opened: stood, ..Walker::default() };
+        shut
+    }
+
+    pub fn holds_doors(&self) -> bool {
+        !self.opened.is_empty()
     }
 
     /// The doors and gates it opened and has not shut: the caller shuts them from now on.

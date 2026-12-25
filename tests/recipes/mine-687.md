@@ -17,3 +17,5 @@ Manual steps not run yet. Write the result and screenshots on the issue.
 
 `tests/pc/mine-687-688.ps1` (scenario mode, no extra mods) covers #686 to #688: a cobblestone shortage readies the request, the offered Mine is picked and placed from its window, level 1 is lit, the upgrade, level 2 chosen in the hut window, lit six blocks lower on the same ladder column with coal from it in a chest; then the small quarry (`quarry-688.md`).
 By eye: the window screenshots, the red water line and the guide lines. Still by hand: save and reload (step 9), the other languages, water at a tunnel end (step 8). The script checks no sound.
+
+It does not fit one run: set `MINE687688_PART` to 1 for the mine (#686, #687) or 2 for the quarry (#688, a fresh world).

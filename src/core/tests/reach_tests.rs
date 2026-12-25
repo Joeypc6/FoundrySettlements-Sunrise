@@ -45,8 +45,12 @@ fn road_cable_two_under_the_surface_is_worked_from_above() {
     camp.rt.road.route = vec![buried];
     let read = reach::reader(&m);
     let mut probe = Probe::new(&read);
-    assert!(camp.reach_check(0, &m, 2, &mut probe, buried));
-    assert!(!camp.reach_check(0, &m, 2, &mut probe, [5, 62, 0]), "only cable is worked through the floor");
+    let cable = |pos: Pos| crate::core::jobs::Job {
+        key: JobKey::Cable { pos }, at: pos, urgent: false,
+        detail: crate::core::jobs::Detail::Cable { item: "ae2:cable".into(), block: "ae2:cable".into(), yaw: None, props: Vec::new(), tool: None },
+    };
+    assert!(camp.reach_job(0, &m, 2, &mut probe, &cable(buried)));
+    assert!(!camp.reach_job(0, &m, 2, &mut probe, &cable([5, 62, 0])), "only cable on the route is worked through the floor");
 }
 
 #[test]
