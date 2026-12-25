@@ -641,6 +641,7 @@ impl Camp {
         let span = kind.duration(seed_of(now, id, 5));
         let name = self.colonists[i].name.clone();
         let c = &mut self.colonists[i];
+        c.inspiration = None;
         c.mind.active = Some(ActiveBreak { kind, tier, cause, started: now, until: now + span, target, acts: 0, next: now });
         c.status = status_line(kind);
         c.memory.record(now, EventKind::Broke { what: kind.word().to_owned() });

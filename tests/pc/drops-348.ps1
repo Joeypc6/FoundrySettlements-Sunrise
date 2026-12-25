@@ -46,7 +46,26 @@ function Ground([string] $item) {
     if ($t -match 'count:\s*(\d+)') { [int] $Matches[1] } else { throw "Unread count: $t" }
 }
 # Every gear piece used here is unstackable, so each entry in a chest is one piece.
-function In-Chest([string] $item) { [regex]::Matches((Text "data get block $chest Items"), "id: `"minecraft:$item`"").Count }
+function In-Chest([string] $item) {
+    try { $t = Text "data get block $chest Items" } catch { if ("$_" -notmatch 'not a block entity') { throw }; return 0 }
+    [regex]::Matches($t, "id: `"minecraft:$item`"").Count
+}
+# A colonist puts on better armour and keeps a sword, so what it picked up may be worn or held.
+function Worn([string] $name, [string] $item) {
+    try { $t = Text "data get entity $(Selector $name) equipment" } catch { return 0 }
+    [regex]::Matches($t, "id: `"minecraft:$item`"").Count
+}
+# Off the ground and in exactly one place: the chest, or the hauler's pack, hands or armour.
+function Held-Once([string[]] $items, [string] $label) {
+    $ok = $true
+    foreach ($item in $items) {
+        $g = Ground $item; $c = In-Chest $item; $p = In-Pack $hauler $item; $w = Worn $hauler $item; $u = On-Player $item
+        Note "$label - $item`: ground $g, chest $c, pack $p, worn $w, player $u"
+        if ($g -or $u -or ($c + $p + $w) -ne 1) { $ok = $false }
+    }
+    $ok
+}
+function None-Lying([string[]] $items) { @($items | Where-Object { (Ground $_) -gt 0 }).Count -eq 0 }
 function In-Pack([string] $name, [string] $item) {
     $line = Text "foundry debug pack $name"
     if ($line -notmatch 'pack \[(.*)\]') { throw "No pack in: $line" }
@@ -84,12 +103,13 @@ function Die([string] $n, [string] $at, [hashtable] $gear) {
     Cmd "kill $(Selector $n)" | Out-Null
     if (-not (Wait-Until { $null -ne (Body-Of $n) } 200 10)) { throw "$n left no corpse" }
 }
-# The body's window: a low block shape, so the click names no face.
+# The body's window: a low block shape, so the click names no face. From three blocks off: nearer, the player picks
+# the gear up, and in creative a click with armour in hand puts a second copy on.
 function Body-Window([string] $n, [string] $label) {
     $body = Body-Of $n
     if (-not $body) { throw "No body for $n" }
     try { Cmd 'clear @s' | Out-Null } catch { }
-    Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
+    Go ($body[0] + 0.5) $body[1] ($body[2] - 3) 0 30
     Ctl interact $body[0] $body[1] $body[2] | Out-Null
     Ctl wait 20 | Out-Null
     Evidence-Shot $label
@@ -169,12 +189,17 @@ if ($part -eq 'stuck') {
         Evidence-Shot '11-stuck-gear-after-reload'
         Body-Window $victim '12-stuck-body-window'
         Say "foundry priority $hauler haul 1" | Out-Null
-        $stored = Wait-Until { (In-Chest 'iron_sword') -ge 1 -and (In-Chest 'iron_chestplate') -ge 1 } 2400 40
+        $taken = Wait-Until { None-Lying @('iron_sword', 'iron_chestplate') } 2400 40
+        Ctl wait 600 | Out-Null
         Say "foundry priority $hauler haul 0" | Out-Null
-        $checks['stuck: the hauler stores each once'] = $stored -and (All-Are @('iron_sword', 'iron_chestplate') '0 1 0 0' 'stored')
+        $checks['stuck: the hauler takes each once'] = $taken -and (Held-Once @('iron_sword', 'iron_chestplate') 'taken')
         Rejoin
-        $checks['stuck: nothing twice after another reload'] = All-Are @('iron_sword', 'iron_chestplate') '0 1 0 0' 'stored after reload'
-        Chest-Shot '13-stuck-gear-in-chest'
+        $checks['stuck: nothing twice after another reload'] = Held-Once @('iron_sword', 'iron_chestplate') 'taken after reload'
+        Chest-Shot '13-stuck-chest'
+        Go 0.5 101 -2.5 0 25
+        Cmd "tp $(Selector $hauler) 0.5 100 1.5 180 0" | Out-Null
+        Ctl wait 10 | Out-Null
+        Evidence-Shot '14-stuck-hauler'
     }
 }
 
@@ -243,12 +268,17 @@ if ($part -eq 'live') {
         Say "foundry zone stockpile $chest $chest" | Out-Null
         Say "foundry needs $hauler 100 100" | Out-Null
         Say "foundry priority $hauler haul 1" | Out-Null
-        $stored = Wait-Until { @($all | Where-Object { (In-Chest $_) -lt 1 }).Count -eq 0 } 3600 100
+        $taken = Wait-Until { None-Lying $all } 3600 100
+        Ctl wait 600 | Out-Null
         Say "foundry priority $hauler haul 0" | Out-Null
-        $checks['reload: the hauler stores all five, once each'] = $stored -and (All-Are $all '0 1 0 0' 'stored')
+        $checks['reload: the hauler takes all five, once each'] = $taken -and (Held-Once $all 'taken')
         Rejoin
-        $checks['reload: nothing twice after storing and reloading'] = All-Are $all '0 1 0 0' 'stored after reload'
-        Chest-Shot '51-all-in-chest'
+        $checks['reload: nothing twice after taking and reloading'] = Held-Once $all 'taken after reload'
+        Chest-Shot '51-chest'
+        Go 0.5 101 -2.5 0 25
+        Cmd "tp $(Selector $hauler) 0.5 100 1.5 180 0" | Out-Null
+        Ctl wait 10 | Out-Null
+        Evidence-Shot '52-hauler'
     }
 }
 

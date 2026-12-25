@@ -44,6 +44,25 @@ fn airship_trade_needs_a_powered_telegraph() {
 }
 
 #[test]
+fn the_comms_right_is_enough_to_trade_over_the_radio() {
+    use crate::core::permissions::{Action, Rank};
+    use crate::core::screens::{Click, may_click};
+    let (mut camp, _) = called_camp();
+    let (friend, buy, hire) = (77, Click::Trade(Act::Buy(0)), Click::Trade(Act::Hire(1)));
+    camp.permissions.set_rank(friend, Rank::Friend);
+    camp.permissions.set(Rank::Friend, Action::UseComms, true).unwrap();
+    assert!(!may_click(&camp, friend, &buy), "no radio");
+    camp.rt.powered_telegraphs.push([0, 64, 0]);
+    assert!(may_click(&camp, friend, &buy) && may_click(&camp, camp.owner, &buy));
+    assert!(!may_click(&camp, friend, &hire), "a guest is hired at home");
+    camp.permissions.set(Rank::Friend, Action::UseComms, false).unwrap();
+    assert!(!may_click(&camp, friend, &buy));
+    camp.permissions.set(Rank::Friend, Action::UseComms, true).unwrap();
+    camp.trade.caravan.as_mut().unwrap().kind = TraderKind::Bulk;
+    assert!(!may_click(&camp, friend, &buy), "a caravan at the gate needs a manager");
+}
+
+#[test]
 fn airship_waits_while_a_caravan_is_here() {
     let (mut camp, mut w) = called_camp();
     assert!(

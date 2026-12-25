@@ -20,7 +20,7 @@ pub const PAGES: [(&str, usize); 59] = [
     ("filth", 4),
     ("research", 3),
     ("sites", 3),
-    ("events", 5),
+    ("events", 6),
     ("raids", 5),
     ("pvp", 5),
     ("captives", 6),

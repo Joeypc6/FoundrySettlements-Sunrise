@@ -5,13 +5,16 @@ use super::permissions::{ACTION_COUNT, Action, Permissions, Rank};
 const OWNER: u128 = 1;
 const OTHER: u128 = 2;
 
-/// MineColonies' table: the lowest rank that has each action ("O" owner, "F" friend, "N" neutral, "P" officer).
+/// MineColonies' table: the lowest rank that has each action ("O" owner, "F" friend, "N" neutral, "P" officer),
+/// with SCALE3's Member ("M") and Visitor ("V").
 fn expected(a: Action) -> &'static str {
     use Action::*;
     match a {
-        AccessToggleables | MapBorder => "NFPO",
-        AccessHuts | UseScanTool | TossItem | PickupItem | RightclickBlock | RightclickEntity | ThrowPotion | ShootArrow | AttackCitizen | AttackEntity | TeleportToColony => "FPO",
-        PlaceHuts | BreakHuts | ManageHuts | ReceiveMessages | PlaceBlocks | BreakBlocks | FillBucket | OpenContainer | RallyGuards | MapDeaths => "PO",
+        AccessToggleables | MapBorder => "NVFMPO",
+        RightclickBlock | RightclickEntity => "VFMPO",
+        AccessHuts | UseScanTool | TossItem | PickupItem | ThrowPotion | ShootArrow | AttackCitizen | AttackEntity | TeleportToColony => "FMPO",
+        ReceiveMessages | PlaceBlocks | BreakBlocks | FillBucket | OpenContainer | RallyGuards | MapDeaths | ManageSchedules | ManageBills | UseComms => "MPO",
+        PlaceHuts | BreakHuts | ManageHuts | ManageDrugs | ManageAreas | ManageDefences | StartReactor => "PO",
         EditPermissions => "O",
         _ => "",
     }
@@ -24,7 +27,7 @@ fn defaults_match_minecolonies_table() {
     for (i, a) in Action::ALL.iter().enumerate() {
         assert_eq!(a.id(), i);
         let want = expected(*a);
-        for (rank, tag) in [(Rank::Owner, 'O'), (Rank::Officer, 'P'), (Rank::Friend, 'F'), (Rank::Neutral, 'N')] {
+        for (rank, tag) in [(Rank::Owner, 'O'), (Rank::Officer, 'P'), (Rank::Member, 'M'), (Rank::Friend, 'F'), (Rank::Visitor, 'V'), (Rank::Neutral, 'N')] {
             assert_eq!(p.rank_can(rank, *a), want.contains(tag), "{rank:?} {a:?}");
         }
         let hostile = matches!(a, Action::HurtCitizen | Action::HurtVisitor | Action::MapBorder);
@@ -172,4 +175,76 @@ fn a_friend_may_click_blocks_but_not_open_containers_and_a_neutral_neither() {
     camp.permissions.set(Rank::Friend, Action::RightclickBlock, false).unwrap();
     assert!(!click(&camp, 10));
     assert!(click(&camp, OWNER), "the owner still fuels the fireplace and uses every block of the claim");
+}
+
+#[test]
+fn a_version_one_save_keeps_its_flags_and_gains_the_new_ranks() {
+    // Officers lost MANAGE_HUTS and friends gained PLACE_BLOCKS in this save.
+    let d = Permissions::defaults();
+    let old = |rank: Rank| d.flags[rank.id()] & ((1 << 31) - 1);
+    let officer = old(Rank::Officer) & !(1 << Action::ManageHuts.id());
+    let friend = old(Rank::Friend) | 1 << Action::PlaceBlocks.id();
+    let json = serde_json::json!({"version": 1, "flags": [old(Rank::Owner), officer, friend, old(Rank::Neutral), old(Rank::Hostile)], "players": [[OTHER, "Friend"]]});
+    let mut p: Permissions = serde_json::from_str(&json.to_string()).unwrap();
+    assert_eq!(p.version, super::permissions::VERSION);
+    assert_eq!(p.rank_of(OTHER, OWNER), Rank::Friend);
+    assert!(p.rank_can(Rank::Friend, Action::PlaceBlocks), "a customised right stays");
+    for a in [Action::ManageSchedules, Action::ManageBills, Action::UseComms, Action::StartReactor] {
+        assert!(p.rank_can(Rank::Owner, a), "{a:?}: the owner could do it before");
+        assert!(!p.rank_can(Rank::Officer, a), "{a:?}: follows the MANAGE_HUTS this save refused");
+        assert!(!p.rank_can(Rank::Friend, a) && !p.rank_can(Rank::Hostile, a), "{a:?}");
+    }
+    assert_eq!(p.flags[Rank::Member.id()], d.flags[Rank::Member.id()]);
+    assert_eq!(p.flags[Rank::Visitor.id()], d.flags[Rank::Visitor.id()]);
+    // Legacy members are not migrated a second time, and a refused new action survives a round trip.
+    p.migrate(&[9]);
+    assert_eq!(p.rank_of(9, OWNER), Rank::Neutral);
+    p.set(Rank::Owner, Action::ManageBills, false).unwrap();
+    let back: Permissions = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+    assert_eq!(back, p);
+}
+
+#[test]
+fn every_rank_does_what_its_name_says() {
+    use super::screens::{Click, click_needs};
+    let mut camp = Camp::new(OWNER, "Oakden", [0, 64, 0]);
+    let of = |camp: &mut Camp, rank: Rank| {
+        camp.permissions.set_rank(OTHER, rank);
+        let bill = click_needs(&Click::ButcherBill { limit: false }).unwrap();
+        let huts = click_needs(&Click::WorkMode).unwrap();
+        let ranks = click_needs(&Click::PermPlayer { player: 9 }).unwrap();
+        [camp.admits(OTHER), camp.can(OTHER, bill), camp.can(OTHER, huts), camp.can(OTHER, ranks)]
+    };
+    assert_eq!(of(&mut camp, Rank::Officer), [true, true, true, false]);
+    assert_eq!(of(&mut camp, Rank::Member), [true, true, false, false]);
+    assert_eq!(of(&mut camp, Rank::Friend), [true, false, false, false]);
+    for rank in [Rank::Visitor, Rank::Neutral, Rank::Hostile] {
+        assert_eq!(of(&mut camp, rank), [false; 4], "{rank:?}");
+    }
+    // A toggle hands one job over without the rest.
+    camp.permissions.set_rank(OTHER, Rank::Friend);
+    camp.permissions.set(Rank::Friend, Action::ManageBills, true).unwrap();
+    assert!(camp.can(OTHER, Action::ManageBills) && !camp.can(OTHER, Action::ManageSchedules));
+}
+
+#[test]
+fn ranks_parse_cycle_and_show_each_exactly_once() {
+    assert_eq!(Rank::parse("Ally"), Some(Rank::Friend));
+    for r in Rank::ALL {
+        assert_eq!(Rank::parse(r.key()), Some(r));
+        assert_eq!(Rank::ALL[r.id()], r);
+        assert_eq!(Rank::SHOWN.iter().filter(|s| **s == r).count(), 1);
+    }
+    let mut seen = vec![Rank::Neutral];
+    while Permissions::cycle(*seen.last().unwrap()) != Rank::Neutral {
+        seen.push(Permissions::cycle(*seen.last().unwrap()));
+    }
+    assert_eq!(seen.len(), Rank::ALL.len() - 1, "every rank but the owner's");
+    let mut p = Permissions::defaults();
+    p.set_rank(5, Rank::Member);
+    p.set_rank(6, Rank::Officer);
+    p.set_rank(7, Rank::Friend);
+    p.set_rank(8, Rank::Visitor);
+    assert_eq!(p.residents(OWNER), [OWNER, 5, 6]);
+    assert!(p.is_member(5, OWNER) && p.is_member(7, OWNER) && !p.is_member(8, OWNER));
 }

@@ -120,6 +120,7 @@ pub mod faction_demand;
 pub mod faction_politics;
 pub mod event_registry;
 pub mod narrator_styles;
+pub mod storyteller;
 pub mod event_structures;
 pub mod event_ground;
 pub mod seasons;
@@ -177,6 +178,7 @@ mod shield_camp;
 pub mod icebox;
 pub mod infection;
 pub mod infest;
+pub mod inspirations;
 pub mod jade_view;
 pub mod jail;
 pub mod journal;
@@ -205,6 +207,13 @@ pub mod pathing;
 pub mod people;
 pub mod perish;
 pub mod permissions;
+pub mod timing;
+pub mod scheduler;
+pub mod event_scope;
+#[cfg(test)]
+mod scale_tests;
+#[cfg(test)]
+mod pause_tests;
 pub mod poison;
 pub mod power;
 pub mod pvp;
@@ -2005,10 +2014,16 @@ pub trait World {
         let _ = (at, size);
         false
     }
-    /// Places structure template `id` at `at` (the caller has checked the volume); whether it was placed.
-    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
+    /// Places structure template `id` at `at` (the caller has checked the volume): whether it was placed, or
+    /// `None` when it was queued for the server tick and `event_structure_result` answers later.
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> Option<bool> {
         let _ = (id, at);
-        false
+        Some(false)
+    }
+    /// Once the queued placement at `at` has run, whether it was placed.
+    fn event_structure_result(&mut self, at: Pos) -> Option<bool> {
+        let _ = at;
+        Some(false)
     }
     /// Queues datapack function `id` to run once the colony state is free; whether it was queued.
     fn event_run_function(&mut self, id: &str) -> bool {
@@ -2417,8 +2432,8 @@ pub trait World {
     }
     /// The next blow on `handle` kills with no knock-out roll; `corpse` says whether a body stays.
     fn mark_kill(&mut self, _handle: u64, _corpse: bool) {}
-    /// One taming attempt with a carried `item`; whether it was won over.
-    fn tame_animal(&mut self, _c: ColonistId, _handle: u64, _item: &str) -> Result<bool, Reason> {
+    /// One taming attempt with a carried `item` (`sure`: it can't fail); whether it was won over.
+    fn tame_animal(&mut self, _c: ColonistId, _handle: u64, _item: &str, _sure: bool) -> Result<bool, Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }
     /// One training attempt with a carried `item`; whether the step was learnt.

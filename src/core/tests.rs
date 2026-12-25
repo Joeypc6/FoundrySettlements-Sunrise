@@ -5115,7 +5115,7 @@ mod garment_wiring {
         assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::Sew { .. })).count(), 24, "every recipe");
         let row = targets.rows.iter().position(|c| *c == click).expect("a wool shirt button");
         assert!(matches!(tab.rows[row], Row::Button { enabled: true, marked: false, .. }));
-        assert_eq!(screens::click_needs(&click), Some(Action::ManageHuts));
+        assert_eq!(screens::click_needs(&click), Some(Action::ManageBills));
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
         assert_eq!(camp.sewing.ordered("foundry_settlements:wool_shirt"), 2);
@@ -5265,6 +5265,8 @@ mod work_spot_tests;
 mod relic_tests;
 mod bleeding_tests;
 mod raids_tests;
+#[path = "tests/storyteller_tests.rs"]
+mod storyteller_tests;
 #[path = "tests/faction_demand_tests.rs"]
 mod faction_demand_tests;
 mod defence_tests;
@@ -5391,6 +5393,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
     }
 }
 mod task_queue_tests;
+mod inspiration_tests;
 mod caravan_field_tests;
 mod caravan_rescue_tests;
 mod caravan_tests;

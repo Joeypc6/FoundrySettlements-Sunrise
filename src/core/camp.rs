@@ -17,6 +17,7 @@
 use super::blueprint::{self, Blueprint};
 use super::hostility::{self, React, Response};
 use super::jobs::{Action, BED2, Detail, Job, JobKey, MELEE2, REACH2, Stage};
+use super::scheduler::Part;
 use super::{Arg, Line};
 use super::trip_load::TripLoad;
 use super::people::{self, Bonds, CauseKind, EventKind, Memorial, Memory, Trait};
@@ -452,6 +453,9 @@ pub struct Colonist {
     /// MB1: mental breaks, mood buffs and resentment of the leader.
     #[serde(default)]
     pub mind: super::mind::Mind,
+    /// #872: what it is inspired to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspiration: Option<super::inspirations::Inspiration>,
     /// B-1: timed mood thoughts.
     #[serde(default)]
     pub thoughts: super::thoughts::ThoughtBook,
@@ -834,6 +838,10 @@ pub struct Runtime {
     /// Wild (unpenned, harmless) animals near the camp hunters may take.
     pub wild: Vec<Creature>,
     pub last_tick: Option<u64>,
+    /// SCALE2: the id its passes are spread by (`scheduler::mark`); the world sets it.
+    pub stagger: Option<u32>,
+    /// SCALE2: what this tick costs, while the world times it.
+    pub laps: Option<super::scheduler::Laps>,
     pub last_plan: Option<u64>,
     pub last_dispatch: Option<u64>,
     pub last_threats: Option<u64>,
@@ -898,6 +906,9 @@ pub struct Runtime {
     /// When each colonist last looked through the wardrobe and found nothing to change.
     pub outfit_checked: HashMap<ColonistId, u64>,
     pub last_modules: Option<u64>,
+    pub last_wealth: Option<u64>,
+    /// Raids under way in the world's other settlements.
+    pub raids_elsewhere: u32,
     /// B3: items a finished remove order gives back, paid into the stockpile on the next tick.
     pub refunds: Counts,
     /// M1: a cancel waiting for its confirming click (order, tick), and staging containers to empty.
@@ -1215,6 +1226,15 @@ pub struct Camp {
     /// H2-permissions: ranks and what each may do.
     #[serde(default)]
     pub permissions: super::permissions::Permissions,
+    /// SCALE1: whether the settlement's time runs.
+    #[serde(default, skip_serializing_if = "super::timing::SettlementClock::is_new")]
+    pub clock: super::timing::SettlementClock,
+    /// SCALE2: an operator's own caps for this settlement.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub caps: super::scheduler::CapOverrides,
+    /// STORY: the storyteller, its next major threat, the adaptation and the counted wealth.
+    #[serde(default)]
+    pub story: super::storyteller::StoryState,
     /// #192: the colony's default hostility response.
     #[serde(default)]
     pub response: super::hostility::Response,
@@ -1541,6 +1561,9 @@ impl Camp {
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
+            clock: Default::default(),
+            caps: BTreeMap::new(),
+            story: Default::default(),
             response: Default::default(),
             wants: BTreeMap::new(),
             visitor: None,
@@ -1815,6 +1838,7 @@ impl Camp {
             leaving: None,
             duty: None,
             mind: Default::default(),
+            inspiration: None,
             thoughts: Default::default(),
             room_mood: Default::default(),
             body: Default::default(),
@@ -2589,7 +2613,7 @@ impl Camp {
         }
         self.rt.reach.begin(now);
         if self.rt.last_threats.is_none_or(|t| now >= t + THREAT_EVERY || now < t) {
-            self.rt.last_threats = Some(now);
+            self.rt.last_threats = Some(super::scheduler::mark(now, THREAT_EVERY, self.rt.stagger, super::scheduler::Pass::Threats));
             self.refresh_carried_lights(w);
             self.watch(w);
             super::animals::tick(self, w, now);
@@ -2603,13 +2627,15 @@ impl Camp {
             self.refresh_reach(w);
         }
         super::animals::leading::tick(self, w, now);
+        self.lap(Part::Watch);
         let claim = super::claims::Claim::of(self);
         self.rt.colony_chest_scan.refresh(&mut self.colony_chests, &claim, w, now);
         if std::mem::take(&mut self.rt.replan) || self.rt.last_plan.is_none_or(|t| now >= t + PLAN_EVERY || now < t) {
-            self.rt.last_plan = Some(now);
+            self.rt.last_plan = Some(super::scheduler::mark(now, PLAN_EVERY, self.rt.stagger, super::scheduler::Pass::Plan));
             self.convert_vanilla_beds(w);
             self.plan(w);
         }
+        self.lap(Part::Plan);
         self.step_iceboxes(w);
         self.pay_refunds(w);
         self.pay_returns(w);
@@ -2620,6 +2646,7 @@ impl Camp {
         for colonist in &self.colonists {
             w.set_traversal(colonist.id, colonist.body.traversal());
         }
+        self.lap(Part::Upkeep);
         // FIRE-F4
         self.fight_tick(w, now);
         for i in 0..self.colonists.len() {
@@ -2632,11 +2659,12 @@ impl Camp {
             }
         }
         self.rt.acting = None;
+        self.lap(Part::Colonists);
         let hold = self.queue_follow_ups(w, now);
         // A builder done with a block takes the next at once (after the plan, if that must run first).
         let next = !hold && !self.rt.replan && std::mem::take(&mut self.rt.dispatch_now);
         if next || self.rt.last_dispatch.is_none_or(|t| now >= t + DISPATCH_EVERY || now < t) {
-            self.rt.last_dispatch = Some(now);
+            self.rt.last_dispatch = Some(super::scheduler::mark(now, DISPATCH_EVERY, self.rt.stagger, super::scheduler::Pass::Dispatch));
             self.send_rescuers(w, now);
             self.send_self_tenders(w, now);
             self.send_guest_tenders(w, now);
@@ -2649,8 +2677,9 @@ impl Camp {
         }
         self.note_switches();
         self.queue_tally(now);
+        self.lap(Part::Dispatch);
         if self.rt.last_social.is_none_or(|t| now >= t + SOCIAL_EVERY || now < t) {
-            self.rt.last_social = Some(now);
+            self.rt.last_social = Some(super::scheduler::mark(now, SOCIAL_EVERY, self.rt.stagger, super::scheduler::Pass::Social));
             self.exposure_pass(w, now);
             self.ash_pass(w, now);
             self.observe_corpses(w, now);
@@ -2658,19 +2687,23 @@ impl Camp {
             super::captivity::social_pass(self, w, now);
             // KIDNAP (end)
             self.social(w, now);
+            self.inspiration_pass(w, now);
             self.body_speeds(w);
         }
+        self.lap(Part::Social);
         self.ash_sweep(w, now);
         self.jail_tick(w, now, dt as u32);
         self.faction_tick(now);
+        self.story_tick(w, now);
         self.trade_tick(w, now);
         self.mind_walkouts(w);
         self.banish_pass(w, now);
         if self.rt.last_modules.is_none_or(|t| now >= t + super::modules::EVERY || now < t) {
-            self.rt.last_modules = Some(now);
+            self.rt.last_modules = Some(super::scheduler::mark(now, super::modules::EVERY, self.rt.stagger, super::scheduler::Pass::Modules));
             super::modules::tick(self, w, now);
         }
         super::research_tree::tick(self, w, now);
+        self.lap(Part::Events);
         // RAIDS: the schedule and the running raid (R0 and R2), movement, fate, fire, kidnapping.
         super::raids::tick(self, w);
         super::raid_move::tick(self, w);
@@ -2678,6 +2711,7 @@ impl Camp {
         super::raid_fire::tick(self, w);
         super::pvp::camp_tick(self, w);
         super::kidnap::tick(self, w);
+        self.lap(Part::Raids);
         // FIRE-F1
         self.fire_tick(w, now);
         // FILTH-FL2
@@ -2689,6 +2723,13 @@ impl Camp {
         super::infest::tick(self, w, now);
         if self.rt.queue_snapshot_pending.is_some() { self.capture_queue_snapshot(w, now); }
         self.sample_ai(w, now);
+        self.lap(Part::Hazards);
+    }
+
+    pub(crate) fn lap(&mut self, part: Part) {
+        if let Some(laps) = &mut self.rt.laps {
+            laps.lap(part);
+        }
     }
 
     /// B-2: fills the faction book on first use and applies the daily drift.
@@ -2706,10 +2747,10 @@ impl Camp {
         self.carry_follow(w);
         super::animals::butcher::carry_follow(self, w);
         if !self.rt.downed_seen {
-            self.rt.downed_seen = true;
             for i in 0..self.colonists.len() {
                 self.update_downed(i, w, now);
             }
+            self.rt.downed_seen = true;
         }
         for i in 0..self.colonists.len() {
             let id = self.colonists[i].id;
@@ -2990,6 +3031,10 @@ impl Camp {
         let name = self.colonists[i].name.clone();
         if st.is && !was {
             self.undraft(i);
+            // The first look after a load finds those who were down before.
+            if self.rt.downed_seen && self.colonists[i].prisoner.is_none() {
+                self.story_loss(super::storyteller::Loss::Downed, now);
+            }
             self.rt.downed.push(id);
             self.lower_shield(i, w);
             self.rt.crawl.insert(id, super::crawl::Crawl::new(now));
@@ -3079,7 +3124,7 @@ impl Camp {
         } else {
             let worn = w.equipment(c.id);
             let armour = worn.iter().filter(|(slot, _)| super::Slot::ARMOUR.contains(slot)).map(|(_, item)| item.as_str());
-            c.capacities().move_speed() * sick.moving * sick.consciousness * super::goods::worn_speed(armour)
+            c.capacities().move_speed() * sick.moving * sick.consciousness * super::goods::worn_speed(armour) * c.frenzy(super::inspirations::Kind::GoFrenzy, now)
         };
         let _ = w.set_move_speed(c.id, factor);
     }
@@ -5040,14 +5085,16 @@ impl Camp {
     }
 
     /// Work done per base tick on `stage`, as a multiplier (skill, mood, body, light, poison).
-    fn stage_speed(&self, i: usize, w: &dyn World, stage: &Stage, now: u64) -> f32 {
+    pub(crate) fn stage_speed(&self, i: usize, w: &dyn World, stage: &Stage, now: u64) -> f32 {
         let work = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
             Some(TaskKind::Job(k)) => Some(k.work()),
             _ => None,
         };
         let light_mult = w.colonist_pos(self.colonists[i].id).and_then(|p| self.effective_light_level(w, block_of(p))).map_or(1.0, super::lights::work_speed_factor);
+        let fighting = matches!(stage.action, Action::Attack { .. });
+        let frenzy = if fighting { 1.0 } else { self.colonists[i].frenzy(super::inspirations::Kind::WorkFrenzy, now) };
         match stage.action {
-            Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i),
+            Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i) * frenzy,
             _ => work.map_or(1.0, |wk| {
                 self.colonists[i].speed(wk)
                     * self.colonists[i].capacities().work_speed(super::body::work_class(wk))
@@ -5055,6 +5102,7 @@ impl Camp {
                     * light_mult
                     * self.workshop_power_bonus(stage.at, wk)
                     * super::colonist_requests::direction::work_speed(self, wk)
+                    * frenzy
             }),
         }
     }

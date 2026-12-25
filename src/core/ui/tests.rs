@@ -102,8 +102,8 @@ pub(crate) fn sample_permissions(can: bool) -> View {
         edit_perms: can,
         hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Permissions(Permissions {
-            rank: 2,
-            ranks: ["owner", "officer", "friend", "neutral", "hostile"].iter().map(|r| Txt::key(&format!("perm.rank.{r}"))).collect(),
+            rank: 3,
+            ranks: ["owner", "officer", "member", "friend", "visitor", "neutral", "hostile"].iter().map(|r| Txt::key(&format!("perm.rank.{r}"))).collect(),
             players: vec![("00000000000000000000000000a11ce5".into(), Txt::key("perm.rank.officer")), ("0000000000000000000000000000b0b0".into(), Txt::key("perm.rank.hostile"))],
             actions: ["access huts", "place huts", "break huts", "edit permissions", "manage huts", "place blocks", "break blocks", "rightclick block", "open container", "use scan tool", "receive messages", "hurt citizens", "teleport to colony", "pick up items"]
                 .iter()
@@ -340,8 +340,10 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
 
     let perms = targets_of(&camp, Screen::Permissions(1));
     assert_eq!(perms.rank, 1);
-    assert_eq!(r(&perms, Act::PermRank, 4), Some(Click::Open(Screen::Permissions(4))));
-    assert_eq!(r(&perms, Act::PermRank, 5), None);
+    let shown: Vec<_> = (0..8).map(|row| r(&perms, Act::PermRank, row)).collect();
+    let ids = [0, 1, 5, 2, 6, 3, 4].map(|id| Some(Click::Open(Screen::Permissions(id))));
+    assert_eq!(shown[..7], ids, "owner, officer, member, ally, visitor, neutral, hostile");
+    assert_eq!(shown[7], None);
     assert_eq!(r(&perms, Act::PermToggle, 4), Some(Click::PermToggle { rank: 1, action: 4 }));
     assert_eq!(r(&perms, Act::PermToggle, crate::core::permissions::Action::ALL.len() as u16), None);
     assert_eq!(r(&perms, Act::PermPlayer, 0), Some(Click::PermPlayer { player: 0xFEED }));

@@ -236,10 +236,6 @@ pub struct GrowthStopEffect {
     pub until: u64,
 }
 
-pub fn growth_stopped(stops: &[(Pos, u32)], pos: Pos) -> bool {
-    stops.iter().any(|&(c, r)| (pos[0] - c[0]).unsigned_abs() <= r && (pos[2] - c[2]).unsigned_abs() <= r)
-}
-
 /// Colour-cycling festival light while `until` is in the future.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FestivalEffect {
@@ -255,19 +251,6 @@ pub struct WildlifeEffect {
     pub id: String,
     pub percent: u8,
     pub until: u64,
-}
-
-/// Overlapping camps take the lowest share rather than multiplying.
-pub fn wildlife_percent_at(camps: &[(Pos, u8)], pos: Pos) -> Option<u8> {
-    camps
-        .iter()
-        .filter(|(c, _)| (pos[0] - c[0]).abs() <= 128 && (pos[2] - c[2]).abs() <= 128)
-        .map(|&(_, percent)| percent)
-        .min()
-}
-
-pub fn wildlife_snapshot(camps: &[Camp], now: u64) -> Vec<(Pos, u8)> {
-    camps.iter().filter_map(|c| Some((c.center, c.event_wildlife_percent(now)?))).collect()
 }
 
 pub fn is_wild_animal_spawn(animal: bool, def: Option<&AnimalDef>) -> bool {
@@ -405,22 +388,12 @@ pub fn ticks_until_its_hour(def: &EventDef, day_time: u64) -> u64 {
     }
 }
 
-/// Camps whose cold snap (-10 C or colder) stops crops under the open sky.
-pub fn cold_snap_centers(camps: &[Camp], now: u64) -> Vec<Pos> {
-    camps.iter().filter(|c| c.event_temp_offset(now) <= -10.0).map(|c| c.center).collect()
-}
-
 /// An event sky offset this low is an eclipse: solar panels stop and the sky is darkened on screen.
 pub const ECLIPSE_OFFSET: i32 = -10;
 
 /// Light as colonists see it under an event's sky offset (eclipse, long winter); block light is untouched.
 pub fn daylight_level(block: i32, sky: i32, darken: i32, offset: i32) -> u8 {
     block.max(sky - darken + offset).clamp(0, 15) as u8
-}
-
-/// Whether column `at` is inside the box a camp's sky and weather events reach.
-pub fn in_event_box(at: [i32; 2], center: [i32; 2]) -> bool {
-    (at[0] - center[0]).abs() <= 128 && (at[1] - center[1]).abs() <= 128
 }
 
 impl Camp {
@@ -506,7 +479,9 @@ impl Camp {
     }
 
     pub fn event_settings(&self) -> EventSettings {
-        EventSettings::of(&self.rt.rules)
+        let world = EventSettings::of(&self.rt.rules);
+        let (narrator, difficulty) = self.story_event_choice();
+        EventSettings { narrator: narrator.unwrap_or(world.narrator), difficulty: difficulty.unwrap_or(world.difficulty), ..world }
     }
 
     /// Approximate colony wealth from scanned rooms plus colonist baseline.
@@ -587,6 +562,10 @@ impl Camp {
 
     /// Cooldown and requirements of `def`, without the category switches.
     pub(crate) fn event_conditions_ok(&self, def: &EventDef, now: u64) -> bool {
+        let threat = matches!(def.category, EventCategory::ThreatBig | EventCategory::ThreatSmall);
+        if threat && !self.has_room(super::scheduler::Cap::Threats, self.active_threats()) {
+            return false;
+        }
         if def.effects.iter().any(|step| matches!(step, EffectStep::RansomOffer {}))
             && !self.kidnapped.iter().any(|rec| super::ransom::event_offer_eligible(self, rec))
         {
@@ -705,10 +684,36 @@ impl Camp {
         Some((def.id.clone(), def.category, at))
     }
 
-    fn pick_scheduled_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64, fits: impl Fn(&EventDef) -> bool) -> Option<&'a EventDef> {
-        let settings = self.event_settings();
+    /// The budget of random events; a settlement that just lost people has less to fear.
+    fn event_budget(&self, now: u64, settings: EventSettings) -> f32 {
         let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
         let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
+        if self.rt.rules.storyteller { budget * self.story.adaptation } else { budget }
+    }
+
+    /// Fires the big event the storyteller has planned, or puts it off when none fits here now.
+    fn story_event(&mut self, w: &mut dyn World, now: u64, reg: &EventRegistry) {
+        let seed = self.seed() ^ now;
+        let day_time = w.day_time();
+        let fits = |d: &EventDef| d.category.is_big_threat() && ticks_until_its_hour(d, day_time) == 0;
+        let fired = match self.pick_event(reg, now, seed, fits).cloned() {
+            Some(def) => self.fire_event_def(w, now, &def, None, false),
+            None => false,
+        };
+        if !fired {
+            self.story_postpone(now);
+        }
+    }
+
+    /// An event for the schedule; big threats are the storyteller's while there is one.
+    fn pick_scheduled_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64, fits: impl Fn(&EventDef) -> bool) -> Option<&'a EventDef> {
+        let told = self.rt.rules.storyteller;
+        self.pick_event(reg, now, seed, |d| !(told && d.category.is_big_threat()) && fits(d))
+    }
+
+    fn pick_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64, fits: impl Fn(&EventDef) -> bool) -> Option<&'a EventDef> {
+        let settings = self.event_settings();
+        let budget = self.event_budget(now, settings);
         let eligible: Vec<&EventDef> = reg.all().filter(|d| self.event_def_ok(d, now) && fits(d)).collect();
         event_registry::pick_weighted_scaled(&eligible, budget, self.trade.events.last_big_threat_at, now, settings, seed, |d| super::colonist_requests::direction::event_scale(self, d.category.key()))
     }
@@ -717,6 +722,11 @@ impl Camp {
         self.trade.events.planned = self
             .pick_scheduled_event(reg, at, seed ^ at, |_| true)
             .map(|def| PlannedEvent { id: def.id.clone(), at, deferred: false });
+    }
+
+    /// Test aid (`/foundry debug event due`): the schedule rolls at the next pass, as if its time had come.
+    pub fn event_due_now(&mut self, now: u64) {
+        self.trade.events.next_at = now.max(1);
     }
 
     /// The random events: forced ones, then the schedule.
@@ -746,6 +756,7 @@ impl Camp {
         self.cardiac_pass(w, now);
         super::peace_talks::expire(self, now);
         super::faction_demand::step(self, w, now);
+        self.pending_structures_step(w, now);
         self.bandit_camp_step(w, now);
         self.war_machine_step(w, now);
         self.siege_camp_step(w, now);
@@ -765,6 +776,11 @@ impl Camp {
             return;
         }
         let reg = self.event_registry();
+        let told = self.rt.rules.storyteller;
+        if told && self.raids.active.is_none() && self.story.due(now) == Some(super::storyteller::MajorKind::Event) {
+            self.story_event(w, now, &reg);
+            return;
+        }
         let seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37);
         if self.trade.events.next_at == 0 {
             let at = now + FIRST_EVENT_DAY * DAY + roll(seed) % DAY;
@@ -786,12 +802,8 @@ impl Camp {
             .as_ref()
             .and_then(|p| reg.get(&p.id))
             .filter(|d| self.event_def_ok(d, now))
-            .filter(|d| !d.category.is_big_threat() || event_registry::can_schedule_big_threat(self.trade.events.last_big_threat_at, now, settings))
-            .filter(|d| {
-                let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
-                let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
-                d.category.threat_cost() == 0.0 || d.category.threat_cost() <= budget
-            });
+            .filter(|d| !d.category.is_big_threat() || !told && event_registry::can_schedule_big_threat(self.trade.events.last_big_threat_at, now, settings))
+            .filter(|d| d.category.threat_cost() == 0.0 || d.category.threat_cost() <= self.event_budget(now, settings));
         // An event waits for its hour once. If the hour never comes (a stopped clock, a night slept through),
         // another event takes its place.
         let day_time = w.day_time();
@@ -904,6 +916,7 @@ impl Camp {
         }
         if def.category.is_big_threat() {
             self.trade.events.last_big_threat_at = Some(now);
+            self.story_struck(now);
         }
         true
     }
@@ -1021,7 +1034,7 @@ impl Camp {
                 use super::event_structures as es;
                 let center = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
                 let (lo, hi) = (min_distance.unwrap_or(es::DEFAULT_MIN_DISTANCE), max_distance.unwrap_or(es::DEFAULT_MAX_DISTANCE));
-                self.place_event_structure(w, center, template, lo, hi, seed).is_some()
+                self.place_event_structure(w, now, center, template, lo, hi, seed, super::event_structures::Then::Nothing)
             }
             EffectStep::CurseStone {} => self.open_curse_stone(w, now, at, seed),
             EffectStep::BanditCamp {} => {
@@ -1049,7 +1062,7 @@ impl Camp {
                 opened
             }
             EffectStep::FieldFortress {} => {
-                let opened = self.open_field_fortress(w, at, seed);
+                let opened = self.open_field_fortress(w, now, at, seed);
                 // No room: cool down, or the scheduler retries this event every pass.
                 if !opened && self.trade.events.fortress.is_none() {
                     self.trade.events.last.insert(def.id.clone(), now);
@@ -1304,22 +1317,53 @@ impl Camp {
         }
     }
 
-    /// Places `template` on free ground in the claim around `center`; its corner and size.
-    pub(super) fn place_event_structure(&mut self, w: &mut dyn World, center: Pos, template: &str, lo: u32, hi: u32, seed: u64) -> Option<(Pos, Pos)> {
+    /// Places `template` on free ground in the claim around `center` and sets `then` up, at once or after the server tick has placed it.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn place_event_structure(&mut self, w: &mut dyn World, now: u64, center: Pos, template: &str, lo: u32, hi: u32, seed: u64, then: super::event_structures::Then) -> bool {
         use super::event_structures as es;
         let protected = es::protected_boxes(self);
         for n in 0..es::ATTEMPTS {
             let col = es::candidate(center, lo, hi, seed, n);
             let Some(spot) = super::traders::ground(w, col[0], col[2], center[1]) else { continue };
-            let size = w.event_structure_size(template, spot)?;
+            let Some(size) = w.event_structure_size(template, spot) else { return false };
             if es::in_claim(self, spot, size)
                 && es::safe_volume(spot, size, center, hi as i32 + size[0].max(size[2]), &protected, |_| true)
                 && w.event_volume_empty(spot, size)
             {
-                return w.event_place_structure(template, spot).then_some((spot, size));
+                return match w.event_place_structure(template, spot) {
+                    Some(true) => self.finish_structure(w, now, then, spot, size),
+                    Some(false) => false,
+                    None => {
+                        self.rt.trade.structures.push(es::Pending { then, spot, size });
+                        true
+                    }
+                };
             }
         }
-        None
+        log::warn!("Foundry Settlements: no free spot in the claim for event structure '{template}'");
+        false
+    }
+
+    fn finish_structure(&mut self, w: &mut dyn World, now: u64, then: super::event_structures::Then, spot: Pos, size: Pos) -> bool {
+        use super::event_structures::Then;
+        match then {
+            Then::Nothing => true,
+            Then::BanditCamp => self.raise_bandit_camp(w, now, spot, size),
+            Then::SiegeCamp(faction) => self.raise_siege_camp(w, now, faction, spot, size),
+            Then::Fortress(faction) => self.raise_field_fortress(w, faction, spot, size),
+        }
+    }
+
+    fn pending_structures_step(&mut self, w: &mut dyn World, now: u64) {
+        for p in std::mem::take(&mut self.rt.trade.structures) {
+            match w.event_structure_result(p.spot) {
+                None => self.rt.trade.structures.push(p),
+                Some(true) => {
+                    self.finish_structure(w, now, p.then, p.spot, p.size);
+                }
+                Some(false) => {}
+            }
+        }
     }
 
     /// Starts an event. False when there was no place to spawn (it is tried again at the next pass).

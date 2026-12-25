@@ -1,6 +1,7 @@
 //! EV19 (#452): a bandit camp appears nearby; breaking its spawners in time earns goodwill and loot.
 
 use super::camp::Camp;
+use super::event_structures::Then;
 use super::events::EventMarker;
 use super::factions::Why;
 use super::recreation::roll;
@@ -38,15 +39,17 @@ impl Camp {
         at: Option<Pos>,
         seed: u64,
     ) -> bool {
-        if self.trade.events.bandit.is_some() {
+        if self.trade.events.bandit.is_some()
+            || self.rt.trade.structures.iter().any(|p| matches!(p.then, Then::BanditCamp))
+        {
             return false;
         }
         let center = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
-        let Some((spot, size)) =
-            self.place_event_structure(w, center, TEMPLATE, MIN_DISTANCE, MAX_DISTANCE, seed)
-        else {
-            return false;
-        };
+        self.place_event_structure(w, now, center, TEMPLATE, MIN_DISTANCE, MAX_DISTANCE, seed, Then::BanditCamp)
+    }
+
+    /// Sets the quest up in the camp that stands at `spot`.
+    pub(super) fn raise_bandit_camp(&mut self, w: &mut dyn World, now: u64, spot: Pos, size: Pos) -> bool {
         let mut spawners = Vec::new();
         for x in spot[0]..spot[0] + size[0] {
             for y in spot[1]..spot[1] + size[1] {

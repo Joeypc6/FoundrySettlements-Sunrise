@@ -99,6 +99,23 @@ pub struct Rules {
     pub pvp_allow_arson: bool,
     pub pvp_allow_kidnap: bool,
     // ---- end RAIDS
+    // SCALE (#864, #865)
+    /// A settlement's time stands still while its owner, officers and members are all offline.
+    pub offline_pause: bool,
+    /// Per settlement; `/foundry cap` sets another number for one of them.
+    pub cap_turrets: i32,
+    /// 0 or 1: there is never more than one siege camp at a settlement, so this switches them on and off.
+    pub cap_sieges: i32,
+    pub cap_threats: i32,
+    pub cap_quests: i32,
+    // STORY (#881, #882)
+    /// Off: raids and big events keep their own schedules instead of each settlement's storyteller.
+    pub storyteller: bool,
+    /// The share of full strength, in percent, no settlement's threats go below or above.
+    pub threat_min_percent: i32,
+    pub threat_max_percent: i32,
+    /// Raids under way at once on the whole server.
+    pub cap_raids_server: i32,
     // FIRE-F1
     /// Off: no sparks and no spread into colonies; lit blocks still burn out and can be fought.
     pub fire_spread: bool,
@@ -454,6 +471,16 @@ impl Default for Rules {
             pvp_max_party_size: 8,
             pvp_allow_arson: false,
             pvp_allow_kidnap: true,
+            offline_pause: true,
+            cap_turrets: 40,
+            cap_sieges: 1,
+            cap_threats: 5,
+            cap_quests: 2,
+            // STORY
+            storyteller: true,
+            threat_min_percent: 25,
+            threat_max_percent: 250,
+            cap_raids_server: 4,
             // ---- end RAIDS
             // FIRE-F1
             fire_spread: true,
@@ -668,7 +695,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 247] = [
+const KEYS: [(&str, Kind); 256] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -711,7 +738,7 @@ const KEYS: [(&str, Kind); 247] = [
     ("raid_break_blocks", Kind::Bool),
     ("raid_break_doors", Kind::Bool),
     ("raid_doctors_shelter", Kind::Bool),
-    ("draft_permission_rank", Kind::Choice(&["owner", "officer", "friend"])),
+    ("draft_permission_rank", Kind::Choice(&["owner", "officer", "member", "friend"])),
     ("rescue_downed", Kind::Bool),
     ("self_tend_min_skill", Kind::Int(0, 10)),
     ("taint_armour_percent", Kind::Int(0, 100)),
@@ -726,6 +753,16 @@ const KEYS: [(&str, Kind); 247] = [
     ("pvp_max_party_size", Kind::Int(1, 64)),
     ("pvp_allow_arson", Kind::Bool),
     ("pvp_allow_kidnap", Kind::Bool),
+    ("offline_pause", Kind::Bool),
+    ("cap_turrets", Kind::Int(0, 500)),
+    ("cap_sieges", Kind::Int(0, 1)),
+    ("cap_threats", Kind::Int(0, 20)),
+    ("cap_quests", Kind::Int(0, 20)),
+    // STORY
+    ("storyteller", Kind::Bool),
+    ("threat_min_percent", Kind::Int(0, 500)),
+    ("threat_max_percent", Kind::Int(10, 500)),
+    ("cap_raids_server", Kind::Int(1, 100)),
     // ---- end RAIDS
     // FIRE-F1
     ("fire_spread", Kind::Bool),
@@ -979,6 +1016,13 @@ impl Rules {
             "pvp_target_cooldown_hours" => &mut self.pvp_target_cooldown_hours,
             "pvp_attacker_cooldown_hours" => &mut self.pvp_attacker_cooldown_hours,
             "pvp_max_party_size" => &mut self.pvp_max_party_size,
+            "cap_turrets" => &mut self.cap_turrets,
+            "cap_sieges" => &mut self.cap_sieges,
+            "cap_threats" => &mut self.cap_threats,
+            "cap_quests" => &mut self.cap_quests,
+            "threat_min_percent" => &mut self.threat_min_percent,
+            "threat_max_percent" => &mut self.threat_max_percent,
+            "cap_raids_server" => &mut self.cap_raids_server,
             "fire_spread_percent" => &mut self.fire_spread_percent,
             "burn_severity_percent" => &mut self.burn_severity_percent,
             "filth_tracking_percent" => &mut self.filth_tracking_percent,
@@ -1116,6 +1160,8 @@ impl Rules {
             "pvp_offline_protection" => &mut self.pvp_offline_protection,
             "pvp_allow_arson" => &mut self.pvp_allow_arson,
             "pvp_allow_kidnap" => &mut self.pvp_allow_kidnap,
+            "offline_pause" => &mut self.offline_pause,
+            "storyteller" => &mut self.storyteller,
             "fire_spread" => &mut self.fire_spread,
             "arson" => &mut self.arson,
             "fire_burns" => &mut self.fire_burns,

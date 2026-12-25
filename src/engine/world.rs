@@ -2933,9 +2933,9 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
-    fn tame_animal(&mut self, c: ColonistId, handle: u64, item: &str) -> Result<bool, Reason> {
+    fn tame_animal(&mut self, c: ColonistId, handle: u64, item: &str, sure: bool) -> Result<bool, Reason> {
         let e = self.animal(handle)?;
-        super::animals::tame::attempt(self, c, e, item)
+        super::animals::tame::attempt(self, c, e, item, sure)
     }
 
     fn train_animal(&mut self, c: ColonistId, handle: u64, item: &str, trainable: crate::core::animals::Trainable) -> Result<bool, Reason> {
@@ -4999,9 +4999,12 @@ impl World for SunriseWorld<'_, '_> {
         super::event_structures::volume_empty(&**self.host.borrow(), self.level, at, size)
     }
 
-    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
-        let level = self.level;
-        super::event_structures::place(&mut **self.host.get_mut(), level, id, at)
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> Option<bool> {
+        if super::event_structures::queue_place(id, at) { None } else { Some(false) }
+    }
+
+    fn event_structure_result(&mut self, at: Pos) -> Option<bool> {
+        super::event_structures::take_result(at)
     }
 
     fn event_run_function(&mut self, id: &str) -> bool {
