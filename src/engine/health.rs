@@ -1,11 +1,11 @@
 //! #217: loads `data/<ns>/foundry_health/` on every data reload and answers `/foundry health`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 use mod_api::*;
 
-use crate::core::health::{Creature, CreatureBody, FOLDER, HealthData, Observed, Stage};
+use crate::core::health::{Creature, CreatureBody, FOLDER, HEALTH_PER_SCALE, HealthData, Observed, Stage};
 use crate::engine::commands::{Answer, id, word};
 use crate::{tr, trx};
 
@@ -49,13 +49,35 @@ fn data() -> Arc<HealthData> {
     Arc::clone(&DATA.read().unwrap_or_else(|e| e.into_inner()))
 }
 
+/// The full health of types without an attribute row, read off the first one met.
+static MET: RwLock<BTreeMap<String, f32>> = RwLock::new(BTreeMap::new());
+
+fn row_health(host: &dyn Host, entity: &str) -> Option<f32> {
+    host.entity_type_default_attribute(entity, "minecraft:max_health").map(|v| v as f32)
+}
+
+fn met_health(entity: &str) -> Option<f32> {
+    MET.read().unwrap_or_else(|e| e.into_inner()).get(entity).copied()
+}
+
+fn meet(entity: &str, health: Option<f32>) {
+    if let Some(health) = health.filter(|h| h.is_finite() && *h > 0.0) {
+        MET.write().unwrap_or_else(|e| e.into_inner()).entry(entity.to_owned()).or_insert(health);
+    }
+}
+
+/// The full health of a type: a mod's mob that is only a content file has no attribute row, yet it lives.
+fn type_health(row: Option<f32>, met: Option<f32>, category: MobCategory, tagged: bool) -> Option<f32> {
+    row.or(met).or_else(|| (tagged || category != MobCategory::Misc).then_some(HEALTH_PER_SCALE))
+}
+
 fn observe(host: &dyn Host, entity: &str) -> Option<Observed> {
-    let max_health = host.entity_type_default_attribute(entity, "minecraft:max_health")? as f32;
     let size = host.entity_type_dimensions(entity)?;
     let category = super::animals::category_of(host, entity)?;
     let tagged = |tag| host.entity_type_in_tag(entity, tag);
+    let plan = crate::core::health::PLAN_TAGS.iter().find(|(tag, _)| tagged(tag)).map(|&(_, plan)| plan);
     Some(Observed {
-        max_health,
+        max_health: type_health(row_health(host, entity), met_health(entity), category, plan.is_some())?,
         width: size.width,
         height: size.height,
         monster: category == MobCategory::Monster,
@@ -66,7 +88,7 @@ fn observe(host: &dyn Host, entity: &str) -> Option<Observed> {
         misc: category == MobCategory::Misc,
         undead: tagged("minecraft:undead"),
         arthropod: tagged("minecraft:arthropod"),
-        tagged: crate::core::health::PLAN_TAGS.iter().find(|(tag, _)| tagged(tag)).map(|&(_, plan)| plan),
+        tagged: plan,
     })
 }
 
@@ -95,7 +117,12 @@ pub fn corpse_hp(host: &dyn Host, entity: &str, stage: Stage) -> Option<f32> {
     Some(resolve(&data(), host, entity)?.corpse_hp(stage))
 }
 
-pub fn creature_body(host: &dyn Host, entity: &str, stage: Stage) -> Option<CreatureBody> {
+/// The whole body of `mob`, which is of the type `entity`.
+pub fn creature_body(host: &dyn Host, mob: EntityRef, entity: &str, stage: Stage) -> Option<CreatureBody> {
+    if met_health(entity).is_none() && row_health(host, entity).is_none() {
+        let base = |l: LivingRef| l.attribute_base(host, "minecraft:max_health").map(|v| v as f32).or_else(|| l.max_health(host));
+        meet(entity, host.living(mob).and_then(base));
+    }
     Some(CreatureBody::from_creature(&resolve(&data(), host, entity)?, stage))
 }
 
@@ -159,4 +186,49 @@ pub fn commands() -> Vec<CommandRegistration> {
             show(host, cmd, stage)
         }),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::health::BIRD;
+
+    #[test]
+    fn a_mob_whose_type_has_no_attribute_row_still_has_a_body() {
+        let text = std::fs::read_to_string("data/foundry_settlements/foundry_health/body/bird.json").unwrap();
+        let (data, problems) = HealthData::load([("foundry_settlements", "body/bird", text.as_str())]);
+        assert!(problems.is_empty(), "{problems:?}");
+        let kind = "testmod:no_row_vulture";
+        let scale = || {
+            let observed = Observed {
+                max_health: type_health(None, met_health(kind), MobCategory::Creature, true)?,
+                width: 0.9,
+                height: 1.4,
+                monster: false,
+                animal: true,
+                aquatic: false,
+                ambient: false,
+                misc: false,
+                undead: false,
+                arthropod: false,
+                tagged: Some(BIRD),
+            };
+            let mut body = CreatureBody::from_creature(&data.creature(kind, || Some(observed))?, Stage::Adult);
+            assert!(crate::core::wound_debug::mark(&mut body, "cut", "torso"));
+            Some(body.health_scale)
+        };
+        assert_eq!(scale(), Some(1.0));
+        for health in [None, Some(f32::NAN), Some(0.0), Some(8.0), Some(30.0)] {
+            meet(kind, health);
+        }
+        assert_eq!(scale(), Some(0.4), "the first one met tells");
+    }
+
+    #[test]
+    fn a_type_that_does_not_live_has_no_health() {
+        assert_eq!(type_health(None, None, MobCategory::Misc, false), None);
+        assert_eq!(type_health(None, None, MobCategory::Misc, true), Some(HEALTH_PER_SCALE));
+        assert_eq!(type_health(None, None, MobCategory::Monster, false), Some(HEALTH_PER_SCALE));
+        assert_eq!(type_health(Some(50.0), Some(8.0), MobCategory::Creature, true), Some(50.0));
+    }
 }

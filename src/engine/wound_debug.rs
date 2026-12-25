@@ -74,7 +74,7 @@ pub(super) fn mob(
     };
     let mut data = super::animals::read(host, entity).unwrap_or_default();
     if data.body.is_none() {
-        data.body = super::health::creature_body(&*host, &name, stage);
+        data.body = super::health::creature_body(&*host, entity, &name, stage);
     }
     let name = crate::core::short(&name).to_owned();
     if !data
