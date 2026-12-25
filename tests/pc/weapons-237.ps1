@@ -183,10 +183,17 @@ function Hand-Of([string] $n) {
 }
 function Look-At-Colonist([string] $n, [string] $label) {
     try {
+        # Stilled, and seen from the front on the side of the weapon hand.
+        Cmd 'tick freeze' | Out-Null
         $p = Pos-Of (Sel $n)
-        Go $p[0] $p[1] ($p[2] - 2.5) 0 10
+        $turn = (Cmd "data get entity $(Sel $n) Rotation[0]").chat -join ' '
+        if ($turn -notmatch ':\s*(-?[\d.]+)f') { throw "No rotation: $turn" }
+        $a = [double] $Matches[1] * [Math]::PI / 180
+        $x = $p[0] - 1.8 * [Math]::Sin($a) - 1.0 * [Math]::Cos($a)
+        $z = $p[2] + 1.8 * [Math]::Cos($a) - 1.0 * [Math]::Sin($a)
+        Go $x $p[1] $z ([Math]::Atan2($x - $p[0], $p[2] - $z) * 180 / [Math]::PI) 18
         Evidence-Shot $label
-    } catch { Note "shot ${label}: $_" }
+    } catch { Note "shot ${label}: $_" } finally { Try-Cmd 'tick unfreeze' }
 }
 function Fill-Slot([int] $slot, [string] $item) { Cmd "item replace block $chest container.$slot with $item" | Out-Null }
 
