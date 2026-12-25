@@ -73,11 +73,12 @@ if ($part -eq '1') {
     Event-Block 'window' @('the Infestation page opens from the town hall', 'its Clear button marks the hive') {
         Go 0.5 100 -6.5 0 25
         Open-Window 'foundry hall'
-        # The strip's icons are not in `Ctl ui`; they are 17 GUI pixels apart, so try them from the bottom up.
+        # The strip's icons are not in `Ctl ui` and close up as tabs are added, so try down the whole strip.
         $clear = @()
-        foreach ($y in 297, 280, 263, 246, 229) {
+        foreach ($i in 0..28) {
+            $y = 300 - 8 * $i
             Ctl click-at 125 $y | Out-Null
-            Ctl wait 30 | Out-Null
+            Ctl wait 15 | Out-Null
             if ((Screen-Name) -eq 'playing') { break }
             $clear = @(Widgets '^Clear$')
             if ($clear.Count) { break }
@@ -159,6 +160,8 @@ if ($part -eq '1') {
             $id = Uuid-Text (Person $camp $name).uuid
             Try-Cmd "item replace entity $id weapon.mainhand with minecraft:iron_sword"
             foreach ($piece in 'head:helmet', 'chest:chestplate', 'legs:leggings', 'feet:boots') { $slot, $kind = $piece -split ':'; Try-Cmd "item replace entity $id armor.$slot with minecraft:iron_$kind" }
+            # The proof is the job, not who wins the fight.
+            Try-Cmd "effect give $id minecraft:resistance 1200 3"
         }
         Say "foundry hire $($names[0]) guard" | Out-Null
         Arm $names[0]
@@ -176,8 +179,15 @@ if ($part -eq '1') {
         Arm $names[1]
         Note (Say 'foundry infest')
         $pictured = $false
+        $turn = 0
         while (-not (Told 'The infestation is cleared') -and (Seconds-Left) -gt 140) {
-            Sprint 100
+            if ($turn++ % 6 -eq 0) {
+                foreach ($n in $names[0..1]) {
+                    $said = (Cmd "foundry info $n").chat -join ' '
+                    Note "${n}: $([regex]::Match($said, 'Doing: [^|]+').Value.Trim()); $([regex]::Match($said, 'Health \d+/\d+').Value)"
+                }
+            }
+            Sprint 200
             if (-not $pictured) {
                 $near = Count-Entity "@e[type=foundry_settlements:colonist,x=$($p[0]),y=$($p[1]),z=$($p[2]),distance=..13]"
                 if ($near -ge 2) { Face-Hive $p 6; Ctl wait 10 | Out-Null; Evidence-Shot '2-guards-at-hive'; $pictured = $true }
