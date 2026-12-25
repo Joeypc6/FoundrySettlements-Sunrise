@@ -1,6 +1,6 @@
 # CRAFT7 (#713): modded crafting in the game
 
-**Not run yet.** Script: `tests/pc/crafting.ps1`, run by the maintainer's game driver (`Cmd`, `Say`, `Ctl`,
+**Passed in the game** (run `s-craft-4`, revision `cd83d3be`, patched engine). Script: `tests/pc/crafting.ps1`, run by the maintainer's game driver (`Cmd`, `Say`, `Ctl`,
 `Note`, `Shot`). One game on the Windows PC, 10 minutes at most, op player, English command locale.
 
 ## Setup
