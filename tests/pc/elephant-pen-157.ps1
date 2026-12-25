@@ -63,7 +63,9 @@ Cmd 'tp @e[tag=t_ele] -7 100 -1.5 90 0' | Out-Null
 Ctl wait 5 | Out-Null
 Shot 'look-elephant-width'
 Cmd 'tp @e[tag=t_ele] -4 100 -1.5 90 0' | Out-Null
-Cmd 'tp @s 0 101 8' | Out-Null
+# The tamed elephant also walks after its owner: a spectator owner is nobody to walk after.
+Cmd 'gamemode spectator' | Out-Null
+Cmd 'tp @s 0 130 8' | Out-Null
 
 $gap = Lead-For 1000
 Cmd 'tp @s -7 104 3 135 30' | Out-Null
@@ -77,7 +79,7 @@ $ok = $true
 if ((Seconds-Left) -gt 150) {
     Cmd 'tp @e[tag=t_ele] -4 100 -1.5' | Out-Null
     Cmd 'fill -11 100 -3 -11 100 -1 minecraft:oak_fence_gate[facing=east]' | Out-Null
-    Cmd 'tp @s 0 101 8' | Out-Null
+    Cmd 'tp @s 0 130 8' | Out-Null
     $closed = Lead-For 1000
     Cmd 'tp @s -7 104 3 135 30' | Out-Null
     Ctl wait 10 | Out-Null
