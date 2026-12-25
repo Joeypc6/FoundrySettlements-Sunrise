@@ -43,6 +43,7 @@ function Sprint-Until([scriptblock] $done, [int] $limit) {
         Ctl wait 20 | Out-Null
     }
     Try-Cmd 'tick sprint stop'
+    Catch-Up
     $ok
 }
 function Missing-Told([string] $mark) {

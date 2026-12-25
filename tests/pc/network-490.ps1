@@ -29,6 +29,11 @@ function Chat-Since([string] $mark) {
     for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $mark) { if ($i) { return $lines[0..($i - 1)] } else { return } } }
     throw "The chat mark $mark is gone"
 }
+# The client can be many seconds behind after a sprint: wait until it has read a line sent now.
+function Catch-Up {
+    $now = Mark-Chat
+    if (-not (Wait-Until { @((Ctl messages 100 | ConvertFrom-Json).chat) -match $now } 1200 20)) { throw 'The client did not catch up in a minute' }
+}
 function Terminal-In([int] $x, [int] $z) {
     $read = Ctl blocks ($x - 12) 99 ($z - 12) ($x + 12) 108 ($z + 12) | ConvertFrom-Json
     $found = @($read.blocks | Where-Object { $_[3] -match "^$terminal(\[|$)" })
@@ -118,7 +123,7 @@ function Build-Huts([scriptblock] $stock = {}) {
     # Step 4: the builder sets one terminal in each of the other huts. The road parts sprint: cabling takes long.
     if ($part) { Try-Cmd 'tick sprint 4000' }
     while (@($huts.Values | Where-Object { Terminal-In $_[0] $_[1] }).Count -lt 4 -and (Get-Date) -lt $deadline.AddSeconds(-150)) { Ctl wait 40 | Out-Null }
-    if ($part) { Try-Cmd 'tick sprint stop' }
+    if ($part) { Try-Cmd 'tick sprint stop'; Catch-Up }
     $at = @{}
     foreach ($hut in $huts.GetEnumerator()) { $at[$hut.Key] = Terminal-In $hut.Value[0] $hut.Value[1] }
     foreach ($other in $at.Keys) { Note "$other terminal at $($at[$other] -join ' ')" }
