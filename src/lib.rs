@@ -265,6 +265,7 @@ impl Hooks for Mod {
             engine::power::sync_converter_recipe(host);
             engine::recipes::refresh(host);
             engine::shots::fire_queued(host);
+            engine::drops::drop_pending(host);
             engine::caravan_commands::open_windows(host);
             engine::potion_execution::tick(host);
             engine::village_extras::grant_advancements(host);
