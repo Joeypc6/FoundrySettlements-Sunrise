@@ -20,7 +20,7 @@ function Blocks-Of($from, $to, [string] $id) {
     @($read.blocks | Where-Object { $_[3] -match "^minecraft:$id(\[|$)" })
 }
 function Block-State([int] $x, [int] $y, [int] $z) {
-    $state = "$((Block $x $y $z).block)"
+    $state = "$((Block $x $y $z).state)"
     if (-not $state) { throw "No block read at $x $y $z" }
     $state
 }

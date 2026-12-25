@@ -45,7 +45,7 @@ function Placed-By-Click {
     @(Order-Ids | Where-Object { $before -notcontains $_ })
 }
 function Block-Id([int] $x, [int] $y, [int] $z) {
-    $state = "$((Block $x $y $z).block)"
+    $state = "$((Block $x $y $z).state)"
     if (-not $state) { throw "No block read at $x $y $z" }
     $state
 }
