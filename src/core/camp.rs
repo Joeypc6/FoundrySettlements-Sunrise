@@ -785,6 +785,8 @@ pub struct Runtime {
     pub net_online: bool,
     /// NET10: huts with no free floor cell for a terminal, and when to look again.
     pub net_retry: HashMap<Pos, u64>,
+    /// Why a standing hut has no terminal order yet, by hut origin.
+    pub net_why: HashMap<Pos, Line>,
     /// NET11: the network as last read.
     pub net: super::net_stock::NetStock,
     /// NET8: the roads seen and the cable run planned under them.
@@ -1969,7 +1971,13 @@ impl Camp {
     /// Places a build order whose plot covers every one of `levels` (the hut's later levels) at the same
     /// origin and rotation, so upgrades never run into a neighbour. Refused where the plot overlaps
     /// another order's plot, except the workplace `upgrading` (its own earlier levels).
-    pub fn place_order(&mut self, blueprint: Blueprint, origin: Pos, rot: u8, staging: Option<Pos>, levels: &[Blueprint], upgrading: Option<u32>) -> Result<u32, Line> {
+    pub fn place_order(&mut self, mut blueprint: Blueprint, origin: Pos, rot: u8, staging: Option<Pos>, levels: &[Blueprint], upgrading: Option<u32>) -> Result<u32, Line> {
+        self.fit_terminal(&mut blueprint, origin, rot % 4);
+        self.place_order_as_is(blueprint, origin, rot, staging, levels, upgrading)
+    }
+
+    /// [`Camp::place_order`] with the blueprint's parts left as they are (a removal takes what stands).
+    pub(super) fn place_order_as_is(&mut self, blueprint: Blueprint, origin: Pos, rot: u8, staging: Option<Pos>, levels: &[Blueprint], upgrading: Option<u32>) -> Result<u32, Line> {
         // Installed mods' blocks where a hut's tier calls for them; vanilla otherwise.
         let blueprint = blueprint.with_mods(|id| self.rt.mods.iter().any(|m| m == id));
         if let Some((_, tier)) = blueprint.workplace() {
@@ -3239,6 +3247,7 @@ impl Camp {
         }).collect();
         let mut board = Vec::new();
         self.hold_craft_stock(w);
+        self.drop_terminal_parts(w);
         self.plan_builds(w, &mut board, now);
         self.plan_farms(w, &mut board);
         self.plan_furnace_orders(w, &mut board);

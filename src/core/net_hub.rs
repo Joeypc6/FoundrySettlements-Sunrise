@@ -1,8 +1,9 @@
 //! NET7/NET10 (#485, #488): the Network Hub hut and the building terminals of a networked colony.
 
-use super::blueprint;
+use super::blueprint::{self, Blueprint, Part};
 use super::camp::Camp;
 use super::claims::{self, Claim};
+use super::construction::Kind;
 use super::jobs::BlockOrderKind;
 use super::net_cable::CABLE_BLOCK;
 use super::permissions::Action;
@@ -18,7 +19,7 @@ pub const HUB_BLOCK: &str = "foundry_settlements:hut_networkhub";
 pub const TERMINAL_BLOCK: &str = "foundry_settlements:building_terminal";
 /// Terminals players set down themselves, per colony.
 pub const MAX_LOOSE: usize = 64;
-/// How far from its hut block a terminal may stand.
+/// How far from its hut block a terminal is looked for first.
 pub const REACH: i32 = 5;
 /// Ticks before a hut with no free floor cell is looked at again.
 const RETRY: u64 = 1200;
@@ -188,13 +189,89 @@ impl Camp {
         }
     }
 
-    /// Notes which terminals stand, and in a networked colony with a hub has a builder give every hut one.
+    /// Whether every hut is owed a terminal: a networked colony (AE2 loaded) with a Network Hub.
+    pub fn hubbed(&self) -> bool {
+        research_tree::networked_unlocked(self)
+            && self.workplaces.iter().any(|wp| wp.building_id() == HUB)
+    }
+
+    /// Under a hub a hut's new order holds its terminal, in the hut's own cell if free; else it holds none.
+    pub(super) fn fit_terminal(&self, bp: &mut Blueprint, origin: Pos, rot: u8) {
+        if !spoke(bp) {
+            return;
+        }
+        if !self.hubbed() {
+            bp.parts.retain(|p| p.block != TERMINAL_BLOCK);
+            return;
+        }
+        if bp.parts.iter().any(|p| p.block == TERMINAL_BLOCK) {
+            return;
+        }
+        let site = Site::of(bp, origin, rot);
+        let kept = self
+            .net
+            .huts
+            .iter()
+            .find(|t| t.hut == origin)
+            .map(|t| t.at)
+            .filter(|&at| {
+                !site.parts.contains(&at) && !site.reserved.contains(&at) && !self.restricted(at)
+            });
+        let Some(at) = kept.or_else(|| self.planned_slot(&site, origin)) else {
+            return;
+        };
+        bp.parts.push(Part {
+            at: offset(origin, rot, at),
+            block: TERMINAL_BLOCK.into(),
+            item: TERMINAL_BLOCK.into(),
+            facing: None,
+            props: Vec::new(),
+        });
+    }
+
+    /// Once the hub is gone no hut waits for a terminal: open orders drop the one that does not stand.
+    pub(super) fn drop_terminal_parts(&mut self, w: &dyn World) {
+        if self.hubbed() {
+            return;
+        }
+        for o in 0..self.orders.len() {
+            let order = &self.orders[o];
+            if order.done || order.kind == Kind::Remove || !spoke(&order.blueprint) {
+                continue;
+            }
+            let parts = &order.blueprint.parts;
+            let Some(i) = parts.iter().position(|p| p.block == TERMINAL_BLOCK) else {
+                continue;
+            };
+            if stands(w, order.part_pos(i)) == Some(true) {
+                continue;
+            }
+            let id = order.id;
+            self.drop_order_work(id);
+            self.orders[o].blueprint.parts.remove(i);
+            self.rt.last_plan = None;
+        }
+    }
+
+    /// The terminal part of the hut's standing blueprint, as (order, part).
+    fn terminal_part(&self, origin: Pos) -> Option<(usize, usize)> {
+        let o = self
+            .orders
+            .iter()
+            .rposition(|o| o.done && !o.ghosts && o.origin == origin)?;
+        let parts = &self.orders[o].blueprint.parts;
+        let i = parts.iter().position(|p| p.block == TERMINAL_BLOCK)?;
+        Some((o, i))
+    }
+
+    /// Notes which terminals stand, and under a hub has a builder give every standing hut one.
     pub(super) fn plan_net(&mut self, w: &dyn World) {
         self.sync_terminals(w);
-        if !research_tree::networked_unlocked(self) {
+        if !self.hubbed() {
             let huts = &self.net.huts;
             self.block_orders
                 .retain(|o| !huts.iter().any(|t| t.at == o.pos));
+            self.rt.net_why.clear();
             return;
         }
         let Some(hub) = self
@@ -230,17 +307,20 @@ impl Camp {
         let now = w.time();
         for (origin, station) in huts {
             if self.orders.iter().any(|o| !o.done && o.origin == origin) {
+                self.rt.net_why.remove(&origin);
                 continue;
             }
-            let kept = self
-                .net
-                .huts
-                .iter()
-                .find(|t| t.hut == origin)
-                .map(|t| t.at)
-                .filter(|&at| {
-                    matches!(w.block(at), BlockView::Air | BlockView::Unloaded)
-                        || stands(w, at) == Some(true)
+            let usable = |at: &Pos| {
+                matches!(w.block(*at), BlockView::Air | BlockView::Unloaded)
+                    || stands(w, *at) == Some(true)
+            };
+            let own = self.terminal_part(origin);
+            let kept = own
+                .map(|(o, i)| self.orders[o].part_pos(i))
+                .filter(usable)
+                .or_else(|| {
+                    let entry = self.net.huts.iter().find(|t| t.hut == origin);
+                    entry.map(|t| t.at).filter(usable)
                 });
             let at = match kept {
                 Some(at) => at,
@@ -255,19 +335,54 @@ impl Camp {
                     }
                     let Some(at) = self.terminal_slot(w, origin, station) else {
                         self.rt.net_retry.insert(origin, now + RETRY);
+                        let why = line!(
+                            "message.foundry_settlements.net_terminal_no_cell",
+                            "No free floor spot for this hut's network terminal. It is tried again."
+                        );
+                        self.rt.net_why.insert(origin, why);
                         continue;
                     };
                     at
                 }
             };
             self.set_terminal(w, origin, at);
-            if w.block(at) == BlockView::Air && !self.block_orders.iter().any(|o| o.pos == at) {
+            // A moved terminal moves in the standing blueprint too, so a repair wants it where it is.
+            if let Some((o, i)) = own {
+                let order = &mut self.orders[o];
+                order.blueprint.parts[i].at = offset(order.origin, order.rot, at);
+            }
+            if w.block(at) != BlockView::Air {
+                if stands(w, at) == Some(true) {
+                    self.rt.net_why.remove(&origin);
+                }
+                continue;
+            }
+            let ordered = self.block_orders.iter().any(|o| {
+                o.pos == at
+                    && matches!(&o.kind, BlockOrderKind::Place { item, .. } if item == TERMINAL_BLOCK)
+            });
+            let refused = if ordered {
+                None
+            } else {
                 let place = BlockOrderKind::Place {
                     item: TERMINAL_BLOCK.into(),
                     block: TERMINAL_BLOCK.into(),
                 };
-                // Refused (restricted zone, too many orders): asked again at the next pass.
-                let _ = self.add_block_order(w, self.owner, at, place);
+                self.add_block_order(w, self.owner, at, place).err()
+            };
+            match refused {
+                // Asked again at the next pass.
+                Some(reason) => {
+                    let why = line!(
+                        "message.foundry_settlements.net_terminal_refused",
+                        "The order for this hut's network terminal was refused (%s). It is tried again.",
+                        reason.line()
+                    );
+                    self.rt.net_why.insert(origin, why);
+                }
+                None => {
+                    self.rt.net_why.remove(&origin);
+                }
             }
         }
     }
@@ -284,6 +399,7 @@ impl Camp {
             .collect();
         self.block_orders.retain(|o| !gone.contains(&o.pos));
         self.net.huts.retain(|t| origins.contains(&t.hut));
+        self.rt.net_why.retain(|hut, _| origins.contains(hut));
         for t in &mut self.net.huts {
             if let Some(standing) = stands(w, t.at) {
                 t.standing = standing;
@@ -377,5 +493,146 @@ impl Camp {
             }
         }
         best.map(|(_, c)| c)
+    }
+
+    /// The terminal's cell in a building not yet standing, read from the blueprint alone.
+    fn planned_slot(&self, site: &Site, origin: Pos) -> Option<Pos> {
+        let claim = Claim::of(self);
+        let by_station = beside(site.station);
+        // Last resort for a blueprint with little but its hut block: the cells beside the station.
+        let bare = by_station.map(|s| step(s, [0, -1, 0]));
+        let mut cells: Vec<_> = site
+            .floor
+            .iter()
+            .chain(&site.ground)
+            .chain(&site.parts)
+            .chain(&bare)
+            .map(|&under| step(under, [0, 1, 0]))
+            .filter(|&c| {
+                site.free(c)
+                    && !site.ground.contains(&c)
+                    && claim.holds(c)
+                    && !self.restricted(c)
+                    && !self.net.huts.iter().any(|t| t.hut != origin && t.at == c)
+                    && !beside(c).iter().any(|s| site.doors.contains(s))
+            })
+            .map(|c| {
+                let [dx, dy, dz] = std::array::from_fn(|k| (c[k] - origin[k]).abs());
+                let below = step(c, [0, -1, 0]);
+                let support = if site.floor.contains(&below) {
+                    0
+                } else if site.ground.contains(&below) {
+                    1
+                } else if site.parts.contains(&below) {
+                    2
+                } else {
+                    3
+                };
+                let score = (
+                    support,
+                    dx > REACH || dz > REACH || dy > 2,
+                    !site.air.is_empty() && !site.air.contains(&c),
+                    !(1..=6).any(|k| site.parts.contains(&step(c, [0, k, 0]))),
+                    by_station.contains(&c),
+                    !beside(c).iter().any(|s| site.floor.contains(s)),
+                    dx + dz,
+                    dy,
+                );
+                (score, c)
+            })
+            .collect();
+        cells.sort_unstable();
+        let mut ways = super::net_road::WaysOut::planned(
+            &site.parts,
+            &site.floor,
+            &site.ground,
+            &site.air,
+            site.station[1] - 1,
+        );
+        cells
+            .iter()
+            .find(|(_, c)| ways.from(step(*c, [0, -1, 0])))
+            .or_else(|| cells.first())
+            .map(|&(_, c)| c)
+    }
+}
+
+/// A hut that is owed a terminal beside its own blocks: every workplace but the hub.
+fn spoke(bp: &Blueprint) -> bool {
+    bp.workplace().is_some() && bp.building_id().as_deref() != Some(HUB)
+}
+
+/// `at` as a blueprint offset from `origin` under rotation `rot`.
+fn offset(origin: Pos, rot: u8, at: Pos) -> Pos {
+    let from = [at[0] - origin[0], at[1] - origin[1], at[2] - origin[2]];
+    blueprint::rotate(from, 4 - rot % 4)
+}
+
+/// Parts the cable under a terminal must not replace.
+const NOT_UNDER: [&str; 8] = [
+    "chest", "barrel", "furnace", "smoker", "table", "door", "_bed", "ladder",
+];
+
+/// A blueprint's cells in the world.
+struct Site {
+    /// Every cell a part fills.
+    parts: HashSet<Pos>,
+    /// Cells that are neither a terminal's nor its cable's: graves, a mine's shaft, huts, fittings.
+    reserved: HashSet<Pos>,
+    floor: HashSet<Pos>,
+    ground: HashSet<Pos>,
+    air: HashSet<Pos>,
+    doors: Vec<Pos>,
+    station: Pos,
+}
+
+impl Site {
+    fn of(bp: &Blueprint, origin: Pos, rot: u8) -> Site {
+        let world = |at: Pos| step(origin, blueprint::rotate(at, rot));
+        let mut parts = HashSet::new();
+        let mut floor = HashSet::new();
+        let mut doors = Vec::new();
+        let mut reserved: HashSet<Pos> = super::mine_shaft::shaft_cells(bp, origin, rot)
+            .into_iter()
+            .chain(bp.graves.iter().map(|g| world(g.0)))
+            .collect();
+        for part in &bp.parts {
+            let at = world(part.at);
+            let mut cells = vec![at];
+            let turn = part.facing.map(|f| (f + rot) % 4);
+            // An unturned bed may lie any way, as the survey reads it.
+            let turns = turn.map_or_else(|| vec![0, 1, 2, 3], |t| vec![t]);
+            for t in turns {
+                let halves = blueprint::companions(&part.block, at, Some(t));
+                cells.extend(halves.into_iter().map(|half| half.0));
+            }
+            if super::site::is_protected(&part.block, false)
+                || NOT_UNDER.iter().any(|n| part.block.contains(n))
+            {
+                reserved.extend(cells.iter().copied());
+            }
+            parts.extend(cells);
+            if full_block(&part.block) {
+                floor.insert(at);
+            }
+            if part.block.ends_with("_door") {
+                doors.push(at);
+            }
+        }
+        let volume = bp.volume.as_ref();
+        Site {
+            reserved,
+            floor,
+            ground: volume.map_or_else(HashSet::new, |v| v.ground().map(world).collect()),
+            air: volume.map_or_else(HashSet::new, |v| v.air().map(world).collect()),
+            doors,
+            station: bp.station().map_or(origin, world),
+            parts,
+        }
+    }
+
+    fn free(&self, c: Pos) -> bool {
+        let below = step(c, [0, -1, 0]);
+        !self.parts.contains(&c) && !self.reserved.contains(&c) && !self.reserved.contains(&below)
     }
 }

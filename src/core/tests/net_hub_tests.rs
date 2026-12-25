@@ -1,7 +1,8 @@
 //! NET7/NET10: the Network Hub's gates and blueprints, and the building terminals of a networked colony.
 
 use super::*;
-use crate::core::blueprint::{self, Blueprint};
+use crate::core::blueprint::{self, Blueprint, Part};
+use crate::core::camp::{BuildOrder, ZoneKind};
 use crate::core::jobs::BlockOrderKind;
 use crate::core::net_cable::CABLE_BLOCK;
 use crate::core::net_hub::{self, HUB_BLOCK, HutTerminal, TERMINAL_BLOCK, full_block};
@@ -12,13 +13,17 @@ const HUB_AT: Pos = [16, 65, 16];
 const HUT_AT: Pos = [-16, 65, -16];
 const MEMBER: u128 = 7;
 
-fn oak(id: &str, level: u8) -> Blueprint {
+fn styled(style: &str, id: &str, level: u8) -> Blueprint {
     let root = env!("CARGO_MANIFEST_DIR");
     let path =
-        format!("{root}/data/foundry_settlements/foundry_blueprints/medievaloak/{id}{level}.json");
+        format!("{root}/data/foundry_settlements/foundry_blueprints/{style}/{id}{level}.json");
     let building = crate::core::building::canonical(id).unwrap_or_else(|| id.to_owned());
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    Blueprint::from_import(&format!("{building}_hut_{level}"), "medievaloak", &text).unwrap()
+    Blueprint::from_import(&format!("{building}_hut_{level}"), style, &text).unwrap()
+}
+
+fn oak(id: &str, level: u8) -> Blueprint {
+    styled("medievaloak", id, level)
 }
 
 fn block(id: &str) -> BlockView {
@@ -28,9 +33,8 @@ fn block(id: &str) -> BlockView {
     }
 }
 
-/// Orders `bp` at `origin`, stands its blocks in the world and finishes it; the new workplace's id.
-fn stand(camp: &mut Camp, m: &mut Mock, bp: Blueprint, origin: Pos) -> u32 {
-    let id = camp.add_order(bp, origin, 0, None).unwrap();
+/// Stands order `id`'s blocks in the world and finishes it.
+fn finish(camp: &mut Camp, m: &mut Mock, id: u32) {
     let order = camp.orders.iter().find(|o| o.id == id).unwrap().clone();
     for (i, part) in order.blueprint.parts.iter().enumerate() {
         let at = order.part_pos(i);
@@ -40,6 +44,12 @@ fn stand(camp: &mut Camp, m: &mut Mock, bp: Blueprint, origin: Pos) -> u32 {
         }
     }
     camp.finish_order(id, 1);
+}
+
+/// Orders `bp` at `origin`, stands its blocks in the world and finishes it; the new workplace's id.
+fn stand(camp: &mut Camp, m: &mut Mock, bp: Blueprint, origin: Pos) -> u32 {
+    let id = camp.add_order(bp, origin, 0, None).unwrap();
+    finish(camp, m, id);
     camp.workplaces
         .iter()
         .find(|w| w.origin == origin)
@@ -59,11 +69,11 @@ fn networked() -> (Camp, Mock) {
     (camp, m)
 }
 
-/// A networked colony with a hub and a builder's hut.
+/// A networked colony with a builder's hut that stood before the hub came.
 fn colony() -> (Camp, Mock, u32, u32) {
     let (mut camp, mut m) = networked();
-    let hub = stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
     let hut = stand(&mut camp, &mut m, oak("build", 1), HUT_AT);
+    let hub = stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
     (camp, m, hub, hut)
 }
 
@@ -161,8 +171,8 @@ fn every_hut_of_the_fallback_style_has_a_terminal_cell() {
         };
         for level in levels.iter().filter_map(|l| l.as_u64()) {
             let (mut camp, mut m) = networked();
-            stand(&mut camp, &mut m, oak("networkhub", 1), [32, 65, 32]);
             stand(&mut camp, &mut m, oak(id, level as u8), [-24, 65, -24]);
+            stand(&mut camp, &mut m, oak("networkhub", 1), [32, 65, 32]);
             camp.plan_net(&m);
             let entry = camp
                 .net
@@ -420,10 +430,22 @@ fn a_cable_gets_out_from_under_every_fallback_hut() {
         let Some(levels) = levels.as_array().filter(|a| a.iter().all(|l| l.is_u64())) else {
             continue;
         };
-        for level in levels.iter().filter_map(|l| l.as_u64()) {
+        for (level, hub_first) in levels
+            .iter()
+            .filter_map(|l| l.as_u64())
+            .flat_map(|l| [(l, false), (l, true)])
+        {
             let (mut camp, mut m) = networked();
-            stand(&mut camp, &mut m, oak("networkhub", 1), [32, 64, 32]);
-            stand(&mut camp, &mut m, oak(id, level as u8), [-24, 64, -24]);
+            let mut huts = [
+                ("networkhub", 1, [32, 64, 32]),
+                (id.as_str(), level as u8, [-24, 64, -24]),
+            ];
+            if !hub_first {
+                huts.reverse();
+            }
+            for (building, tier, at) in huts {
+                stand(&mut camp, &mut m, oak(building, tier), at);
+            }
             camp.plan_net(&m);
             let Some(entry) = camp.net.huts.iter().find(|t| t.hut == [-24, 64, -24]) else {
                 shut.push(format!("{id}{level}: no cell"));
@@ -447,7 +469,7 @@ fn a_cable_gets_out_from_under_every_fallback_hut() {
             checked += 1;
         }
     }
-    assert!(checked > 150, "{checked}");
+    assert!(checked > 300, "{checked}");
     assert!(shut.is_empty(), "{} of {checked}: {shut:?}", shut.len());
 }
 
@@ -457,4 +479,258 @@ fn a_cable_fits_in_nether_foundations_but_not_in_stairs() {
         assert!(full_block(&format!("minecraft:{id}")), "{id}");
     }
     assert!(!full_block("minecraft:nether_brick_stairs"));
+}
+
+fn order(camp: &Camp, id: u32) -> &BuildOrder {
+    camp.orders.iter().find(|o| o.id == id).unwrap()
+}
+
+/// Where order `id` wants terminals.
+fn wanted(camp: &Camp, id: u32) -> Vec<Pos> {
+    let o = order(camp, id);
+    (0..o.blueprint.parts.len())
+        .filter(|&i| o.blueprint.parts[i].block == TERMINAL_BLOCK)
+        .map(|i| o.part_pos(i))
+        .collect()
+}
+
+/// A builder's hut small enough for a builder to finish in a test: a floor and the workstation.
+fn small_hut() -> Blueprint {
+    let part = |at: Pos, id: &str| Part {
+        at,
+        block: id.to_owned(),
+        item: id.to_owned(),
+        facing: None,
+        props: Vec::new(),
+    };
+    let mut parts: Vec<Part> = (-1..=1)
+        .flat_map(|x| (-1..=1).map(move |z| [x, 0, z]))
+        .map(|at| part(at, "minecraft:cobblestone"))
+        .collect();
+    parts.push(part([0, 1, 0], "minecraft:crafting_table"));
+    Blueprint {
+        name: "build_hut_1".into(),
+        parts,
+        style: None,
+        graves: Vec::new(),
+        volume: None,
+    }
+}
+
+#[test]
+fn a_hut_ordered_under_a_hub_holds_its_terminal_in_every_style() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let text = std::fs::read_to_string(format!(
+        "{root}/data/foundry_settlements/foundry_blueprints/styles.json"
+    ))
+    .unwrap();
+    let styles: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let (mut camp, mut m) = networked();
+    stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
+    let origin = [-24, 65, -24];
+    let mut checked = 0;
+    for (style, buildings) in styles["styles"].as_object().unwrap() {
+        for (id, levels) in buildings.as_object().unwrap() {
+            if id == "networkhub" || crate::core::building::work_of(id).is_none() {
+                continue;
+            }
+            let Some(levels) = levels.as_array().filter(|a| a.iter().all(|l| l.is_u64())) else {
+                continue;
+            };
+            let ends = [levels.first(), levels.last()];
+            for level in ends.into_iter().flatten().filter_map(|l| l.as_u64()) {
+                let mut bp = styled(style, id, level as u8);
+                let before = bp.parts.len();
+                camp.fit_terminal(&mut bp, origin, 1);
+                let what = format!("{style}/{id}{level}");
+                assert_eq!(bp.parts.len(), before + 1, "{what}");
+                let terminal = bp.parts.last().unwrap();
+                assert_eq!(terminal.item, TERMINAL_BLOCK, "{what}");
+                assert_eq!(bp.bill().get(TERMINAL_BLOCK), Some(&1), "{what}");
+                assert!(
+                    bp.parts[..before].iter().all(|p| p.at != terminal.at),
+                    "{what}: the terminal is in a part's cell"
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 1500, "{checked}");
+}
+
+#[test]
+fn a_hut_is_not_finished_until_the_builder_has_placed_its_terminal() {
+    let (mut camp, mut m) = networked();
+    stand(&mut camp, &mut m, oak("build", 1), HUT_AT);
+    stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
+    let id = camp.colonists[0].id;
+    camp.hire(id, Work::Build).unwrap();
+    let new = camp.add_order(small_hut(), [-32, 64, 32], 0, None).unwrap();
+    let cell = wanted(&camp, new);
+    assert_eq!(cell.len(), 1);
+    stock(&mut m, "minecraft:cobblestone", 9);
+    stock(&mut m, "minecraft:crafting_table", 1);
+    let done = |c: &Camp| c.orders.iter().any(|o| o.id == new && o.done);
+    assert!(!run(&mut camp, &mut m, 4000, |c, _| done(c)));
+    assert_eq!(
+        m.block([-32, 64, 32]),
+        block("minecraft:cobblestone"),
+        "{}",
+        camp.colonists[0].status
+    );
+    // One for this hut, one for the older hut's own order.
+    stock(&mut m, TERMINAL_BLOCK, 2);
+    assert!(
+        run(&mut camp, &mut m, 6000, |c, _| done(c)),
+        "{}",
+        camp.colonists[0].status
+    );
+    assert_eq!(m.block(cell[0]), block(TERMINAL_BLOCK));
+    camp.plan_net(&m);
+    let wp = camp
+        .workplaces
+        .iter()
+        .find(|w| w.origin == [-32, 64, 32])
+        .unwrap();
+    assert_eq!(camp.network_terminal(wp.station), Some(cell[0]));
+    assert!(
+        !terminal_orders(&camp).contains(&cell[0]),
+        "no second order"
+    );
+}
+
+#[test]
+fn an_upgrade_and_a_repair_keep_the_terminal_in_the_order() {
+    let (mut camp, mut m) = networked();
+    stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
+    let hut = stand(&mut camp, &mut m, oak("build", 1), HUT_AT);
+    camp.plan_net(&m);
+    let first = camp
+        .network_terminal(station(&camp, hut))
+        .expect("built with the hut");
+    let up = camp
+        .upgrade(hut, None, |_, _, level| Some(oak("build", level)))
+        .unwrap();
+    let cell = wanted(&camp, up);
+    assert_eq!(cell.len(), 1);
+    let o = order(&camp, up);
+    let free = (0..o.blueprint.parts.len() - 1).all(|i| {
+        let part = &o.blueprint.parts[i];
+        let at = o.part_pos(i);
+        let upper = blueprint::second_half(&part.block, at, part.facing);
+        at != first && upper.is_none_or(|half| half.0 != first)
+    });
+    if free {
+        assert_eq!(
+            cell[0], first,
+            "the same cell while the level leaves it free"
+        );
+    }
+    finish(&mut camp, &mut m, up);
+    camp.plan_net(&m);
+    assert_eq!(camp.network_terminal(station(&camp, hut)), Some(cell[0]));
+    let repair = camp
+        .repair(hut, None, |_, _, level| Some(oak("build", level)))
+        .unwrap();
+    assert_eq!(wanted(&camp, repair), cell);
+    assert!(terminal_orders(&camp).is_empty());
+}
+
+#[test]
+fn repairing_an_older_hut_under_a_hub_takes_in_its_terminal() {
+    let (mut camp, mut m, _, hut) = colony();
+    camp.plan_net(&m);
+    let at = terminal_orders(&camp)[0];
+    let repair = camp
+        .repair(hut, None, |_, _, level| Some(oak("build", level)))
+        .unwrap();
+    assert_eq!(wanted(&camp, repair), [at]);
+}
+
+#[test]
+fn without_ae2_or_a_hub_an_order_holds_no_terminal() {
+    let (mut camp, mut m) = networked();
+    let lone = camp.add_order(oak("build", 1), HUT_AT, 0, None).unwrap();
+    assert!(wanted(&camp, lone).is_empty(), "no hub");
+    stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
+    camp.rt.ae2 = false;
+    let bare = camp.add_order(small_hut(), [-32, 64, 32], 0, None).unwrap();
+    assert!(wanted(&camp, bare).is_empty(), "no AE2");
+    camp.drop_terminal_parts(&m);
+    assert_eq!(order(&camp, bare).blueprint, small_hut());
+}
+
+#[test]
+fn losing_the_hub_in_the_middle_of_a_build_drops_the_terminal() {
+    let (mut camp, mut m) = networked();
+    let hub = stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
+    let new = camp.add_order(small_hut(), [-32, 64, 32], 0, None).unwrap();
+    let cell = wanted(&camp, new)[0];
+    camp.drop_terminal_parts(&m);
+    assert_eq!(wanted(&camp, new), [cell], "kept while the hub stands");
+    camp.workplaces.retain(|w| w.id != hub);
+    camp.tick(&mut m);
+    assert!(wanted(&camp, new).is_empty());
+    assert_eq!(order(&camp, new).blueprint, small_hut());
+}
+
+#[test]
+fn a_terminal_that_already_stands_stays_in_the_order_without_a_hub() {
+    let (mut camp, mut m) = networked();
+    let hub = stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
+    let new = camp.add_order(small_hut(), [-32, 64, 32], 0, None).unwrap();
+    let cell = wanted(&camp, new)[0];
+    m.blocks.insert(cell, block(TERMINAL_BLOCK));
+    camp.workplaces.retain(|w| w.id != hub);
+    camp.drop_terminal_parts(&m);
+    assert_eq!(wanted(&camp, new), [cell]);
+}
+
+#[test]
+fn an_older_hut_with_no_free_cell_says_why_and_is_tried_again() {
+    let (mut camp, mut m, _, hut) = colony();
+    let around = |d: i32| [HUT_AT[0] + d, HUT_AT[1] + d.signum() * 2, HUT_AT[2] + d];
+    let zone = camp
+        .add_zone(
+            ZoneKind::Restricted,
+            around(-net_hub::REACH),
+            around(net_hub::REACH),
+        )
+        .unwrap();
+    camp.plan_net(&m);
+    assert!(terminal_orders(&camp).is_empty());
+    let why = camp.rt.net_why.get(&HUT_AT).map(|l| l.key);
+    assert_eq!(
+        why,
+        Some("message.foundry_settlements.net_terminal_no_cell")
+    );
+    let page = crate::core::ui::hut::view(
+        &camp,
+        crate::core::screens::Screen::Hut(hut),
+        MEMBER,
+        &Default::default(),
+        0,
+    );
+    assert!(format!("{:?}", page.unwrap().0).contains("net_terminal_no_cell"));
+    camp.remove_zone(zone);
+    m.time += 1200;
+    camp.plan_net(&m);
+    assert_eq!(terminal_orders(&camp).len(), 1);
+    assert!(camp.rt.net_why.is_empty());
+}
+
+#[test]
+fn a_refused_terminal_order_says_why() {
+    let (mut camp, m, _, _) = colony();
+    camp.plan_net(&m);
+    let at = terminal_orders(&camp)[0];
+    camp.block_orders.clear();
+    camp.add_zone(ZoneKind::Restricted, at, at).unwrap();
+    camp.plan_net(&m);
+    assert!(terminal_orders(&camp).is_empty());
+    let why = camp.rt.net_why.get(&HUT_AT).map(|l| l.key);
+    assert_eq!(
+        why,
+        Some("message.foundry_settlements.net_terminal_refused")
+    );
 }
