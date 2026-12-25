@@ -1,0 +1,873 @@
+//! The build of a mob no table knows, read off the boxes it is drawn with: which one is the body, the head, a leg.
+//!
+//! Everything here is in the body's own frame, in blocks: x to the animal's left, y up, z the way it faces.
+
+/// The most boxes of one mob that are looked at.
+pub(super) const MAX_BOXES: usize = 256;
+/// A box larger or farther off than this many blocks is no part of a mob.
+const LARGEST: f32 = 64.0;
+/// A side shorter than this is none.
+const TINY: f32 = 1e-4;
+/// A flat box counts as a hundredth of a texel thick.
+const THIN: f32 = 0.005 / 16.0;
+
+type V3 = [f32; 3];
+
+fn add(a: V3, b: V3) -> V3 {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+
+fn sub(a: V3, b: V3) -> V3 {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+
+fn times(a: V3, by: f32) -> V3 {
+    a.map(|v| v * by)
+}
+
+fn dot(a: V3, b: V3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: V3, b: V3) -> V3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn length(a: V3) -> f32 {
+    dot(a, a).sqrt()
+}
+
+/// One step of a pose stack.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Op {
+    Move(V3),
+    /// About an axis, by degrees, through a point.
+    Turn(V3, f32, V3),
+    Scale(V3),
+}
+
+/// What a pose stack does to a point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Affine {
+    /// Where the three axes go.
+    axes: [V3; 3],
+    at: V3,
+}
+
+impl Affine {
+    pub const NONE_AXES: [V3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    pub const NONE: Affine = Affine {
+        axes: Affine::NONE_AXES,
+        at: [0.0; 3],
+    };
+
+    pub fn vector(&self, v: V3) -> V3 {
+        std::array::from_fn(|i| (0..3).map(|k| self.axes[k][i] * v[k]).sum())
+    }
+
+    pub fn point(&self, p: V3) -> V3 {
+        add(self.vector(p), self.at)
+    }
+
+    /// `inner` first, then this one.
+    pub fn of(&self, inner: &Affine) -> Affine {
+        Affine {
+            axes: inner.axes.map(|a| self.vector(a)),
+            at: self.point(inner.at),
+        }
+    }
+
+    pub fn then(&self, op: Op) -> Affine {
+        match op {
+            Op::Move(by) => Affine {
+                at: self.point(by),
+                ..*self
+            },
+            Op::Scale(by) => Affine {
+                axes: std::array::from_fn(|k| times(self.axes[k], by[k])),
+                at: self.at,
+            },
+            Op::Turn(axis, degrees, pivot) => {
+                let long = length(axis);
+                if long < TINY {
+                    return *self;
+                }
+                let (n, (s, c)) = (times(axis, 1.0 / long), degrees.to_radians().sin_cos());
+                let turned = |v: V3| {
+                    add(
+                        add(times(v, c), times(cross(n, v), s)),
+                        times(n, dot(n, v) * (1.0 - c)),
+                    )
+                };
+                let turn = Affine {
+                    axes: Affine::NONE.axes.map(turned),
+                    at: sub(pivot, turned(pivot)),
+                };
+                self.of(&turn)
+            }
+        }
+    }
+}
+
+/// One drawn box: its middle, the ways its sides run (right-handed) and half their lengths.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Solid {
+    pub at: V3,
+    pub axes: [V3; 3],
+    pub half: V3,
+}
+
+impl Solid {
+    /// The box `min` to `max` under a pose; `None` for a point, a line or numbers that are none.
+    pub fn new(pose: &Affine, min: V3, max: V3) -> Option<Solid> {
+        let half: V3 = std::array::from_fn(|i| (max[i] - min[i]).abs() / 2.0);
+        let sides = std::array::from_fn(|i| {
+            let mut side = [0.0; 3];
+            side[i] = half[i];
+            pose.vector(side)
+        });
+        Solid::of(pose.point(times(add(min, max), 0.5)), sides)
+    }
+
+    /// The box round `at` whose sides reach out by `sides`.
+    pub fn of(at: V3, sides: [V3; 3]) -> Option<Solid> {
+        let half = sides.map(length);
+        if !half
+            .iter()
+            .chain(&at)
+            .all(|v| v.is_finite() && v.abs() < LARGEST)
+        {
+            return None;
+        }
+        let d = (0..3)
+            .min_by(|&a, &b| half[a].total_cmp(&half[b]))
+            .unwrap_or(0);
+        let (e, f) = ((d + 1) % 3, (d + 2) % 3);
+        if half[e] < TINY || half[f] < TINY {
+            return None;
+        }
+        let one = times(sides[e], 1.0 / half[e]);
+        let two = sub(sides[f], times(one, dot(sides[f], one)));
+        let long = length(two);
+        if long < TINY {
+            return None;
+        }
+        let two = times(two, 1.0 / long);
+        let mut axes = [[0.0; 3]; 3];
+        (axes[e], axes[f], axes[d]) = (one, two, cross(one, two));
+        Some(Solid { at, axes, half })
+    }
+
+    /// The box six quads make, each quad's corners in order round it.
+    pub fn of_quads(quads: &[[V3; 4]]) -> Option<Solid> {
+        let &[a, b, _, d] = quads.first()?;
+        if quads.len() != 6 {
+            return None;
+        }
+        let (u, w) = (times(sub(b, a), 0.5), times(sub(d, a), 0.5));
+        let normal = cross(u, w);
+        let long = length(normal);
+        if !long.is_finite() || long < TINY * TINY {
+            return None;
+        }
+        let normal = times(normal, 1.0 / long);
+        let deep = quads
+            .iter()
+            .flatten()
+            .map(|p| dot(sub(*p, a), normal))
+            .max_by(|a, b| a.abs().total_cmp(&b.abs()))?;
+        let side = times(normal, deep / 2.0);
+        let middle = add(add(a, side), add(u, w));
+        let near = 1e-3 + 0.02 * length(u).min(length(w));
+        let corner = |p: &V3| {
+            [-1.0, 1.0].iter().any(|i| {
+                [-1.0, 1.0].iter().any(|j| {
+                    [-1.0, 1.0].iter().any(|k| {
+                        let at = add(
+                            add(middle, times(u, *i)),
+                            add(times(w, *j), times(side, *k)),
+                        );
+                        length(sub(at, *p)) < near
+                    })
+                })
+            })
+        };
+        if deep.abs() < TINY || !quads.iter().flatten().all(corner) {
+            return None;
+        }
+        Solid::of(middle, [u, w, side])
+    }
+
+    /// A quad on its own, as a box without thickness.
+    pub fn of_quad([a, b, c, d]: [V3; 4]) -> Option<Solid> {
+        Solid::of(
+            times(add(a, c), 0.5),
+            [times(sub(b, a), 0.5), times(sub(d, a), 0.5), [0.0; 3]],
+        )
+    }
+
+    /// How far it reaches from its middle along an axis of the body.
+    pub fn reach(&self, axis: usize) -> f32 {
+        (0..3)
+            .map(|i| self.axes[i][axis].abs() * self.half[i])
+            .sum()
+    }
+
+    pub fn low(&self, axis: usize) -> f32 {
+        self.at[axis] - self.reach(axis)
+    }
+
+    pub fn high(&self, axis: usize) -> f32 {
+        self.at[axis] + self.reach(axis)
+    }
+
+    pub fn volume(&self) -> f32 {
+        self.half.iter().map(|h| 2.0 * h.max(THIN)).product()
+    }
+
+    /// The middles of its two ends, the upper one first.
+    fn ends(&self) -> [V3; 2] {
+        let long = (0..3)
+            .max_by(|&a, &b| self.half[a].total_cmp(&self.half[b]))
+            .unwrap_or(1);
+        let out = times(self.axes[long], self.half[long]);
+        let out = if out[1] < 0.0 { times(out, -1.0) } else { out };
+        [add(self.at, out), sub(self.at, out)]
+    }
+
+    fn thickness(&self) -> f32 {
+        self.half[0].min(self.half[1]).min(self.half[2]).max(THIN)
+    }
+
+    /// Whether two pieces of a limb hang together: the middle line of one meets the other.
+    fn joins(&self, other: &Solid) -> bool {
+        let reach = self.thickness().max(other.thickness()) * 1.1 + 0.003;
+        let near = |a: &Solid, b: &Solid| {
+            let ([from, to], [low, high]) = (a.ends(), b.ends());
+            let along = sub(high, low);
+            let square = dot(along, along).max(TINY * TINY);
+            (0..=4).any(|n| {
+                let p = add(from, times(sub(to, from), n as f32 / 4.0));
+                let t = (dot(sub(p, low), along) / square).clamp(0.0, 1.0);
+                length(sub(p, add(low, times(along, t)))) < reach
+            })
+        };
+        near(self, other) || near(other, self)
+    }
+}
+
+/// A leg and the boxes it is made of, from the hip down.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Leg {
+    pub left: bool,
+    pub boxes: Vec<usize>,
+    z: f32,
+}
+
+/// The parts of a mob by the numbers of their boxes.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Build {
+    pub body: usize,
+    pub thorax: Option<usize>,
+    pub neck: Option<usize>,
+    pub head: Option<usize>,
+    pub snout: Option<usize>,
+    pub tail: Option<usize>,
+    /// The right arm, wing or fin, then the left one.
+    pub arms: [Option<usize>; 2],
+    /// Those of each side from front to back.
+    pub legs: Vec<Leg>,
+}
+
+/// A box a body plan part is drawn on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Host {
+    pub solid: usize,
+    /// The part has a box: `false` when it is marked on the body for want of one.
+    pub found: bool,
+    /// The box is a foot alone, not the end of a leg.
+    pub foot: bool,
+}
+
+/// Whether a box lies on the middle line of a body `wide` blocks to either side.
+fn centred(s: &Solid, wide: f32) -> bool {
+    s.at[0].abs() <= 0.25 * s.reach(0) + 0.1 * wide + 0.01
+}
+
+fn largest(solids: &[Solid], among: impl Iterator<Item = usize>) -> Option<usize> {
+    among.max_by(|&a, &b| solids[a].volume().total_cmp(&solids[b].volume()))
+}
+
+impl Build {
+    /// Reads a build off a mob's boxes at rest; `None` without any.
+    pub fn new(solids: &[Solid]) -> Option<Build> {
+        let all = || 0..solids.len().min(MAX_BOXES);
+        let biggest = largest(solids, all())?;
+        let most = solids[biggest].volume();
+        let middle = largest(solids, all().filter(|&i| centred(&solids[i], 0.0)))
+            .filter(|&i| solids[i].volume() > 0.25 * most)
+            .unwrap_or(biggest);
+        let ground = all().map(|i| solids[i].low(1)).fold(f32::MAX, f32::min);
+        let top = all().map(|i| solids[i].high(1)).fold(f32::MIN, f32::max);
+        let grounded = |i: usize| solids[i].low(1) <= ground + 0.15 * (top - ground);
+
+        let body = body(solids, middle, &grounded);
+        let trunk = solids[body];
+        let wide = trunk.reach(0);
+        let aside = |i: usize| i != body && !centred(&solids[i], wide);
+        let size = trunk.volume();
+        let limb = |i: usize| {
+            aside(i)
+                && solids[i].volume() <= 0.6 * size
+                && solids[i].at[1] <= trunk.at[1] + trunk.reach(1)
+        };
+        let foot = |i: usize| grounded(i) && solids[i].at[1] < trunk.at[1] - 0.2 * trunk.reach(1);
+        let legs = legs(solids, all().filter(|&i| limb(i)).collect(), foot);
+
+        let mut taken = vec![false; solids.len()];
+        taken[body] = true;
+        for &i in legs.iter().flat_map(|l| &l.boxes) {
+            taken[i] = true;
+        }
+        let line = |i: usize, taken: &[bool]| !taken[i] && centred(&solids[i], wide);
+        let ahead = |i: usize| {
+            let s = &solids[i];
+            s.at[2] > trunk.at[2] + 0.3 * trunk.reach(2)
+                || (s.at[1] > trunk.at[1] + 0.5 * trunk.reach(1)
+                    && s.high(2) > trunk.at[2] - 0.5 * trunk.reach(2))
+        };
+        let (head, snout) = head(
+            solids,
+            all().filter(|&i| line(i, &taken) && ahead(i)).collect(),
+            &trunk,
+        );
+        for i in [head, snout].into_iter().flatten() {
+            taken[i] = true;
+        }
+        let neck = head.and_then(|h| {
+            let far = |i: usize| solids[i].at[1] + solids[i].at[2];
+            largest(
+                solids,
+                all().filter(|&i| {
+                    line(i, &taken)
+                        && ahead(i)
+                        && far(i) < far(h)
+                        && solids[i].volume() > 0.03 * size
+                }),
+            )
+        });
+        let tail = largest(
+            solids,
+            all().filter(|&i| {
+                line(i, &taken) && solids[i].at[2] < trunk.at[2] - 0.6 * trunk.reach(2)
+            }),
+        );
+        let thorax = largest(
+            solids,
+            all()
+                .filter(|&i| line(i, &taken) && Some(i) != tail && solids[i].volume() > 0.2 * size),
+        );
+        // What stands beside the head is an ear or a horn.
+        let of_head = |i: usize| {
+            head.is_some_and(|h| {
+                let (s, h) = (&solids[i], &solids[h]);
+                s.at[1] > h.low(1) && (s.at[2] - h.at[2]).abs() < 1.5 * h.reach(2)
+            })
+        };
+        let arms = [false, true].map(|left| {
+            largest(
+                solids,
+                all().filter(|&i| {
+                    !taken[i] && aside(i) && (solids[i].at[0] > 0.0) == left && !of_head(i)
+                }),
+            )
+        });
+        Some(Build {
+            body,
+            thorax,
+            neck,
+            head,
+            snout,
+            tail,
+            arms,
+            legs,
+        })
+    }
+
+    /// How many legs the side with the most has.
+    pub fn rows(&self) -> usize {
+        let of = |left| self.legs.iter().filter(|l| l.left == left).count();
+        of(false).max(of(true))
+    }
+
+    /// Whether it walks on two legs.
+    pub fn is_biped(&self) -> bool {
+        self.rows() == 1
+    }
+
+    /// The leg `row` of `of` on a side, counted from the front; a mob with other numbers of legs has the nearest one.
+    pub fn leg(&self, left: bool, row: usize, of: usize) -> Option<usize> {
+        let side: Vec<usize> = (0..self.legs.len())
+            .filter(|&i| self.legs[i].left == left)
+            .collect();
+        let last = side.len().checked_sub(1)?;
+        let at = if of < 2 {
+            last
+        } else {
+            (row * last + (of - 1) / 2) / (of - 1)
+        };
+        side.get(at.min(last)).copied()
+    }
+
+    /// The box of a body plan part.
+    pub fn host(&self, solids: &[Solid], part: &str) -> Host {
+        let on = |solid: Option<usize>| Host {
+            solid: solid.unwrap_or(self.body),
+            found: solid.is_some(),
+            foot: false,
+        };
+        let left = part.contains("left");
+        let leg = match part {
+            "front_left_leg" | "front_left_foot" | "front_right_leg" | "front_right_foot" => {
+                self.leg(left, 0, 2)
+            }
+            "rear_left_leg" | "rear_left_foot" | "rear_right_leg" | "rear_right_foot" => {
+                self.leg(left, 1, 2)
+            }
+            "left_leg" | "left_foot" | "left_toe" | "right_leg" | "right_foot" | "right_toe" => {
+                self.leg(left, 0, 1)
+            }
+            _ => part
+                .strip_prefix("leg_")
+                .and_then(|n| n.parse::<usize>().ok())
+                .filter(|n| (1..=6).contains(n))
+                .and_then(|n| self.leg(n % 2 == 1, (n - 1) / 2, 3)),
+        };
+        if let Some(leg) = leg.and_then(|i| self.legs.get(i)) {
+            let Some((&end, upper)) = leg.boxes.split_last() else {
+                return on(None);
+            };
+            if part.ends_with("foot") || part.ends_with("toe") {
+                return Host {
+                    solid: end,
+                    found: true,
+                    foot: !upper.is_empty(),
+                };
+            }
+            return on(largest(solids, upper.iter().copied()).or(Some(end)));
+        }
+        match part {
+            "thorax" => on(self.thorax),
+            "neck" => on(self.neck.or(self.head)),
+            "nose" | "jaw" | "beak" => on(self.snout.or(self.head)),
+            "tail" => on(self.tail),
+            "torso" => on(Some(self.body)),
+            _ if ["arm", "hand", "finger", "fin"]
+                .iter()
+                .any(|p| part.ends_with(p)) =>
+            {
+                on(self.arms[usize::from(left)])
+            }
+            _ if ["head", "eye", "ear", "antenna", "sensor"]
+                .iter()
+                .any(|p| part.ends_with(p)) =>
+            {
+                on(self.head)
+            }
+            _ => on(None),
+        }
+    }
+
+    /// Where a leg hangs from, and how far forward it swings, in radians.
+    pub fn swing(&self, solids: &[Solid], leg: usize) -> Option<(V3, f32)> {
+        let boxes = &self.legs.get(leg)?.boxes;
+        let (first, last) = (solids.get(*boxes.first()?)?, solids.get(*boxes.last()?)?);
+        let hip = first.ends()[0];
+        let end = if boxes.len() > 1 {
+            last.at
+        } else {
+            last.ends()[1]
+        };
+        let down = sub(end, hip);
+        let angle = down[2].atan2(-down[1]);
+        angle.is_finite().then_some((hip, angle))
+    }
+
+    /// How wide and high it is, the height of its middle, and how far its left flank is from its middle line.
+    pub fn size(&self, solids: &[Solid]) -> Size {
+        let own = |f: fn(&Solid) -> f32| {
+            let parts = [Some(self.body), self.head, self.neck];
+            let legs = self.legs.iter().flat_map(|l| l.boxes.iter().copied());
+            parts
+                .into_iter()
+                .flatten()
+                .chain(legs)
+                .filter_map(move |i| solids.get(i).map(f))
+        };
+        let low = own(|s| s.low(1)).fold(f32::MAX, f32::min);
+        let high = own(|s| s.high(1)).fold(f32::MIN, f32::max);
+        let half = solids.get(self.body).map_or(0.0, |s| s.reach(0));
+        let left = own(|s| s.high(0)).fold(f32::MIN, f32::max);
+        Size {
+            width: 2.4 * half,
+            height: high - low,
+            middle: (high + low) / 2.0,
+            // Legs that sprawl lie under the body, not hold it up.
+            flank: left.clamp(half.min(left), 2.2 * half.max(TINY)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Size {
+    pub width: f32,
+    pub height: f32,
+    pub middle: f32,
+    pub flank: f32,
+}
+
+/// The trunk: of the large boxes on the middle line the one nearest to the hips, since many a head is larger.
+fn body(solids: &[Solid], middle: usize, grounded: &dyn Fn(usize) -> bool) -> usize {
+    let most = solids[middle].volume();
+    let count = solids.len().min(MAX_BOXES);
+    let feet: Vec<&Solid> = (0..count)
+        .filter(|&i| {
+            let s = &solids[i];
+            grounded(i)
+                && !centred(s, 0.0)
+                && s.volume() < 0.6 * most
+                && s.at[1] < solids[middle].at[1]
+        })
+        .map(|i| &solids[i])
+        .collect();
+    if feet.is_empty() {
+        return middle;
+    }
+    let mean = |f: fn(&Solid) -> f32| feet.iter().map(|s| f(s)).sum::<f32>() / feet.len() as f32;
+    let hip = [mean(|s| s.high(1)), mean(|s| s.at[2])];
+    let far = |i: usize| (solids[i].at[1] - hip[0]).hypot(solids[i].at[2] - hip[1]);
+    (0..count)
+        .filter(|&i| centred(&solids[i], 0.0) && solids[i].volume() > 0.4 * most)
+        .min_by(|&a, &b| far(a).total_cmp(&far(b)))
+        .unwrap_or(middle)
+}
+
+/// The legs among the boxes `limbs`: those that hang together and stand on the ground.
+fn legs(solids: &[Solid], mut limbs: Vec<usize>, foot: impl Fn(usize) -> bool) -> Vec<Leg> {
+    let mut legs = Vec::new();
+    // Two that both run down to the ground are legs of their own, however close.
+    let whole = |i: usize| foot(i) && solids[i].reach(1) > 1.5 * solids[i].thickness();
+    while let Some(first) = limbs.pop() {
+        let left = solids[first].at[0] > 0.0;
+        let mut boxes = vec![first];
+        let mut next = 0;
+        while next < boxes.len() {
+            let at = boxes[next];
+            limbs.retain(|&i| {
+                let same = (solids[i].at[0] > 0.0) == left
+                    && solids[i].joins(&solids[at])
+                    && !(whole(i) && whole(at));
+                if same {
+                    boxes.push(i);
+                }
+                !same
+            });
+            next += 1;
+        }
+        if !boxes.iter().any(|&i| foot(i)) {
+            continue;
+        }
+        boxes.sort_by(|&a, &b| solids[b].at[1].total_cmp(&solids[a].at[1]).then(a.cmp(&b)));
+        let z = boxes.iter().map(|&i| solids[i].at[2]).sum::<f32>() / boxes.len() as f32;
+        legs.push(Leg { left, boxes, z });
+    }
+    legs.sort_by(|a, b| {
+        b.z.total_cmp(&a.z)
+            .then(a.left.cmp(&b.left))
+            .then(a.boxes.cmp(&b.boxes))
+    });
+    legs
+}
+
+/// The head and what stands out in front of it, among the boxes `ahead` of the trunk.
+fn head(solids: &[Solid], ahead: Vec<usize>, trunk: &Solid) -> (Option<usize>, Option<usize>) {
+    let Some(most) = largest(solids, ahead.iter().copied()).map(|i| solids[i].volume()) else {
+        return (None, None);
+    };
+    let far = |i: usize| solids[i].at[1] - trunk.at[1] + solids[i].at[2] - trunk.at[2];
+    let large = ahead
+        .iter()
+        .copied()
+        .filter(|&i| solids[i].volume() > 0.15 * most && solids[i].half.iter().all(|h| *h > THIN));
+    let Some(mut head) = large.max_by(|&a, &b| far(a).total_cmp(&far(b))) else {
+        return (None, None);
+    };
+    // A snout is a smaller box on the face of a skull about as long as it is high.
+    let face = |back: usize, front: usize| {
+        let (b, f) = (&solids[back], &solids[front]);
+        let (short, long) = b
+            .half
+            .iter()
+            .fold((f32::MAX, 0.0_f32), |(a, z), h| (a.min(*h), z.max(*h)));
+        back != front
+            && f.volume() < 0.75 * b.volume()
+            && long < 2.2 * short
+            && f.at[2] > b.at[2]
+            && f.low(2) <= b.high(2) + 0.02
+            && f.at[1] > b.low(1)
+            && f.at[1] < b.high(1)
+            && f.reach(0) <= b.reach(0) + 0.01
+    };
+    if let Some(skull) = largest(solids, ahead.iter().copied().filter(|&i| face(i, head))) {
+        head = skull;
+    }
+    let snout = largest(solids, ahead.iter().copied().filter(|&i| face(head, i)));
+    (Some(head), snout)
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    /// A box from its lower corner and its size, in texels.
+    pub fn solid(min: V3, size: V3) -> Solid {
+        let at = |v: V3| times(v, 1.0 / 16.0);
+        Solid::new(&Affine::NONE, at(min), at(add(min, size))).unwrap()
+    }
+
+    fn pair(min: V3, size: V3) -> [Solid; 2] {
+        [
+            solid([-min[0] - size[0], min[1], min[2]], size),
+            solid(min, size),
+        ]
+    }
+
+    /// Body, head, snout, tail, then the legs in pairs, right before left.
+    pub fn beast() -> Vec<Solid> {
+        let mut all = vec![
+            solid([-6.0, 12.0, -9.0], [12.0, 10.0, 18.0]),
+            solid([-4.0, 16.0, 9.0], [8.0, 8.0, 6.0]),
+            solid([-2.0, 16.0, 15.0], [4.0, 3.0, 2.0]),
+            solid([-1.0, 10.0, -12.0], [2.0, 10.0, 2.0]),
+        ];
+        all.extend(pair([2.0, 0.0, 5.0], [4.0, 12.0, 4.0]));
+        all.extend(pair([2.0, 0.0, -9.0], [4.0, 12.0, 4.0]));
+        all
+    }
+
+    /// Body, head, arms, legs; the head is larger than the body, as a zombie's is.
+    pub fn biped() -> Vec<Solid> {
+        let mut all = vec![
+            solid([-4.0, 12.0, -2.0], [8.0, 12.0, 4.0]),
+            solid([-4.0, 24.0, -4.0], [8.0, 8.0, 8.0]),
+        ];
+        all.extend(pair([4.0, 12.0, -2.0], [4.0, 12.0, 4.0]));
+        all.extend(pair([0.0, 0.0, -2.0], [4.0, 12.0, 4.0]));
+        all
+    }
+
+    /// Body, head, beak, wings, thin legs with feet of their own.
+    pub fn bird() -> Vec<Solid> {
+        let mut all = vec![
+            solid([-3.0, 5.0, -4.0], [6.0, 6.0, 8.0]),
+            solid([-2.0, 9.0, 4.0], [4.0, 6.0, 3.0]),
+            solid([-1.0, 11.0, 7.0], [2.0, 2.0, 2.0]),
+        ];
+        all.extend(pair([3.0, 7.0, -3.0], [1.0, 4.0, 6.0]));
+        all.extend(pair([1.0, 1.0, 0.0], [1.0, 4.0, 1.0]));
+        all.extend(pair([0.5, 0.0, 0.0], [2.0, 1.0, 3.0]));
+        all
+    }
+
+    /// Hind body, thorax, head, then four pairs of legs from front to back.
+    pub fn crawler() -> Vec<Solid> {
+        let mut all = vec![
+            solid([-5.0, 4.0, -13.0], [10.0, 8.0, 12.0]),
+            solid([-3.0, 5.0, -1.0], [6.0, 6.0, 6.0]),
+            solid([-4.0, 4.0, 5.0], [8.0, 8.0, 8.0]),
+        ];
+        for z in [4.0, 1.0, -2.0, -5.0] {
+            all.extend(pair([5.0, 0.0, z], [2.0, 6.0, 2.0]));
+        }
+        all
+    }
+
+    fn at(all: &[Solid], part: &str) -> usize {
+        let build = Build::new(all).unwrap();
+        let host = build.host(all, part);
+        assert!(host.found, "{part}");
+        host.solid
+    }
+
+    #[test]
+    fn a_four_legged_mob_is_read_off_its_boxes() {
+        let all = beast();
+        for (part, i) in [
+            ("torso", 0),
+            ("head", 1),
+            ("left_eye", 1),
+            ("nose", 2),
+            ("jaw", 2),
+            ("tail", 3),
+            ("front_right_leg", 4),
+            ("front_left_leg", 5),
+            ("front_left_foot", 5),
+            ("rear_right_leg", 6),
+            ("rear_left_foot", 7),
+        ] {
+            assert_eq!(at(&all, part), i, "{part}");
+        }
+        assert!(!Build::new(&all).unwrap().is_biped());
+    }
+
+    #[test]
+    fn a_two_legged_mob_and_a_bird_are_told_from_a_beast() {
+        let all = biped();
+        for (part, i) in [
+            ("torso", 0),
+            ("head", 1),
+            ("right_arm", 2),
+            ("left_hand", 3),
+            ("right_leg", 4),
+            ("left_foot", 5),
+        ] {
+            assert_eq!(at(&all, part), i, "{part}");
+        }
+        assert!(Build::new(&all).unwrap().is_biped());
+
+        let all = bird();
+        for (part, i) in [
+            ("torso", 0),
+            ("head", 1),
+            ("beak", 2),
+            ("right_leg", 5),
+            ("left_leg", 6),
+            ("right_foot", 7),
+            ("left_foot", 8),
+        ] {
+            assert_eq!(at(&all, part), i, "{part}");
+        }
+        let build = Build::new(&all).unwrap();
+        assert!(build.is_biped());
+        assert!(build.host(&all, "left_foot").foot && !build.host(&all, "left_leg").foot);
+    }
+
+    #[test]
+    fn many_legs_share_the_six_of_the_plan() {
+        let all = crawler();
+        let build = Build::new(&all).unwrap();
+        assert_eq!((build.rows(), build.legs.len()), (4, 8));
+        assert_eq!((at(&all, "torso"), at(&all, "head")), (0, 2));
+        assert_eq!(at(&all, "thorax"), build.thorax.unwrap());
+        // Odd ones on the left, the first pair in front and the last pair behind.
+        assert_eq!((at(&all, "leg_1"), at(&all, "leg_2")), (4, 3));
+        assert_eq!((at(&all, "leg_5"), at(&all, "leg_6")), (10, 9));
+        assert!([5, 6, 7, 8].contains(&at(&all, "leg_3")));
+    }
+
+    #[test]
+    fn a_part_without_a_box_goes_on_the_body() {
+        let slime = [solid([-4.0, 0.0, -4.0], [8.0, 8.0, 8.0])];
+        let build = Build::new(&slime).unwrap();
+        for part in ["head", "left_fin", "rear_left_leg", "leg_3", "left_gill"] {
+            let host = build.host(&slime, part);
+            assert!(host.solid == 0 && !host.found, "{part}");
+        }
+        assert_eq!(build.rows(), 0);
+        assert!(!build.is_biped());
+    }
+
+    #[test]
+    fn strange_boxes_are_left_out_and_never_panic() {
+        assert_eq!(Build::new(&[]), None);
+        let none = &Affine::NONE;
+        assert_eq!(Solid::new(none, [0.0; 3], [0.0; 3]), None);
+        assert_eq!(Solid::new(none, [0.0; 3], [1.0, 0.0, 0.0]), None);
+        assert_eq!(Solid::new(none, [f32::NAN; 3], [1.0; 3]), None);
+        assert_eq!(Solid::new(none, [0.0; 3], [f32::INFINITY, 1.0, 1.0]), None);
+        assert_eq!(Solid::new(none, [0.0; 3], [1e6; 3]), None);
+        let broken = none.then(Op::Scale([f32::NAN, 1.0, 1.0]));
+        assert_eq!(Solid::new(&broken, [0.0; 3], [1.0; 3]), None);
+        assert_eq!(none.then(Op::Turn([0.0; 3], 30.0, [0.0; 3])), *none);
+        let flat = Solid::new(none, [0.0; 3], [1.0, 0.0, 1.0]).unwrap();
+        assert!(flat.half[1] == 0.0 && (flat.axes[1][1].abs() - 1.0).abs() < 1e-6);
+        // The same box a hundred times over.
+        let same = vec![flat; MAX_BOXES + 50];
+        let build = Build::new(&same).unwrap();
+        assert!(build.body < MAX_BOXES);
+        for part in ["torso", "head", "leg_9", "leg_x", "", "left_leg"] {
+            assert!(build.host(&same, part).solid < same.len());
+        }
+    }
+
+    #[test]
+    fn six_quads_with_eight_corners_are_a_box() {
+        let turned = Affine::NONE.then(Op::Move([1.0, 2.0, 3.0])).then(Op::Turn(
+            [0.0, 1.0, 0.0],
+            30.0,
+            [0.0; 3],
+        ));
+        let c = |x: f32, y: f32, z: f32| turned.point([x * 0.5, y * 0.25, z]);
+        let quads = [
+            [c(0., 1., 0.), c(0., 0., 0.), c(1., 0., 0.), c(1., 1., 0.)],
+            [c(0., 1., 1.), c(0., 0., 1.), c(1., 0., 1.), c(1., 1., 1.)],
+            [c(0., 1., 0.), c(0., 0., 0.), c(0., 0., 1.), c(0., 1., 1.)],
+            [c(1., 1., 0.), c(1., 0., 0.), c(1., 0., 1.), c(1., 1., 1.)],
+            [c(0., 0., 0.), c(0., 0., 1.), c(1., 0., 1.), c(1., 0., 0.)],
+            [c(0., 1., 0.), c(0., 1., 1.), c(1., 1., 1.), c(1., 1., 0.)],
+        ];
+        let found = Solid::of_quads(&quads).unwrap();
+        let direct = Solid::new(&turned, [0.0; 3], [0.5, 0.25, 1.0]).unwrap();
+        assert!(length(sub(found.at, direct.at)) < 1e-4);
+        assert!((found.volume() - direct.volume()).abs() < 1e-4);
+        assert!((found.reach(0) - direct.reach(0)).abs() < 1e-4);
+        let mut open = quads;
+        open[5] = open[5].map(|p| add(p, [0.0, 0.4, 0.0]));
+        assert_eq!(Solid::of_quads(&open), None);
+        assert_eq!(Solid::of_quads(&quads[..5]), None);
+        assert!(Solid::of_quad(quads[0]).is_some_and(|s| s.half[2] == 0.0));
+    }
+
+    #[test]
+    fn poses_follow_the_steps_of_the_stack() {
+        let pose = Affine::NONE
+            .then(Op::Move([1.0, 0.0, 0.0]))
+            .then(Op::Turn([0.0, 0.0, 2.0], 90.0, [0.0; 3]))
+            .then(Op::Scale([2.0, 1.0, 1.0]));
+        let p = pose.point([1.0, 0.0, 0.0]);
+        assert!(length(sub(p, [1.0, 2.0, 0.0])) < 1e-5, "{p:?}");
+        let about = Affine::NONE.then(Op::Turn([0.0, 1.0, 0.0], 77.0, [3.0, 0.0, -2.0]));
+        let still = about.point([3.0, 5.0, -2.0]);
+        assert!(length(sub(still, [3.0, 5.0, -2.0])) < 1e-4, "{still:?}");
+    }
+
+    #[test]
+    fn a_leg_swings_forward_from_its_hip() {
+        let mut all = beast();
+        let hip = [3.0 / 16.0, 12.0 / 16.0, 7.0 / 16.0];
+        let swung = Affine::NONE.then(Op::Turn([1.0, 0.0, 0.0], -30.0, hip));
+        all[5] = Solid::new(
+            &swung,
+            [2.0 / 16.0, 0.0, 5.0 / 16.0],
+            [6.0 / 16.0, 12.0 / 16.0, 9.0 / 16.0],
+        )
+        .unwrap();
+        let build = Build::new(&all).unwrap();
+        let (_, angle) = build.swing(&all, build.leg(true, 0, 2).unwrap()).unwrap();
+        assert!((angle.to_degrees() - 30.0).abs() < 0.1, "{angle}");
+        let (_, rest) = build.swing(&all, build.leg(false, 0, 2).unwrap()).unwrap();
+        assert!(rest.abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_size_is_that_of_the_trunk_the_head_and_the_legs() {
+        let all = beast();
+        let size = Build::new(&all).unwrap().size(&all);
+        assert!((size.height - 1.5).abs() < 1e-4 && (size.width - 0.9).abs() < 1e-4);
+        assert!((size.middle - 0.75).abs() < 1e-4 && (size.flank - 0.375).abs() < 1e-4);
+    }
+}

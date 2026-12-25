@@ -1,0 +1,1427 @@
+use super::*;
+use crate::core::health::{CreatureBody, HealthData, Observed, Stage};
+use crate::engine::mob_shapes::tests::{beast, biped, bird, crawler, solid};
+use mod_api::__private::{built, frame_model_part};
+
+type V3 = [f32; 3];
+
+/// What is known of a kind is shared by all of them.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+const SKIN: &str = "testmod:entity/skin";
+
+/// The mobs a mod could add: a name, the body plan its health follows, and its boxes in texels of 1/16 block.
+fn mobs() -> Vec<(&'static str, &'static str, Vec<Solid>)> {
+    let side = |x: f32| solid([x, 3.0, 0.0], [3.0, 1.0, 2.0]);
+    let fish = vec![
+        solid([-2.0, 2.0, -6.0], [4.0, 5.0, 12.0]),
+        solid([-2.0, 3.0, 6.0], [4.0, 4.0, 3.0]),
+        solid([-0.5, 2.0, -10.0], [1.0, 5.0, 4.0]),
+        side(-5.0),
+        side(2.0),
+    ];
+    vec![
+        ("beast", "quadruped", beast()),
+        ("biped", "golem", biped()),
+        ("bird", "bird", bird()),
+        ("crawler", "insect", crawler()),
+        ("fish", "fish", fish),
+        (
+            "blob",
+            "slime",
+            vec![solid([-4.0, 0.0, -4.0], [8.0, 8.0, 8.0])],
+        ),
+    ]
+}
+
+/// Notes what reaches the screen, in the renderer's frame.
+struct Canvas {
+    pose: Affine,
+    stack: Vec<Affine>,
+    /// The mob's own boxes.
+    boxes: Vec<Solid>,
+    /// The corners of everything else, by sprite.
+    marks: Vec<(String, Vec<V3>)>,
+    light: u32,
+}
+
+impl Canvas {
+    fn new() -> Canvas {
+        Canvas {
+            pose: Affine::NONE,
+            stack: Vec::new(),
+            boxes: Vec::new(),
+            marks: Vec::new(),
+            light: 240,
+        }
+    }
+
+    fn tree(&mut self, part: &ModelPart, pose: &Affine, sprite: &str) {
+        let here = stacked(pose, part);
+        if sprite == SKIN {
+            self.boxes
+                .extend(boxes(part).filter_map(|b| Solid::new(&here, blocks(&b).0, blocks(&b).1)));
+        } else {
+            let corners = part
+                .polygons
+                .iter()
+                .flat_map(|p| p.vertices.map(|v| here.point(v.pos.map(|c| c / 16.0))))
+                .collect();
+            self.marks.push((sprite.to_owned(), corners));
+        }
+        for (_, child) in part.children() {
+            self.tree(child, &here, sprite);
+        }
+    }
+}
+
+impl BlockEntityDrawContext for Canvas {
+    fn push(&mut self) {
+        self.stack.push(self.pose);
+    }
+    fn pop(&mut self) {
+        self.pose = self.stack.pop().expect("a pose nobody pushed");
+    }
+    fn translate(&mut self, by: V3) {
+        self.pose = self.pose.then(Op::Move(by));
+    }
+    fn rotate_about(&mut self, axis: V3, degrees: f32, pivot: V3) {
+        self.pose = self.pose.then(Op::Turn(axis, degrees, pivot));
+    }
+    fn scale(&mut self, by: V3) {
+        self.pose = self.pose.then(Op::Scale(by));
+    }
+    fn light(&self) -> u32 {
+        self.light
+    }
+    fn set_light(&mut self, light: u32) {
+        self.light = light;
+    }
+    fn unlit(&mut self, _on: bool) {}
+    fn crumbling(&mut self, _on: bool) {}
+    fn still(&mut self) {}
+    fn cube(&mut self, from: V3, to: V3, _faces: [Option<CubeFace<'_>>; 6], _tint: u32) -> bool {
+        let (min, max) = blocks(&(from, to));
+        self.boxes.extend(Solid::new(&self.pose, min, max));
+        true
+    }
+    fn quad(&mut self, _sprite: &str, _corners: [V3; 4], _uv: [f32; 4], _tint: u32) -> bool {
+        true
+    }
+    fn model_part(&mut self, part: &ModelPart, sprite: &str, _tint: u32) -> bool {
+        let pose = self.pose;
+        self.tree(part, &pose, sprite);
+        true
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum How {
+    Cubes,
+    Quads,
+    /// One model of parts with names no table has.
+    Tree,
+}
+
+/// A mod's renderer; `legs` swing about their upper ends, forward or back.
+struct Beast {
+    boxes: Vec<Solid>,
+    legs: Vec<(usize, f32)>,
+    how: How,
+}
+
+const FACES: [[[f32; 3]; 4]; 6] = [
+    [
+        [-1.0, 1.0, -1.0],
+        [-1.0, -1.0, -1.0],
+        [1.0, -1.0, -1.0],
+        [1.0, 1.0, -1.0],
+    ],
+    [
+        [-1.0, 1.0, 1.0],
+        [-1.0, -1.0, 1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0],
+    ],
+    [
+        [-1.0, 1.0, -1.0],
+        [-1.0, -1.0, -1.0],
+        [-1.0, -1.0, 1.0],
+        [-1.0, 1.0, 1.0],
+    ],
+    [
+        [1.0, 1.0, -1.0],
+        [1.0, -1.0, -1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0],
+    ],
+    [
+        [-1.0, -1.0, -1.0],
+        [-1.0, -1.0, 1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, -1.0, -1.0],
+    ],
+    [
+        [-1.0, 1.0, -1.0],
+        [-1.0, 1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [1.0, 1.0, -1.0],
+    ],
+];
+
+/// The boxes as one model, each part hung at the upper end of its box; the names are given back by `name`.
+fn tree(
+    boxes: &[Solid],
+    swing: impl Fn(usize) -> f32,
+    name: impl Fn(usize) -> String,
+) -> ModelPart {
+    let mut mesh = MeshDefinition::new();
+    let root = mesh.root();
+    let trunk = mesh.add_or_replace_child(
+        root,
+        "everything",
+        CubeListBuilder::create(),
+        PartPose::ZERO,
+    );
+    for (i, b) in boxes.iter().enumerate() {
+        let ([x, y, z], [w, h, d]) = (b.at.map(|v| v * 16.0), b.half.map(|v| v * 32.0));
+        let hung = CubeListBuilder::create().add_box([-w / 2.0, 0.0, -d / 2.0], [w, h, d]);
+        let at = PartPose::offset_and_rotation(x, 24.016 - (y + h / 2.0), -z, swing(i), 0.0, 0.0);
+        mesh.add_or_replace_child(trunk, &name(i), hung, at);
+    }
+    LayerDefinition::create(mesh, 64, 64).bake_root()
+}
+
+impl EntityRenderer for Beast {
+    fn submit(
+        &self,
+        entity: &EntityRenderState,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Result<(), String> {
+        let living = entity.living.as_ref().ok_or("no mob")?;
+        let step = (living.walk_animation_pos * 0.6662).cos() * 1.4 * living.walk_animation_speed;
+        let swing = |i: usize| {
+            self.legs
+                .iter()
+                .find(|l| l.0 == i)
+                .map_or(0.0, |l| l.1 * step)
+        };
+        draw.push();
+        draw.rotate_about(UP, -living.body_rot, [0.0; 3]);
+        draw.scale([living.scale; 3]);
+        if self.how == How::Tree {
+            draw.scale([1.0, -1.0, -1.0]);
+            draw.translate([0.0, -1.501, 0.0]);
+            draw.model_part(
+                &tree(&self.boxes, |i| -swing(i), |i| format!("piece_{i}")),
+                SKIN,
+                0xFFFFFF,
+            );
+        } else {
+            for (i, b) in self.boxes.iter().enumerate() {
+                draw.push();
+                let hip = [b.at[0], b.high(1), b.at[2]];
+                draw.rotate_about([1.0, 0.0, 0.0], -swing(i).to_degrees(), hip);
+                if self.how == How::Cubes {
+                    let ends = [-16.0, 16.0]
+                        .map(|s| std::array::from_fn(|k| b.at[k] * 16.0 + b.half[k] * s));
+                    draw.cube(ends[0], ends[1], [Some(CubeFace::new(SKIN)); 6], 0xFFFFFF);
+                } else {
+                    for face in FACES {
+                        draw.quad(
+                            SKIN,
+                            face.map(|c| std::array::from_fn(|k| b.at[k] + b.half[k] * c[k])),
+                            [0.0, 0.0, 16.0, 16.0],
+                            0xFFFFFF,
+                        );
+                    }
+                }
+                draw.pop();
+            }
+        }
+        draw.pop();
+        Ok(())
+    }
+}
+
+fn state(id: u32, turn: f32, scale: f32, walk: [f32; 2]) -> EntityRenderState {
+    let living = built::LivingRenderState {
+        body_rot: turn,
+        y_rot: 20.0,
+        x_rot: 5.0,
+        death_time: 0.0,
+        walk_animation_pos: walk[0],
+        walk_animation_speed: walk[1],
+        scale,
+        age_scale: 1.0,
+        is_upside_down: false,
+        is_baby: false,
+        is_in_water: false,
+        has_red_overlay: false,
+        pose: Pose::Standing,
+        bed_orientation: None,
+    };
+    built::EntityRenderState {
+        id,
+        partial: 0.0,
+        age: 0.0,
+        yaw: turn,
+        pitch: 0.0,
+        position: [0.0; 3],
+        size: [1.0, 1.5],
+        eye_height: 1.0,
+        distance_to_camera_sq: 9.0,
+        living: Some(living.into()),
+        tnt_fuse: None,
+        orb_value: None,
+        painting: None,
+        item_frame: None,
+        attachments: None,
+        equipment: None,
+    }
+    .into()
+}
+
+fn wound(part: &str, tended: bool, seed: u8) -> MobWound {
+    let mark = Mark {
+        part: part_code(part).unwrap(),
+        kind: WireKind::Cut,
+        severe: false,
+        tended,
+        seed,
+    };
+    MobWound {
+        marks: vec![mark.encode()],
+        ..MobWound::default()
+    }
+}
+
+fn drawn(
+    kind: &str,
+    inner: &dyn EntityRenderer,
+    state: &EntityRenderState,
+    effects: &Effects,
+) -> Canvas {
+    let mut canvas = Canvas::new();
+    let living = state.living.as_ref().unwrap();
+    submit_with(
+        &Subject {
+            kind,
+            inner,
+            entity: state,
+            living,
+            scale: living.scale,
+        },
+        effects,
+        &mut canvas,
+    )
+    .unwrap();
+    assert!(canvas.stack.is_empty(), "{kind}: a pose was left behind");
+    canvas
+}
+
+/// The box as it stands on a mob that is `scale` times as large, turned by `turn`.
+fn placed(solid: &Solid, scale: f32, turn: f32) -> Solid {
+    let pose = Affine::NONE
+        .then(Op::Turn(UP, -turn, [0.0; 3]))
+        .then(Op::Scale([scale; 3]));
+    Solid::of(
+        pose.point(solid.at),
+        std::array::from_fn(|i| pose.vector(solid.axes[i].map(|a| a * solid.half[i]))),
+    )
+    .unwrap()
+}
+
+/// How far a point lies outside a box, in texels.
+fn outside(solid: &Solid, p: V3) -> f32 {
+    let off: V3 = std::array::from_fn(|i| p[i] - solid.at[i]);
+    (0..3)
+        .map(|k| (0..3).map(|i| off[i] * solid.axes[k][i]).sum::<f32>().abs() - solid.half[k])
+        .fold(f32::MIN, f32::max)
+        * 16.0
+}
+
+fn outer_parts(plan: &str) -> Vec<String> {
+    let path = format!("data/foundry_settlements/foundry_health/body/{plan}.json");
+    let plan: crate::core::health::Plan =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    CreatureBody::from_plan("test", &plan, 1.0)
+        .parts
+        .iter()
+        .filter(|p| !p.inside)
+        .map(|p| p.name.clone())
+        .collect()
+}
+
+#[test]
+fn every_part_of_every_plan_is_marked_on_its_box_of_a_mod_mob() {
+    let _alone = alone();
+    let (turn, scale) = (37.0, 1.5);
+    for (name, plan, boxes) in mobs() {
+        let build = Build::new(&boxes).unwrap();
+        for how in [How::Cubes, How::Quads, How::Tree] {
+            let kind = format!("testmod:{name}_{how:?}");
+            let renderer = Beast {
+                boxes: boxes.clone(),
+                legs: Vec::new(),
+                how,
+            };
+            for part in outer_parts(plan) {
+                let on = placed(&boxes[build.host(&boxes, &part).solid], scale, turn);
+                for (tended, seed) in [(false, 0), (false, 7), (true, 3)] {
+                    let effects = Effects {
+                        wounds: Some(wound(&part, tended, seed)),
+                        ..Effects::default()
+                    };
+                    let canvas =
+                        drawn(&kind, &renderer, &state(1, turn, scale, [0.0; 2]), &effects);
+                    let points: Vec<V3> = canvas
+                        .marks
+                        .iter()
+                        .flat_map(|(_, p)| p.iter().copied())
+                        .collect();
+                    assert!(
+                        !points.is_empty(),
+                        "{kind} {part} {tended} {seed}: nothing is drawn"
+                    );
+                    let far = points
+                        .iter()
+                        .map(|p| outside(&on, *p))
+                        .fold(f32::MIN, f32::max);
+                    // A bandage stands a little further out than a cut, on both edges of a corner.
+                    assert!(
+                        far < if tended { 0.6 } else { 0.2 } * scale,
+                        "{kind} {part} {tended} {seed}: {far} texels off"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_mod_mob_lies_on_its_flank_with_its_wounds_on_it() {
+    let _alone = alone();
+    let (turn, scale) = (-70.0, 2.0);
+    let boxes = beast();
+    for how in [How::Cubes, How::Tree] {
+        let renderer = Beast {
+            boxes: boxes.clone(),
+            legs: Vec::new(),
+            how,
+        };
+        let mut state = state(2, turn, scale, [0.0; 2]);
+        state.living.as_mut().unwrap().pose = Pose::Sleeping;
+        let effects = Effects {
+            lying: true,
+            wounds: Some(wound("rear_right_leg", false, 2)),
+            ..Effects::default()
+        };
+        let canvas = drawn(
+            &format!("testmod:sleeper_{how:?}"),
+            &renderer,
+            &state,
+            &effects,
+        );
+        // Into the body's frame: what was up lies to the left, what was left lies below, as the game's own models do.
+        let body = Affine::NONE.then(Op::Turn(UP, turn, [0.0; 3]));
+        for (was, is) in boxes.iter().zip(&canvas.boxes) {
+            let at = body.point(is.at);
+            let want = [was.at[1] - 0.75, 0.375 - was.at[0], was.at[2]].map(|v| v * scale);
+            assert!(
+                (0..3).all(|i| (at[i] - want[i]).abs() < 1e-3),
+                "{how:?}: {at:?} is not {want:?}"
+            );
+        }
+        let low = canvas
+            .boxes
+            .iter()
+            .map(|b| b.low(1))
+            .fold(f32::MAX, f32::min);
+        assert!(
+            low.abs() < 1e-3,
+            "{how:?}: it lies on the ground, not {low} off it"
+        );
+        let leg = Build::new(&boxes)
+            .unwrap()
+            .host(&boxes, "rear_right_leg")
+            .solid;
+        assert!(!canvas.marks.is_empty());
+        for p in canvas.marks.iter().flat_map(|(_, p)| p) {
+            assert!(
+                outside(&canvas.boxes[leg], *p) < 0.4,
+                "{how:?}: the wound stays on the leg"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_hurt_leg_of_a_mod_mob_limps_as_a_cows_does() {
+    let _alone = alone();
+    let boxes = beast();
+    let build = Build::new(&boxes).unwrap();
+    // Right front, left front, right hind, left hind; the diagonal pairs swing together.
+    let legs = vec![(4, 1.0), (5, -1.0), (6, -1.0), (7, 1.0)];
+    let (turn, scale, code) = (25.0, 1.5, 3);
+    let body = Affine::NONE.then(Op::Turn(UP, turn, [0.0; 3]));
+    for how in [How::Cubes, How::Quads, How::Tree] {
+        let renderer = Beast {
+            boxes: boxes.clone(),
+            legs: legs.clone(),
+            how,
+        };
+        let kind = format!("testmod:limper_{how:?}");
+        let state = state(3, turn, scale, [0.0, 0.5]);
+        let mut canvas = Canvas::new();
+        let mut watch = Recorder::new(
+            &mut canvas,
+            Mode::Draw,
+            Affine::NONE.then(Op::Turn(UP, turn, [0.0; 3])),
+        );
+        renderer.submit(&state, &mut watch).unwrap();
+        let sound: Vec<Solid> = watch.finish().iter().map(|d| d.solid).collect();
+        assert_eq!(sound.len(), boxes.len(), "{kind}");
+
+        let living = state.living.as_ref().unwrap();
+        let mob = Subject {
+            kind: &kind,
+            inner: &renderer,
+            entity: &state,
+            living,
+            scale,
+        };
+        let look = mob.look(&state, &mut canvas);
+        let steps = mob
+            .known(look.len(), &state, &mut canvas, |known, _| {
+                Steps::new(&look, known, code, living, scale)
+            })
+            .flatten()
+            .unwrap();
+        let mut limps = Recorder::new(&mut canvas, Mode::Limp(&steps), body);
+        renderer.submit(&state, &mut limps).unwrap();
+        let hurt: Vec<Solid> = limps.finish().iter().map(|d| d.solid).collect();
+        assert_eq!(hurt.len(), sound.len(), "{kind}");
+
+        let texel = scale / 16.0;
+        let dip = limp::quad_dip(code, 0.0, 0.5);
+        assert!(dip > 0.0);
+        for i in [0, 1, 2, 3] {
+            assert!(
+                (sound[i].at[1] - hurt[i].at[1] - dip * texel).abs() < 1e-3,
+                "{kind}: box {i} drops with the body"
+            );
+        }
+        for (nth, (left, row)) in [(true, 0), (false, 0), (true, 1), (false, 1)]
+            .into_iter()
+            .enumerate()
+        {
+            let leg = build.leg(left, row, 2).unwrap();
+            let ((hip, before), (lifted, after)) = (
+                build.swing(&sound, leg).unwrap(),
+                build.swing(&hurt, leg).unwrap(),
+            );
+            let (want, up) = limp::quad_leg(before, 0.0, limp::amount(code, nth), 0.5, 0.0);
+            assert!(
+                (after - want).abs() < 2e-3,
+                "{kind} leg {nth}: {before} becomes {after}, not {want}"
+            );
+            assert!(
+                (lifted[1] - hip[1] + up * texel).abs() < 2e-3,
+                "{kind} leg {nth}: lifted by {}",
+                lifted[1] - hip[1]
+            );
+        }
+        // What the screen gets is what was worked out.
+        if how != How::Quads {
+            let shown = drawn(
+                &kind,
+                &renderer,
+                &state,
+                &Effects {
+                    limp: code,
+                    ..Effects::default()
+                },
+            );
+            for (seen, worked) in shown.boxes.iter().zip(&hurt) {
+                let at = body.point(seen.at);
+                assert!(
+                    (0..3).all(|k| (at[k] - worked.at[k]).abs() < 1e-3),
+                    "{kind}: {at:?} is not {:?}",
+                    worked.at
+                );
+            }
+        }
+    }
+    // Two legs, or six, keep their gait, as a chicken and a spider do.
+    for (name, boxes) in [
+        ("bird", bird()),
+        ("biped", biped()),
+        ("blob", vec![boxes[0]]),
+    ] {
+        let known = Known::new(&boxes, 1.0).unwrap();
+        assert!(!known.four_legged(), "{name}");
+    }
+}
+
+#[test]
+fn a_mod_mobs_bones_and_a_bites_lunge() {
+    let _alone = alone();
+    for (name, _, boxes) in mobs() {
+        let renderer = Beast {
+            boxes: boxes.clone(),
+            legs: Vec::new(),
+            how: How::Cubes,
+        };
+        let kind = format!("testmod:bones_{name}");
+        let state = state(4, 0.0, 1.0, [0.0; 2]);
+        let bones = drawn(
+            &kind,
+            &renderer,
+            &state,
+            &Effects {
+                bones: true,
+                lying: true,
+                ..Effects::default()
+            },
+        );
+        assert!(
+            bones.boxes.is_empty() && !bones.marks.is_empty(),
+            "{kind}: bones alone"
+        );
+        let rest = RESTS.lock().unwrap().as_ref().unwrap()[&(kind.clone(), false)];
+        assert_eq!(rest.biped, matches!(name, "bird" | "biped"), "{kind}");
+        let ahead = drawn(
+            &kind,
+            &renderer,
+            &state,
+            &Effects {
+                lunge: 0.3,
+                ..Effects::default()
+            },
+        );
+        let far = ahead.boxes[0].at[2] - boxes[0].at[2];
+        assert!((far - 0.3).abs() < 1e-4, "{kind}: {far}");
+    }
+}
+
+/// Draws what no sane renderer does.
+struct Strange(u8);
+
+impl EntityRenderer for Strange {
+    fn submit(
+        &self,
+        _entity: &EntityRenderState,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Result<(), String> {
+        let face = [Some(CubeFace::new(SKIN)); 6];
+        match self.0 {
+            0 => {}
+            1 => {
+                draw.cube([f32::NAN; 3], [1.0; 3], face, 0);
+                draw.cube([4.0; 3], [4.0; 3], face, 0);
+                draw.cube([0.0; 3], [f32::INFINITY; 3], face, 0);
+            }
+            2 => {
+                // Takes back a pose it was only lent, and leaves its own behind.
+                draw.pop();
+                draw.pop();
+                draw.push();
+                draw.translate([1.0, 0.0, 0.0]);
+                draw.push();
+                draw.scale([0.0; 3]);
+                draw.cube([0.0; 3], [8.0; 3], face, 0);
+            }
+            3 => {
+                for _ in 0..2 * MAX_BOXES {
+                    draw.cube([-8.0, 0.0, -8.0], [8.0, 16.0, 8.0], face, 0);
+                }
+            }
+            _ => {
+                draw.push();
+                draw.translate([0.0, 0.5, 0.0]);
+                return Err("it gave up".to_owned());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn strange_renderers_draw_nothing_wrong_and_never_panic() {
+    let _alone = alone();
+    for way in 0..5 {
+        let mut state = state(5, 10.0, 1.0, [1.0, 1.0]);
+        let mut canvas = Canvas::new();
+        for sleeping in [false, true] {
+            if sleeping {
+                state.living.as_mut().unwrap().pose = Pose::Sleeping;
+            }
+            let effects = Effects {
+                wounds: Some(wound("head", false, 1)),
+                limp: 255,
+                lying: sleeping,
+                ..Effects::default()
+            };
+            let living = state.living.as_ref().unwrap();
+            let answer = submit_with(
+                &Subject {
+                    kind: &format!("testmod:strange_{way}"),
+                    inner: &Strange(way),
+                    entity: &state,
+                    living,
+                    scale: 1.0,
+                },
+                &effects,
+                &mut canvas,
+            );
+            assert_eq!(answer.is_err(), way == 4);
+            assert!(canvas.stack.is_empty(), "{way}: every pose is taken back");
+        }
+        assert_eq!(canvas.marks.is_empty(), way != 3, "{way}");
+        assert!(
+            canvas
+                .marks
+                .iter()
+                .flat_map(|(_, p)| p)
+                .flatten()
+                .all(|v| v.is_finite()),
+            "{way}"
+        );
+    }
+}
+
+#[test]
+fn a_sound_mob_reaches_its_own_renderer_as_it_is() {
+    let _alone = alone();
+    struct Same(EntityRenderState);
+    impl EntityRenderer for Same {
+        fn submit(
+            &self,
+            entity: &EntityRenderState,
+            draw: &mut dyn BlockEntityDrawContext,
+        ) -> Result<(), String> {
+            assert!(entity == &self.0);
+            draw.set_light(7);
+            Ok(())
+        }
+    }
+    let state = state(0xFFFF_FFF0, 0.0, 1.0, [0.5, 1.0]);
+    assert_eq!(
+        Effects::of(&state, state.living.as_ref().unwrap()),
+        Effects::default()
+    );
+    let mut canvas = Canvas::new();
+    Watched {
+        kind: "testmod:sound".to_owned(),
+        inner: Arc::new(Same(state.clone())),
+    }
+    .submit(&state, &mut canvas)
+    .unwrap();
+    // The light would have been put back had anything been laid over it.
+    assert_eq!(canvas.light, 7);
+    assert!(
+        !KNOWN
+            .lock()
+            .unwrap()
+            .iter()
+            .flatten()
+            .any(|(key, _)| key.0 == "testmod:sound")
+    );
+}
+
+#[test]
+fn renderers_of_other_mods_are_watched_and_ours_are_left_alone() {
+    #[derive(Default)]
+    struct Shelf(Vec<String>);
+    impl EntityRenderers for Shelf {
+        fn register(&mut self, entity_type: String, _renderer: Arc<dyn EntityRenderer>) {
+            self.0.push(entity_type);
+        }
+    }
+    let mut shelf = Shelf::default();
+    let ours = "foundry_settlements:colonist";
+    let answer = watch_renderers(&mut shelf, &mut |edits| {
+        for kind in ["testmod:watched", ours, "minecraft:arrow"] {
+            edits.register(kind.to_owned(), Arc::new(Strange(0)));
+        }
+        true
+    });
+    assert!(answer);
+    assert_eq!(shelf.0, ["testmod:watched", ours, "minecraft:arrow"]);
+    assert!(
+        draws_itself("testmod:watched") && !draws_itself(ours) && !draws_itself("minecraft:arrow")
+    );
+    // The game forgets what a failed listener registered.
+    assert!(!watch_renderers(&mut shelf, &mut |edits| {
+        edits.register("testmod:dropped".to_owned(), Arc::new(Strange(0)));
+        false
+    }));
+    assert!(!draws_itself("testmod:dropped"));
+}
+
+/// A missing method would panic in the other mod's renderer, in its name.
+#[test]
+fn every_call_of_the_draw_context_is_passed_on() {
+    let context =
+        std::fs::read_to_string(".sunrise/sdk/api/crates/sunrise-mod-vocab/src/host/draw.rs")
+            .unwrap();
+    let own = include_str!("../drawn.rs");
+    let methods = |text: &str, from: &str| -> std::collections::BTreeSet<String> {
+        let body = text.split_once(from).unwrap().1;
+        let end = body.find("\n}").unwrap();
+        let calls = body[..end]
+            .lines()
+            .filter_map(|l| l.strip_prefix("    fn "));
+        calls
+            .map(|l| l.split(['(', '<']).next().unwrap().to_owned())
+            .collect()
+    };
+    let wanted = methods(&context, "pub trait BlockEntityDrawContext {");
+    assert!(wanted.len() > 25 && wanted.contains("textured_quad"));
+    assert_eq!(
+        methods(own, "impl BlockEntityDrawContext for Recorder<'_> {"),
+        wanted
+    );
+}
+
+#[test]
+fn the_mixin_names_its_helper_and_the_helper_our_function() {
+    let manifest = include_str!("../../../../sunrise-mod.toml");
+    let helper = include_str!("../../../mixins/mob_renderers.rs");
+    assert!(
+        manifest.contains("helper = \"src/mixins/mob_renderers.rs\"")
+            && manifest.contains("::native_register_entity_renderers\"")
+    );
+    assert!(
+        helper.contains("mod_foundry_settlements::watch_renderers(")
+            && helper.contains("ControlFlow::Break(())")
+    );
+}
+
+/// The posed parts of a model, as the game lends them.
+struct Frame(Vec<(String, Option<usize>, [f32; 9])>);
+
+impl Frame {
+    fn new(root: &ModelPart) -> Frame {
+        fn add(
+            part: &ModelPart,
+            name: &str,
+            parent: Option<usize>,
+            out: &mut Vec<(String, Option<usize>, [f32; 9])>,
+        ) {
+            let pose = [
+                part.x,
+                part.y,
+                part.z,
+                part.x_rot,
+                part.y_rot,
+                part.z_rot,
+                part.x_scale,
+                part.y_scale,
+                part.z_scale,
+            ];
+            out.push((name.to_owned(), parent, pose));
+            let at = out.len() - 1;
+            for (name, child) in part.children() {
+                add(child, name, Some(at), out);
+            }
+        }
+        let mut all = Vec::new();
+        add(root, "root", None, &mut all);
+        Frame(all)
+    }
+}
+
+impl FrameModel for Frame {
+    fn root(&self) -> FrameModelPart<'_> {
+        self.part_at(0).unwrap()
+    }
+    fn part(&self, name: &str) -> Option<FrameModelPart<'_>> {
+        self.part_at(self.0.iter().position(|p| p.0 == name)?)
+    }
+    fn part_at(&self, index: usize) -> Option<FrameModelPart<'_>> {
+        let (name, parent, pose) = self.0.get(index)?;
+        Some(frame_model_part(
+            index, name, *parent, None, None, pose, true,
+        ))
+    }
+}
+
+#[test]
+fn a_model_with_odd_part_names_is_read_by_its_boxes() {
+    for (name, plan, boxes) in mobs() {
+        let root = tree(&boxes, |_| 0.0, |i| format!("odd_{i}"));
+        let (mut baked, build, frame) = (
+            Baked::new(&root),
+            Build::new(&boxes).unwrap(),
+            Frame::new(&root),
+        );
+        for part in outer_parts(plan) {
+            let host = build.host(&boxes, &part).solid;
+            let state = state(6, 0.0, 1.0, [0.0; 2]);
+            let seen = wound(&part, false, 4);
+            let mut canvas = Canvas::new();
+            baked.draw(
+                &Marked {
+                    entity: &state,
+                    living: state.living.as_ref().unwrap(),
+                    seen: &seen,
+                    scale: 1.0,
+                },
+                &frame,
+                &mut canvas,
+            );
+            assert!(!canvas.marks.is_empty(), "{name} {part}");
+            for p in canvas.marks.iter().flat_map(|(_, p)| p) {
+                assert!(
+                    outside(&boxes[host], *p) < 0.2,
+                    "{name} {part}: on another box"
+                );
+            }
+        }
+    }
+    // Known names say more than the boxes do.
+    let boxes = beast();
+    let named = tree(
+        &boxes,
+        |_| 0.0,
+        |i| {
+            ["body", "tail", "nozzle", "head"]
+                .get(i)
+                .map_or_else(|| format!("odd_{i}"), |n| (*n).to_owned())
+        },
+    );
+    assert_eq!(Baked::new(&named).parts["head"].0.part, "head");
+    // Two parts of one name cannot be told apart, and a model may have no box at all.
+    let bones = |names: [&str; 2]| {
+        ModelPart::new(
+            Vec::new(),
+            names
+                .map(|n| (n.to_owned(), tree(&boxes, |_| 0.0, |i| format!("same_{i}"))))
+                .into(),
+            PartPose::ZERO,
+        )
+    };
+    assert!(Baked::new(&bones(["a", "b"])).parts.is_empty());
+    assert!(
+        Baked::new(&ModelPart::new(Vec::new(), Vec::new(), PartPose::ZERO))
+            .parts
+            .is_empty()
+    );
+}
+
+struct NoStock;
+impl StockLayerDraw for NoStock {
+    fn draw_stock_layer(&mut self, _layer: StockLayer) -> Result<(), String> {
+        Err("none here".to_owned())
+    }
+}
+
+#[derive(Default)]
+struct Layers {
+    kinds: Vec<String>,
+    added: Vec<(String, Arc<dyn EntityRenderLayer>)>,
+}
+
+impl EntityLayers for Layers {
+    fn entity_types(&self) -> &[String] {
+        &self.kinds
+    }
+    fn is_living(&self, entity_type: &str) -> bool {
+        entity_type != "testmod:cart"
+    }
+    fn player_models(&self) -> &[PlayerModel] {
+        &[]
+    }
+    fn has_mod_renderer(&self, entity_type: &str) -> bool {
+        entity_type == "testmod:drawn"
+    }
+    fn stock_layers(&self, _target: &LayerTarget) -> &[StockLayer] {
+        &[]
+    }
+    fn hide(&mut self, _target: LayerTarget, _layer: StockLayer) -> Result<(), String> {
+        Ok(())
+    }
+    fn add(
+        &mut self,
+        target: LayerTarget,
+        layer: Arc<dyn EntityRenderLayer>,
+    ) -> Result<(), String> {
+        let LayerTarget::Entity(kind) = target else {
+            return Err("not a mob".to_owned());
+        };
+        self.added.push((kind, layer));
+        Ok(())
+    }
+}
+
+/// The one test that uses the shared lists of wounds, models and bakes.
+#[test]
+fn a_mod_mob_on_the_games_body_shows_the_same_wounds() {
+    let _alone = alone();
+    let kinds = [
+        "minecraft:wolf",
+        "minecraft:cod",
+        "testmod:beast",
+        "testmod:cart",
+        "testmod:drawn",
+        "foundry_settlements:colonist",
+    ];
+    let mut layers = Layers {
+        kinds: kinds.map(str::to_owned).to_vec(),
+        added: Vec::new(),
+    };
+    super::super::register_layers(&mut layers);
+    let layer = |kind: &str| {
+        layers
+            .added
+            .iter()
+            .find(|l| l.0 == kind)
+            .map(|l| l.1.clone())
+    };
+    for kind in [
+        "minecraft:cod",
+        "testmod:cart",
+        "testmod:drawn",
+        "foundry_settlements:colonist",
+    ] {
+        assert!(layer(kind).is_none(), "{kind}");
+    }
+    let vanilla = [
+        "body",
+        "head",
+        "nose",
+        "tail",
+        "right_front_leg",
+        "left_front_leg",
+        "right_hind_leg",
+        "left_hind_leg",
+    ];
+    let wolf = tree(&beast(), |_| 0.0, |i| vanilla[i].to_owned());
+    *GEOMETRY.lock().unwrap() = Some(bake_all(|name| {
+        (name == "minecraft:wolf#main").then(|| wolf.clone())
+    }));
+    let frame = Frame::new(&wolf);
+    let id = 0xFFFF_FF07;
+    let seen = MobWound {
+        id,
+        marks: ["left_eye", "torso", "rear_left_leg", "nose"]
+            .iter()
+            .flat_map(|p| wound(p, false, 5).marks)
+            .collect(),
+        ..MobWound::default()
+    };
+    *SEEN.lock().unwrap() = Some(received(MobWounds { all: vec![seen] }));
+    let marks = |kind: &str| {
+        let mut canvas = Canvas::new();
+        layer(kind)
+            .unwrap()
+            .submit(
+                &state(id, 0.0, 1.0, [0.0; 2]),
+                Some(&frame),
+                &mut canvas,
+                &mut NoStock,
+            )
+            .unwrap();
+        canvas.marks
+    };
+    let game = marks("minecraft:wolf");
+    assert!(game.len() >= 3);
+    // The game names the body it draws the mob with, its own namespace or not.
+    for body in ["wolf#main", "minecraft:wolf#main"] {
+        clear();
+        note_model(id, body);
+        note_model(id, "wolf#armor");
+        assert_eq!(marks("testmod:beast"), game, "{body}");
+    }
+    // Without a name the model a mod bakes for its kind is asked for, and drawn once it is there.
+    clear();
+    assert!(marks("testmod:beast").is_empty());
+    assert!(
+        WANTED
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .contains("testmod:beast#main")
+    );
+    insert(
+        &BAKED,
+        CACHE,
+        "testmod:beast#main".to_owned(),
+        Some(Baked::new(&wolf)),
+    );
+    assert!(marks("testmod:beast").len() >= 3);
+    insert(&BAKED, CACHE, "testmod:beast#main".to_owned(), None);
+    assert!(marks("testmod:beast").is_empty());
+    // The next resource load starts over.
+    super::super::register_layers(&mut Layers::default());
+    assert!(BAKED.lock().unwrap().is_none() && KNOWN.lock().unwrap().is_none());
+    super::super::clear();
+    assert!(wounds_of(id).is_none() && MODELS.lock().unwrap().is_none());
+}
+
+#[test]
+fn the_games_bodies_are_known_by_the_names_of_their_models() {
+    for (name, kind, baby) in [
+        ("wolf", "minecraft:wolf", false),
+        ("minecraft:cat_baby", "minecraft:cat", true),
+        ("zombie", "minecraft:zombie", false),
+        ("parrot", "minecraft:parrot", false),
+        ("villager", "minecraft:villager", false),
+    ] {
+        let (at, young) = game_model(name).unwrap();
+        assert_eq!((KINDS[at].0, young), (kind, baby));
+    }
+    assert!(game_model("testmod:wolf").is_none() && game_model("hovercraft").is_none());
+}
+
+#[test]
+fn the_server_sends_the_wounds_of_every_mods_mobs() {
+    for kind in ["testmod:beast", "testmod:bird", "minecraft:cow"] {
+        assert!(draws(kind), "{kind}");
+    }
+    for kind in [
+        "foundry_settlements:colonist",
+        "minecraft:arrow",
+        "nonsense",
+        "",
+    ] {
+        assert!(!draws(kind), "{kind}");
+    }
+    let plan = |name: &str| {
+        std::fs::read_to_string(format!(
+            "data/foundry_settlements/foundry_health/body/{name}.json"
+        ))
+        .unwrap()
+    };
+    let plans: Vec<(String, String)> = ["quadruped", "bird", "insect", "fish", "slime", "golem"]
+        .iter()
+        .map(|p| (format!("body/{p}"), plan(p)))
+        .collect();
+    let (data, problems) = HealthData::load(
+        plans
+            .iter()
+            .map(|(id, text)| ("foundry_settlements", id.as_str(), text.as_str())),
+    );
+    assert!(problems.is_empty(), "{problems:?}");
+    let beast = Observed {
+        tagged: None,
+        max_health: 20.0,
+        width: 1.4,
+        height: 1.5,
+        monster: false,
+        animal: true,
+        aquatic: false,
+        ambient: false,
+        misc: false,
+        undead: false,
+        arthropod: false,
+    };
+    let kinds = [
+        ("testmod:beast", beast, "rear_left_leg"),
+        (
+            "testmod:bird",
+            Observed {
+                width: 0.5,
+                height: 0.8,
+                ..beast
+            },
+            "beak",
+        ),
+        (
+            "testmod:biped",
+            Observed {
+                width: 0.6,
+                height: 1.9,
+                ..beast
+            },
+            "left_hand",
+        ),
+        (
+            "testmod:crawler",
+            Observed {
+                arthropod: true,
+                ..beast
+            },
+            "leg_6",
+        ),
+        // A tag names the plan whatever the size says; the marks bring its part names along.
+        (
+            "testmod:vulture",
+            Observed {
+                tagged: Some(crate::core::health::BIRD),
+                ..beast
+            },
+            "beak",
+        ),
+        (
+            "testmod:fish",
+            Observed {
+                aquatic: true,
+                ..beast
+            },
+            "left_fin",
+        ),
+    ];
+    for (id, (kind, observed, part)) in kinds.into_iter().enumerate() {
+        let mut body = CreatureBody::from_creature(
+            &data.creature(kind, || Some(observed)).unwrap(),
+            Stage::Adult,
+        );
+        let hurt = body
+            .parts
+            .iter_mut()
+            .find(|p| p.name == part)
+            .unwrap_or_else(|| panic!("{kind} has no {part}"));
+        hurt.marks = MARK_CUT;
+        let sent = MobWounds {
+            all: vec![MobWound {
+                id: id as u32,
+                marks: encode_body(&body, 9),
+                ..MobWound::default()
+            }],
+        };
+        let got = received(sent);
+        let mark = Mark::decode(got[&(id as u32)].marks[0]).unwrap();
+        assert_eq!(
+            (PARTS[mark.part].0, mark.kind),
+            (part, WireKind::Cut),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn a_kind_forgotten_while_it_walks_is_learnt_standing() {
+    let _alone = alone();
+    let (kind, swing) = ("testmod:walker", [0.0, 0.5]);
+    let renderer = Beast {
+        boxes: beast(),
+        legs: vec![(5, 1.0)],
+        how: How::Cubes,
+    };
+    let state = state(8, 0.0, 1.0, swing);
+    let effects = Effects {
+        limp: 3,
+        ..Effects::default()
+    };
+    let first = drawn(kind, &renderer, &state, &effects).boxes;
+    *KNOWN.lock().unwrap() = None;
+    assert_eq!(drawn(kind, &renderer, &state, &effects).boxes, first);
+}
+
+#[test]
+fn the_server_follows_only_what_lives_of_another_mods_kinds() {
+    assert!(followed("testmod:beast", || true) && !followed("testmod:cart", || false));
+    // The game's own kinds are a list, and nothing is asked of them.
+    assert!(followed("minecraft:cow", || panic!("asked")));
+    assert!(!followed("minecraft:arrow", || true));
+    assert!(!followed("foundry_settlements:colonist", || true));
+}
+
+/// Shows these wounds on a mob, as the server's message does.
+fn hurt(id: u32, wound: MobWound) {
+    let all = vec![MobWound { id, ..wound }];
+    *SEEN.lock().unwrap() = Some(received(MobWounds { all }));
+}
+
+#[test]
+fn each_effect_is_found_by_what_the_server_sent() {
+    let _alone = alone();
+    let _stages = lying_client::STAGES_IN_USE.lock();
+    let id = 0xFFFF_FE00;
+    let of = |state: &EntityRenderState| Effects::of(state, state.living.as_ref().unwrap());
+    let none = Effects::default();
+    let mut walks = state(id, 0.0, 1.0, [0.0, 0.5]);
+    let stands = state(id, 0.0, 1.0, [0.0; 2]);
+    assert_eq!(of(&walks), none);
+
+    let cut = wound("torso", false, 1);
+    hurt(id, cut.clone());
+    let wounds = Some(MobWound { id, ..cut });
+    assert_eq!(
+        of(&stands),
+        Effects {
+            wounds,
+            ..none.clone()
+        }
+    );
+    let mut dead = stands.clone();
+    dead.living.as_mut().unwrap().death_time = 3.0;
+    assert_eq!(of(&dead), none);
+    hurt(id, MobWound::default());
+    assert_eq!(of(&stands), none);
+
+    limp::show(id, 3);
+    assert_eq!(
+        of(&walks),
+        Effects {
+            limp: 3,
+            ..none.clone()
+        }
+    );
+    assert_eq!(of(&stands), none);
+    walks.living.as_mut().unwrap().walk_animation_pos = f32::NAN;
+    assert_eq!(of(&walks), none);
+
+    // Its own sleep is not ours to change; a body or a knocked out mob lies.
+    let mut sleeps = stands.clone();
+    sleeps.living.as_mut().unwrap().pose = Pose::Sleeping;
+    lying_client::clear();
+    assert_eq!(of(&sleeps), none);
+    let sent = |stage| {
+        lying_client::set_stages(&[crate::engine::animals::corpse::AnimalCorpseStage { id, stage }])
+    };
+    for (stage, bones) in [(0, false), (1, false), (2, true), (3, false)] {
+        sent(stage);
+        assert_eq!(
+            of(&sleeps),
+            Effects {
+                lying: true,
+                bones,
+                ..none.clone()
+            },
+            "{stage}"
+        );
+        assert_eq!(of(&stands).bones, bones, "{stage}");
+        assert!(!of(&stands).lying, "{stage}");
+    }
+    lying_client::clear();
+
+    action_poses::bite(id);
+    let mut bites = stands.clone();
+    bites.age = 10.0;
+    assert_eq!(of(&bites), none);
+    bites.age = 14.0;
+    assert!((of(&bites).lunge - 0.3).abs() < 1e-4);
+    bites.age = 18.0;
+    assert_eq!(of(&bites), none);
+}
+
+#[test]
+fn a_watched_renderer_shows_the_wounds_until_our_drawing_fails() {
+    let _alone = alone();
+    let (kind, id) = ("testmod:guarded", 0xFFFF_FE01);
+    let inner = Beast {
+        boxes: beast(),
+        legs: Vec::new(),
+        how: How::Cubes,
+    };
+    let watched = Watched {
+        kind: kind.to_owned(),
+        inner: Arc::new(inner),
+    };
+    let state = state(id, 30.0, 1.0, [0.0; 2]);
+    let shown = || {
+        let mut canvas = Canvas::new();
+        watched.submit(&state, &mut canvas).unwrap();
+        (canvas.boxes.len(), canvas.marks.len())
+    };
+    hurt(id, wound("torso", false, 1));
+    assert!(shown().0 == 8 && shown().1 > 0);
+    let failed = guarded(kind, || {
+        let _held = KNOWN.lock();
+        panic!("ours");
+    });
+    assert!(failed.is_err() && has_failed(kind) && !has_failed("testmod:other"));
+    // Other kinds keep their effects, and this one its own look.
+    assert!(!KNOWN.is_poisoned());
+    assert_eq!(shown(), (8, 0));
+    super::super::register_layers(&mut Layers::default());
+    assert!(shown().1 > 0);
+}
+
+/// Turns by the yaw of the entity, as the example of the game's own guide does.
+struct ByYaw(Beast);
+
+impl EntityRenderer for ByYaw {
+    fn submit(
+        &self,
+        entity: &EntityRenderState,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Result<(), String> {
+        let mut state = entity.clone();
+        state.living.as_mut().ok_or("no mob")?.body_rot = entity.yaw;
+        self.0.submit(&state, draw)
+    }
+}
+
+#[test]
+fn a_mob_first_seen_turning_is_learnt_facing_ahead() {
+    let _alone = alone();
+    let boxes = beast();
+    let renderer = ByYaw(Beast {
+        boxes: boxes.clone(),
+        legs: Vec::new(),
+        how: How::Cubes,
+    });
+    let mut state = state(12, 0.0, 1.0, [0.0; 2]);
+    state.yaw = 90.0;
+    let leg = Build::new(&boxes)
+        .unwrap()
+        .host(&boxes, "front_left_leg")
+        .solid;
+    let effects = Effects {
+        wounds: Some(wound("front_left_leg", false, 2)),
+        ..Effects::default()
+    };
+    let canvas = drawn("testmod:by_yaw", &renderer, &state, &effects);
+    assert!(!canvas.marks.is_empty());
+    for p in canvas.marks.iter().flat_map(|(_, p)| p) {
+        assert!(outside(&canvas.boxes[leg], *p) < 0.2);
+    }
+}
+
+/// Draws nothing until its model is there.
+struct Late(AtomicBool, Beast);
+
+impl EntityRenderer for Late {
+    fn submit(
+        &self,
+        entity: &EntityRenderState,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Result<(), String> {
+        if self.0.load(Ordering::Relaxed) {
+            self.1.submit(entity, draw)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn a_renderer_that_draws_nothing_at_first_is_learnt_when_it_does() {
+    let _alone = alone();
+    let kind = "testmod:late";
+    let late = Late(
+        AtomicBool::new(false),
+        Beast {
+            boxes: biped(),
+            legs: Vec::new(),
+            how: How::Cubes,
+        },
+    );
+    let state = state(13, 0.0, 1.0, [0.0; 2]);
+    let effects = Effects {
+        bones: true,
+        ..Effects::default()
+    };
+    let known = || {
+        RESTS
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|m| m.get(&(kind.to_owned(), false)).copied())
+    };
+    assert!(!drawn(kind, &late, &state, &effects).marks.is_empty());
+    assert!(known().is_none());
+    late.0.store(true, Ordering::Relaxed);
+    drawn(kind, &late, &state, &effects);
+    assert!(known().is_some_and(|rest| rest.biped && rest.size.is_some()));
+}
