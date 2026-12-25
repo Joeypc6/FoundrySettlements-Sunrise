@@ -151,6 +151,8 @@ if ($part -eq 'roads') {
         Say "foundry hire $lumber lumber" | Out-Null
         Say "foundry needs $lumber 100 100" | Out-Null
         Cmd "item replace block 8 100 -8 container.0 with minecraft:iron_axe" | Out-Null
+        # Without a sapling to replant the lumberjack waits for one and keeps its logs (seen in s-work-3).
+        Cmd 'item replace block 8 100 -8 container.2 with minecraft:oak_sapling 4' | Out-Null
         Cmd 'setblock 12 99 22 minecraft:dirt' | Out-Null
         Cmd 'fill 12 100 22 12 103 22 minecraft:oak_log' | Out-Null
         Try-Cmd 'fill 11 102 21 13 104 23 minecraft:oak_leaves replace minecraft:air'
@@ -168,6 +170,13 @@ if ($part -eq 'roads') {
         Say 'foundry menu stock' | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '130-stock-page'
+        # The count's tooltip says where it lies; the two kinds are the first two rows.
+        Ctl mouse-move 300 168 | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '131-stock-row1'
+        Ctl mouse-move 300 186 | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '132-stock-row2'
         Ctl close | Out-Null
 
         # 9: no power, then power again.
