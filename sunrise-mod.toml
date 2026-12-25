@@ -21,7 +21,7 @@ target = "sunrise_gameplay_common::game::native_hooks::register_entity_renderers
 kind = "HEAD"
 cancellable = true
 helper = "src/mixins/mob_renderers.rs"
-# fingerprint = "<got>": a build with a wrong pin here prints it. Pin it, or a line the game adds to the function is lost.
+fingerprint = "016ebea4f17d0bcd5eba9585aab368e10ec64d0a552d6a5bef046519cb2ef973"
 bindings = [
   { name = "context", ty = "&mod_api::RegistrationContext", value = "context" },
   { name = "renderers", ty = "&mut mod_api::EntityRendererRegistry", value = "&mut *renderers" },
