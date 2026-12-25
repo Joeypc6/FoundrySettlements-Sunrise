@@ -5981,14 +5981,16 @@ impl Camp {
         self.keep_loadout(i, &mut cargo);
         self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
         let held = cargo.clone();
-        if matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
+        // A cable job with no cable to fetch uses no load: it would otherwise stay in the colonist's pack.
+        let no_cable = matches!(&job.detail, Detail::Cable { item, .. } if !held.contains_key(item) && self.source(w, item, job.at, &[]).is_none());
+        if no_cable || matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
             cargo = self.surplus(cargo);
         }
         // Building goes on with a light load; see [`BUILDER_LOAD`].
         let light = cargo.values().sum::<u32>() <= BUILDER_LOAD;
         let uses = match &job.detail {
             Detail::Clear { .. } | Detail::Turn { .. } | Detail::BlockOrder { .. } => light,
-            Detail::Cable { item, .. } => light || held.contains_key(item),
+            Detail::Cable { item, .. } => held.contains_key(item) || (light && !no_cable),
             Detail::Place { item, .. } => {
                 // Ground stacks cannot be split. Unload surplus before a trip that
                 // would otherwise leave a full stack stranded on the stockpile.
