@@ -345,9 +345,21 @@ if ($part -eq '3') {
         Ctl click-at 240 153 | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '52-body-window-unticked'
+        Ctl scroll-at 320 200 -5 | Out-Null
+        Ctl wait 10 | Out-Null
+        Evidence-Shot '53-body-window-armour'
         Close-Screen
         $done = Wait-Until { (Slot-Of 'minecraft:iron_chestplate') -ge 0 -and (Slot-Of 'minecraft:iron_sword') -ge 0 } 2400 40
         $checks['338 a colonist strips the body and stores the gear'] = $done
+        # Where the gear is now, whatever the answer above.
+        Note "chest: $(Text "data get block $chest Items")"
+        Note "ground: $((Ctl entities 32 minecraft:item) -join ' ')"
+        Note "hauler: $(Pack-Line $hauler)"
+        Note "hauler wears: $(Text "data get entity $(Selector $hauler) equipment")"
+        Ctl interact $body[0] $body[1] $body[2] | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '54-body-window-after'
+        Close-Screen
         Say "foundry priority $hauler haul 0" | Out-Null
     }
 
