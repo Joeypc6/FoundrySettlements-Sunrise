@@ -129,22 +129,22 @@ if ($part -eq '1') {
                 }
             }
         }
+        # Step on ahead and look back, so the picture has the party walking up.
+        function Walking-Shot([double] $x, [string] $label) { Go $x 100 0.5 90 12; Ctl wait 15 | Out-Null; Evidence-Shot $label }
         Lead 6.5 54.5 8
         $camp = Read-Camp
         $car = (Last-Trip $camp)
         $at = @($who | ForEach-Object { $p = Entity-Pos $_; if ($p) { [math]::Round($p[0]) } })
         Note "on the way: colonists at x $($at -join ', '); $(Trip-Text $car)"
         $checks['led_trip the party walks with the leader'] = $at.Count -eq 2 -and @($at | Where-Object { $_ -ge 40 }).Count -eq 2 -and "$(Json $car.mode)" -match 'PlayerLed'
-        Look-At-Entity $who[0] 6 2 | Out-Null
-        Evidence-Shot '2-led-walking'
+        Walking-Shot 62.5 '2-led-walking'
         Lead 62.5 130.5 8
         Ctl wait 100 | Out-Null
         $camp = Read-Camp
         $car = (Last-Trip $camp)
         Note "at the destination: $(Trip-Text $car); cargo $(Json $car.cargo)"
         $checks['led_trip it reaches the destination'] = "$($car.state)" -in 'AtSite', 'Returning' -or "$(Json $car.log)" -match 'Arrived|Reached|Collected|Loot'
-        Look-At-Entity $who[0] 6 2 | Out-Null
-        Evidence-Shot '2-led-there'
+        Walking-Shot 138.5 '2-led-there'
         Lead 122.5 2.5 -8
         $back = Wait-Until { Told 'has returned. Its report' } 600 20
         $camp = Read-Camp
