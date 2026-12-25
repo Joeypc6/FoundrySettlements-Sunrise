@@ -574,6 +574,70 @@ fn a_destroyed_body_keeps_what_did_not_land_through_a_reload() {
     assert_eq!(landed(&m), want, "each landed once");
 }
 
+/// In the game the camp step runs inside a host transaction, where the world refuses to drop an item; only the
+/// server tick end is free. The Mock could always drop, which hid that nothing taken off a body ever landed.
+fn game_ticks(camp: &mut Camp, m: &mut Mock, ticks: u64, until: impl Fn(&Camp, &Mock) -> bool) -> bool {
+    for _ in 0..ticks {
+        m.busy = true;
+        camp.tick(m);
+        m.busy = false;
+        camp.retry_drops(m);
+        if until(camp, m) {
+            return true;
+        }
+        m.advance();
+    }
+    false
+}
+
+#[test]
+fn a_haulers_strip_lands_although_the_camp_step_cannot_drop() {
+    let (mut m, mut camp) = setup(2);
+    let body = dressed_death(&mut camp, &mut m);
+    assert!(camp.set_corpse_dont_strip(body, false));
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    m.pos.insert(camp.colonists[0].id, [8.5, 64.0, 7.5]);
+    assert!(game_ticks(&mut camp, &mut m, 600, |_, m| !m.dropped_gear.is_empty()), "{}", camp.colonists[0].status);
+    game_ticks(&mut camp, &mut m, 300, |_, _| false);
+    assert_eq!(m.dropped_gear.len(), 4, "the shirt, chestplate, sword and shield, none twice");
+    assert!(camp.pending_drops.is_empty());
+}
+
+#[test]
+fn a_burial_shed_and_vanished_remains_land_from_inside_the_camp_step() {
+    let (mut m, mut camp) = setup(2);
+    let grave = [6, 64, 3];
+    m.blocks.insert(grave, solid(GRAVE));
+    dressed_death(&mut camp, &mut m);
+    m.pos.insert(camp.colonists[0].id, [4.5, 64.0, 4.5]);
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    assert!(game_ticks(&mut camp, &mut m, 600, |c, m| c.corpses.is_empty() && m.dropped_gear.len() == 4), "{}", camp.colonists[0].status);
+
+    let (mut m, mut camp) = setup(2);
+    dressed_death(&mut camp, &mut m);
+    rot_pass(&mut camp, &mut m, 30 * DAY);
+    assert!(camp.corpses.is_empty());
+    assert!(game_ticks(&mut camp, &mut m, 5, |_, m| m.dropped_gear.len() == 4), "the remains are gone, their things are not");
+    assert!(camp.pending_drops.is_empty());
+}
+
+#[test]
+fn a_drop_refused_in_the_camp_step_is_kept_and_due_the_same_tick() {
+    let (mut m, mut camp) = setup(2);
+    let body = dressed_death(&mut camp, &mut m);
+    m.busy = true;
+    assert_eq!(camp.strip_body(body, &mut m), Ok(4));
+    camp.corpse_pass(&mut m);
+    assert!(m.dropped_gear.is_empty() && camp.pending_drops.len() == 1, "kept, not lost");
+    assert!(camp.pending_drops[0].next_try <= m.time, "due at this tick's end, not after the retry delay");
+
+    // A drop already waiting in a save comes out too, however often the camp step passes it.
+    camp.pending_drops[0].next_try = m.time + corpses::DROP_RETRY;
+    let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert!(game_ticks(&mut camp, &mut m, corpses::DROP_RETRY + 5, |_, m| m.dropped_gear.len() == 4));
+    assert!(camp.pending_drops.is_empty() && camp.limbo.len() == 1);
+}
+
 #[test]
 fn stripped_things_far_from_the_camp_are_still_hauled() {
     let (mut m, mut camp) = setup(2);
