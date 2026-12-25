@@ -10,146 +10,16 @@ if ($part -notin '1', '2', '3') { throw "EVENTS174_PART is 1, 2 or 3, not '$part
 $evidence = Join-Path $PSScriptRoot '../evidence/events-174'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
-Add-Type -AssemblyName System.Web.Extensions
-Add-Type -AssemblyName System.Numerics
-Add-Type -AssemblyName System.Drawing
+. (Join-Path $PSScriptRoot 'events-common.ps1')
 
-function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
-function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
-function Clean-Shot([string] $label) { Ctl key f1 tap | Out-Null; try { Evidence-Shot $label } finally { Ctl key f1 tap | Out-Null } }
-function Is-Block([string] $pos, [string] $state) {
-    try { ((Cmd "execute if block $pos $state").chat -join ' ') -match 'Test passed' } catch { $false }
-}
-function Count-Entity([string] $selector) {
-    try {
-        $said = (Cmd "execute if entity $selector").chat -join ' '
-        if ($said -match 'count: (\d+)') { [int] $Matches[1] } elseif ($said -match 'Test passed') { 1 } else { 0 }
-    } catch { 0 }
-}
-function Chat-Text { @((Ctl messages 80 | ConvertFrom-Json).chat) -join ' ' }
-function Told([string] $text) { (Chat-Text) -match [regex]::Escape($text) }
-function Fire([string] $event, [string] $letter) {
-    Say "foundry event fire $event" | Out-Null
-    $got = Wait-Until { Told $letter } 200 10
-    Note "$event letter '$letter' in chat: $got"
-    $checks["$event letter"] = $got
-}
-# Creative players fall after a teleport unless they stand on something; a barrier is invisible.
-function Camera([double] $x, [double] $y, [double] $z, [double] $yaw, [double] $pitch) {
-    Try-Cmd "setblock $([math]::Floor($x)) $($y - 1) $([math]::Floor($z)) minecraft:barrier"
-    Go $x $y $z $yaw $pitch
-}
-function Aim([double] $x, [double] $y, [double] $z, [double[]] $at) {
-    $dx = $at[0] - $x; $dz = $at[2] - $z; $flat = [math]::Sqrt($dx * $dx + $dz * $dz)
-    $yaw = [math]::Round([math]::Atan2(-$dx, $dz) * 180 / [math]::PI, 1)
-    $pitch = [math]::Round([math]::Atan2($y + 1.62 - $at[1], $flat) * 180 / [math]::PI, 1)
-    Camera $x $y $z $yaw $pitch
-}
-function Entity-Pos([string] $selector) {
-    try {
-        $said = (Cmd "data get entity $selector Pos").chat -join ' '
-        if ($said -match '\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]') { return , @([double] $Matches[1], [double] $Matches[2], [double] $Matches[3]) }
-    } catch { }
-}
-# Look at an entity from a few blocks north of it and a little above.
-function Look-At-Entity([string] $selector, [double] $back = 6, [double] $up = 2) {
-    $p = Entity-Pos $selector
-    if ($p) { Aim $p[0] ([math]::Floor($p[1]) + $up) ($p[2] - $back) @($p[0], ($p[1] + 1), $p[2]) }
-    $p
-}
-# The mod writes its data into the world's attachments every 200 ticks; save-all puts them on disk.
-function Read-Camp {
-    Ctl wait 210 | Out-Null
-    Ctl save-all | Out-Null
-    $file = "$instance\saves\$world\data\sunrise\attachments.dat"
-    foreach ($try in 1..10) {
-        try {
-            if (-not (Test-Path -LiteralPath $file)) { $file = (Get-ChildItem "$instance\saves" -Recurse -Filter attachments.dat | Select-Object -First 1).FullName }
-            $raw = [IO.File]::ReadAllBytes($file)
-            if ($raw[0] -eq 0x1f -and $raw[1] -eq 0x8b) {
-                $gz = New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(, $raw)), [IO.Compression.CompressionMode]::Decompress)
-                $ms = New-Object IO.MemoryStream
-                $gz.CopyTo($ms); $gz.Dispose()
-                $raw = $ms.ToArray()
-            }
-            # A byte array tag named "json": type 7, name length, name, length, bytes.
-            $at = [Text.Encoding]::GetEncoding(28591).GetString($raw).IndexOf("$([char]7)$([char]0)$([char]4)json")
-            if ($at -lt 0) { throw 'no json tag in the attachments' }
-            $from = $at + 7
-            $len = [int] $raw[$from] * 16777216 + [int] $raw[$from + 1] * 65536 + [int] $raw[$from + 2] * 256 + [int] $raw[$from + 3]
-            $text = [Text.Encoding]::UTF8.GetString($raw, $from + 4, $len) -replace '(?<=[:\[,])(\d{18,})(?=[,\]\}])', '"$1"'
-            $reader = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-            $reader.MaxJsonLength = [int]::MaxValue
-            return $reader.DeserializeObject($text)[0]
-        } catch {
-            if ($try -eq 10) { throw "The camp data can't be read: $_" }
-            Ctl sleep 1 | Out-Null
-        }
-    }
-}
-function Json($value) { $w = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $w.MaxJsonLength = [int]::MaxValue; $w.Serialize($value) }
-function Person($camp, [string] $name) { @($camp.colonists) | Where-Object { $_.name -eq $name } | Select-Object -First 1 }
-function Uuid-Text([string] $number) {
-    $h = [System.Numerics.BigInteger]::Parse($number).ToString('x').PadLeft(32, '0')
-    $h = $h.Substring($h.Length - 32)
-    "$($h.Substring(0, 8))-$($h.Substring(8, 4))-$($h.Substring(12, 4))-$($h.Substring(16, 4))-$($h.Substring(20))"
-}
-function Game-Time { [long] (Cmd 'time query gametime').result }
-function Sprint([int] $ticks) {
-    $start = Game-Time
-    Cmd "tick sprint $ticks" | Out-Null
-    while ((Game-Time) - $start -lt $ticks -and (Seconds-Left) -gt 60) { Ctl sleep 2 | Out-Null }
-    Try-Cmd 'tick sprint stop'
-    Note "sprint $ticks ticks: $((Game-Time) - $start) passed"
-    Ctl wait-ready | Out-Null
-}
-function Window-Shot([string] $command, [string] $label) {
-    Say $command | Out-Null
-    Ctl wait 20 | Out-Null
-    Evidence-Shot $label
-    try { Ctl close | Out-Null } catch { Note "close: $_" }
-    Ctl wait 5 | Out-Null
-}
-# The town hall's Events tab: the twelfth icon of the tab strip (GUI pixels), which `Ctl ui` does not list.
-function Events-Tab([string] $label) {
-    Say 'foundry hall' | Out-Null
-    Ctl wait 20 | Out-Null
-    Ctl click-at 125 263 | Out-Null
-    Ctl wait 20 | Out-Null
-    Evidence-Shot $label
-    try { Ctl close | Out-Null } catch { Note "close: $_" }
-    Ctl wait 5 | Out-Null
-}
+# Every event of this script also checks its letter.
 function Event-Block([string] $name, [string[]] $wants, [scriptblock] $body) {
     foreach ($want in @('letter') + $wants) { $checks["$name $want"] = $false }
     Note "--- $name ($([int] (Seconds-Left)) s left)"
     try { Go 0.5 100 -6.5 0 25; & $body } catch { Note "$name stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" }
 }
 
-foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'time set 6000', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative', 'foundry config events_enabled false') { Try-Cmd $c }
-Cmd 'tp @s 0 101 0' | Out-Null
-Ctl wait 40 | Out-Null
-Try-Cmd 'fill -16 100 -16 16 108 16 minecraft:air'
-Try-Cmd 'fill -64 99 -64 64 99 64 minecraft:grass_block'
-Go 0.5 100 -6.5 0 25
-Say 'foundry found Events' | Out-Null
-# The town hall by hand, so the colony knows it.
-Cmd 'item replace entity @s weapon.mainhand with foundry_settlements:town_hall' | Out-Null
-Go 0.5 100 3.5 0 50
-Ctl wait 10 | Out-Null
-Ctl interact 0 99 6 up | Out-Null
-Ctl wait 20 | Out-Null
-try { Ctl close | Out-Null } catch { Note "close: $_" }
-Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
-if (-not (Is-Block '0 100 6' 'foundry_settlements:town_hall')) { Note 'setup: the town hall was not placed by hand' }
-Go 0.5 100 -6.5 0 25
-$names = @()
-foreach ($i in 1..5) {
-    $joined = Say 'foundry recruit'
-    if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
-    $names += $Matches[1]
-}
-Ctl wait 100 | Out-Null
+$names = @(New-EventColony 5)
 
 if ($part -eq '1') {
     foreach ($thought in @{ event = 'calm_wind'; letter = 'A calm wind drifts'; lo = 16; hi = 16 }, @{ event = 'eerie_hum'; letter = 'An eerie hum settles'; lo = -40; hi = -12 }) {
@@ -167,7 +37,7 @@ if ($part -eq '1') {
 
     Event-Block 'drought' @('rain before the drought', 'the drought stops the rain', 'rain called during the drought stops', 'saved') {
         function Raining {
-            try { ((Cmd 'execute if predicate {condition:"minecraft:weather_check",raining:true}').chat -join ' ') -match 'Test passed' }
+            try { ((Cmd 'execute if predicate {type:"minecraft:weather_check",raining:true}').chat -join ' ') -match 'Test passed' }
             catch { if ("$_" -notmatch 'Test failed') { Note "raining: $_" }; $false }
         }
         Cmd 'weather rain' | Out-Null
@@ -215,7 +85,8 @@ if ($part -eq '1') {
         Say 'foundry zone farm 8 100 -16 16 100 -8' | Out-Null
         # Glass over the north rows: the same field, half of it under a roof.
         Try-Cmd 'fill 8 103 -16 16 103 -13 minecraft:glass'
-        function Wheat([int] $z0, [int] $z1) { [int] (Ctl blocks 8 100 $z0 16 100 $z1 | ConvertFrom-Json).counts.'minecraft:wheat' }
+        # Asked of the server block by block: the client's own copy lags behind a sprint.
+        function Wheat([int] $z0, [int] $z1) { @(foreach ($x in 8..16) { foreach ($z in $z0..$z1) { if (Is-Block "$x 100 $z" 'minecraft:wheat') { 1 } } }).Count }
         Ctl wait 40 | Out-Null
         $before = Wheat -12 -8; $roofed = Wheat -16 -13
         Camera 12.5 106 -23.5 0 35
@@ -243,26 +114,47 @@ if ($part -eq '1') {
         $ill = @(@($camp.colonists) | Where-Object { $_.body.disease })
         Note "ill: $(($ill | ForEach-Object { "$($_.name) $(Json $_.body.disease)" }) -join '; ')"
         $checks['disease_outbreak a colonist is ill in the save'] = $ill.Count -ge 1 -and $ill.Count -le 3
-        if ($ill.Count) { Window-Shot "foundry menu $($ill[0].name) body" '1-disease-health' }
+        if ($ill.Count) {
+            Say "foundry menu $($ill[0].name) body" | Out-Null
+            Ctl wait 20 | Out-Null
+            Ctl scroll-at 320 180 -30 | Out-Null
+            Ctl wait 10 | Out-Null
+            Evidence-Shot '1-disease-health'
+            try { Ctl close | Out-Null } catch { Note "close: $_" }
+        }
     }
 
-    Event-Block 'heart_attack' @('a colonist is struck in the save', 'the colonist goes down') {
-        Fire 'heart_attack' 'is having a heart attack'
-        Ctl wait 60 | Out-Null
+    Event-Block 'heart_attack' @('the colonist goes down', 'it is in the save while nobody can reach them', 'a colonist treats it') {
+        # A colonist treats an attack within seconds, so the one struck is lifted out of reach first.
+        Try-Cmd 'fill 7 117 -8 9 117 -6 minecraft:barrier'
+        $roster = Read-Camp
+        Say 'foundry event fire heart_attack' | Out-Null
+        $told = Wait-Until { (Chat-Text) -match '(\w+) is having a heart attack' } 100 5
+        $checks['heart_attack letter'] = $told
+        if (-not $told) { throw 'nobody was struck' }
+        $name = if ((Chat-Text) -match '(\w+) is having a heart attack') { $Matches[1] }
+        $id = Uuid-Text (Person $roster $name).uuid
+        Cmd "tp $id 8.5 118 -6.5" | Out-Null
+        $checks['heart_attack the colonist goes down'] = Wait-Until { Told "$name is down" } 100 10
         $camp = Read-Camp
-        $struck = @(@($camp.colonists) | Where-Object { $_.body.heart_attack })
-        Note "struck: $(($struck | ForEach-Object { "$($_.name) $(Json $_.body.heart_attack)" }) -join '; ')"
-        $checks['heart_attack a colonist is struck in the save'] = $struck.Count -eq 1
-        if ($struck.Count) {
-            $name = $struck[0].name
-            $checks['heart_attack the colonist goes down'] = Wait-Until { Told "$name is down" } 100 10
-            $id = Uuid-Text $struck[0].uuid
-            Look-At-Entity $id 3 3 | Out-Null
-            Ctl wait 20 | Out-Null
-            try { Say "data get entity $id Pose" | Out-Null } catch { Note "pose: $_" }
-            Clean-Shot '1-heart-attack-down'
-            Window-Shot "foundry menu $name body" '1-heart-attack-health'
-        }
+        $one = Person $camp $name
+        Note "struck $name : $(Json $one.body.heart_attack)"
+        $checks['heart_attack it is in the save while nobody can reach them'] = $null -ne $one.body.heart_attack
+        Camera 8.5 120 -10.5 0 40
+        Ctl wait 20 | Out-Null
+        try { Say "data get entity $id Pose" | Out-Null } catch { Note "pose: $_" }
+        Clean-Shot '1-heart-attack-down'
+        Say "foundry menu $name body" | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '1-heart-attack-health'
+        try { Ctl close | Out-Null } catch { Note "close: $_" }
+        Cmd "tp $id 0.5 100 -2.5" | Out-Null
+        Ctl wait 300 | Out-Null
+        $camp = Read-Camp
+        $one = Person $camp $name
+        Note "after they were set down: attack $(Json $one.body.heart_attack)"
+        $checks['heart_attack a colonist treats it'] = $null -ne $one -and $null -eq $one.body.heart_attack
+        Window-Shot "foundry menu $name body" '1-heart-attack-treated'
     }
 } elseif ($part -eq '2') {
     Event-Block 'wild_person' @('a wild person is in the world') {

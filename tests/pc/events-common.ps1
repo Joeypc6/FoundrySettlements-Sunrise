@@ -87,9 +87,11 @@ function Sprint([int] $ticks) {
     $start = Game-Time
     Cmd "tick sprint $ticks" | Out-Null
     while ((Game-Time) - $start -lt $ticks -and (Seconds-Left) -gt 60) { Ctl sleep 2 | Out-Null }
-    Try-Cmd 'tick sprint stop'
+    try { Cmd 'tick sprint stop' | Out-Null } catch { }
     Note "sprint $ticks ticks: $((Game-Time) - $start) passed"
     Ctl wait-ready | Out-Null
+    # The client is still taking the sprint's updates in: a count or a picture read now would be stale.
+    Ctl wait 100 | Out-Null
 }
 function Window-Shot([string] $command, [string] $label) {
     Say $command | Out-Null
