@@ -717,7 +717,7 @@ impl Camp {
                 continue;
             }
             let ore = stock_items.iter().find(|item| {
-                self.stock(w, item) > 0 && cooking_recipe_cached(w, block_id, item, &mut recipe_cache).is_some_and(|r| !self.bills.manages(&r.output))
+                self.stock(w, item) > 0 && cooking_recipe_cached(w, block_id, item, &mut recipe_cache).is_some_and(|r| self.bill_standing(&r.output).is_none())
             }).cloned();
             if electric {
                 if let Some(ore) = ore {

@@ -73,6 +73,10 @@ fn jobs(camp: &mut Camp, m: &Mock) -> Vec<u32> {
     camp.rt.board.iter().filter_map(|j| if let JobKey::Bill { bill, .. } = j.key { Some(bill) } else { None }).collect()
 }
 
+fn holds(camp: &Camp, id: u32) -> String {
+    camp.bill_state(camp.bills.get(id).unwrap()).to_string()
+}
+
 fn made(camp: &Camp, id: u32) -> bool {
     camp.bills.get(id).unwrap().mode == BillMode::DoXTimes(0)
 }
@@ -328,6 +332,287 @@ fn the_first_bill_a_colonist_may_work_comes_first() {
     assert_eq!(jobs(&mut camp, &m), [a]);
 }
 
+#[test]
+fn a_full_stockpile_stops_a_bill_before_anything_is_made() {
+    let mut m = Mock::default();
+    let mut camp = shop(1, Work::Cook, &mut m);
+    stocked(&mut m, &[(BEEF, 64), ("minecraft:coal", 16)]);
+    let id = bill(&mut camp, &m, Bench::Cook, STEAK, until(8, 2));
+    m.full.push(STOCK);
+    assert!(jobs(&mut camp, &m).is_empty());
+    assert_eq!(holds(&camp, id), Reason::NoStorageSpace.line().to_string());
+    camp.bills.get_mut(id).unwrap().output_mode = OutputMode::DropOnFloor;
+    assert_eq!(jobs(&mut camp, &m), [id], "the floor has room");
+    camp.bills.get_mut(id).unwrap().output_mode = OutputMode::TakeToBestStockpile;
+    m.full.clear();
+    // It fills up while the cook works: the product stays in the pack and is counted there.
+    assert!(run(&mut camp, &mut m, 4_000, |_, m| m.cargo.values().any(|c| c.get(BEEF) == Some(&8))));
+    m.full.push(STOCK);
+    run(&mut camp, &mut m, 8_000, |_, _| false);
+    assert_eq!(total(&m, STEAK) + m.eaten, 8, "{:?}", m.cargo);
+}
+
+#[test]
+fn what_anyone_carries_counts_for_the_target() {
+    let mut m = Mock::default();
+    let mut camp = shop(2, Work::Cook, &mut m);
+    stocked(&mut m, &[(BEEF, 9), ("minecraft:coal", 9)]);
+    let idler = camp.colonists[1].id;
+    m.cargo.insert(idler, [(STEAK.to_owned(), 10)].into());
+    bill(&mut camp, &m, Bench::Cook, STEAK, until(10, 2));
+    assert!(jobs(&mut camp, &m).is_empty());
+    assert_eq!(camp.bill_stock_of(STEAK), Some(10));
+}
+
+/// A crafter whose bench stands at `at`, told to leave eight sticks on the floor there.
+fn far_bench(at: Pos, m: &mut Mock) -> Camp {
+    m.ranged_loose = true;
+    sticks(m);
+    let mut camp = shop(1, Work::Craft, m);
+    camp.workplaces.push(crate::core::camp::Workplace { id: 1, work: Work::Craft, tier: 1, origin: at, rot: 0, station: at, upgrading: None, style: None, building: String::new() });
+    stocked(m, &[(OAK, 32)]);
+    let id = bill(&mut camp, m, Bench::Craft, STICK, until(8, 2));
+    camp.bills.get_mut(id).unwrap().output_mode = OutputMode::DropOnFloor;
+    camp
+}
+
+#[test]
+fn a_product_left_at_a_far_bench_is_counted_and_hauled() {
+    let at = [40, 64, 0];
+    let mut m = Mock::default();
+    let mut camp = far_bench(at, &mut m);
+    let lying = |m: &Mock| m.loose.iter().filter(|l| l.item == STICK).map(|l| l.count).sum::<u32>();
+    assert!(run(&mut camp, &mut m, 8_000, |_, m| lying(m) == 8), "{at:?} {:?} {}", m.loose, camp.colonists[0].status);
+    assert!(m.items(CENTER, 24).is_empty(), "out of the usual reach");
+    run(&mut camp, &mut m, 4_000, |_, _| false);
+    assert_eq!((lying(&m), in_stock(&m, OAK)), (8, 28), "{at:?}: no more than asked");
+    let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    assert!(run(&mut camp, &mut m, 8_000, |_, m| in_stock(m, STICK) == 8), "{at:?} {}", camp.colonists[0].status);
+    assert_eq!(in_stock(&m, OAK), 28);
+}
+
+#[test]
+fn only_a_product_out_of_the_haulers_reach_is_remembered() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    for at in [[4, 64, 4], [20, 68, 20]] {
+        camp.note_far_drop(at);
+        assert!(camp.body_piles.is_empty(), "{at:?}");
+    }
+    // Haulers look only six blocks up and down.
+    for at in [[4, 78, 4], [5, 78, 4], [40, 64, 0]] {
+        camp.note_far_drop(at);
+    }
+    assert_eq!(camp.body_piles, [[4, 78, 4], [40, 64, 0]]);
+}
+
+#[test]
+fn a_bill_nobody_can_work_leaves_the_item_to_the_smith() {
+    const RAW: &str = "minecraft:raw_iron";
+    const IRON: &str = "minecraft:iron_ingot";
+    let mut m = Mock::default();
+    let smelt = recipe(&[(RAW, 1)], IRON, 1);
+    m.registered_recipes.insert(("smelting".into(), RAW.into()), smelt.clone());
+    m.making = vec![Candidate { recipe: smelt, station: Station::Furnace }];
+    let mut camp = shop(1, Work::Smith, &mut m);
+    stocked(&mut m, &[(RAW, 9), ("minecraft:coal", 9)]);
+    let smelts = |c: &mut Camp, m: &Mock| {
+        c.plan(m);
+        c.plan(m);
+        c.rt.board.iter().any(|j| matches!(j.key, JobKey::SmeltLoad { .. }))
+    };
+    let id = bill(&mut camp, &m, Bench::Smith, IRON, BillMode::DoForever);
+    assert!(smelts(&mut camp, &m), "the research is missing");
+    camp.research.grant("Metallurgy");
+    assert!(!smelts(&mut camp, &m), "the bill does it");
+    camp.bills.get_mut(id).unwrap().assigned_worker = Some(ColonistId(999));
+    assert!(smelts(&mut camp, &m), "its worker is gone");
+    camp.bills.get_mut(id).unwrap().assigned_worker = None;
+    camp.bills.get_mut(id).unwrap().allowed_ingredients.deny.insert(RAW.into());
+    assert!(smelts(&mut camp, &m), "it may not use the ore");
+    camp.bills.get_mut(id).unwrap().allowed_ingredients.deny.clear();
+    camp.bills.get_mut(id).unwrap().mode = BillMode::DoUntilCount { target: 5, pause_when_satisfied: true, unpause_at: 2, is_paused: true };
+    stocked(&mut m, &[(IRON, 5)]);
+    assert!(!smelts(&mut camp, &m), "there is enough");
+}
+
+#[test]
+fn furnace_and_smithy_orders_keep_their_materials() {
+    const IRON: &str = "minecraft:iron_ingot";
+    let mut m = Mock::default();
+    m.time = 10_000;
+    let mut camp = shop(1, Work::Cook, &mut m);
+    stocked(&mut m, &[(BEEF, 8), ("minecraft:coal", 9)]);
+    camp.furnace_orders.push(crate::core::furnace_orders::FurnaceOrder { item: BEEF.into(), count: 8 });
+    let steak = bill(&mut camp, &m, Bench::Cook, STEAK, BillMode::DoForever);
+    assert!(jobs(&mut camp, &m).is_empty());
+    stocked(&mut m, &[(BEEF, 1)]);
+    assert_eq!(jobs(&mut camp, &m), [steak]);
+
+    m.making = vec![
+        Candidate { recipe: recipe(&[(IRON, 2)], "minecraft:shears", 1), station: Station::Hand },
+        Candidate { recipe: recipe(&[(IRON, 5)], "minecraft:iron_helmet", 1), station: Station::Table },
+    ];
+    let mut camp = shop(1, Work::Smith, &mut m);
+    camp.research.grant("Metallurgy");
+    let shears = bill(&mut camp, &m, Bench::Smith, "minecraft:shears", BillMode::DoForever);
+    assert_eq!(camp.order_smith("minecraft:iron_pickaxe", false, 1), 1);
+    // Four ingots for the repair.
+    stocked(&mut m, &[(IRON, 5)]);
+    assert!(jobs(&mut camp, &m).is_empty());
+    stocked(&mut m, &[(IRON, 1)]);
+    assert_eq!(jobs(&mut camp, &m), [shears]);
+    // Five more for the helmet.
+    assert_eq!(camp.order_make(&m, "minecraft:iron_helmet", 1), 1);
+    stocked(&mut m, &[(IRON, 4)]);
+    assert!(jobs(&mut camp, &m).is_empty());
+    stocked(&mut m, &[(IRON, 1)]);
+    assert_eq!(jobs(&mut camp, &m), [shears]);
+}
+
+#[test]
+fn a_pass_reads_a_chest_as_often_with_many_items_as_with_few() {
+    let mut m = Mock::default();
+    sticks(&mut m);
+    let mut camp = shop(1, Work::Craft, &mut m);
+    stocked(&mut m, &[(OAK, 8), ("minecraft:wheat_seeds", 8)]);
+    camp.add_zone(ZoneKind::Farm, [30, 64, 30], [31, 64, 31]).unwrap();
+    bill(&mut camp, &m, Bench::Craft, STICK, BillMode::DoForever);
+    camp.plan(&m);
+    let reads = |c: &mut Camp, m: &Mock| {
+        m.container_reads.set(0);
+        c.plan_bills(m, &mut Vec::new());
+        m.container_reads.get()
+    };
+    let few = reads(&mut camp, &m);
+    (0..40).for_each(|k| stocked(&mut m, &[(&format!("test:item_{k}"), 3)]));
+    assert_eq!(reads(&mut camp, &m), few);
+    assert_eq!(few, 1);
+}
+
+#[test]
+fn a_changed_target_or_mark_ends_the_pause() {
+    let mut m = Mock::default();
+    m.time = 10_000;
+    let mut camp = shop(1, Work::Cook, &mut m);
+    stocked(&mut m, &[(BEEF, 9), ("minecraft:coal", 9), (STEAK, 9)]);
+    let id = bill(&mut camp, &m, Bench::Cook, STEAK, until(9, 2));
+    for click in [BillClick::Count { id }, BillClick::Unpause { id }] {
+        camp.bills.get_mut(id).unwrap().mode = until(9, 2);
+        assert!(jobs(&mut camp, &m).is_empty());
+        assert!(matches!(camp.bills.get(id).unwrap().mode, BillMode::DoUntilCount { is_paused: true, .. }));
+        if let BillClick::Unpause { .. } = click {
+            sub(m.containers.get_mut(&STOCK).unwrap(), STEAK, 3);
+        }
+        camp.click_bill(&click, false);
+        assert_eq!(jobs(&mut camp, &m), [id], "{click:?}");
+    }
+}
+
+#[test]
+fn storage_blocks_and_bottles_are_the_last_resort() {
+    let mut m = Mock::default();
+    let candidate = |input: &str, output: &str, count: u32, station| Candidate { recipe: recipe(&[(input, 1)], output, count), station };
+    m.making = vec![
+        candidate("minecraft:iron_block", "minecraft:iron_ingot", 9, Station::Hand),
+        candidate("minecraft:raw_iron", "minecraft:iron_ingot", 1, Station::Furnace),
+        candidate("minecraft:honey_bottle", "minecraft:sugar", 3, Station::Hand),
+        candidate("minecraft:sugar_cane", "minecraft:sugar", 1, Station::Hand),
+    ];
+    m.leaving.push("minecraft:honey_bottle".into());
+    let mut camp = shop(1, Work::Smith, &mut m);
+    camp.colonists[0].priorities.set(Work::Cook, 1);
+    camp.research.grant("Metallurgy");
+    stocked(&mut m, &[("minecraft:iron_block", 2), ("minecraft:raw_iron", 2), ("minecraft:honey_bottle", 2), ("minecraft:sugar_cane", 2), ("minecraft:coal", 4)]);
+    bill(&mut camp, &m, Bench::Smith, "minecraft:iron_ingot", BillMode::DoForever);
+    bill(&mut camp, &m, Bench::Cook, "minecraft:sugar", BillMode::DoForever);
+    let used = |c: &mut Camp, m: &Mock| {
+        c.plan(m);
+        c.rt.board.iter().filter_map(|j| if let Detail::Bill { work } = &j.detail { Some(work.recipe.inputs[0].0.clone()) } else { None }).collect::<Vec<_>>()
+    };
+    assert_eq!(used(&mut camp, &m), ["minecraft:raw_iron", "minecraft:sugar_cane"]);
+    for item in ["minecraft:raw_iron", "minecraft:sugar_cane"] {
+        sub(m.containers.get_mut(&STOCK).unwrap(), item, 2);
+    }
+    assert_eq!(used(&mut camp, &m), ["minecraft:iron_block", "minecraft:honey_bottle"]);
+}
+
+#[test]
+fn a_resting_bill_shows_its_ingredients_after_a_restart() {
+    let mut m = Mock::default();
+    sticks(&mut m);
+    let mut camp = shop(1, Work::Craft, &mut m);
+    let id = bill(&mut camp, &m, Bench::Craft, STICK, BillMode::DoXTimes(0));
+    camp.click_bill(&BillClick::Ingredient { id, item: BIRCH.into() }, false);
+    let mut back: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    let shown = |c: &Camp| c.bill_ingredients(c.bills.get(id).unwrap()).into_iter().collect::<Vec<_>>();
+    assert_eq!(shown(&back), [BIRCH], "what was denied can be allowed at once");
+    back.plan(&m);
+    assert_eq!(shown(&back), [BIRCH, OAK]);
+}
+
+#[test]
+fn an_edit_keeps_the_last_count_while_a_chest_is_unloaded() {
+    let mut m = Mock::default();
+    m.time = 10_000;
+    let mut camp = shop(1, Work::Cook, &mut m);
+    stocked(&mut m, &[(BEEF, 9), ("minecraft:coal", 9), (STEAK, 4)]);
+    let id = bill(&mut camp, &m, Bench::Cook, STEAK, until(10, 2));
+    assert_eq!(jobs(&mut camp, &m), [id]);
+    camp.rt.stockpiles = vec![STOCK, [99, 64, 99]];
+    camp.click_bill(&BillClick::Count { id }, false);
+    let mut board = Vec::new();
+    camp.plan_bills(&m, &mut board);
+    assert_eq!((camp.bill_stock_of(STEAK), board.len()), (Some(4), 1));
+    // An item never counted does not read as none.
+    let other = bill(&mut camp, &m, Bench::Cook, "minecraft:cooked_chicken", until(10, 2));
+    stocked(&mut m, &[("minecraft:chicken", 9)]);
+    let mut board = Vec::new();
+    camp.plan_bills(&m, &mut board);
+    assert_eq!(camp.bill_stock_of("minecraft:cooked_chicken"), None);
+    assert!(board.iter().all(|j| !matches!(j.key, JobKey::Bill { bill, .. } if bill == other)));
+}
+
+#[test]
+fn ingredient_rules_take_only_what_the_game_has() {
+    let mut m = Mock::default();
+    sticks(&mut m);
+    m.installed.push(OAK.into());
+    m.tagged.insert((OAK.into(), "minecraft:planks".into()));
+    let mut camp = shop(1, Work::Craft, &mut m);
+    let id = bill(&mut camp, &m, Bench::Craft, STICK, BillMode::DoForever);
+    use crate::core::bills::RuleRefusal;
+    assert_eq!(camp.set_bill_ingredient(&m, id, "deny", "junk:1"), Err(RuleRefusal::Unknown));
+    assert_eq!(camp.set_bill_ingredient(&m, id, "allow_tag", "junk:1"), Err(RuleRefusal::Unknown));
+    assert_eq!(camp.set_bill_ingredient(&m, id, "eat", OAK), Err(RuleRefusal::NoRule));
+    assert_eq!(camp.set_bill_ingredient(&m, 99, "deny", OAK), Err(RuleRefusal::NoBill));
+    assert_eq!(camp.bills.get(id).unwrap().allowed_ingredients, IngredientFilter::default());
+    camp.set_bill_ingredient(&m, id, "deny", OAK).unwrap();
+    camp.set_bill_ingredient(&m, id, "allow_tag", "minecraft:planks").unwrap();
+    let filter = &camp.bills.get(id).unwrap().allowed_ingredients;
+    assert!(filter.deny.contains(OAK) && filter.allow.contains("#minecraft:planks"));
+    camp.set_bill_ingredient(&m, id, "clear", OAK).unwrap();
+    assert!(camp.bills.get(id).unwrap().allowed_ingredients.deny.is_empty());
+}
+
+#[test]
+fn two_tailors_work_at_two_places() {
+    let mut m = Mock::default();
+    let mut camp = shop(2, Work::Tailor, &mut m);
+    let shirt = &garments::tailor_recipes()[0];
+    let (input, n) = shirt.inputs[0].clone();
+    stocked(&mut m, &[(input.as_str(), n * 32)]);
+    for _ in 0..2 {
+        bill(&mut camp, &m, Bench::Tailor, &shirt.output, BillMode::DoForever);
+    }
+    let spots = |c: &Camp| c.rt.board.iter().filter(|j| matches!(j.key, JobKey::Bill { .. })).map(|j| j.at).collect::<Vec<_>>();
+    camp.plan(&m);
+    assert_eq!(spots(&camp), [TABLE, STOCK]);
+    let benches = |c: &Camp| c.colonists.iter().filter_map(|c| c.task.as_ref().and_then(|t| t.bench)).collect::<std::collections::BTreeSet<_>>();
+    assert!(run(&mut camp, &mut m, 4_000, |c, _| benches(c).len() == 2));
+}
+
 // ---- the benches
 
 #[test]
@@ -348,12 +633,17 @@ fn a_cook_stops_at_the_target_and_goes_on_at_the_lower_mark() {
     let mut camp = shop(1, Work::Cook, &mut m);
     stocked(&mut m, &[(BEEF, 40), ("minecraft:coal", 9)]);
     bill(&mut camp, &m, Bench::Cook, STEAK, until(10, 3));
-    assert!(run(&mut camp, &mut m, 12_000, |_, m| in_stock(m, STEAK) == 10));
-    assert!(!run(&mut camp, &mut m, 3_000, |_, m| in_stock(m, STEAK) != 10));
-    sub(m.containers.get_mut(&STOCK).unwrap(), STEAK, 6);
-    assert!(!run(&mut camp, &mut m, 3_000, |_, m| in_stock(m, STEAK) != 4), "still above the mark");
-    sub(m.containers.get_mut(&STOCK).unwrap(), STEAK, 1);
-    assert!(run(&mut camp, &mut m, 12_000, |_, m| in_stock(m, STEAK) == 10));
+    // What the cook packs for itself counts too.
+    assert!(run(&mut camp, &mut m, 12_000, |_, m| total(m, STEAK) == 10));
+    assert!(!run(&mut camp, &mut m, 3_000, |_, m| total(m, STEAK) > 10));
+    let leave = |m: &mut Mock, n: u32| {
+        let over = total(m, STEAK) - n;
+        assert_eq!(sub(m.containers.get_mut(&STOCK).unwrap(), STEAK, over), over);
+    };
+    leave(&mut m, 4);
+    assert!(!run(&mut camp, &mut m, 1_000, |_, m| total(m, STEAK) != 4), "still above the mark");
+    leave(&mut m, 3);
+    assert!(run(&mut camp, &mut m, 12_000, |_, m| total(m, STEAK) == 10));
 }
 
 #[test]

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::plan::{self, Allocation, Machine, Preview, Source, Stack, stations_wanted};
 use super::run::{MachineBatch, SLOT_MACHINES};
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe as GraphRecipe, RecipeRegistry};
+use crate::core::bills::Standing;
 use crate::core::camp::{Camp, TaskKind};
 use crate::core::craft_orders::hand_item;
 use crate::core::craft_permission::{Answer, Station};
@@ -1056,8 +1057,8 @@ impl Camp {
         self.request_tool_crafts(w, tools, board);
         let meals = self.cooked_meals(w);
         let cooking = !self.rt.stations.is_empty()
-            && COOKABLE.iter().any(|(raw, _)| self.stock(w, raw) > 0);
-        if meals < self.meal_target && !cooking && !self.diet.forbids(BREAD) && !self.bills.manages(BREAD) {
+            && COOKABLE.iter().any(|(raw, cooked)| self.bill_standing(cooked) != Some(Standing::Satisfied) && self.stock(w, raw) > 0);
+        if meals < self.meal_target && !cooking && !self.diet.forbids(BREAD) && self.bill_standing(BREAD).is_none() {
             let short_by = (self.meal_target - meals).min(BREAD_BATCH);
             self.request_need(w, BREAD, short_by, board);
         }

@@ -1,7 +1,7 @@
 //! `/foundry bill`: the production bills (#849) for items and tags the window does not list.
 
 use super::commands::{Answer, player_of, with_view};
-use crate::core::bills::{Bench, BillMode, MAX_BILLS, Refusal};
+use crate::core::bills::{Bench, BillMode, MAX_BILLS, Refusal, RuleRefusal};
 use crate::core::camp::Camp;
 use crate::core::permissions::Action;
 use crate::tr;
@@ -21,12 +21,19 @@ pub(super) fn run(host: &mut dyn ServerHost, source: &CommandSource, order: Orde
     with_view(host, source, |camp, w| lines(camp, w, who, order))
 }
 
+fn list(camp: &Camp, who: u128) -> Vec<Text> {
+    if !camp.admits(who) {
+        return vec![tr!("message.foundry_settlements.bill_hidden", "You cannot see this settlement's bills.")];
+    }
+    if camp.bills.is_empty() {
+        return vec![tr!("message.foundry_settlements.bill_none", "There are no production bills.")];
+    }
+    camp.bills.list.iter().map(|b| crate::trx!("message.foundry_settlements.bill_row", "#%s %s: %s", Text::literal(b.id.to_string()), Text::literal(b.item.clone()), super::lang::text(&camp.bill_state(b)))).collect()
+}
+
 fn lines(camp: &mut Camp, w: &dyn crate::core::World, who: u128, order: Order) -> Vec<Text> {
     if matches!(order, Order::List) {
-        if camp.bills.is_empty() {
-            return vec![tr!("message.foundry_settlements.bill_none", "There are no production bills.")];
-        }
-        return camp.bills.list.iter().map(|b| crate::trx!("message.foundry_settlements.bill_row", "#%s %s: %s", Text::literal(b.id.to_string()), Text::literal(b.item.clone()), super::lang::text(&camp.bill_state(b)))).collect();
+        return list(camp, who);
     }
     if !camp.admits(who) || !camp.can(who, Action::ManageBills) {
         return vec![tr!("message.foundry_settlements.bill_denied", "You cannot change this settlement's bills.")];
@@ -53,23 +60,12 @@ fn lines(camp: &mut Camp, w: &dyn crate::core::World, who: u128, order: Order) -
             changed(id)
         }
         Order::Ingredient { id, rule, what } => {
-            let Some(bill) = camp.bills.get_mut(id) else { return gone() };
-            let filter = &mut bill.allowed_ingredients;
-            let (item, tag) = (what.to_owned(), format!("#{what}"));
-            match rule {
-                "allow" => drop(filter.allow.insert(item)),
-                "deny" => drop(filter.deny.insert(item)),
-                "allow_tag" => drop(filter.allow.insert(tag)),
-                "deny_tag" => drop(filter.deny.insert(tag)),
-                "clear" => {
-                    for set in [&mut filter.allow, &mut filter.deny] {
-                        set.retain(|x| *x != item && *x != tag);
-                    }
-                }
-                _ => return vec![tr!("message.foundry_settlements.bill_rules", "The rules are allow, deny, allow_tag, deny_tag and clear.")],
+            match camp.set_bill_ingredient(w, id, rule, what) {
+                Ok(()) => changed(id),
+                Err(RuleRefusal::NoBill) => gone(),
+                Err(RuleRefusal::NoRule) => vec![tr!("message.foundry_settlements.bill_rules", "The rules are allow, deny, allow_tag, deny_tag and clear.")],
+                Err(RuleRefusal::Unknown) => vec![tr!("message.foundry_settlements.bill_unknown", "There is no item or tag called %s.", what)],
             }
-            camp.bills_changed();
-            changed(id)
         }
         Order::Remove { id } => {
             if camp.withdraw_production(id).is_none() {
@@ -77,5 +73,20 @@ fn lines(camp: &mut Camp, w: &dyn crate::core::World, who: u128, order: Order) -
             }
             vec![tr!("message.foundry_settlements.bill_removed", "Bill #%s was removed.", id)]
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::permissions::Rank;
+
+    #[test]
+    fn only_those_let_in_list_the_bills() {
+        let (mut camp, ..) = crate::core::ui::paper_tests::camp();
+        camp.permissions.set_rank(8, Rank::Friend);
+        let (owner, friend, stranger) = { let seen = |who| format!("{:?}", list(&camp, who)); (seen(7), seen(8), seen(9)) };
+        assert!(owner.contains("bill_none") && owner == friend, "{owner} {friend}");
+        assert!(stranger.contains("bill_hidden"), "{stranger}");
     }
 }

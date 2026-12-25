@@ -5441,6 +5441,8 @@
   "message.foundry_settlements.bill_added": "%s numaralı üretim emri eklendi.",
   "message.foundry_settlements.bill_no_recipe": "Bu tezgâhın bu eşya için tarifi yok.",
   "message.foundry_settlements.bill_full": "Bir yerleşimde en fazla %s üretim emri olabilir.",
+  "message.foundry_settlements.bill_hidden": "Bu yerleşimin üretim emirlerini göremezsin.",
+  "message.foundry_settlements.bill_unknown": "%s adında bir eşya veya etiket yok.",
   "message.foundry_settlements.bill_rules": "Kurallar: allow, deny, allow_tag, deny_tag ve clear.",
   "message.foundry_settlements.bill_removed": "%s numaralı üretim emri kaldırıldı."
 }

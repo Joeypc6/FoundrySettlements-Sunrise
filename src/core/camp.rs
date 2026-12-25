@@ -720,7 +720,7 @@ pub struct Runtime {
     pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
     /// #849: the last stock count for the bills, their recipes and when they were read, and why a bill waits.
     pub bill_stock: Option<super::bills::BillStock>,
-    pub bill_recipes: HashMap<(super::bills::Bench, String), (u64, Vec<super::craft_permission::Candidate>)>,
+    pub bill_recipes: super::bills::BillRecipes,
     pub bill_holds: super::bills::BillHolds,
     /// #497: the table recipes of the Foundry bows, best bow first, and when they were read.
     pub bow_recipes: Option<(u64, Vec<super::Recipe>)>,
@@ -1149,7 +1149,7 @@ pub struct Camp {
     pub next_corpse: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub burials: Vec<super::corpses::Burial>,
-    /// Where a body's things fell; haulers look there however far it is.
+    /// Where a body's things fell or a bill's product was left; haulers look there however far it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub body_piles: Vec<Pos>,
     /// Things off bodies that have not landed yet.
@@ -2369,7 +2369,7 @@ impl Camp {
         self.unreserved_at(pos, item, order, || self.held(w, pos, item))
     }
 
-    fn unreserved_at(&self, pos: Pos, item: &str, order: Option<u32>, count: impl FnOnce() -> u32) -> u32 {
+    pub(crate) fn unreserved_at(&self, pos: Pos, item: &str, order: Option<u32>, count: impl FnOnce() -> u32) -> u32 {
         // TS3: ice inside an ice box is its fuel, not stock.
         if self.is_ice_stock(pos, item) {
             return 0;
@@ -4216,7 +4216,7 @@ impl Camp {
                 if self.stock(w, item) == 0 || self.seed_spare(w, item) == 0 { return None; }
                 let recipe = super::work::cooking_recipe_cached(w, block_id, item, &mut recipe_cache)
                     .or_else(|| COOKABLE.iter().copied().chain(jelly_cook).find(|(raw, _)| *raw == item.as_str()).map(|(_, output)| super::Recipe { inputs: vec![(item.clone(), 1)], output: output.to_owned(), count: 1, execution: None }))?;
-                (is_cooked_output(&recipe.output) && super::nutrition(&recipe.output).is_some() && !self.diet.forbids(&recipe.output) && !self.bills.manages(&recipe.output)).then_some(item.clone())
+                (is_cooked_output(&recipe.output) && super::nutrition(&recipe.output).is_some() && !self.diet.forbids(&recipe.output) && self.bill_standing(&recipe.output).is_none()).then_some(item.clone())
             });
             let fuel = FUELS.iter().find(|f| self.stock(w, f) > 0 || inside.contains_key(**f));
             if let (Some(raw), Some(fuel)) = (raw, fuel) {
@@ -5447,7 +5447,11 @@ impl Camp {
             Action::BillCraft { bill, recipe, runs, fuel } => self.do_bill(i, w, *bill, recipe, *runs, fuel.as_ref(), now),
             Action::BillDrop { item, count } => {
                 let at = w.colonist_pos(id).map(block_of).ok_or(Reason::Unloaded)?;
-                w.drop_cargo(id, at, item, *count).map(|_| true)
+                let dropped = w.drop_cargo(id, at, item, *count)?;
+                if dropped > 0 {
+                    self.note_far_drop(at);
+                }
+                Ok(true)
             }
             Action::Craft { recipe } => {
                 for (item, n) in &recipe.inputs {
@@ -6484,6 +6488,7 @@ impl Camp {
             }
         }
         let off = self.off_hours(i, w);
+        let first_bills = std::cell::OnceCell::new();
         // FILTH-FL4: cleaning jobs go place by place; the rank never weighs against other work.
         let place = self.rt.board.iter().filter(open).filter_map(super::chores::tidy_rank).min();
         self.rt
@@ -6495,7 +6500,7 @@ impl Camp {
             .filter(|j| super::chores::tidy_rank(j).is_none_or(|r| Some(r) == place))
             .filter(|j| self.permitted(c, j))
             .filter(|j| self.claim_allows(c, j))
-            .filter(|j| self.bill_in_turn(c, j, |o| open(&o)))
+            .filter(|j| !matches!(j.key, JobKey::Bill { bill, .. } if !first_bills.get_or_init(|| self.first_bills(c, |o| open(&o))).values().any(|b| *b == bill)))
             .filter_map(|j| {
                 Some((self.job_priority(c, &j.key)?, j))
             })

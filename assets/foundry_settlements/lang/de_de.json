@@ -5441,6 +5441,8 @@
   "message.foundry_settlements.bill_added": "Auftrag Nr. %s wurde hinzugefügt.",
   "message.foundry_settlements.bill_no_recipe": "Diese Werkbank hat kein Rezept für diesen Gegenstand.",
   "message.foundry_settlements.bill_full": "Eine Siedlung hat höchstens %s Aufträge.",
+  "message.foundry_settlements.bill_hidden": "Du darfst die Aufträge dieser Siedlung nicht sehen.",
+  "message.foundry_settlements.bill_unknown": "Es gibt keinen Gegenstand und kein Tag namens %s.",
   "message.foundry_settlements.bill_rules": "Die Regeln heißen allow, deny, allow_tag, deny_tag und clear.",
   "message.foundry_settlements.bill_removed": "Auftrag Nr. %s wurde entfernt."
 }

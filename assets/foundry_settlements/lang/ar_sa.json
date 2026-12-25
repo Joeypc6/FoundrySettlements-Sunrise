@@ -5441,6 +5441,8 @@
   "message.foundry_settlements.bill_added": "تمت إضافة الطلب رقم %s.",
   "message.foundry_settlements.bill_no_recipe": "لا تملك هذه الطاولة وصفة لهذا العنصر.",
   "message.foundry_settlements.bill_full": "تحتفظ المستوطنة بـ %s طلبات على الأكثر.",
+  "message.foundry_settlements.bill_hidden": "لا يمكنك رؤية طلبات هذه المستوطنة.",
+  "message.foundry_settlements.bill_unknown": "لا يوجد عنصر أو وسم باسم %s.",
   "message.foundry_settlements.bill_rules": "القواعد هي allow وdeny وallow_tag وdeny_tag وclear.",
   "message.foundry_settlements.bill_removed": "تمت إزالة الطلب رقم %s."
 }

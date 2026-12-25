@@ -5441,6 +5441,8 @@
   "message.foundry_settlements.bill_added": "Bill #%s was added.",
   "message.foundry_settlements.bill_no_recipe": "That bench has no recipe for this item.",
   "message.foundry_settlements.bill_full": "A settlement holds at most %s bills.",
+  "message.foundry_settlements.bill_hidden": "You cannot see this settlement's bills.",
+  "message.foundry_settlements.bill_unknown": "There is no item or tag called %s.",
   "message.foundry_settlements.bill_rules": "The rules are allow, deny, allow_tag, deny_tag and clear.",
   "message.foundry_settlements.bill_removed": "Bill #%s was removed."
 }

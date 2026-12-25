@@ -3,16 +3,17 @@
 //! A bill says what to make, how often ([`BillMode`]), who may make it, from what, and where the product goes.
 //! Bills of one bench are worked top to bottom. A "until you have N" bill is judged by [`BillStock`], a count
 //! taken every few seconds on the settlement's own tick; no chest is read for it in between.
-//! The older order lists (sewing, fabrication, furnace, smithing) keep working beside this one: they go first
-//! and the materials they wait for are not touched.
+//! The older order lists (sewing, fabrication, furnace, smithing, armour) keep working beside this one: they go
+//! first and the materials they wait for are not touched.
 
-use super::camp::{Camp, Colonist, PLAN_EVERY, TaskKind};
+use super::camp::{Camp, Colonist, PLAN_EVERY};
 use super::craft_permission::{Candidate, Station};
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::{ColonistId, Counts, Face, Line, Pos, Reason, Recipe, RecipeExecution, Work, World, manhattan};
 use crate::line;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 /// Bills one settlement holds at most.
 pub const MAX_BILLS: usize = 60;
@@ -24,8 +25,10 @@ pub const MAX_RUNS: u32 = 8;
 pub const STOCK_EVERY: u64 = 100;
 /// The widest ingredient radius that can be set.
 pub const MAX_RADIUS: u32 = 64;
-/// Ticks the recipes of an item are remembered.
+/// Ticks after which the recipes of an item are read again.
 const RECIPES_FOR: u64 = 1_200;
+/// Bills whose recipes one pass reads only to show their ingredients.
+const RECIPES_PER_PASS: usize = 4;
 /// Ticks an item cooks or smelts at a bill's station (a smoker's speed).
 const FURNACE_TICKS: u32 = 100;
 const HAND_TICKS: u32 = 10;
@@ -256,11 +259,6 @@ impl ProductionBill {
         matches!(self.mode, BillMode::DoUntilCount { .. })
     }
 
-    /// Whether the player has this item in hand: work nobody ordered leaves it alone.
-    fn manages(&self) -> bool {
-        !self.suspended && self.mode != BillMode::DoXTimes(0)
-    }
-
     pub fn skill_fits(&self, skill: u32) -> bool {
         (u32::from(self.min_skill)..=u32::from(self.max_skill)).contains(&skill)
     }
@@ -297,10 +295,6 @@ impl BillBook {
         self.list.iter().filter(move |b| b.bench == bench)
     }
 
-    pub fn manages(&self, item: &str) -> bool {
-        self.list.iter().any(|b| b.output() == item && b.manages())
-    }
-
     /// Swaps the bill with the one above or below it at the same bench; `false` at the end of the list.
     pub fn shift(&mut self, id: u32, up: bool) -> bool {
         let Some(at) = self.list.iter().position(|b| b.id == id) else { return false };
@@ -312,11 +306,25 @@ impl BillBook {
     }
 }
 
-/// How much of each counted item the settlement held at `at`.
+/// How much of each counted item the settlement held at `at`; an item that was not counted has no entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BillStock {
     pub at: u64,
     pub counts: Counts,
+    /// The bills changed since: count again on the next pass.
+    pub stale: bool,
+}
+
+/// The recipes of the bills' items, and when each was read.
+pub type BillRecipes = HashMap<(Bench, String), (u64, Arc<Vec<Candidate>>)>;
+
+/// What the bills for an item mean for the work nobody ordered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Standing {
+    /// The settlement has what the player asked for.
+    Satisfied,
+    /// A bill makes it.
+    Worked,
 }
 
 /// Why a bill is not being worked.
@@ -347,6 +355,15 @@ impl Hold {
 pub enum Refusal {
     NoRecipe,
     Full,
+}
+
+/// Why an ingredient rule was not set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleRefusal {
+    NoBill,
+    NoRule,
+    /// The game has no such item or tag.
+    Unknown,
 }
 
 /// A press in the bills window. `right` (the "-" button) steps down.
@@ -452,9 +469,12 @@ impl Camp {
         Some(self.bills.list.remove(at))
     }
 
-    /// The stock is counted and the board planned anew: an edited bill may count another item.
+    /// The stock is counted and the board planned anew: an edited bill may count another item. The last count
+    /// stands until then, or for as long as a chest cannot be read.
     pub(crate) fn bills_changed(&mut self) {
-        self.rt.bill_stock = None;
+        if let Some(stock) = &mut self.rt.bill_stock {
+            stock.stale = true;
+        }
         self.rt.replan = true;
     }
 
@@ -470,6 +490,7 @@ impl Camp {
             }
             BillClick::Move { id, up } => {
                 self.bills.shift(*id, *up);
+                self.rt.replan = true;
                 return Some(*id);
             }
             BillClick::Worker { id } => {
@@ -484,9 +505,10 @@ impl Camp {
             BillClick::Mode { .. } => bill.mode = next_mode(bill.mode, right),
             BillClick::Count { .. } => match &mut bill.mode {
                 BillMode::DoXTimes(n) => *n = step(*n, right),
-                BillMode::DoUntilCount { target, unpause_at, .. } => {
+                BillMode::DoUntilCount { target, unpause_at, is_paused, .. } => {
                     *target = step(*target, right).max(1);
                     *unpause_at = (*unpause_at).min(*target - 1);
+                    *is_paused = false;
                 }
                 BillMode::DoForever => {}
             },
@@ -497,8 +519,9 @@ impl Camp {
                 }
             }
             BillClick::Unpause { .. } => {
-                if let BillMode::DoUntilCount { target, unpause_at, .. } = &mut bill.mode {
+                if let BillMode::DoUntilCount { target, unpause_at, is_paused, .. } = &mut bill.mode {
                     *unpause_at = step(*unpause_at, right).min(target.saturating_sub(1));
+                    *is_paused = false;
                 }
             }
             BillClick::MinSkill { .. } => bill.min_skill = if right { bill.min_skill.saturating_sub(1) } else { (bill.min_skill + 1).min(bill.max_skill) },
@@ -525,6 +548,32 @@ impl Camp {
         }
         self.bills_changed();
         Some(id)
+    }
+
+    /// Applies `rule` (allow, deny, allow_tag, deny_tag or clear) for the item or tag `what`.
+    pub fn set_bill_ingredient(&mut self, w: &dyn World, id: u32, rule: &str, what: &str) -> Result<(), RuleRefusal> {
+        let filter = &mut self.bills.get_mut(id).ok_or(RuleRefusal::NoBill)?.allowed_ingredients;
+        let (item, tag) = (what.to_owned(), format!("#{what}"));
+        let (set, entry, real) = match rule {
+            "allow" => (&mut filter.allow, item, w.installed(what)),
+            "deny" => (&mut filter.deny, item, w.installed(what)),
+            "allow_tag" => (&mut filter.allow, tag, w.item_tag_exists(what)),
+            "deny_tag" => (&mut filter.deny, tag, w.item_tag_exists(what)),
+            "clear" => {
+                for set in [&mut filter.allow, &mut filter.deny] {
+                    set.retain(|x| *x != item && *x != tag);
+                }
+                self.bills_changed();
+                return Ok(());
+            }
+            _ => return Err(RuleRefusal::NoRule),
+        };
+        if !real {
+            return Err(RuleRefusal::Unknown);
+        }
+        set.insert(entry);
+        self.bills_changed();
+        Ok(())
     }
 
     /// Anyone, then each colonist in turn.
@@ -559,26 +608,59 @@ impl Camp {
         self.rt.backoff.get(&key).map_or_else(|| line!("bill.foundry_settlements.ready", "Ready to be worked on"), |(_, why)| why.line())
     }
 
-    /// Pieces of `item` at the last count.
+    /// Pieces of `item` at the last count; `None` when it was not counted.
     pub fn bill_stock_of(&self, item: &str) -> Option<u32> {
-        self.rt.bill_stock.as_ref().map(|s| s.counts.get(item).copied().unwrap_or(0))
+        self.rt.bill_stock.as_ref().and_then(|s| s.counts.get(item).copied())
     }
 
-    /// The ingredients the known recipes of a bill use.
+    /// The ingredients the known recipes of a bill use, and the items it was told not to use.
     pub fn bill_ingredients(&self, bill: &ProductionBill) -> BTreeSet<String> {
         let known = self.rt.bill_recipes.get(&(bill.bench, bill.item.clone()));
-        known.into_iter().flat_map(|(_, all)| all).flat_map(|c| c.recipe.inputs.iter().map(|(i, _)| i.clone())).collect()
+        let used = known.into_iter().flat_map(|(_, all)| all.iter()).flat_map(|c| c.recipe.inputs.iter().map(|(i, _)| i));
+        used.chain(bill.allowed_ingredients.deny.iter().filter(|x| !x.starts_with('#'))).cloned().collect()
     }
 
-    fn bill_recipes(&mut self, w: &dyn World, bench: Bench, item: &str) -> Vec<Candidate> {
-        let now = w.time();
-        let key = (bench, item.to_owned());
-        if let Some((_, known)) = self.rt.bill_recipes.get(&key).filter(|(at, _)| (*at..*at + RECIPES_FOR).contains(&now)) {
-            return known.clone();
+    fn bill_recipes(&mut self, w: &dyn World, bench: Bench, item: &str) -> Arc<Vec<Candidate>> {
+        let entry = self.rt.bill_recipes.entry((bench, item.to_owned()));
+        entry.or_insert_with(|| (w.time(), Arc::new(recipes_of(w, bench, item)))).1.clone()
+    }
+
+    /// Reads the recipes a paused or finished bill's page lists, and renews the oldest outdated ones, a few a pass.
+    fn refresh_bill_recipes(&mut self, w: &dyn World, now: u64) {
+        let bills = &self.bills;
+        self.rt.bill_recipes.retain(|(bench, item), _| bills.list.iter().any(|b| b.bench == *bench && b.item == *item));
+        let outdated = self.rt.bill_recipes.iter().filter(|(_, (at, _))| now < *at || now - at >= RECIPES_FOR);
+        if let Some(key) = outdated.min_by_key(|(key, (at, _))| (*at, *key)).map(|(key, _)| key.clone()) {
+            self.rt.bill_recipes.remove(&key);
+            self.bill_recipes(w, key.0, &key.1);
         }
-        let found = recipes_of(w, bench, item);
-        self.rt.bill_recipes.insert(key, (now, found.clone()));
-        found
+        let unread = self.bills.list.iter().map(|b| (b.bench, b.item.clone())).filter(|key| !self.rt.bill_recipes.contains_key(key));
+        for (bench, item) in unread.take(RECIPES_PER_PASS).collect::<Vec<_>>() {
+            self.bill_recipes(w, bench, &item);
+        }
+    }
+
+    /// Whether the player's bills look after `item`, so that nobody makes it unasked. A bill nobody can work does not.
+    pub(crate) fn bill_standing(&self, item: &str) -> Option<Standing> {
+        self.bills.list.iter().filter(|b| b.output() == item).filter_map(|b| self.standing_of(b)).max()
+    }
+
+    fn standing_of(&self, bill: &ProductionBill) -> Option<Standing> {
+        if bill.suspended || bill.mode == BillMode::DoXTimes(0) {
+            return None;
+        }
+        if let BillMode::DoUntilCount { target, is_paused, .. } = bill.mode
+            && (is_paused || self.bill_stock_of(bill.output()).is_some_and(|n| n >= target))
+        {
+            return Some(Standing::Satisfied);
+        }
+        let key = JobKey::Bill { bill: bill.id, work: bill.bench.work() };
+        if self.rt.claims.contains_key(&key) {
+            return Some(Standing::Worked);
+        }
+        // A taken station or a full store passes; the other reasons may last.
+        let held = self.rt.bill_holds.get(&bill.id).is_some_and(|h| !matches!(h, Hold::NoStation | Hold::Waiting(Reason::NoStorageSpace)));
+        (!held && !self.rt.backoff.contains_key(&key) && self.bill_staffed(bill).is_ok()).then_some(Standing::Worked)
     }
 
     /// Counts what the "until you have N" bills ask for, once in [`STOCK_EVERY`] ticks on this settlement's tick.
@@ -588,13 +670,13 @@ impl Camp {
             self.rt.bill_stock = None;
             return;
         }
-        if self.rt.bill_stock.as_ref().is_some_and(|s| (s.at..s.at + STOCK_EVERY).contains(&now)) {
+        if self.rt.bill_stock.as_ref().is_some_and(|s| !s.stale && (s.at..s.at + STOCK_EVERY).contains(&now)) {
             return;
         }
-        let mut counts = Counts::new();
+        let mut counts: Counts = wanted.into_iter().map(|item| (item, 0)).collect();
         let mut add = |item: &str, n: u32| {
-            if wanted.contains(item) {
-                *counts.entry(item.to_owned()).or_default() += n;
+            if let Some(have) = counts.get_mut(item) {
+                *have = have.saturating_add(n);
             }
         };
         for &p in &self.rt.stockpiles {
@@ -604,13 +686,12 @@ impl Camp {
         }
         self.rt.net.items.iter().for_each(|(item, n)| add(item, *n));
         self.collectable(w).iter().for_each(|l| add(&l.item, l.count));
+        // Whoever carries it and why: a product without a place to go stays with its maker.
         for c in &self.colonists {
-            if matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Bill { .. } | JobKey::Collect { .. }))) {
-                w.cargo(c.id).iter().for_each(|(item, n)| add(item, *n));
-            }
+            w.cargo(c.id).iter().for_each(|(item, n)| add(item, *n));
         }
         let at = super::scheduler::mark(now, STOCK_EVERY, self.rt.stagger, super::scheduler::Pass::Bills);
-        self.rt.bill_stock = Some(BillStock { at, counts });
+        self.rt.bill_stock = Some(BillStock { at, counts, stale: false });
     }
 
     fn bill_materials(&self, w: &dyn World) -> Materials {
@@ -621,18 +702,43 @@ impl Camp {
             if self.is_terminal(p) && std::mem::replace(&mut network, true) || w.is_colony_storage(p) && !self.may_use_colony_chest(w, p) {
                 continue;
             }
-            let mut here = Counts::new();
-            for item in self.contents(w, p).unwrap_or_default().into_keys() {
-                let n = self.available(w, p, &item);
-                *free.entry(item.clone()).or_default() += n;
-                here.insert(item, n);
+            let mut here = self.contents(w, p).unwrap_or_default();
+            for (item, n) in &mut here {
+                *n = self.unreserved_at(p, item, None, || *n);
+                *free.entry(item.clone()).or_default() += *n;
             }
             places.push((p, here));
         }
         for (item, n) in free.iter_mut() {
-            *n = self.crafting.spare(item, *n).min(self.seed_spare(w, item));
+            let seeds = if self.keeps_seed(item) { super::crops::SEED_RESERVE } else { 0 };
+            *n = self.crafting.spare(item, *n).min(n.saturating_sub(seeds));
         }
         let mut all = Materials { places, free };
+        self.spend_for_orders(&mut all);
+        all
+    }
+
+    /// Takes off what the older order lists still need.
+    fn spend_for_orders(&self, all: &mut Materials) {
+        for o in &self.furnace_orders {
+            all.spend(&o.item, self.ordered_left(&o.item).unwrap_or(0));
+        }
+        for o in &self.smithy.orders {
+            all.spend(&o.item, o.left);
+            if o.upgrade {
+                all.spend(super::smith_orders::NETHERITE, o.left);
+                all.spend(super::smith_orders::TEMPLATE, o.left);
+            } else if let Some(material) = super::smith_orders::repair_material(&o.item) {
+                all.spend(&material, o.left.saturating_mul(super::smith_orders::MAX_UNITS));
+            }
+        }
+        for o in &self.armour_orders.orders {
+            let known = || self.rt.craft_cache.get(&o.item).into_iter().flatten().filter(|c| c.station != Station::Furnace).map(|c| &c.recipe);
+            let stocked = |r: &&Recipe| r.inputs.iter().all(|(i, n)| all.free.get(i).is_some_and(|have| have >= n));
+            if let Some(r) = known().find(stocked).or_else(|| known().next()) {
+                r.inputs.iter().for_each(|(item, n)| all.spend(item, n.saturating_mul(o.left)));
+            }
+        }
         for o in &self.sewing.orders {
             if let Some(r) = super::garments::tailor_recipes().iter().find(|r| r.output == o.item) {
                 r.inputs.iter().for_each(|(item, n)| all.spend(item, n.saturating_mul(o.left)));
@@ -643,7 +749,32 @@ impl Camp {
                 def.ingredients.iter().for_each(|(item, n)| all.spend(item, n.saturating_mul(b.left)));
             }
         }
-        all
+    }
+
+    /// Whether the bill's research is done and somebody may work it; the least skill it takes.
+    fn bill_staffed(&self, bill: &ProductionBill) -> Result<u32, Hold> {
+        let mut least = 0;
+        if bill.bench == Bench::Fabrication {
+            let def = super::fabrication::product(&bill.item).ok_or(Hold::NoRecipe)?;
+            self.may_fabricate(def).map_err(|e| Hold::Locked(e.line()))?;
+            least = def.skill;
+        } else if bill.bench == Bench::Smith && !self.research.has("Metallurgy") {
+            return Err(Hold::Locked(line!("screen.foundry_settlements.needs_topic", "Needs the %s research first", "Metallurgy")));
+        }
+        if self.bill_has_worker(bill, least) { Ok(least) } else { Err(Hold::NoWorker) }
+    }
+
+    /// The nearest stockpile to `at` that takes another `item`.
+    fn bill_stockpile(&self, w: &dyn World, item: &str, at: Pos) -> Option<Pos> {
+        let mut all = self.rt.stockpiles.clone();
+        all.retain(|p| self.accepts(*p, item) && self.reachable(*p) && !self.rt.no_room.contains_key(&(*p, item.to_owned())));
+        all.sort_by_key(|p| manhattan(*p, at));
+        all.into_iter().find(|p| w.has_room(*p, item))
+    }
+
+    /// Whether the product has somewhere to go before anyone makes it.
+    fn bill_may_store(&self, w: &dyn World, item: &str, at: Pos) -> bool {
+        self.rt.net.ready.iter().any(|t| self.accepts(*t, item) && !self.rt.no_room.contains_key(&(*t, item.to_owned()))) || self.bill_stockpile(w, item, at).is_some()
     }
 
     /// Whether anyone in the settlement does this work and meets the bill's terms.
@@ -656,22 +787,26 @@ impl Camp {
     /// orders of the older lists and ahead of the sewing nobody asked for.
     pub(crate) fn plan_bills(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         self.rt.bill_holds.clear();
-        if self.bills.is_empty() || self.rt.stockpiles.is_empty() && self.rt.net.ready.is_empty() {
+        if self.bills.is_empty() {
             return;
         }
         let now = w.time();
+        self.refresh_bill_recipes(w, now);
+        if self.rt.stockpiles.is_empty() && self.rt.net.ready.is_empty() {
+            return;
+        }
         self.count_bill_stock(w, now);
         let counted = self.rt.bill_stock.as_ref().map(|s| s.counts.clone());
         for b in &mut self.bills.list {
-            if let Some(counts) = counted.as_ref().filter(|_| b.counts_stock()) {
-                b.observe(counts.get(b.output()).copied().unwrap_or(0));
+            if let Some(n) = counted.as_ref().and_then(|c| c.get(b.output())) {
+                b.observe(*n);
             }
         }
         let open: Vec<ProductionBill> = self
             .bills
             .list
             .iter()
-            .filter(|b| !b.counts_stock() || counted.is_some())
+            .filter(|b| !b.counts_stock() || self.bill_stock_of(b.output()).is_some())
             .filter(|b| b.runs_wanted(self.bill_stock_of(b.output()).unwrap_or(0), 1) > 0)
             .filter(|b| !self.rt.claims.contains_key(&JobKey::Bill { bill: b.id, work: b.bench.work() }))
             .cloned()
@@ -703,27 +838,26 @@ impl Camp {
     }
 
     fn plan_bill(&mut self, w: &dyn World, bill: &ProductionBill, stock: &Materials, taken: &HashSet<Pos>) -> Result<(Pos, BillWork), Hold> {
-        let mut least = 0;
-        if bill.bench == Bench::Fabrication {
-            let def = super::fabrication::product(&bill.item).ok_or(Hold::NoRecipe)?;
-            self.may_fabricate(def).map_err(|e| Hold::Locked(e.line()))?;
-            least = def.skill;
-        } else if bill.bench == Bench::Smith && !self.research.has("Metallurgy") {
-            return Err(Hold::Locked(line!("screen.foundry_settlements.needs_topic", "Needs the %s research first", "Metallurgy")));
-        }
-        if !self.bill_has_worker(bill, least) {
-            return Err(Hold::NoWorker);
-        }
+        self.bill_staffed(bill)?;
         let in_tag = |item: &str, tag: &str| w.item_in_tag(item, tag);
         let filter = &bill.allowed_ingredients;
         let held = self.bill_stock_of(bill.output()).unwrap_or(0);
         // The nearest thing to a start, for the window: a missing material beats a missing station.
         let mut why = Hold::NoRecipe;
-        for Candidate { mut recipe, station } in self.bill_recipes(w, bill.bench, &bill.item) {
+        let mut fewest = usize::MAX;
+        let mut spots: Vec<(Station, Option<Pos>)> = Vec::new();
+        for Candidate { recipe, station } in self.bill_recipes(w, bill.bench, &bill.item).iter() {
+            let station = *station;
             if recipe.count == 0 || !recipe.inputs.iter().all(|(i, _)| filter.allows(i, &in_tag)) {
                 continue;
             }
-            let Some(spot) = self.bill_station(w, bill.bench, station, taken) else {
+            let known = spots.iter().find(|(s, _)| *s == station).map(|(_, spot)| *spot);
+            let spot = known.unwrap_or_else(|| {
+                let spot = self.bill_station(w, bill.bench, station, taken);
+                spots.push((station, spot));
+                spot
+            });
+            let Some(spot) = spot else {
                 if why == Hold::NoRecipe {
                     why = Hold::NoStation;
                 }
@@ -734,16 +868,16 @@ impl Camp {
             if bill.bench == Bench::Fabrication {
                 runs = runs.min(1);
             }
-            let mut short = None;
+            let mut short: Vec<&str> = Vec::new();
             for (item, n) in &recipe.inputs {
                 let can = stock.have(filter, spot, item) / (*n).max(1);
                 if can == 0 {
-                    short.get_or_insert_with(|| item.clone());
+                    short.push(item);
                 }
                 runs = runs.min(can);
             }
             let mut fuel = None;
-            if station == Station::Furnace && short.is_none() {
+            if station == Station::Furnace && short.is_empty() {
                 fuel = super::FUELS.iter().filter(|f| !filter.denies(f, &in_tag)).find_map(|f| {
                     // The fuel may be an ingredient too (logs to charcoal).
                     let used = |runs: u32| recipe.inputs.iter().filter(|(i, _)| i.as_str() == *f).map(|(_, n)| n * runs).sum::<u32>() + fuel_for(f, runs);
@@ -752,15 +886,21 @@ impl Camp {
                 });
                 match &fuel {
                     Some((fit, _)) => runs = *fit,
-                    None => short = Some(super::FUELS[0].to_owned()),
+                    None => short.push(super::FUELS[0]),
                 }
             }
-            if let Some(item) = short {
-                if !matches!(why, Hold::Waiting(_)) {
-                    why = Hold::Waiting(Reason::WaitingFor(item));
+            if let Some(item) = short.first() {
+                // Of many woods, name the one the settlement has the rest for.
+                if short.len() < fewest {
+                    fewest = short.len();
+                    why = Hold::Waiting(Reason::WaitingFor((*item).to_owned()));
                 }
                 continue;
             }
+            if bill.output_mode == OutputMode::TakeToBestStockpile && !self.bill_may_store(w, &recipe.output, spot) {
+                return Err(Hold::Waiting(Reason::NoStorageSpace));
+            }
+            let mut recipe = recipe.clone();
             if let Some(RecipeExecution::Stonecutting(cut)) = &mut recipe.execution {
                 cut.station = Some(spot);
             }
@@ -785,7 +925,7 @@ impl Camp {
             (Bench::Fabrication, _) => self.rt.benches.iter().copied().find(|b| !taken.contains(b) && !self.bench_walled(w, *b)),
             (Bench::Tailor, Station::Hand) => {
                 let huts = self.workplaces.iter().filter(|p| p.work == Work::Tailor).map(|p| p.station);
-                huts.chain(self.rt.tables.iter().copied()).chain(self.rt.stockpiles.first().copied()).find(|p| !self.bench_walled(w, *p))
+                huts.chain(self.rt.tables.iter().copied()).chain(self.rt.stockpiles.first().copied()).find(|p| !taken.contains(p) && !self.bench_walled(w, *p))
             }
             (_, Station::Hand) => self.bench(bench.work()).filter(open),
             (_, Station::Table) => pick(self.rt.tables.clone()),
@@ -804,15 +944,17 @@ impl Camp {
         bill.takes(c.id, skill) && (bill.bench != Bench::Fabrication || super::fabrication::product(&bill.item).is_some_and(|d| self.may_fabricate(d).is_ok() && skill >= d.skill))
     }
 
-    /// Bills of one bench in the order the player set: whether a colonist with `open` jobs has none before `j`.
-    pub(crate) fn bill_in_turn(&self, c: &Colonist, j: &Job, open: impl Fn(&Job) -> bool) -> bool {
-        let JobKey::Bill { bill, .. } = j.key else { return true };
-        let Some(at) = self.bills.list.iter().position(|b| b.id == bill) else { return false };
-        let bench = self.bills.list[at].bench;
-        !self.bills.list[..at].iter().filter(|b| b.bench == bench).any(|b| {
-            let key = JobKey::Bill { bill: b.id, work: bench.work() };
-            self.may_work_bill(c, b.id) && self.rt.board.iter().any(|o| o.key == key && open(o))
-        })
+    /// The first bill of each bench with an `open` job colonist `c` may work; the board keeps the player's order.
+    pub(crate) fn first_bills(&self, c: &Colonist, open: impl Fn(&Job) -> bool) -> BTreeMap<Bench, u32> {
+        let mut first = BTreeMap::new();
+        for j in &self.rt.board {
+            let JobKey::Bill { bill, .. } = j.key else { continue };
+            let Some(bench) = self.bills.get(bill).map(|b| b.bench) else { continue };
+            if !first.contains_key(&bench) && self.may_work_bill(c, bill) && open(j) {
+                first.insert(bench, bill);
+            }
+        }
+        first
     }
 
     /// Stages: fetch the ingredients, work at the station, bring the product away.
@@ -831,7 +973,7 @@ impl Camp {
         stages.push(match bill.output_mode {
             OutputMode::DropOnFloor => Stage::new(spot, Action::BillDrop { item, count }),
             OutputMode::TakeToBestStockpile => {
-                let dest = self.product_store(self.colonists[i].id, &item, at).ok_or(Reason::NoStorageSpace)?;
+                let dest = self.net_store(self.colonists[i].id, &item).or_else(|| self.bill_stockpile(w, &item, at)).ok_or(Reason::NoStorageSpace)?;
                 Stage::new(dest, Action::Put { to: dest, face: Face::Up, item, count })
             }
         });
@@ -898,8 +1040,8 @@ impl Camp {
             *n = n.saturating_sub(made);
         }
         // Counted now, so a bill does not overshoot before the next count.
-        if let Some(stock) = &mut self.rt.bill_stock {
-            *stock.counts.entry(recipe.output.clone()).or_default() += recipe.count * made;
+        if let Some(have) = self.rt.bill_stock.as_mut().and_then(|s| s.counts.get_mut(&recipe.output)) {
+            *have = have.saturating_add(recipe.count * made);
         }
         Ok(true)
     }
@@ -936,6 +1078,8 @@ fn recipes_of(w: &dyn World, bench: Bench, item: &str) -> Vec<Candidate> {
             station: Station::Furnace,
         }));
     }
+    // Taking a storage block apart, or losing a bottle, comes after the plain ways.
+    all.sort_by_cached_key(|c| (c.unpacks(), c.recipe.execution.is_none() && c.recipe.inputs.iter().any(|(i, _)| w.leaves_container(i))));
     all
 }
 

@@ -91,6 +91,9 @@ struct Mock {
     refuse_sculpture_place: bool,
     melee_recipes: Vec<Recipe>,
     making: Vec<craft_permission::Candidate>,
+    /// Items that leave something behind in crafting, and how often a container was read.
+    leaving: Vec<String>,
+    container_reads: std::cell::Cell<u32>,
     patterns: HashMap<String, Option<String>>,
     registered_recipes: HashMap<(String, String), Recipe>,
     /// Cells whose place sound the builder played.
@@ -794,6 +797,7 @@ impl World for Mock {
         matches!(self.blocks.get(&p), Some(BlockView::Block { id, .. }) if self.block_tags.contains(&(id.clone(), tag.to_owned())))
     }
     fn container(&self, p: Pos) -> Option<Counts> {
+        self.container_reads.set(self.container_reads.get() + 1);
         self.containers.get(&p).cloned()
     }
     fn container_quality(&self, p: Pos) -> Vec<(String, u8, u32)> {
@@ -1282,6 +1286,12 @@ impl World for Mock {
     }
     fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {
         self.making.iter().filter(|c| c.recipe.output == output).cloned().collect()
+    }
+    fn item_tag_exists(&self, tag: &str) -> bool {
+        self.tagged.iter().any(|(_, t)| t == tag)
+    }
+    fn leaves_container(&self, item: &str) -> bool {
+        self.leaving.iter().any(|i| i == item)
     }
     fn registered_melee_rank(&self, item: &str) -> Option<u32> {
         self.melee_ranks.get(item).copied().or_else(|| (item == "test:bronze_blade").then_some(10))

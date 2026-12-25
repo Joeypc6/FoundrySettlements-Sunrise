@@ -462,6 +462,20 @@ mod replacement_tests {
     }
 
     #[test]
+    fn a_chest_of_a_planks_tag_has_a_layout_for_every_wood() {
+        let planks: Vec<String> = ["acacia", "bamboo", "birch", "cherry", "crimson", "dark_oak", "jungle", "mangrove", "oak", "pale_oak", "spruce", "warped"].map(|w| format!("minecraft:{w}_planks")).to_vec();
+        let pattern = serde_json::json!(["###", "# #", "###"]);
+        let layouts: Vec<_> = crate::core::craft_permission::variants(&vec![planks.clone(); 8]).iter()
+            .map(|picked| table_recipe_execution("minecraft:chest", "minecraft:crafting_shaped", Some(&pattern), 8, picked).unwrap())
+            .collect();
+        assert_eq!(layouts.len(), 12);
+        for (layout, wood) in layouts.iter().zip(&planks) {
+            let recipe = Recipe { inputs: vec![(wood.clone(), 8)], output: "minecraft:chest".into(), count: 1, execution: None };
+            assert!(table_layout_is_valid(&recipe, layout) && layout.slots[4].is_none());
+        }
+    }
+
+    #[test]
     fn table_match_validation_accepts_sparse_remainders_and_rejects_ambiguous_results() {
         let mut host = FakeHost::new();
         let output_id = Identifier::parse("minecraft:diamond").unwrap();
@@ -3615,18 +3629,12 @@ impl World for SunriseWorld<'_, '_> {
                 if station == Station::Table && ty != "minecraft:crafting_shaped" && ty != "minecraft:crafting_shapeless" {
                     continue;
                 }
-                let mut variants: Vec<Vec<String>> = vec![Vec::new()];
-                for ingredient in &recipe.ingredients {
+                let slots: Vec<Vec<String>> = recipe.ingredients.iter().map(|ingredient| {
                     let mut items: Vec<String> = ingredient.items.iter().cloned().collect();
                     items.sort();
-                    if variants.len().saturating_mul(items.len()) > 16 { variants.clear(); break; }
-                    variants = variants.iter().flat_map(|v| items.iter().map(move |item| {
-                        let mut v = v.clone();
-                        v.push(item.clone());
-                        v
-                    })).collect();
-                }
-                for picked in variants {
+                    items
+                }).collect();
+                for picked in crate::core::craft_permission::variants(&slots) {
                     let mut counts = BTreeMap::new();
                     for item in &picked { *counts.entry(item.clone()).or_default() += 1; }
                     let candidate_recipe = if station == Station::Table {
@@ -3653,7 +3661,7 @@ impl World for SunriseWorld<'_, '_> {
             if input.custom.is_some() || input.children.is_some() || input.rule.is_some() || input.items.is_empty() { continue; }
             let mut items: Vec<String> = input.items.iter().cloned().collect();
             items.sort();
-            if items.len() > 16 { continue; }
+            items.truncate(crate::core::craft_permission::MAX_VARIANTS);
             for item in items {
                 let execution = stonecutter_recipe_execution(&recipe.id, &item);
                 let Some(stack) = stonecutter_input_stack(&**host, &execution) else { continue };
@@ -4105,6 +4113,15 @@ impl World for SunriseWorld<'_, '_> {
         let host = self.host.borrow();
         let Some(key) = Identifier::parse(tag).ok().and_then(|id| host.tags().key(&id)) else { return false };
         host.tags().is_in_tag(stack.item(), key.typed::<ItemKey>()) == Some(true)
+    }
+
+    fn item_tag_exists(&self, tag: &str) -> bool {
+        let Ok(tag) = Identifier::parse(tag) else { return false };
+        self.host.borrow().tags().item_tag_names().is_some_and(|names| names.contains(&tag))
+    }
+
+    fn leaves_container(&self, item: &str) -> bool {
+        self.stack_of(item, 1).is_some_and(|stack| self.host.borrow().item_crafting_remainder(&stack).is_some())
     }
 
     fn drop_item(&mut self, p: Pos, item: &str) -> bool {

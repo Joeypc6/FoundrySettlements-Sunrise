@@ -2361,6 +2361,14 @@ pub trait World {
         let _ = (item, tag);
         false
     }
+    /// Whether the game has an item tag of this name.
+    fn item_tag_exists(&self, _tag: &str) -> bool {
+        false
+    }
+    /// Whether crafting with `item` leaves something behind, as a bucket or a bottle.
+    fn leaves_container(&self, _item: &str) -> bool {
+        false
+    }
     /// Drops one `item` where the block at `p` was.
     fn drop_item(&mut self, p: Pos, item: &str) -> bool {
         let _ = (p, item);
