@@ -1,9 +1,10 @@
 # Chest lids, villager trade and modded food (#337), dot-sourced by the maintainer's game driver in -Mode scenario, in a
 # fresh superflat scratch world with an English locale. Barrel lids are read from the block state; sound is not checked.
 # FOUNDRY_MODDED_FOOD names another mod's food item; without it that case is not run.
-# FOUNDRY_PART=moves runs actions-moves-337.ps1 instead.
+# FOUNDRY_PART=moves runs actions-moves-337.ps1 instead, deeds actions-deeds-337.ps1.
 
 if ($env:FOUNDRY_PART -eq 'moves') { . (Join-Path $PSScriptRoot 'actions-moves-337.ps1'); return }
+if ($env:FOUNDRY_PART -eq 'deeds') { . (Join-Path $PSScriptRoot 'actions-deeds-337.ps1'); return }
 
 $evidence = Join-Path $PSScriptRoot '../evidence/actions'
 New-Item -ItemType Directory -Force $evidence | Out-Null

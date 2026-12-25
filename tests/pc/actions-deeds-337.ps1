@@ -1,0 +1,193 @@
+# Colonists use things like players (#337): a splash potion, a totem, food, a crossbow, a shield and breeding.
+# Dot-sourced by actions-337.ps1 with FOUNDRY_PART=deeds, in a fresh superflat world; every check reads the server.
+
+$evidence = Join-Path $PSScriptRoot '../evidence/actions'
+New-Item -ItemType Directory -Force $evidence | Out-Null
+$checks = [ordered]@{}
+$deadline = (Get-Date).AddSeconds(500)
+$chest = '6 100 6'
+$foe = '@e[tag=foundry_raid_probe,limit=1]'
+
+function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
+function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
+function Text([string] $c) { (Ctl command $c | ConvertFrom-Json).chat -join ' ' }
+function Until([int] $seconds, [scriptblock] $done) {
+    $end = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $end -and (Get-Date) -lt $deadline) {
+        if (& $done) { return $true }
+        Ctl wait 5 | Out-Null
+    }
+    $false
+}
+function Sel([string] $n) { "@e[type=foundry_settlements:colonist,name=$n,limit=1]" }
+function Alive([string] $n) { (Text "execute if entity $(Sel $n)") -match 'Test passed' }
+function Pack([string] $n) { Text "foundry debug pack $n" }
+function Food([string] $n) { if ((Text "foundry info $n") -match 'food (\d+)') { [int] $Matches[1] } else { -1 } }
+function Chest-Count([string] $item) {
+    $total = 0
+    foreach ($entry in [regex]::Matches((Text "data get block $chest"), "\{[^{}]*`"minecraft:$item`"[^{}]*\}")) {
+        if ($entry.Value -match 'count: (\d+)') { $total += [int] $Matches[1] }
+    }
+    $total
+}
+function New-Colonist([int] $x, [int] $z) {
+    if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
+    $n = $Matches[1]
+    Say "foundry needs $n 100 100" | Out-Null
+    Say "foundry schedule $n day" | Out-Null
+    Cmd "tp $(Sel $n) $($x + 0.5) 100 $($z + 0.5)" | Out-Null
+    $n
+}
+function Uuid([string] $n) {
+    $t = Text "data get entity $(Sel $n) UUID"
+    if ($t -notmatch '\[I; (-?\d+), (-?\d+), (-?\d+), (-?\d+)\]') { throw "No UUID: $t" }
+    $m = $Matches
+    $h = -join (1..4 | ForEach-Object { '{0:x8}' -f [BitConverter]::ToUInt32([BitConverter]::GetBytes([int] $m[$_]), 0) })
+    '{0}-{1}-{2}-{3}-{4}' -f $h.Substring(0, 8), $h.Substring(8, 4), $h.Substring(12, 4), $h.Substring(16, 4), $h.Substring(20, 12)
+}
+# A camera north of the spot, looking south and down.
+function Camera([double] $x, [double] $z) {
+    Try-Cmd "setblock $([math]::Floor($x)) 100 $([math]::Floor($z) - 4) minecraft:glass"
+    Go $x 101 ($z - 3.5) 0 22
+}
+# A dropped item old enough for a passing colonist to pick up.
+function Drop([double] $x, [double] $z, [string] $stack) { Cmd "summon minecraft:item $x 100.1 $z {Item:$stack,Age:200,PickupDelay:0}" | Out-Null }
+function Part([string] $label, [scriptblock] $body) { try { & $body } catch { Note "$label stopped: $_" } }
+
+foreach ($c in '6 a raised shield takes a raider blow', '7 loads a crossbow with arrows from stock and shoots a raider',
+    '8 takes bread from stock and eats it when hungry', '9 picks up a splash potion and throws it at a companion',
+    '10 a totem saves a colonist from a deadly blow', '10 the same blow kills a colonist without one',
+    '11 breeds two colony cows with wheat from stock') { $checks[$c] = $false }
+
+foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'time set 1000', 'weather clear', 'difficulty easy', 'gamemode creative') { Try-Cmd $c }
+Cmd 'tp @s 0 101 0' | Out-Null
+Ctl wait-ready | Out-Null
+Ctl wait 40 | Out-Null
+Cmd 'fill -24 99 -24 24 99 24 minecraft:stone' | Out-Null
+Go 0.5 100 0.5 0 20
+Say 'foundry found Deeds' | Out-Null
+
+# Potion and totem come first: with no stockpile yet, what a colonist picks up stays in its pack.
+Part 'potion' {
+    $a = New-Colonist -12 -12
+    Drop -8.5 -11.5 '{id:"minecraft:splash_potion",count:1,components:{"minecraft:potion_contents":{potion:"minecraft:swiftness"}}}'
+    Say "foundry move $a -4 100 -12" | Out-Null
+    $got = Until 40 { (Pack $a) -match 'splash_potion=1' }
+    $b = New-Colonist -4 -9
+    Camera -3.5 -10.5
+    $ua = Uuid $a; $ub = Uuid $b
+    $queued = $false
+    foreach ($slot in 0..14) { if ((Text "foundry potion $ua $ub $slot") -match 'queued') { $queued = $true; break } }
+    Note "potion picked up $got, queued $queued"
+    $hit = $queued -and (Until 20 { (Text "data get entity $(Sel $b) active_effects") -match 'minecraft:speed' })
+    Evidence-Shot 'd4-potion'
+    $checks['9 picks up a splash potion and throws it at a companion'] = $got -and $hit -and (Pack $a) -notmatch 'splash_potion'
+}
+
+Part 'totem' {
+    $c = New-Colonist -12 12
+    Drop -8.5 12.5 '{id:"minecraft:totem_of_undying",count:1}'
+    Say "foundry move $c -4 100 12" | Out-Null
+    $got = Until 40 { (Pack $c) -match 'totem_of_undying=1' }
+    $d = New-Colonist 0 12
+    Camera -3.5 12.5
+    Try-Cmd "damage $(Sel $c) 100 minecraft:generic"
+    Ctl wait 4 | Out-Null
+    Evidence-Shot 'd5-totem'
+    Ctl wait 40 | Out-Null
+    $saved = (Alive $c) -and (Pack $c) -notmatch 'totem_of_undying'
+    Note "totem picked up $got, holder alive and totem gone $saved : $(Say "foundry info $c")"
+    Try-Cmd "damage $(Sel $d) 100 minecraft:generic"
+    $died = Until 15 { -not (Alive $d) }
+    Evidence-Shot 'd5-without'
+    $checks['10 a totem saves a colonist from a deadly blow'] = $got -and $saved
+    $checks['10 the same blow kills a colonist without one'] = $died
+}
+
+Cmd "setblock $chest minecraft:chest" | Out-Null
+foreach ($stock in @(0, 'bread 8'), @(1, 'arrow 16'), @(2, 'wheat 8')) { Cmd "item replace block $chest container.$($stock[0]) with minecraft:$($stock[1])" | Out-Null }
+Try-Cmd "foundry zone stockpile $chest $chest"
+
+Part 'eat' {
+    $e = New-Colonist 3 6
+    Camera 6.5 6.5
+    Say "foundry needs $e 10 100" | Out-Null
+    $before = Food $e
+    $took = Until 60 { (Chest-Count 'bread') -lt 8 }
+    if ($took) { Ctl wait 20 | Out-Null }
+    Evidence-Shot 'd3-eating'
+    $fed = $took -and (Until 20 { (Food $e) -gt 40 })
+    Note "eat: food $before -> $(Food $e), bread left $(Chest-Count 'bread')"
+    $checks['8 takes bread from stock and eats it when hungry'] = $took -and $fed
+}
+
+Part 'crossbow' {
+    $g = New-Colonist 10 -8
+    Say "foundry hire $g guard" | Out-Null
+    Cmd "item replace entity $(Sel $g) weapon.mainhand with minecraft:crossbow" | Out-Null
+    Cmd 'tp @s 10 101 6' | Out-Null
+    Say 'foundry debug raider barbarian melee' | Out-Null
+    Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
+    Try-Cmd "attribute $foe minecraft:max_health base set 1000"
+    Try-Cmd "data merge entity $foe {Health:1000f}"
+    Cmd "tp $foe 10.5 100 4.5 180 0" | Out-Null
+    Camera 10.5 -6.5
+    $loaded = Until 40 { (Text "data get entity $(Sel $g) equipment.mainhand") -match 'charged_projectiles.*arrow' }
+    Evidence-Shot 'd2-crossbow-loaded'
+    $hit = Until 30 { (Text "data get entity $foe Health") -match 'data: (\d+)' -and [int] $Matches[1] -lt 1000 }
+    Camera 10.5 3.5
+    Evidence-Shot 'd2-crossbow-hit'
+    Note "crossbow: loaded $loaded, raider hurt $hit, arrows left in stock $(Chest-Count 'arrow'); $(Pack $g)"
+    $checks['7 loads a crossbow with arrows from stock and shoots a raider'] = $loaded -and $hit -and (Chest-Count 'arrow') -lt 16
+    Try-Cmd "kill @e[tag=foundry_raid_probe]"
+    Try-Cmd "foundry hire $g haul"
+    Cmd "tp $(Sel $g) 20.5 100 -20.5" | Out-Null
+}
+
+Part 'shield' {
+    $f = New-Colonist -10 -2
+    Say "foundry hire $f guard" | Out-Null
+    Cmd "item replace entity $(Sel $f) weapon.offhand with minecraft:shield" | Out-Null
+    Try-Cmd "effect give $(Sel $f) minecraft:resistance 900 3 true"
+    Cmd 'tp @s -10 101 4' | Out-Null
+    Say 'foundry debug raider barbarian melee' | Out-Null
+    Try-Cmd "attribute $foe minecraft:max_health base set 1000"
+    Try-Cmd "data merge entity $foe {Health:1000f,PersistenceRequired:1b}"
+    Cmd "tp $foe -9.5 100 1.5 180 0" | Out-Null
+    Camera -9.5 -0.5
+    $wear = { if ((Text "data get entity $(Sel $f) equipment.offhand") -match 'minecraft:damage"?: (\d+)') { [int] $Matches[1] } else { 0 } }
+    $worn = Until 45 { (& $wear) -gt 0 }
+    Evidence-Shot 'd1-shield'
+    Note "shield wear $(& $wear); $(Say "foundry info $f")"
+    $checks['6 a raised shield takes a raider blow'] = $worn -and (Alive $f)
+    Try-Cmd "kill @e[tag=foundry_raid_probe]"
+    Try-Cmd "foundry hire $f haul"
+    Cmd "tp $(Sel $f) -20.5 100 -20.5" | Out-Null
+}
+
+Part 'breed' {
+    Say 'foundry learn husbandry' | Out-Null
+    foreach ($wall in '10 100 10 18 100 10', '10 100 18 18 100 18', '10 100 11 10 100 17', '18 100 11 18 100 17') { Cmd "fill $wall minecraft:oak_fence" | Out-Null }
+    Cmd 'fill 11 99 11 17 99 17 minecraft:grass_block' | Out-Null
+    Cmd 'setblock 10 100 14 minecraft:oak_fence_gate[facing=east]' | Out-Null
+    Say 'foundry zone pasture 11 100 11 17 100 17' | Out-Null
+    foreach ($x in 13, 15) {
+        Cmd "summon minecraft:cow $x.5 100 13.5" | Out-Null
+        Cmd "tp @s $x.5 100 13" | Out-Null
+        Say 'foundry animal tame' | Out-Null
+    }
+    $h = New-Colonist 7 14
+    Say "foundry priority $h ranch 1" | Out-Null
+    Say "foundry skill set $h ranch 20" | Out-Null
+    Camera 14.5 13.5
+    $herd = 'execute if entity @e[type=minecraft:cow,x=10,y=99,z=10,dx=8,dy=2,dz=8]'
+    $born = Until 80 { (Text $herd) -match 'count: 3' }
+    Ctl wait 10 | Out-Null
+    Camera 14.5 13.5
+    Evidence-Shot 'd6-calf'
+    Note "breed: $(Text $herd), wheat left $(Chest-Count 'wheat')"
+    $checks['11 breeds two colony cows with wheat from stock'] = $born -and (Chest-Count 'wheat') -lt 8
+}
+
+foreach ($k in $checks.Keys) { Note ("DEEDS337 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)

@@ -52,6 +52,7 @@ function Part([string] $label, [scriptblock] $body) {
 foreach ($c in '1 crosses the narrow bridge', '1 goes slower on the bridge than on the platform', '1 nobody falls',
     '2 climbs the ladder', '2 climbs down unhurt', '3 opens the door and goes in', '3 the door is shut behind',
     '3 presses the button and gets through the iron door', '3 works the lever and gets through the iron door',
+    '3 leaves a door that redstone holds open', '3 leaves an open gate open',
     '4 rides the horse', '4 gets down at the goal', '5 crosses the water by boat', '5 lands dry on the far shore') { $checks[$c] = $false }
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'time set 1000', 'weather clear', 'difficulty peaceful', 'gamemode creative') { Try-Cmd $c }
@@ -154,6 +155,23 @@ Part 'lever' {
     $on = Passes 'execute if block 1 101 7 minecraft:lever[powered=true]'
     Note "lever on after: $on"
     $checks['3 works the lever and gets through the iron door'] = $r.in -and $r.open
+}
+
+Part 'held' {
+    Room 7 'oak_door'
+    Cmd 'setblock 8 100 8 minecraft:redstone_block' | Out-Null
+    $lit = Passes 'execute if block 7 100 8 minecraft:oak_door[open=true,powered=true]'
+    $r = Enter 7 'oak_door' 'm3-held'
+    Note "held door lit before: $lit"
+    $checks['3 leaves a door that redstone holds open'] = $lit -and $r.in -and (Passes 'execute if block 7 100 8 minecraft:oak_door[open=true]')
+}
+Part 'gate' {
+    # A gate somebody left open, in the wall of the same room.
+    Cmd 'fill 12 99 8 16 103 12 minecraft:stone hollow' | Out-Null
+    Cmd 'setblock 14 101 8 minecraft:air' | Out-Null
+    Cmd 'setblock 14 100 8 minecraft:oak_fence_gate[facing=south,open=true]' | Out-Null
+    $r = Enter 14 'oak_fence_gate' 'm3-gate'
+    $checks['3 leaves an open gate open'] = $r.in -and (Passes 'execute if block 14 100 8 minecraft:oak_fence_gate[open=true]')
 }
 
 Part 'horse' {
