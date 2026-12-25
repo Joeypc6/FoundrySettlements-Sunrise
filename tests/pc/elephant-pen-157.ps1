@@ -15,8 +15,12 @@ function Gates-Open {
 }
 function Lead-For([int] $ticks) {
     $script:open = @{}
+    $script:polls = 0
     $arrived = Wait-Until {
         foreach ($z in (Gates-Open) -split ',') { if ($z) { $script:open[$z] = 1 } }
+        if ($script:polls++ % 8 -eq 0) {
+            Note "elephant at $(Where-Is), leashed $((Count-Of '@e[tag=t_ele,nbt={leash:{}}]') -eq 1), $handler at $((Text "data get entity @e[type=foundry_settlements:colonist,name=$handler,limit=1] Pos") -replace '.*data: '): $((Cmd 'foundry jobs').chat -join ' | ')"
+        }
         (Count-Of "@e[tag=t_ele,$pen]") -eq 1
     } $ticks 20
     Note "arrived $arrived, elephant at $(Where-Is), gate blocks seen open: '$(($script:open.Keys | Sort-Object) -join ',')', $((Cmd 'foundry roster').chat -join ' | ')"
@@ -49,30 +53,35 @@ foreach ($try in 1..40) {
     if ((Count-Of '@e[tag=t_ele,tag=foundry.tamed]') -eq 1) { break }
 }
 if (-not (Wait-Until { (Count-Of '@e[tag=t_ele,tag=foundry.tamed]') -eq 1 } 300 20)) { throw 'The elephant was not tamed' }
+# The open gateway first, from a clean state: three blocks of air where the gates stood.
+Cmd 'fill -11 100 -3 -11 100 -1 minecraft:air' | Out-Null
 Cmd 'tp @e[tag=t_ele] -4 100 -1.5' | Out-Null
 
-# Vanilla's hitbox lines, from straight above: the body's width against the three gate blocks.
-Cmd 'tp @s -10 108 -1.5 -90 90' | Out-Null
-Ctl key f3 down | Out-Null; Ctl key b tap | Out-Null; Ctl key f3 up | Out-Null
-Ctl wait 20 | Out-Null
+# From straight above: the body's width against the three gateway blocks.
+Cmd 'tp @s -9 110 -1.5 -90 90' | Out-Null
+Cmd 'tp @e[tag=t_ele] -7 100 -1.5 90 0' | Out-Null
+Ctl wait 5 | Out-Null
 Shot 'look-elephant-width'
-Ctl key f3 down | Out-Null; Ctl key b tap | Out-Null; Ctl key f3 up | Out-Null
-Note "entities: $(Ctl entities 40 elephant:elephant)"
+Cmd 'tp @e[tag=t_ele] -4 100 -1.5 90 0' | Out-Null
 Cmd 'tp @s 0 101 8' | Out-Null
 
-$closed = Lead-For 900
+$gap = Lead-For 1000
 Cmd 'tp @s -7 104 3 135 30' | Out-Null
 Ctl wait 10 | Out-Null
-Shot 'look-elephant-gates'
-if (-not $closed) {
-    Cmd 'fill -11 100 -3 -11 100 -1 minecraft:air' | Out-Null
+Shot 'look-elephant-gap'
+Note "three blocks of open gateway: arrived $gap"
+Note "ELEPHANTPEN157 led through an open gateway three wide $(if ($gap) { 'PASS' } else { 'FAIL' })"
+$ok = $true
+
+# Then the gates as built, opened by the colonist.
+if ((Seconds-Left) -gt 150) {
     Cmd 'tp @e[tag=t_ele] -4 100 -1.5' | Out-Null
+    Cmd 'fill -11 100 -3 -11 100 -1 minecraft:oak_fence_gate[facing=east]' | Out-Null
     Cmd 'tp @s 0 101 8' | Out-Null
-    $gap = Lead-For 900
+    $closed = Lead-For 1000
     Cmd 'tp @s -7 104 3 135 30' | Out-Null
     Ctl wait 10 | Out-Null
-    Shot 'look-elephant-gap'
-    Note "three blocks of open gateway: arrived $gap"
-}
-Note "ELEPHANTPEN157 led in through gates the colonist opens $(if ($closed) { 'PASS' } else { 'FAIL' })"
-$ok = $closed
+    Shot 'look-elephant-gates'
+    Note "ELEPHANTPEN157 led in through gates the colonist opens $(if ($closed) { 'PASS' } else { 'FAIL' })"
+    $ok = $closed
+} else { Note "ELEPHANTPEN157 gates not tried, $([int] (Seconds-Left)) s left"; $ok = $false }
