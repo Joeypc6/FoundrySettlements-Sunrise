@@ -111,9 +111,12 @@ try {
     Note "preference on: $(On-Lane $walk) of $($walk.middle.Count) middle samples on the lane, stopped at $($walk.end -join ' ')"
     $checks['d walks the lane and leaves it at the target'] = $walk.middle.Count -ge 5 -and (On-Lane $walk) * 2 -ge $walk.middle.Count -and [math]::Floor($walk.end[2]) -ne -3
     # The colonist on the lane, seen from the side of the straight way.
+    Cmd "data merge entity $one {NoAI:1b}" | Out-Null
     Cmd "tp $one 0 100 -3" | Out-Null
     Go 0.5 100 -7.5 0 25
+    Ctl wait 20 | Out-Null
     Evidence-Shot '10-lane'
+    Cmd "data merge entity $one {NoAI:0b}" | Out-Null
     Say 'foundry config road_preference off' | Out-Null
     $walk = Walk $name
     $straight = @($walk.middle | Where-Object { [math]::Abs($_[2] - 0.5) -lt 1.5 }).Count
@@ -134,6 +137,8 @@ try {
     $checks['f a wild cow gets none'] = $checks['f a herd cow'] -and (Has-None '@e[tag=road_wild,limit=1]')
 } catch { Note "group f cow stopped: $_" }
 Try-Cmd 'kill @e[type=minecraft:cow]'
+# A dying cow is still the nearest animal for a second, and `animal tame` would take it for the horse.
+Ctl wait 40 | Out-Null
 try {
     Cmd 'summon minecraft:horse 6 100 7 {NoAI:1b,Tags:["road_horse"],equipment:{saddle:{id:"minecraft:saddle",count:1}}}' | Out-Null
     Say 'foundry animal tame' | Out-Null
@@ -152,6 +157,8 @@ try {
     foreach ($kind in 'llama', 'trader_llama', 'camel') { Try-Cmd "kill @e[type=minecraft:$kind]" }
     Ctl wait 40 | Out-Null
     foreach ($kind in 'llama', 'trader_llama', 'camel') { if (-not (Passes "execute unless entity @e[type=minecraft:$kind]")) { throw "A $kind was there before the caravan" } }
+    # The caravan walks in from 34 blocks out and needs ground there.
+    Cmd 'fill -40 99 -40 40 99 40 minecraft:grass_block keep' | Out-Null
     Say 'foundry caravan' | Out-Null
     $pack = $null
     foreach ($poll in 1..60) {

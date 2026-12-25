@@ -13,6 +13,7 @@ mod hunger;
 mod jade_view;
 mod jobs;
 mod knock;
+mod leading;
 mod mobrules;
 mod pens;
 mod rescue;

@@ -2953,6 +2953,32 @@ impl World for SunriseWorld<'_, '_> {
         super::animals::pens::leash(self, c, e, on)
     }
 
+    fn holds_lead(&self, c: ColonistId, handle: u64) -> bool {
+        let (Some(animal), Some(&holder)) = (self.creature(handle), self.entities.get(&c)) else { return false };
+        let host = self.host.borrow();
+        matches!(animal.leash_holder(&**host), Some(LeashHolder::Entity(e)) if e == holder)
+    }
+
+    fn creature_pos(&self, handle: u64) -> Option<Vec3> {
+        let entity = self.creature(handle)?;
+        entity.position(&**self.host.borrow())
+    }
+
+    fn take_opened_ways(&mut self, c: ColonistId) -> Vec<Pos> {
+        let Some(&e) = self.entities.get(&c) else { return Vec::new() };
+        super::pathing::take_opened(&**self.host.borrow(), self.level, e)
+    }
+
+    fn walk_animal(&mut self, handle: u64, to: Pos) {
+        if let Some(e) = self.creature(handle) {
+            super::animals::pens::walk(self, e, to);
+        }
+    }
+
+    fn shut_way(&mut self, p: Pos) -> bool {
+        super::pathing::shut(&mut **self.host.get_mut(), self.level, p)
+    }
+
     fn slaughter_animal(&mut self, c: ColonistId, handle: u64) -> Result<(), Reason> {
         let e = self.animal(handle)?;
         super::animals::butcher::slaughter(self, c, e)

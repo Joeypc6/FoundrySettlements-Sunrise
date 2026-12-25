@@ -1,5 +1,5 @@
 # Chest lids, villager trade and modded food (#337), dot-sourced by the maintainer's game driver in -Mode scenario, in a
-# fresh superflat scratch world with an English locale. The moving lid is checked on screenshots and by ear.
+# fresh superflat scratch world with an English locale. Barrel lids are read from the block state; sound is not checked.
 # FOUNDRY_MODDED_FOOD names another mod's food item; without it that case is not run.
 
 $evidence = Join-Path $PSScriptRoot '../evidence/actions'
@@ -10,7 +10,8 @@ function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Chest-Has([string] $item) { ((Cmd 'data get block 3 100 3 Items').chat -join ' ') -match "minecraft:$item`"" }
 function Uses([string] $kind, [int] $offer) {
-    $text = (Cmd "data get entity @e[type=minecraft:$kind,limit=1] Offers.Recipes[$offer].uses").chat -join ' '
+    # The game leaves out `uses` while it is 0 and `data get` then fails, so ask with Ctl.
+    $text = (Ctl command "data get entity @e[type=minecraft:$kind,limit=1] Offers.Recipes[$offer].uses" | ConvertFrom-Json).chat -join ' '
     if ($text -match 'data:\s*(\d+)') { [int] $Matches[1] } else { 0 }
 }
 function Offer([string] $buy, [int] $pay, [string] $sell, [int] $get) {
@@ -69,8 +70,12 @@ Ctl wait 40 | Out-Null
 Evidence-Shot '02-lid-closed'
 
 Cmd 'summon minecraft:item -8 100 -8 {Item:{id:"minecraft:dirt",count:16}}' | Out-Null
-Ctl open 3 100 3 | Out-Null
-$checks['a colonist hauls while a player has the chest open'] = Wait-Haul '03-player-open' { Chest-Has 'dirt' } 900
+# Right-click the chest: without its screen open the case below would prove nothing.
+Ctl interact 3 100 3 | Out-Null
+Ctl wait 20 | Out-Null
+$has = (Ctl screen | ConvertFrom-Json).screen -ne 'playing'
+$checks['the player has the chest open'] = $has
+$checks['a colonist hauls while a player has the chest open'] = $has -and (Wait-Haul '03-player-open' { Chest-Has 'dirt' } 900) -and (Ctl screen | ConvertFrom-Json).screen -ne 'playing'
 Ctl close | Out-Null
 Ctl wait 40 | Out-Null
 Evidence-Shot '04-closed-after'
@@ -125,5 +130,6 @@ foreach ($lang in 'en_us', 'de_de', 'ar_sa', 'tr_tr') {
 }
 Ctl options-set lang en_us | Out-Null
 
+Note 'ACTIONS chest and shulker lids KNOWN ENGINE LIMIT: 206002f7 never sends their block event from a mod; not checked'
 foreach ($k in $checks.Keys) { Note ("ACTIONS $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = -not ($checks.Values -contains $false)
