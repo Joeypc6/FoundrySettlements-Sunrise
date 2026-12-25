@@ -77,18 +77,18 @@ pub(super) fn quad_code(body: &CreatureBody) -> u8 {
     })
 }
 
-fn amount(code: u8, leg: usize) -> f32 {
+pub(super) fn amount(code: u8, leg: usize) -> f32 {
     f32::from((code >> (leg * 2)) & 3) / 3.0
 }
 
 /// A hurt leg takes a shorter stride and is lifted a little; every leg stays on the ground while the body drops by `dip` (texels, up is negative).
-fn quad_leg(x_rot: f32, y: f32, amount: f32, speed: f32, dip: f32) -> (f32, f32) {
+pub(super) fn quad_leg(x_rot: f32, y: f32, amount: f32, speed: f32, dip: f32) -> (f32, f32) {
     let speed = speed.clamp(0.0, 1.0);
     (x_rot * (1.0 - amount * 0.65), y - amount * speed * 1.5 - dip)
 }
 
 /// Texels the body drops while the worst leg is planted; vanilla swings the diagonal pairs half a cycle apart.
-fn quad_dip(code: u8, pos: f32, speed: f32) -> f32 {
+pub(super) fn quad_dip(code: u8, pos: f32, speed: f32) -> f32 {
     let mut worst = 0;
     for leg in 1..4 {
         if amount(code, leg) > amount(code, worst) {
@@ -98,6 +98,11 @@ fn quad_dip(code: u8, pos: f32, speed: f32) -> f32 {
     let phase = (pos * 0.6662).cos();
     let support = if worst == 0 || worst == 3 { phase.max(0.0) } else { (-phase).max(0.0) };
     amount(code, worst) * speed.clamp(0.0, 1.0) * support * 0.8
+}
+
+/// Client: how the mob limps, 0 when it does not.
+pub(super) fn code_of(id: u32) -> u8 {
+    SEEN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&id).copied())).unwrap_or(0)
 }
 
 /// Client: limps a four-legged model the game posed itself.

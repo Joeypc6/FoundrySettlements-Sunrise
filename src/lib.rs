@@ -11,6 +11,9 @@ pub mod api;
 pub mod core;
 mod engine;
 
+#[doc(hidden)]
+pub use engine::mob_wounds::watch_renderers;
+
 use mod_api::*;
 
 #[derive(Default)]
@@ -124,6 +127,7 @@ impl Hooks for Mod {
     fn living_model_posed(&self, _context: &dyn LoopContext, event: &mut LivingModelPosedEvent<'_>) {
         engine::animals::lying_client::posed(event);
         engine::limp_posed(event);
+        engine::mob_wounds::posed(event);
     }
 
     /// `foundry_settlements:quality` on garment stacks (AP-quality-stack).

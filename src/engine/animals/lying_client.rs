@@ -50,7 +50,7 @@ pub fn clear() {
     }
 }
 
-fn note(id: u32, dims: Option<(f32, f32)>) {
+pub(in crate::engine) fn note(id: u32, dims: Option<(f32, f32)>) {
     let mut map = DIMS.lock().unwrap_or_else(|e| e.into_inner());
     match dims {
         Some(pair) => {
@@ -74,6 +74,14 @@ fn noted(id: u32) -> Option<(f32, f32)> {
 
 pub fn is_biped_animal(kind: &str) -> bool {
     matches!(kind, "minecraft:chicken" | "minecraft:parrot" | "minecraft:bat")
+}
+
+/// Whether a mob's bones stand on two legs: the game's own kinds by name, another mod's by the legs of its model.
+fn is_biped(kind: &str, has: impl Fn(&str) -> bool) -> bool {
+    if kind.starts_with("minecraft:") {
+        return is_biped_animal(kind);
+    }
+    has("left_leg") && !["left_front_leg", "left_hind_leg"].into_iter().any(has)
 }
 
 /// Root pose rotated 90 degrees onto its flank with feet anchored at y = 24 texels.
@@ -153,7 +161,7 @@ pub(crate) fn animal_skeleton_model(width: f32, height: f32, biped: bool) -> (Mo
     (bones, sockets)
 }
 
-fn draw_animal_skeleton(draw: &mut dyn BlockEntityDrawContext, width: f32, height: f32, biped: bool) {
+pub(in crate::engine) fn draw_animal_skeleton(draw: &mut dyn BlockEntityDrawContext, width: f32, height: f32, biped: bool) {
     let key = ((width * 100.0).round() as u16, (height * 100.0).round() as u16, biped);
     let Ok(mut guard) = SKELETONS.lock() else { return };
     let cache = guard.get_or_insert_with(HashMap::new);
@@ -229,8 +237,10 @@ pub fn render(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Fl
     let scale = if event.entity.baby { 0.5 } else { 1.0 };
     let (w, h) = (dims.width * scale, dims.height * scale);
     note(event.entity.id, Some((w, h)));
-    if corpse_stage(event.entity.id) == Some(2) {
-        draw_animal_skeleton(event.draw, w, h, is_biped_animal(kind));
+    // A mob its own mod draws gets its bones there, in its own size.
+    if corpse_stage(event.entity.id) == Some(2) && !crate::engine::mob_wounds::draws_itself(kind) {
+        let biped = is_biped(kind, |part| event.model.part(part).is_some());
+        draw_animal_skeleton(event.draw, w, h, biped);
         return Flow::Cancel;
     }
     Flow::Continue
@@ -299,6 +309,17 @@ mod tests {
         assert!(chicken.get_child("right_front_leg").is_none());
         assert!(is_biped_animal("minecraft:chicken"));
         assert!(!is_biped_animal("minecraft:cow"));
+    }
+
+    #[test]
+    fn a_mod_mobs_bones_have_the_legs_of_its_model() {
+        let four = |part: &str| ["left_front_leg", "right_front_leg", "left_hind_leg", "right_hind_leg"].contains(&part);
+        let two = |part: &str| ["left_leg", "right_leg"].contains(&part);
+        assert!(!is_biped("testmod:beast", four));
+        assert!(is_biped("testmod:bird", two));
+        assert!(!is_biped("testmod:blob", |_| false));
+        // The game's own kinds keep the bones they had, whatever their model.
+        assert!(is_biped("minecraft:chicken", four) && !is_biped("minecraft:zombie", two));
     }
 
     #[test]

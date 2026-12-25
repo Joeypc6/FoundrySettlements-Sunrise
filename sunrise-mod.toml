@@ -14,6 +14,18 @@ game = "26.3"
 # Pinned to Sunrise main 206002f754 (review rollup 306, sunrise#8379). No SDK is published for it yet: the local developer build signs one.
 sunrise = "206002f75491e35945f17d62335632c81f4a8c73"
 
+# Every mob renderer another mod registers is wrapped, so wounds, a limp and the lying pose show on what it draws.
+[[native.mixin]]
+id = "mob_renderers"
+target = "sunrise_gameplay_common::game::native_hooks::register_entity_renderers::native_register_entity_renderers"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/mob_renderers.rs"
+bindings = [
+  { name = "context", ty = "&mod_api::RegistrationContext", value = "context" },
+  { name = "renderers", ty = "&mut mod_api::EntityRendererRegistry", value = "&mut *renderers" },
+]
+
 [dependencies]
 # Optional: colonist and block lines in Jade (src/engine/jade.rs).
 jade = { version = "^26.3.17", optional = true }

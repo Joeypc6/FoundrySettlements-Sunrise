@@ -11,6 +11,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+mod drawn;
+pub use drawn::watch_renderers;
+pub(super) use drawn::draws_itself;
+
 const MAX_MOBS: usize = 128;
 const MAX_CANDIDATES: usize = 1024;
 const MAX_MARKS: usize = 8;
@@ -169,6 +173,10 @@ const PARTS: &[(&str, Spot)] = &[
     ("right_toe", Spot::Foot),
     ("left_sensor", Spot::Face(Feature::Eye, true)),
     ("right_sensor", Spot::Face(Feature::Eye, false)),
+    ("left_fin", Spot::Any),
+    ("right_fin", Spot::Any),
+    ("left_gill", Spot::Any),
+    ("right_gill", Spot::Any),
 ];
 
 /// The wire index of a body plan part; the fingers (and toes) of one side share one.
@@ -181,7 +189,7 @@ fn part_code(name: &str) -> Option<usize> {
 fn model_parts(shape: Shape, part: &str) -> &'static [&'static str] {
     match (part, shape) {
         ("torso", Shape::Spider) => &["body1"],
-        ("torso", _) => &["body"],
+        ("torso" | "left_fin" | "right_fin" | "left_gill" | "right_gill", _) => &["body"],
         ("thorax", _) => &["body0"],
         // A foal's neck hangs below its head part.
         ("neck", Shape::Horse) => &["neck_r1", "head_parts"],
@@ -335,9 +343,14 @@ fn encode_body(body: &CreatureBody, base: u64) -> Vec<u16> {
     open
 }
 
-/// Whether wounds are drawn on this kind of mob.
+/// Whether wounds are drawn on this kind of mob; of another mod's kinds on every living one.
 pub(super) fn draws(kind: &str) -> bool {
-    KINDS.iter().any(|k| k.0 == kind)
+    KINDS.iter().any(|k| k.0 == kind) || modded(kind)
+}
+
+/// A kind of another mod: our own colonists and raiders draw their wounds themselves.
+fn modded(kind: &str) -> bool {
+    kind.split_once(':').is_some_and(|(space, _)| !matches!(space, "minecraft" | "foundry_settlements"))
 }
 
 /// The marks a body is drawn with, in words, for `/foundry debug wound show`.
@@ -421,7 +434,7 @@ fn mobs_near_players(host: &dyn ServerHost, level: LevelRef) -> Vec<(EntityRef, 
                 return std::ops::ControlFlow::Break(());
             }
             let kind = super::kind_of(host, e);
-            if draws(&kind) && ids.insert(e.id().get()) {
+            if draws(&kind) && (!modded(&kind) || host.living(e).is_some()) && ids.insert(e.id().get()) {
                 found.push((e, bare_of(&kind)));
             }
             std::ops::ControlFlow::Continue(())
@@ -1560,6 +1573,85 @@ fn chain(model: &dyn FrameModel, name: &str) -> Option<Vec<PartPose>> {
     Some(poses)
 }
 
+/// A mark and the box it is drawn on.
+struct Shown<'a> {
+    site: Site<'a>,
+    poses: Vec<PartPose>,
+    /// No armour lies over the wound, so it may drip.
+    open: bool,
+}
+
+/// The mob whose marks are drawn, and how many blocks sixteen of its texels are.
+struct Marked<'a> {
+    entity: &'a EntityRenderState,
+    living: &'a LivingRenderState,
+    seen: &'a MobWound,
+    scale: f32,
+}
+
+/// Draws the marks of a mob where `find` says each one is.
+fn draw_seen<'a>(draw: &mut dyn BlockEntityDrawContext, mob: &Marked<'_>, mut find: impl FnMut(Mark) -> Option<Shown<'a>>) {
+    let Marked { entity, living, seen, scale } = *mob;
+    let gore = GORE_ON.load(Ordering::Relaxed);
+    let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
+    // A lying mob is turned by the renderer in a way a drip's world point does not follow.
+    let mut drip = gore && !matches!(living.pose, Pose::Sleeping);
+    // One bandage a part, however many wounds are under it.
+    let mut wrapped: Vec<&str> = Vec::new();
+    for (order, mark) in seen.marks.iter().filter_map(|&raw| Mark::decode(raw)).enumerate() {
+        let part = PARTS[mark.part].0;
+        let Some(Shown { site, poses, open }) = find(mark) else { continue };
+        if drip && mark.kind == WireKind::Bleeding && !mark.tended && open {
+            if let Some(from) = site.drip(mark, order) {
+                drip = false;
+                super::wound_render::note_mob_drip(entity.id, world_point(entity.position, living.body_rot, scale, &poses, from), seen.bleed);
+            }
+        }
+        if mark.tended || (mark.kind == WireKind::Bleeding && !gore) {
+            if wrapped.contains(&part) {
+                continue;
+            }
+            wrapped.push(part);
+        }
+        draw_marks(draw, scale, &poses, laid(&site, mark, gore, order), tint);
+    }
+}
+
+fn wounds_of(id: u32) -> Option<MobWound> {
+    SEEN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&id).cloned()))
+}
+
+/// Draws a mob's marks on one of the game's own models.
+fn draw_on_model(kind: &'static str, shape: Shape, baby: bool, mob: &Marked<'_>, model: &dyn FrameModel, draw: &mut dyn BlockEntityDrawContext) {
+    let Ok(mut geometry) = GEOMETRY.lock() else { return };
+    let Some(Geometry { parts, woolly, places }) = geometry.as_mut().and_then(|g| g.get_mut(&(kind, baby, mob.seen.bare))) else { return };
+    let (parts, woolly, entity) = (&*parts, *woolly, mob.entity);
+    let worn = Worn {
+        head: entity.head_equipment().is_some(),
+        chest: entity.chest_equipment().is_some(),
+        legs: entity.legs_equipment().is_some(),
+        feet: entity.feet_equipment().is_some(),
+        body: mob.seen.barded,
+    };
+    draw_seen(draw, mob, |mark| {
+        let part = PARTS[mark.part].0;
+        let (name, cube, poses) = model_parts(shape, part).iter().find_map(|&name| {
+            let cube = parts.get(name)?;
+            Some((name, cube, chain(model, &cube.part)?))
+        })?;
+        let over = match cover(kind, part, worn) {
+            Cover::Hidden => return None,
+            Cover::Bare => None,
+            Cover::Over(lift) => Some(lift),
+        };
+        let (spot, limb) = (spot_of(shape, mark.part, name, cube), limb_of(part, cube));
+        // Each place is looked for once.
+        let at = (*places.entry((mark.part, name, mark.seed)).or_insert_with(|| place(cube, mark.part, spot, limb, woolly, mark.seed)))?;
+        let site = Site { cube, code: mark.part, spot, limb, at, over, skin: skin_over(kind) };
+        Some(Shown { site, poses, open: armour_over(part, worn).is_none() })
+    });
+}
+
 struct MobWoundLayer {
     kind: &'static str,
     shape: Shape,
@@ -1571,52 +1663,8 @@ impl EntityRenderLayer for MobWoundLayer {
         if living.death_time > 0.0 {
             return Ok(());
         }
-        let Some(seen) = SEEN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&entity.id).cloned())) else { return Ok(()) };
-        let Ok(mut geometry) = GEOMETRY.lock() else { return Ok(()) };
-        let Some(Geometry { parts, woolly, places }) = geometry.as_mut().and_then(|g| g.get_mut(&(self.kind, living.is_baby, seen.bare))) else { return Ok(()) };
-        let gore = GORE_ON.load(Ordering::Relaxed);
-        let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
-        // A lying mob is turned by the renderer in a way a drip's world point does not follow.
-        let mut drip = gore && !matches!(living.pose, Pose::Sleeping);
-        // One bandage a part, however many wounds are under it.
-        let mut wrapped: Vec<&str> = Vec::new();
-        let worn = Worn {
-            head: entity.head_equipment().is_some(),
-            chest: entity.chest_equipment().is_some(),
-            legs: entity.legs_equipment().is_some(),
-            feet: entity.feet_equipment().is_some(),
-            body: seen.barded,
-        };
-        for (order, mark) in seen.marks.iter().filter_map(|&raw| Mark::decode(raw)).enumerate() {
-            let shown = model_parts(self.shape, PARTS[mark.part].0).iter().find_map(|&name| {
-                let cube = parts.get(name)?;
-                Some((name, cube, chain(model, &cube.part)?))
-            });
-            let Some((name, cube, poses)) = shown else { continue };
-            let part = PARTS[mark.part].0;
-            let over = match cover(self.kind, part, worn) {
-                Cover::Hidden => continue,
-                Cover::Bare => None,
-                Cover::Over(lift) => Some(lift),
-            };
-            let (spot, limb) = (spot_of(self.shape, mark.part, name, cube), limb_of(part, cube));
-            // Each place is looked for once.
-            let Some(at) = *places.entry((mark.part, name, mark.seed)).or_insert_with(|| place(cube, mark.part, spot, limb, *woolly, mark.seed)) else { continue };
-            let site = Site { cube, code: mark.part, spot, limb, at, over, skin: skin_over(self.kind) };
-            if drip && mark.kind == WireKind::Bleeding && !mark.tended && armour_over(part, worn).is_none() {
-                if let Some(from) = site.drip(mark, order) {
-                    drip = false;
-                    super::wound_render::note_mob_drip(entity.id, world_point(entity.position, living.body_rot, living.scale, &poses, from), seen.bleed);
-                }
-            }
-            if mark.tended || (mark.kind == WireKind::Bleeding && !gore) {
-                if wrapped.contains(&part) {
-                    continue;
-                }
-                wrapped.push(part);
-            }
-            draw_marks(draw, living.scale, &poses, laid(&site, mark, gore, order), tint);
-        }
+        let Some(seen) = wounds_of(entity.id) else { return Ok(()) };
+        draw_on_model(self.kind, self.shape, living.is_baby, &Marked { entity, living, seen: &seen, scale: living.scale }, model, draw);
         Ok(())
     }
 }
@@ -1626,6 +1674,7 @@ pub fn register_layers(layers: &mut dyn EntityLayers) {
     if let Ok(mut g) = GEOMETRY.lock() {
         *g = None;
     }
+    drawn::register_layers(layers);
     for &(kind, shape) in KINDS {
         if let Err(e) = layers.add(LayerTarget::Entity(kind.to_owned()), Arc::new(MobWoundLayer { kind, shape })) {
             log::warn!("foundry: the {kind} wound layer was refused: {e}");
@@ -1635,12 +1684,19 @@ pub fn register_layers(layers: &mut dyn EntityLayers) {
 
 pub fn client_tick(host: &mut dyn ClientHost) {
     GORE_ON.store(super::gore_client::mode(&*host).is_on(), Ordering::Relaxed);
+    drawn::client_tick(host);
+}
+
+/// `living_model_posed`: which of the game's models another mod's hurt mob is drawn with.
+pub fn posed(event: &LivingModelPosedEvent<'_>) {
+    drawn::note_model(event.entity.id, event.layer);
 }
 
 pub fn clear() {
     if let Ok(mut g) = SEEN.lock() {
         *g = None;
     }
+    drawn::clear();
 }
 
 #[cfg(test)]
@@ -1665,7 +1721,7 @@ mod tests {
     #[test]
     fn every_outer_part_of_the_drawn_plans_has_a_wire_code() {
         let humanoid = CreatureBody::from_plan("test", HealthData::builtin().plan(HUMANOID).unwrap(), 1.0);
-        for body in [body("quadruped"), body("bird"), body("insect"), body("golem"), humanoid] {
+        for body in [body("quadruped"), body("bird"), body("insect"), body("golem"), body("fish"), body("slime"), humanoid] {
             for p in body.parts.iter().filter(|p| !p.inside) {
                 assert!(part_code(&p.name).is_some(), "{}", p.name);
             }

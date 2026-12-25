@@ -308,6 +308,11 @@ pub(super) fn apply_reactions(root: &mut ModelPart, id: u32) -> [f32; 3] {
     shift
 }
 
+/// Client: how far ahead a biter lunges this frame, in blocks.
+pub(super) fn lunging(id: u32) -> Option<f32> {
+    seen(&LUNGED, id).and_then(|s| lunge(s.ticks())).map(|(forward, _)| forward)
+}
+
 /// Client: the lunge of a biter drawn by the game's own model (wolf, zombie...).
 pub fn posed(event: &mut LivingModelPosedEvent<'_>) {
     let Some((forward, pitch)) = seen(&LUNGED, event.entity.id).and_then(|s| lunge(s.ticks())) else { return };
