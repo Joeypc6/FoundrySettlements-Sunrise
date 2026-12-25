@@ -380,6 +380,13 @@ function Tps-Check([int] $count, [int] $seconds) {
     Note "SCALE $count settlements, $(Count-Entity '@e[type=foundry_settlements:colonist]') colonists: $tps ticks per second over $([math]::Round($t1 - $t0, 1)) s"
     Expect "$count settlements hold 20 ticks a second" ($tps -ge 19.5) "$tps"
     Expect "no settlement of the $count stands still" ($perf -notmatch 'stand still')
+    # SCALE867_PROFILE=1: where the server's time goes, after the measured stretch (reports/ of the game home).
+    if ($env:SCALE867_PROFILE -and $count -ge 40) {
+        Ctl profile server start --seconds 15 --threads main | Out-Null
+        Ctl sleep 12 | Out-Null
+        $file = Ctl profile server stop
+        Note "PROFILE $($file | ConvertTo-Json -Compress -Depth 4)"
+    }
 }
 function Part-Many {
     Quiet 'normal'
