@@ -477,16 +477,82 @@ fn a_full_idle_converter_forgets_a_stopped_source() {
     for _ in 0..200 {
         feed_tick(&mut grid, &convs, &[70, 0], &rules);
     }
-    let mut whole_packet = 0;
     for tick in 0..1000 {
         feed_tick(&mut grid, &convs, &[0, 0], &rules);
         if tick >= 40 {
             assert_eq!(grid.colony_summary([0, 64, 0], 8, &rules).external_eu, 0, "tick {tick}");
         }
-        let Some(PowerNode::RfConverter(c)) = grid.node(convs[0]) else { panic!("converter gone") };
-        whole_packet += u32::from(c.supply_scaled(&rules) > 0);
     }
-    assert!(whole_packet < 500, "counted as a whole packet in {whole_packet} of 1000 ticks");
+    // What is left in the buffer runs a new workshop for a moment only.
+    let shop = [1, 64, 2];
+    grid.set_node(shop, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricWorkshop)));
+    for tick in 0..1000 {
+        feed_tick(&mut grid, &convs, &[0, 0], &rules);
+        if tick >= 60 {
+            assert!(matches!(grid.node(shop), Some(PowerNode::Consumer(c)) if c.shed && !c.powered), "still on at tick {tick}");
+        }
+    }
+}
+
+#[test]
+fn a_full_strength_source_after_an_outage_ends_the_brownout() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let (mut grid, convs, shops) = two_converters_and_workshops(1);
+    for _ in 0..40 {
+        feed_tick(&mut grid, &convs, &[0, 0], &rules);
+    }
+    for tick in 0..2000 {
+        feed_tick(&mut grid, &convs, &[171, 0], &rules);
+        if tick >= 200 {
+            assert!(matches!(grid.node(shops[0]), Some(PowerNode::Consumer(c)) if c.powered && !c.shed), "off at tick {tick}");
+            assert_eq!(grid.colony_summary([0, 64, 0], 8, &rules).external_eu, 32, "tick {tick}");
+        }
+    }
+}
+
+/// Every steady source, load and history: enough power ends the brownout for good, too little keeps one going.
+#[test]
+fn the_brownout_follows_the_source_whatever_came_before() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let eu = |rf: u32| (rf * 75).min(32 * 400);
+    let feeds = [[70, 0], [128, 0], [150, 0], [171, 0], [400, 0], [66, 66], [80, 80], [96, 96], [128, 128], [170, 170], [171, 171], [171, 30], [40, 171], [33, 100]];
+    let histories: [&[(u32, [u32; 2])]; 6] = [
+        &[],
+        &[(40, [0, 0])],
+        &[(400, [20, 20])],
+        &[(400, [171, 171]), (100, [0, 0])],
+        &[(400, [171, 171])],
+        &[(400, [80, 80]), (7, [0, 0]), (300, [60, 0])],
+    ];
+    let mut wrong = Vec::new();
+    for feed in feeds {
+        for (h, history) in histories.iter().enumerate() {
+            for load in 1..=3 {
+                let (mut grid, convs, shops) = two_converters_and_workshops(load);
+                for &(ticks, rf) in *history {
+                    for _ in 0..ticks {
+                        feed_tick(&mut grid, &convs, &rf, &rules);
+                    }
+                }
+                for _ in 0..1200 {
+                    feed_tick(&mut grid, &convs, &feed, &rules);
+                }
+                let (mut shed, mut least, mut most) = (0, u32::MAX, 0);
+                for _ in 0..600 {
+                    feed_tick(&mut grid, &convs, &feed, &rules);
+                    shed += u32::from(shops.iter().any(|&p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if c.shed)));
+                    let shown = grid.colony_summary([0, 64, 0], 8, &rules).external_eu;
+                    (least, most) = (least.min(shown), most.max(shown));
+                }
+                let gives = (eu(feed[0]) + eu(feed[1])) / 400;
+                let enough = gives >= 12 * load as u32;
+                if (enough && shed > 0) || (!enough && shed < 450) || most > gives + 1 || least + 1 < gives.min(12 * load as u32) {
+                    wrong.push(format!("{feed:?} RF/t after history {h}, {load} workshops: gives {gives}, shed {shed} of 600, shows {least} to {most}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 #[test]
