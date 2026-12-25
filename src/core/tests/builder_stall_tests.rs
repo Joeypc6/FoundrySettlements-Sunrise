@@ -1956,3 +1956,74 @@ fn a_builder_that_does_not_move_out_of_the_cell_is_sent_aside_after_two_ticks() 
     assert!(moved.is_some_and(|tick| tick <= 4), "{moved:?}");
     assert!(s.m.repaths.iter().any(|&(c, _)| c == s.id), "the walker keeps its old path to a goal this near");
 }
+
+/// Runs the stage for up to `ticks` with the builder held where it is; the tick its job was given up.
+fn given_up_after(s: &mut Site, at: Vec3, ticks: u64) -> Option<u64> {
+    (1..=ticks).find(|&tick| {
+        let now = s.m.time + tick;
+        s.camp.run_stage(0, &mut s.m, at, now);
+        s.camp.colonists[0].task.is_none()
+    })
+}
+
+fn walls(s: &mut Site, cells: impl IntoIterator<Item = Pos>) {
+    for [x, y, z] in cells {
+        for dy in 0..2 {
+            s.m.blocks.insert([x, y + dy, z], BlockView::Block { id: "minecraft:stone".into(), mature: false });
+        }
+    }
+}
+
+#[test]
+fn a_builder_on_its_own_block_with_nowhere_to_step_gives_the_job_up_soon() {
+    let mut s = site(false);
+    s.camp.rt.rules.task_queue = true;
+    let (under, spot) = ([-2, 99, 31], [-3, 100, 31]);
+    let key = JobKey::Clear { order: s.order, pos: under };
+    let at = [-1.5, 100., 31.5];
+    s.m.pos.insert(s.id, at);
+    s.camp.rt.claims.insert(key.clone(), s.id);
+    let stage = jobs::Stage::new(spot, jobs::Action::Break { pos: under, tool: None });
+    s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key), vec![stage], vec![], s.m.time));
+    let others: Vec<Pos> = (-5..=1).flat_map(|x| (28..=34).map(move |z| [x, 100, z])).filter(|&p| p != [-2, 100, 31] && p != spot).collect();
+    walls(&mut s, others);
+    let gave_up = given_up_after(&mut s, at, 60);
+    assert!(gave_up.is_some_and(|tick| tick <= 30), "{gave_up:?}");
+    assert!(s.camp.rt.fails.last().is_some_and(|f| f.contains("Clear") && f.contains("step asides 0")), "{:?}", s.camp.rt.fails);
+}
+
+#[test]
+fn a_builder_stopped_just_short_of_an_item_gives_it_up_soon() {
+    let mut s = site(false);
+    s.camp.rt.rules.task_queue = true;
+    let spot = [3, 100, 23];
+    let key = JobKey::Collect { handle: 11 };
+    let loose = [6.4, 100., 23.5];
+    s.m.loose.push(Loose { handle: 11, pos: loose, count: 1, item: "minecraft:dirt".into() });
+    s.camp.rt.claims.insert(key.clone(), s.id);
+    // In its cell, 3.1 from the item its spot's middle is within reach of, and no closer cell to stand in.
+    let at = [3.3, 100., 23.5];
+    s.m.pos.insert(s.id, at);
+    s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key), vec![jobs::Stage::new(spot, jobs::Action::PickUp { handle: 11 })], vec![], s.m.time));
+    let others = (4..=5).flat_map(|x| (21..=25).map(move |z| [x, 100, z])).chain([[3, 100, 22], [3, 100, 24]]);
+    walls(&mut s, others.collect::<Vec<_>>());
+    let gave_up = given_up_after(&mut s, at, 80);
+    assert!(gave_up.is_some_and(|tick| tick <= 45), "{gave_up:?}");
+}
+
+#[test]
+fn a_builder_on_the_block_it_breaks_is_off_it_within_five_ticks() {
+    let mut s = site(false);
+    s.camp.rt.rules.task_queue = true;
+    let under = [-2, 99, 31];
+    let key = JobKey::Clear { order: s.order, pos: under };
+    let at = [-1.8, 100., 31.5];
+    s.m.pos.insert(s.id, at);
+    s.camp.rt.claims.insert(key.clone(), s.id);
+    // Its spot is on the block itself.
+    let stage = jobs::Stage::new([-2, 100, 31], jobs::Action::Break { pos: under, tool: None });
+    s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key), vec![stage], vec![], s.m.time));
+    let (ticks, asides) = ticks_to_work(&mut s, at, 0.2);
+    assert!(ticks <= 6, "{ticks}");
+    assert_eq!(asides, 1);
+}

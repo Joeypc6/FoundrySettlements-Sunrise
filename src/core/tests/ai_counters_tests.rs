@@ -309,4 +309,34 @@ fn a_broken_limit_is_noted_and_the_counts_survive_a_save() {
     let camp: Camp = serde_json::from_str(&saved).unwrap();
     assert_eq!(counts(&camp, 0).hungry_longest, 700);
     assert_eq!(camp.ai_breaches().len(), notes.len());
+    assert!(camp.ai_report().iter().any(|l| l.to_english().contains("before the restart")), "still on after a load is said");
+}
+
+/// The first colonist sent to fill the cell it stands in.
+fn in_its_own_way(camp: &mut Camp) {
+    let item = "minecraft:stone".to_owned();
+    let action = Action::Place { pos: [0, 64, 0], item: item.clone(), block: item, yaw: None, props: Vec::new() };
+    task(camp, TaskKind::Job(JobKey::Place { order: 1, part: 0 }), [0, 64, 0], action);
+}
+
+#[test]
+fn standing_in_its_own_way_is_a_pause_even_when_the_job_is_dropped() {
+    let mut m = Mock::default();
+    let mut camp = on(1, &mut m);
+    in_its_own_way(&mut camp);
+    sample(&mut camp, &m, 1, 21);
+    camp.colonists[0].task = None;
+    sample(&mut camp, &m, 21, 22);
+    let n = counts(&camp, 0);
+    assert_eq!((n.pauses, n.pause_max, n.stuck), (1, 20, 0));
+    assert!(camp.ai_breaches().iter().any(|l| l.to_english().contains("own way")));
+}
+
+#[test]
+fn standing_at_its_spot_unable_to_work_counts_as_stuck() {
+    let mut m = Mock::default();
+    let mut camp = on(1, &mut m);
+    in_its_own_way(&mut camp);
+    sample(&mut camp, &m, 1, 60);
+    assert_eq!(counts(&camp, 0).stuck, 1);
 }

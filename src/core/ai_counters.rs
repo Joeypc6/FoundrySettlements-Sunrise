@@ -12,7 +12,7 @@ use super::camp::{
     BACKOFF_TICKS, Camp, HUNGRY, STARVING, TaskKind, block_of, in_cell, still_open, supports_worker,
     within_build_range,
 };
-use super::jobs::{Action, REACH2};
+use super::jobs::{Action, JobKey, REACH2};
 use super::{ColonistId, Line, Vec3, Work, World, dist2};
 use crate::line;
 
@@ -24,6 +24,8 @@ pub const TIRED_LIMIT: u64 = 1200;
 pub const STUCK_LIMIT: u64 = 400;
 /// A walk taken up again this soon after it was dropped is the same walk: a failed one is retried.
 const SAME_WALK: u64 = BACKOFF_TICKS + 100;
+/// Standing at its spot longer than this without being able to work also counts as stuck (2 s).
+pub const STILL_LIMIT: u64 = 40;
 /// The longest pause between two blocks in reach may not pass this.
 pub const PAUSE_LIMIT: u64 = 5;
 /// Idle with open work may not reach this share of the working day, in percent.
@@ -35,6 +37,7 @@ const NOTE_CAP: usize = 300;
 
 /// One colonist's counts.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Counts {
     /// Ticks of the working day it was watched, and those it stood idle with work it could take.
     pub work_ticks: u64,
@@ -59,6 +62,7 @@ pub struct Counts {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Watch {
     counts: Counts,
     idle_run: u64,
@@ -68,8 +72,9 @@ struct Watch {
     /// A block was finished at this tick; the ticks without work on the next one so far.
     pause: Option<(u64, u64)>,
     /// What those ticks of the pause went on, by [`Wait`].
-    #[serde(default)]
     pause_why: [u64; 3],
+    /// Where it has stood unable to work, since when.
+    still: Option<Walk>,
 }
 
 /// Why a block in reach is not being worked on yet.
@@ -84,7 +89,8 @@ enum Wait {
 }
 
 /// A walk that has not got anywhere yet: from where, since when, last seen and whether it was counted.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Walk {
     from: Vec3,
     since: u64,
@@ -94,12 +100,16 @@ struct Walk {
 
 /// The counters while they are on.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AiCounters {
     /// Ticks sampled since they were turned on.
     pub ticks: u64,
     watch: BTreeMap<ColonistId, Watch>,
     /// The first breaches, each with what the colonist was doing then.
     notes: Vec<String>,
+    /// Turned on since the server started; `false` for counters that came back with the save.
+    #[serde(skip)]
+    live: bool,
 }
 
 impl AiCounters {
@@ -132,6 +142,7 @@ impl AiCounters {
         if let Some((_, waited)) = watch.pause.replace((now, 0)) {
             watch.measured(waited);
         }
+        watch.pause_why = [0; 3];
     }
 }
 
@@ -153,6 +164,8 @@ struct Seen {
     walking: bool,
     /// It stands where its task wants it.
     arrived: bool,
+    /// At its spot and unable to work: in its own way, or short of its item.
+    unable: bool,
     /// The block it works or waits by: (in reach, work has started, why not). `None` when it walks or does
     /// something else.
     block: Option<(bool, bool, Wait)>,
@@ -161,7 +174,7 @@ struct Seen {
 impl Camp {
     /// Turns the counters on, from zero, or off.
     pub fn set_ai_counters(&mut self, on: bool) {
-        self.ai = on.then(Box::default);
+        self.ai = on.then(|| Box::new(AiCounters { live: true, ..AiCounters::default() }));
     }
 
     /// Reads every colonist once; called at the end of a tick.
@@ -177,7 +190,7 @@ impl Camp {
             let Some(seen) = self.observe(i, w, now) else {
                 let watch = ai.entry(id);
                 (watch.idle_run, watch.hungry_run, watch.tired_run) = (0, 0, 0);
-                (watch.walk, watch.pause) = (None, None);
+                (watch.walk, watch.pause, watch.still) = (None, None, None);
                 continue;
             };
             let watch = ai.entry(id);
@@ -232,6 +245,27 @@ impl Camp {
                 }
                 watch.walk = Some(walk);
             }
+            if seen.unable {
+                let stayed = |from: Vec3| (0..3).map(|k| (seen.at[k] - from[k]).powi(2)).sum::<f64>() < 0.01;
+                let mut still = match watch.still {
+                    Some(still) if stayed(still.from) => still,
+                    _ => Walk { from: seen.at, since: now, seen: now, counted: false },
+                };
+                still.seen = now;
+                if !still.counted && now.saturating_sub(still.since) > STILL_LIMIT {
+                    watch.counts.stuck += 1;
+                    still.counted = true;
+                    broke.push(format!("stuck at its spot since t={}", still.since));
+                }
+                watch.still = Some(still);
+            } else {
+                watch.still = None;
+            }
+            // Standing in its own way is a pause too, block finished before it or not.
+            if matches!(seen.block, Some((true, false, Wait::InWay))) && watch.pause.is_none() {
+                watch.pause = Some((now.saturating_sub(1), 0));
+                watch.pause_why = [0; 3];
+            }
             if let Some((done_at, waited)) = watch.pause {
                 // The tick the block was finished is no pause.
                 if done_at < now {
@@ -245,14 +279,18 @@ impl Camp {
                             watch.pause = None;
                         }
                         Some((true, false, why)) => {
-                            if waited == 0 {
-                                watch.pause_why = [0; 3];
-                            }
                             watch.pause_why[why as usize] += 1;
                             watch.pause = Some((done_at, waited + 1));
                         }
-                        // A walk or another errand: not a pause between two blocks in reach.
-                        Some((false, ..)) | None => watch.pause = None,
+                        // A walk or another errand is no pause, unless it first stood in its own way.
+                        Some((false, ..)) | None => {
+                            let in_way = watch.pause_why[Wait::InWay as usize];
+                            if in_way > PAUSE_LIMIT {
+                                broke.push(format!("stood {in_way} ticks in its own way, then left the block"));
+                                watch.measured(waited);
+                            }
+                            watch.pause = None;
+                        }
                     }
                 }
             }
@@ -308,6 +346,13 @@ impl Camp {
         let tired = bedtime && !c.asleep && free && !on_watch && self.has_free_bed(i);
         let walking = !c.asleep && stage.is_some_and(|s| dist2(at, s.at) > REACH2);
         let arrived = c.asleep || stage.is_some_and(|s| dist2(at, s.at) <= REACH2);
+        let near_spot = |s: &crate::core::jobs::Stage| dist2(at, s.at) <= REACH2 && task.is_some_and(|t| t.worked == 0 && t.dug == 0.0);
+        let unable = !c.asleep && stage.filter(|s| near_spot(s)).is_some_and(|s| match &s.action {
+            Action::Place { pos, .. } | Action::SwapBlock { pos, .. } => within_build_range(at, *pos) && in_cell(at, *pos),
+            Action::Break { pos, .. } => task.is_some_and(|t| matches!(t.kind, TaskKind::Job(JobKey::Clear { .. }))) && within_build_range(at, *pos) && supports_worker(w, at, *pos),
+            Action::PickUp { handle } => block_of(at) == s.at && w.loose_position(*handle, s.at).is_some_and(|p| (0..3).map(|k| (p[k] - at[k]).powi(2)).sum::<f64>() > 9.0),
+            _ => false,
+        });
         let block = match task {
             None => self
                 .block_waiting_in_reach(i, at, w)
@@ -316,11 +361,12 @@ impl Camp {
                 match stage.map(|s| &s.action) {
                     Some(action @ (
                         Action::Place { pos, .. }
+                        | Action::SwapBlock { pos, .. }
                         | Action::Break { pos, .. }
                         | Action::Turn { pos }
                     )) => {
                         let in_way = match action {
-                            Action::Place { .. } => in_cell(at, *pos),
+                            Action::Place { .. } | Action::SwapBlock { .. } => in_cell(at, *pos),
                             Action::Break { .. } => supports_worker(w, at, *pos),
                             _ => false,
                         };
@@ -339,6 +385,7 @@ impl Camp {
             tired,
             walking,
             arrived,
+            unable,
             block,
         })
     }
@@ -408,6 +455,9 @@ impl Camp {
                 "name | idle % | held up % | no path | rescues | stuck | pause avg/max | hungry total/longest | tired total/longest | lost fights"
             ),
         ];
+        if !ai.live {
+            out.insert(1, Line::lit("Still counting since before the restart; /foundry debug ai off stops it."));
+        }
         let mut total = Counts::default();
         for c in &self.colonists {
             out.push(row(Line::lit(c.name.clone()), &ai.counts(c.id)));
