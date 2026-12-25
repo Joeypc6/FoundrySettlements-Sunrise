@@ -59,8 +59,11 @@ function Add-Cell([int] $n, [string] $id) {
 function Insert([int] $n, [string] $label) {
     Cmd "item replace entity @s hotbar.0 from entity @s hotbar.$n" | Out-Null
     Cmd "item replace entity @s hotbar.$n with minecraft:air" | Out-Null
-    $id = @(Inventory | Where-Object { $_.slot -eq 0 })[0].id
+    $stack = @(Inventory | Where-Object { $_.slot -eq 0 })[0]
+    $id = $stack.id
     if (-not $id) { throw "Nothing in hotbar.$n for $label" }
+    # The rot it goes in with: it rots in the hand until a cell takes it.
+    $went[$id] = Rot-Of $stack
     if (-not (Open-Terminal $hub $label)) { Ctl wait 40 | Out-Null; if (-not (Open-Terminal $hub $label)) { throw "The terminal opens no screen for $label" } }
     Ctl click-slot 0 shift | Out-Null
     Ctl wait 20 | Out-Null
@@ -126,13 +129,8 @@ try {
     Stale 6 'minecraft:cooked_beef' 5
     Stale 7 'foundry_settlements:part_liver' 1
     Ctl select 9 | Out-Null
-    $before = @{
-        bread = Rot-Of (Held 'minecraft:bread')[0]
-        heart = Rot-Of (Held 'foundry_settlements:part_heart')[0]
-        body = Rot-Of (Held 'foundry_settlements:bagged_body')[0]
-        token = Token-Of (Held 'foundry_settlements:bagged_body')[0]
-    }
-    Note "before: bread rot $($before.bread), heart $($before.heart), $dead's body $($before.body)"
+    $token = Token-Of (Held 'foundry_settlements:bagged_body')[0]
+    $went = @{}
 
     # 1: only AE2's own cell in the drive.
     $stone = Insert 4 '61-normal-stone'
@@ -182,20 +180,22 @@ try {
     $checks['6 time passed for what the player holds'] = $passed -ge 24000 -and $beefNow -ge $beef + 0.04 -and $liverNow -ge $liver + 0.04
 
     # Each click takes the first thing the terminal lists; closing puts it in the inventory.
+    $came = @{}
     foreach ($i in 1..4) {
         if (-not (Open-Terminal $hub "80-take-$i")) { Ctl wait 40 | Out-Null; if (-not (Open-Terminal $hub "80-take-$i")) { throw 'The terminal opens no screen' } }
         Grid-Click
         $taken = Carried
-        Note "took $($taken.count) $($taken.item)"
         Ctl close | Out-Null
         Ctl wait 10 | Out-Null
+        # Read at once: it rots again from the moment it leaves the cell.
+        $came[$taken.item] = Rot-Of (Held $taken.item)[0]
+        Note "took $($taken.count) $($taken.item), rot $($came[$taken.item]), went in at $($went[$taken.item])"
     }
     $b = (Held 'minecraft:bread')[0]; $h = (Held 'foundry_settlements:part_heart')[0]; $c = (Held 'foundry_settlements:bagged_body')[0]; $s = (Held 'minecraft:stone')[0]
-    $after = @{ bread = Rot-Of $b; heart = Rot-Of $h; body = Rot-Of $c }
-    Note "out: bread $($b.count) rot $($after.bread), heart $($h.count) rot $($after.heart), body rot $($after.body), stone $($s.count)"
-    $checks['7 nothing rotted in the cells'] = $checks['6 time passed for what the player holds'] -and [math]::Abs($after.bread - $before.bread) -le 0.015 -and `
-        [math]::Abs($after.heart - $before.heart) -le 0.015 -and [math]::Abs($after.body - $before.body) -le 0.015
-    $checks['8 taking out gives the same things back'] = $b.count -eq 8 -and $h.count -eq 1 -and $c.count -eq 1 -and $s.count -eq 3 -and (Token-Of $c) -eq $before.token -and `
+    Note "out: bread $($b.count), heart $($h.count), body $($c.count), stone $($s.count)"
+    $kept = @('minecraft:bread', 'foundry_settlements:part_heart', 'foundry_settlements:bagged_body' | Where-Object { $went.ContainsKey($_) -and $came.ContainsKey($_) -and [math]::Abs($came[$_] - $went[$_]) -le 0.015 })
+    $checks['7 nothing rotted in the cells'] = $checks['6 time passed for what the player holds'] -and $kept.Count -eq 3
+    $checks['8 taking out gives the same things back'] = $b.count -eq 8 -and $h.count -eq 1 -and $c.count -eq 1 -and $s.count -eq 3 -and (Token-Of $c) -eq $token -and `
         -not (@(0..3 | ForEach-Object { Cell-Keys $_ }) -join '')
     Go ($hub[0] + 0.5) $hub[1] ($hub[2] - 3.5) 0 20
     Ctl select 9 | Out-Null
