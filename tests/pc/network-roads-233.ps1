@@ -155,7 +155,13 @@ if ($part -eq 'roads') {
         Cmd 'fill 12 100 22 12 103 22 minecraft:oak_log' | Out-Null
         Try-Cmd 'fill 11 102 21 13 104 23 minecraft:oak_leaves replace minecraft:air'
         Say 'foundry zone forest 9 100 19 15 100 25' | Out-Null
-        $stored = Sprint-Until { (In-Net 'minecraft:oak_log') -gt 0 } 4000
+        # A tree under leaves is wild to the colony: it asks before it fells one (#333).
+        Say 'foundry wood inside allow' | Out-Null
+        $stored = Sprint-Until { (In-Net 'minecraft:oak_log') -gt 0 } 8000
+        if (-not $stored) {
+            Say "foundry info $lumber" | Out-Null
+            Note "trunk: $(12..12 | ForEach-Object { 100..103 | ForEach-Object { Block-Name 12 $_ 22 } }); logs in the chest $(In-Chest 'minecraft:oak_log')"
+        }
         Note "logs in the network: $(In-Net 'minecraft:oak_log')"
         $checks['7 a lumberjack stores into the network'] = $stored
         Ctl close | Out-Null
