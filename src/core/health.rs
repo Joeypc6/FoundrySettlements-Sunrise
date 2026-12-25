@@ -226,9 +226,26 @@ pub struct Observed {
     pub misc: bool,
     pub undead: bool,
     pub arthropod: bool,
+    /// The plan of the first [`PLAN_TAGS`] tag the type is in.
+    pub tagged: Option<&'static str>,
 }
 
+/// Entity type tags that name the plan of a type with no health entry: a mod's type tells only its template's size.
+pub const PLAN_TAGS: [(&str, &str); 8] = [
+    ("foundry:body/humanoid", HUMANOID),
+    ("foundry:body/undead_humanoid", UNDEAD_HUMANOID),
+    ("foundry:body/quadruped", QUADRUPED),
+    ("foundry:body/bird", BIRD),
+    ("foundry:body/insect", INSECT),
+    ("foundry:body/fish", FISH),
+    ("foundry:body/slime", SLIME),
+    ("foundry:body/golem", GOLEM),
+];
+
 pub fn guess_plan(o: &Observed) -> &'static str {
+    if let Some(plan) = o.tagged {
+        return plan;
+    }
     let tall = o.height >= o.width * 2.0;
     // A slime's registered box is its smallest size; bigger cubes are four-legged beasts.
     let small_cube = o.width < 1.0 && (o.height - o.width).abs() < 0.05;
