@@ -506,10 +506,14 @@ impl Camp {
 
     /// Surplus a sister site is short of: carried there for real.
     fn plan_couriers(&self, w: &dyn World, board: &mut Vec<Job>) {
+        // Many sites ask for the same things: the stores are counted once per item.
+        let mut surpluses: HashMap<&str, u32> = HashMap::new();
         for sister in &self.rt.sisters {
             for (item, need) in &sister.needs {
-                let keep = self.wants.get(item).copied().unwrap_or(0);
-                let surplus = self.stock(w, item).saturating_sub(keep);
+                let surplus = *surpluses.entry(item).or_insert_with(|| self.stock(w, item).saturating_sub(self.wants.get(item).copied().unwrap_or(0)));
+                if surplus == 0 {
+                    continue;
+                }
                 // Loads on the road (still to put down there) and loads put down since the sister
                 // last planned count toward the need.
                 let on_way: u32 = self

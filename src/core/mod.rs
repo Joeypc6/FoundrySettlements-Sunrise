@@ -1677,6 +1677,14 @@ pub trait World {
     fn block_id(&self, p: Pos) -> Option<String> {
         self.block(p).id().map(str::to_owned)
     }
+    /// Reads of the many blocks between `lo` and `hi`, as [`World::block`] gives them now.
+    fn ground(&self, _lo: Pos, _hi: Pos) -> Box<dyn Fn(Pos) -> BlockView + '_> {
+        Box::new(|p| self.block(p))
+    }
+    /// The same for [`World::block_id`].
+    fn ground_ids(&self, _lo: Pos, _hi: Pos) -> Box<dyn Fn(Pos) -> Option<String> + '_> {
+        Box::new(|p| self.block_id(p))
+    }
     // REPAIR-RP1
     /// The block's id and every state property (world-oriented), replaceable blocks included; `None` for
     /// an unloaded chunk or where unknown.

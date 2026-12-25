@@ -1002,7 +1002,7 @@ pub struct Runtime {
     /// What the camp is short of against its stock targets, as of the last plan.
     pub needs: Counts,
     /// The leader's other sites, as of this tick.
-    pub sisters: Vec<Sister>,
+    pub sisters: Vec<std::sync::Arc<Sister>>,
     /// Chairs, game blocks, snow, water and shelves for recreation, as of the last rescan.
     pub grounds: super::recreation::Grounds,
     /// The prison's runtime state (RC1).
@@ -3409,11 +3409,12 @@ impl Camp {
         let mut bells: Vec<Pos> = vec![];
         // Blocks this scan has no use for wherever they stand: told once, passed over from then on.
         let mut dull = std::collections::HashSet::new();
+        let ground = w.ground([c[0] - r, c[1] - 4, c[2] - r], [c[0] + r, c[1] + 4, c[2] + r]);
         for y in c[1] - 4..=c[1] + 4 {
             for x in c[0] - r..=c[0] + r {
                 for z in c[2] - r..=c[2] + r {
                     let p = [x, y, z];
-                    if let BlockView::Block { id, .. } = w.block(p) {
+                    if let BlockView::Block { id, .. } = ground(p) {
                         if dull.contains(&id) || self.machines.iter().any(|m| m.at == p) {
                             continue;
                         }
@@ -3490,6 +3491,7 @@ impl Camp {
                 }
             }
         }
+        drop(ground);
         // Filth in the camp's rooms is seen however far they stand from the centre.
         for room in &self.rt.rooms.rooms {
             for &p in &room.cells {

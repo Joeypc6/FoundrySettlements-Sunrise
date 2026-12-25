@@ -3485,7 +3485,7 @@ fn couriers_carry_surplus_to_a_sister_site() {
     other.plan(&m);
     assert_eq!(other.rt.needs.get("minecraft:oak_log"), Some(&20));
     for _ in 0..600 {
-        home.rt.sisters = other.export().into_iter().collect();
+        home.rt.sisters = other.export().into_iter().map(Into::into).collect();
         home.tick(&mut m);
         m.advance();
     }
@@ -3497,7 +3497,7 @@ fn couriers_carry_surplus_to_a_sister_site() {
         if t % 200 == 0 {
             other.plan(&m);
         }
-        home.rt.sisters = other.export().into_iter().collect();
+        home.rt.sisters = other.export().into_iter().map(Into::into).collect();
         home.tick(&mut m);
         m.advance();
     }

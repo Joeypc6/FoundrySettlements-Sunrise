@@ -577,11 +577,12 @@ impl Grounds {
     pub fn scan(center: Pos, radius: i32, w: &dyn World) -> Grounds {
         let mut g = Grounds::default();
         let r = radius.min(16);
+        let ids = w.ground_ids([center[0] - r, center[1] - 4, center[2] - r], [center[0] + r, center[1] + 4, center[2] + r]);
         for y in center[1] - 4..=center[1] + 4 {
             for x in center[0] - r..=center[0] + r {
                 for z in center[2] - r..=center[2] + r {
                     let p = [x, y, z];
-                    let Some(id) = w.block_id(p) else { continue };
+                    let Some(id) = ids(p) else { continue };
                     if is_chair(&id) {
                         let facing = w.property(p, "facing").and_then(|f| facing_step(&f));
                         g.chairs.push((p, facing));
@@ -602,6 +603,7 @@ impl Grounds {
                 }
             }
         }
+        drop(ids);
         g
     }
 }

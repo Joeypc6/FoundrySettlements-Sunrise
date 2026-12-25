@@ -1719,6 +1719,39 @@ fn crate_rest_key(at: Pos) -> u128 {
     0xF0C4_A7E5_u128 << 96 | u128::from(at[0] as u32) << 64 | u128::from(at[1] as u32) << 32 | u128::from(at[2] as u32)
 }
 
+/// The chunks over a stretch of ground as they are now, for many reads in one go.
+struct Ground {
+    lo: [i32; 2],
+    width: i32,
+    chunks: Vec<Option<ChunkSnapshot>>,
+}
+
+impl SunriseWorld<'_, '_> {
+    fn chunks_between(&self, lo: Pos, hi: Pos) -> Ground {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let (from, to) = ([lo[0] >> 4, lo[2] >> 4], [hi[0] >> 4, hi[2] >> 4]);
+        let chunks = (from[1]..=to[1])
+            .flat_map(|z| (from[0]..=to[0]).map(move |x| [x, z]))
+            .map(|at| self.level.chunk_ref(host, at).and_then(|chunk| chunk.snapshot(host)))
+            .collect();
+        Ground { lo: from, width: to[0] - from[0] + 1, chunks }
+    }
+
+    /// What stands at `p`, from `ground` where that reaches.
+    fn seen_in<T>(&self, ground: &Ground, p: Pos, read: impl FnOnce(&Seen) -> T) -> Option<T> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let (x, z) = ((p[0] >> 4) - ground.lo[0], (p[2] >> 4) - ground.lo[1]);
+        let chunk = if (0..ground.width).contains(&x) && z >= 0 { ground.chunks.get((z * ground.width + x) as usize) } else { None };
+        let state = match chunk.and_then(|c| c.as_ref()).and_then(|c| c.block_state((p[0] & 15) as u8, p[1], (p[2] & 15) as u8)) {
+            Some(state) => state,
+            None => self.level.block_state(host, p)?,
+        };
+        Seen::with(host, state, read)
+    }
+}
+
 impl World for SunriseWorld<'_, '_> {
     fn material_data(&self) -> std::sync::Arc<crate::core::materials::MaterialData> { super::materials::data() }
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
@@ -1888,6 +1921,16 @@ impl World for SunriseWorld<'_, '_> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
         self.level.block_state(host, p).and_then(|state| Seen::with(host, state, |seen| seen.view.clone())).unwrap_or(BlockView::Unloaded)
+    }
+
+    fn ground(&self, lo: Pos, hi: Pos) -> Box<dyn Fn(Pos) -> BlockView + '_> {
+        let ground = self.chunks_between(lo, hi);
+        Box::new(move |p| self.seen_in(&ground, p, |seen| seen.view.clone()).unwrap_or(BlockView::Unloaded))
+    }
+
+    fn ground_ids(&self, lo: Pos, hi: Pos) -> Box<dyn Fn(Pos) -> Option<String> + '_> {
+        let ground = self.chunks_between(lo, hi);
+        Box::new(move |p| self.seen_in(&ground, p, |seen| seen.id.clone())?)
     }
 
     fn block_state(&self, p: Pos) -> Option<String> {
