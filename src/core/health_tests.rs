@@ -169,6 +169,7 @@ fn seen(max_health: f32, width: f32, height: f32) -> Observed {
         misc: false,
         undead: false,
         arthropod: false,
+        tagged: None,
     }
 }
 
@@ -191,6 +192,25 @@ fn a_listed_creature_is_never_observed() {
     data.creature("minecraft:cow", || panic!("observed a listed creature"));
 }
 
+/// #157: a mod's type tells only its template's size, so our tags name the plan of the creatures we know.
+#[test]
+fn shipped_plan_tags_are_read_and_name_a_plan() {
+    let dir = root().join("../foundry/tags/entity_type/body");
+    let mut kinds = std::collections::HashSet::new();
+    for file in std::fs::read_dir(dir).expect("plan tags") {
+        let path = file.expect("file").path();
+        let tag = format!("foundry:body/{}", path.file_stem().unwrap().to_string_lossy());
+        let plan = PLAN_TAGS.iter().find(|t| t.0 == tag).unwrap_or_else(|| panic!("{tag} is not read")).1;
+        assert!(HealthData::builtin().plan(plan).is_some() || root().join(FOLDER).join("body").join(format!("{}.json", crate::core::short(plan))).exists(), "{plan}");
+        let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        for value in json["values"].as_array().unwrap() {
+            assert_eq!(value["required"], false, "{tag}: other mods are optional");
+            assert!(kinds.insert(value["id"].as_str().unwrap().to_owned()), "{value} has two plans");
+        }
+    }
+    assert!(kinds.contains("vulture:vulture") && kinds.contains("scorpions:scorpion"));
+}
+
 #[test]
 fn the_fallback_guesses_the_plan_from_shape_and_category() {
     let monster = |w, h| Observed { monster: true, ..seen(20.0, w, h) };
@@ -208,6 +228,8 @@ fn the_fallback_guesses_the_plan_from_shape_and_category() {
         (monster(0.6, 1.95), HUMANOID),
         (misc(0.6, 1.95), HUMANOID),
         (misc(1.4, 2.7), GOLEM),
+        (Observed { tagged: Some(BIRD), ..animal(0.9, 1.4) }, BIRD),
+        (Observed { tagged: Some(INSECT), aquatic: true, ..monster(0.6, 1.95) }, INSECT),
         (monster(1.4, 0.9), QUADRUPED),
         (monster(1.4, 1.4), QUADRUPED),
     ] {

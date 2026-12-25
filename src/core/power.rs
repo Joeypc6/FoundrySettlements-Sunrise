@@ -1502,6 +1502,7 @@ impl PowerGrid {
             let mut has_source = false;
             let mut supply_eu: u32 = 0;
             let mut converted: u64 = 0;
+            let mut ready_eu: u32 = 0;
             let mut fed_by_rf = false;
             let mut one_is_low = false;
             let mut still_shed: Vec<Pos> = Vec::new();
@@ -1516,8 +1517,12 @@ impl PowerGrid {
                     }
                     Some(PowerNode::RfConverter(c)) => {
                         has_source = true;
-                        fed_by_rf |= c.is_active(rules);
-                        converted += c.supply_scaled(rules);
+                        if c.is_active(rules) {
+                            fed_by_rf = true;
+                            converted += c.supply_scaled(rules);
+                            let lv = VoltageTier::Lv.voltage();
+                            ready_eu = ready_eu.saturating_add(c.last_eu_out.max(if c.stored_eu >= lv { lv } else { 0 }));
+                        }
                     }
                     Some(PowerNode::BatteryBuffer(b)) => {
                         has_source = true;
@@ -1546,7 +1551,7 @@ impl PowerGrid {
             }
 
             let only_rf = supply_eu == 0;
-            supply_eu = supply_eu.saturating_add((converted / u64::from(SCALED_DENOM)) as u32);
+            supply_eu = supply_eu.saturating_add(if only_rf { (converted / u64::from(SCALED_DENOM)) as u32 } else { ready_eu });
             let demand_eu: u32 = consumers.iter().map(|(_, _, d)| *d).sum();
             if !has_source || demand_eu <= supply_eu {
                 continue;
@@ -1554,14 +1559,10 @@ impl PowerGrid {
             // What a converter's source gives is only an estimate, so the machines' own charge decides: a machine is
             // shed when one runs low, and comes back once spare packets have charged it again. Nothing less important
             // runs meanwhile, or it could take every packet. A generator or battery has no spare packets: with one of
-            // them on the grid, priority alone decides who is off while a machine is low.
-            if fed_by_rf {
-                if only_rf {
-                    shed.extend(consumers.iter().filter(|(_, kind, _)| kind.keep_priority() < held_priority).map(|&(pos, ..)| pos));
-                    shed.extend(still_shed);
-                } else {
-                    one_is_low |= !still_shed.is_empty();
-                }
+            // them on the grid, what a converter has ready counts and priority alone decides, as without a converter.
+            if fed_by_rf && only_rf {
+                shed.extend(consumers.iter().filter(|(_, kind, _)| kind.keep_priority() < held_priority).map(|&(pos, ..)| pos));
+                shed.extend(still_shed);
                 if !one_is_low {
                     continue;
                 }

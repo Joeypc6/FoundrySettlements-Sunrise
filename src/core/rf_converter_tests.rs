@@ -695,7 +695,7 @@ fn a_shed_furnace_stops_and_keeps_its_charge() {
     assert!((30..=45).contains(&smelted) && off > 1500, "smelted {smelted}, off for {off} of 7000 ticks");
 }
 
-/// Two converters, a solar panel and the machines, by day or by night.
+/// Two converters, a solar panel and the machines, by day or by night. Fails when the panel is gone.
 fn mixed_tick(grid: &mut PowerGrid, convs: &[Pos3], rf: u32, day: bool, rules: &Rules) {
     grid.begin_tick();
     if let Some(PowerNode::RfConverter(c)) = grid.node_mut(convs[0]) {
@@ -705,13 +705,17 @@ fn mixed_tick(grid: &mut PowerGrid, convs: &[Pos3], rf: u32, day: bool, rules: &
     grid.step_generators(|_| (day, false), rules, &mut Vec::new());
     grid.step_rf_converters(rules, &mut Vec::new());
     grid.step_consumers(rules);
+    assert!(matches!(grid.node(PANEL), Some(PowerNode::Generator(_))), "the panel was destroyed");
 }
+
+/// On the freezer: beside a cable a converter's packet would destroy it.
+const PANEL: Pos3 = [2, 65, 0];
 
 fn solar_grid(second: ConsumerKind) -> (PowerGrid, [Pos3; 2], Vec<Pos3>) {
     let (mut grid, convs, shops) = two_converters_and_workshops(2);
     grid.set_node(shops[0], PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
     grid.set_node(shops[1], PowerNode::Consumer(ConsumerState::new(second)));
-    grid.set_node([1, 65, 0], PowerNode::Generator(GeneratorState::new(GeneratorKind::SolarPanelUlv, Face::Down)));
+    grid.set_node(PANEL, PowerNode::Generator(GeneratorState::new(GeneratorKind::SolarPanelUlv, Face::Down)));
     (grid, convs, shops)
 }
 
@@ -736,14 +740,14 @@ fn a_solar_panel_beside_an_idle_converter_runs_the_freezer_again_in_the_morning(
 #[test]
 fn a_returning_source_is_used_beside_a_solar_panel() {
     let rules = Rules { power_cable_loss: false, ..Rules::default() };
-    for pause in [20, 100, 400] {
-        let (mut grid, convs, shops) = solar_grid(ConsumerKind::ElectricWorkshop);
+    for (second, pause) in [ConsumerKind::ElectricWorkshop, ConsumerKind::ElectricLight].into_iter().flat_map(|k| [20, 40, 100, 400].map(|p| (k, p))) {
+        let (mut grid, convs, shops) = solar_grid(second);
         for tick in 0..1000 + pause {
             mixed_tick(&mut grid, &convs, if tick < 1000 { 171 } else { 0 }, true, &rules);
         }
         for tick in 0..2000 {
             mixed_tick(&mut grid, &convs, 171, true, &rules);
-            assert!(tick < 1000 || shops.iter().all(|&p| runs(&grid, p)), "pause {pause}: a machine is off at tick {tick}");
+            assert!(tick < 1000 || shops.iter().all(|&p| runs(&grid, p)), "{second:?}, pause {pause}: a machine is off at tick {tick}");
         }
     }
 }

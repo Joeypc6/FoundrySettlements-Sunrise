@@ -1,0 +1,20 @@
+{
+  "values": [
+    {
+      "id": "elephant:elephant",
+      "required": false
+    },
+    {
+      "id": "snow_leopard:snow_leopard",
+      "required": false
+    },
+    {
+      "id": "crocodile:crocodile",
+      "required": false
+    },
+    {
+      "id": "gecko:gecko",
+      "required": false
+    }
+  ]
+}
