@@ -728,6 +728,19 @@ impl Hooks for Mod {
         engine::lights::block_changed(level, event);
     }
 
+    // Where the events' own fluids may run (never touches state).
+    fn fluid_passage(&self, level: &dyn LevelHost, event: &mut FluidPassageEvent<'_>) {
+        engine::river_flood::fluid_passage(level, event);
+    }
+
+    fn camera_submersion(&self, host: &dyn ClientHost, event: &mut CameraSubmersionEvent<'_>) {
+        engine::river_flood::camera_submersion(host, event);
+    }
+
+    fn register_fluid_models(&self, _cx: &RegistrationContext, event: &mut RegisterFluidModelsEvent<'_>) {
+        engine::river_flood::fluid_models(event);
+    }
+
     // PWR1: chunk-aware power network recomputation (never touches state).
     fn chunk_load(&self, _host: &mut dyn ServerHost, event: &mut ChunkLoadEvent<'_>) {
         engine::power::chunk_load(event.dimension, event.chunk);

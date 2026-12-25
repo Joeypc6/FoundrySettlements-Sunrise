@@ -87,6 +87,8 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         }
         // LIGHT2: metal/glass lamps and raid alarm lights do not burn.
         "colored_lamp" | "raid_alarm_light" => NEVER,
+        // The events' own fluids.
+        "flood_water" | "event_lava" => NEVER,
         // Metal and jade walls, floors, fences and furniture; a data pack's material row decides first ([`built`]).
         p if ["steel_", "plasteel_", "uranium_", "jade_", "gold_", "silver_"]
             .iter()

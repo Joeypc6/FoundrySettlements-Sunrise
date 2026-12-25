@@ -67,7 +67,7 @@ impl Cell {
             .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
         let cell = |kind, solid, shut| Cell { kind, solid, shut };
         match name {
-            "lava" | "fire" | "soul_fire" | "cactus" | "magma_block" | "sweet_berry_bush" | "campfire" | "soul_campfire" | "wither_rose" | "powder_snow" => cell(Kind::Danger, solid, false),
+            "lava" | "event_lava" | "fire" | "soul_fire" | "cactus" | "magma_block" | "sweet_berry_bush" | "campfire" | "soul_campfire" | "wither_rose" | "powder_snow" => cell(Kind::Danger, solid, false),
             "water" | "bubble_column" => cell(Kind::Water, None, false),
             "ladder" | "vine" | "scaffolding" | "weeping_vines" | "weeping_vines_plant" | "twisting_vines" | "twisting_vines_plant" | "cave_vines" | "cave_vines_plant" => cell(Kind::Climb, None, false),
             // Iron answers to redstone only: shut, it is a wall.
@@ -678,9 +678,10 @@ impl Walker {
             let (p, y) = (self.nodes[self.next], self.feet[self.next]);
             let spent = !self.complete && self.next + 1 >= self.nodes.len() && self.reached(self.next, at);
             let off = (at[0] - f64::from(p[0]) - 0.5).abs() + (at[2] - f64::from(p[2]) - 0.5).abs() > 4.0 || (at[1] - y).abs() > 4.0;
-            if (spent || off || moved != Some(0)) && since.is_some_and(|s| s >= REPLAN_TICKS) {
-                // The next stretch of a long way counts its own ground.
-                if spent {
+            let danger = [p, up(p, -1)].into_iter().any(|p| read(p).kind == Kind::Danger);
+            if danger || (spent || off || moved != Some(0)) && since.is_some_and(|s| s >= REPLAN_TICKS) {
+                // The next stretch of a long way, or a way around, counts its own ground.
+                if spent || danger {
                     self.best_left = usize::MAX;
                 }
                 self.goal = Some(goal);
