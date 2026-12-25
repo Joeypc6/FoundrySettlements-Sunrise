@@ -10,9 +10,9 @@ $who = '@e[type=foundry_settlements:colonist,limit=1]'
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Passes([string] $c) { ((Ctl command $c | ConvertFrom-Json).chat -join ' ') -match 'Test passed' }
-function Data([string] $entity, [string] $path) { (Ctl command "data get entity $entity $path" | ConvertFrom-Json).chat -join ' ' }
+function Entity-Data([string] $entity, [string] $path) { (Ctl command "data get entity $entity $path" | ConvertFrom-Json).chat -join ' ' }
 function At([string] $entity) {
-    $text = Data $entity 'Pos'
+    $text = Entity-Data $entity 'Pos'
     if ($text -notmatch '\[([-\d.E]+)d, ([-\d.E]+)d, ([-\d.E]+)d\]') { throw "No position: $text" }
     , @([double] $Matches[1], [double] $Matches[2], [double] $Matches[3])
 }
@@ -21,7 +21,7 @@ function Tick-Now {
     if ($text -notmatch '(\d+)\D*$') { throw "No game time: $text" }
     [long] $Matches[1]
 }
-function Healthy { (Data $who 'Health') -match ':\s*20(\.0)?f' }
+function Healthy { (Entity-Data $who 'Health') -match ':\s*20(\.0)?f' }
 # Orders the colonist from one cell to another.
 function Send([int[]] $from, [int[]] $to) {
     if ($from) {
@@ -164,14 +164,14 @@ Part 'horse' {
     $ride = @{ on = $false }
     $there = Arrive @(48, 100, -10) 60 {
         param($p)
-        if (-not $ride.on -and (Data $horse 'Passengers[0].id') -match 'foundry_settlements:colonist') { $ride.on = $true }
+        if (-not $ride.on -and (Entity-Data $horse 'Passengers[0].id') -match 'foundry_settlements:colonist') { $ride.on = $true }
         if ($ride.on -and -not $ride.shot -and $p[0] -gt 8) { $ride.shot = $true; Evidence-Shot 'm4-riding' }
     }
     Ctl wait 40 | Out-Null
     Camera 44.5 104 -16.5 -20 30
     Evidence-Shot 'm4-arrived'
     $checks['4 rides the horse'] = $ride.on -and $ride.shot
-    $checks['4 gets down at the goal'] = $ride.on -and $there -and (Data $horse 'Passengers[0].id') -notmatch 'colonist' -and (Healthy)
+    $checks['4 gets down at the goal'] = $ride.on -and $there -and (Entity-Data $horse 'Passengers[0].id') -notmatch 'colonist' -and (Healthy)
     Try-Cmd "kill $horse"
 }
 
@@ -186,7 +186,7 @@ Part 'boat' {
     $sail = @{ on = $false; shot = $false }
     $there = Arrive @(44, 100, 0) 90 {
         param($p)
-        if (-not $sail.on -and (Data $boat 'Passengers[0].id') -match 'foundry_settlements:colonist') { $sail.on = $true }
+        if (-not $sail.on -and (Entity-Data $boat 'Passengers[0].id') -match 'foundry_settlements:colonist') { $sail.on = $true }
         if ($sail.on -and -not $sail.shot -and $p[0] -gt 22) { $sail.shot = $true; Evidence-Shot 'm5-sailing' }
     }
     Camera 33.5 104 -7.5 0 30
