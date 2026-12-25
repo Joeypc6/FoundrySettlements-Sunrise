@@ -14,6 +14,7 @@ pub mod backstories;
 pub mod battery;
 pub mod bench;
 pub mod big_beds;
+mod bill_commands;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;

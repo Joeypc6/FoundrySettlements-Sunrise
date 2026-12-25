@@ -114,7 +114,7 @@ impl Camp {
     }
 
     /// The station of the first hut of `work`, else a crafting table, else a stockpile.
-    fn bench(&self, work: Work) -> Option<Pos> {
+    pub(crate) fn bench(&self, work: Work) -> Option<Pos> {
         self.workplaces
             .iter()
             .find(|p| p.work == work)
@@ -448,6 +448,9 @@ impl Camp {
             }
             (JobKey::Fabricate { bench }, Detail::Fabricate { bill, .. }) => {
                 self.stage_fabricate(i, *bill, *bench, w, cargo, stages, reserved)?;
+            }
+            (JobKey::Bill { bill, .. }, Detail::Bill { work }) => {
+                self.stage_bill(i, *bill, at, work, w, cargo, stages, reserved)?;
             }
             (JobKey::Sculpt { order }, Detail::Sculpt { table, .. }) => {
                 self.stage_sculpt(i, *order, *table, w, cargo, stages, reserved)?;

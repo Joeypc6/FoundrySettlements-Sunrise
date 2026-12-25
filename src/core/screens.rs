@@ -42,6 +42,10 @@ pub enum Screen {
     OperationPart(ColonistId, super::surgery::PartRef),
     /// BN1: the fabrication bench's orders.
     Bench,
+    /// #849: the production bills, of one bench or all; what a bench can be told to make; one bill.
+    Bills(Option<super::bills::Bench>),
+    BillAdd(super::bills::Bench),
+    Bill(u32),
     /// The butcher table's bills.
     Butcher(super::Pos),
     // M1-work-orders: the work-order list, at a page.
@@ -168,6 +172,7 @@ pub enum Click {
     Op(super::operations::OpClick),
     /// BN1: order one more of a bench product (left click) or take one off (right click); `def` indexes `fabrication::products()`.
     Fabricate { def: u8 },
+    Bill(super::bills::BillClick),
     /// The butcher table: `limit` false toggles the bills on or off, true steps the meat limit (right click: down).
     ButcherBill { limit: bool },
     ButcherStockBill { bones: bool, limit: bool },
@@ -567,6 +572,19 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             }
             Some(screen)
         }
+        Click::Bill(click) => {
+            use super::bills::BillClick;
+            let bench = match click {
+                BillClick::Add { bench, .. } => Some(*bench),
+                BillClick::Delete { id } => camp.bills.get(*id).map(|b| b.bench),
+                _ => None,
+            };
+            Some(match (camp.click_bill(click, right), bench) {
+                (Some(id), Some(_)) => Screen::Bill(id),
+                (None, bench @ Some(_)) => Screen::Bills(bench),
+                _ => screen,
+            })
+        }
         // REPAIR-RP2
         Click::DamageClear { building } => {
             camp.click_clear(*building);
@@ -794,7 +812,7 @@ pub fn click_needs(click: &Click) -> Option<Action> {
         Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         Click::Schedule(_) => Some(Action::ManageSchedules),
-        Click::CraftOrder { .. } | Click::CraftCancel { .. } | Click::CraftAnswer { .. } | Click::Sew { .. } | Click::Fabricate { .. } | Click::ButcherBill { .. } | Click::ButcherStockBill { .. } => Some(Action::ManageBills),
+        Click::CraftOrder { .. } | Click::CraftCancel { .. } | Click::CraftAnswer { .. } | Click::Sew { .. } | Click::Fabricate { .. } | Click::Bill(_) | Click::ButcherBill { .. } | Click::ButcherStockBill { .. } => Some(Action::ManageBills),
         Click::ResearchStart(_) | Click::ResearchCancel(_) | Click::ResearchQueue(_) | Click::ResearchUnqueue(_) => Some(super::research_tree::RIGHT),
         Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(Action::TossItem),
         _ => Some(Action::ManageHuts),

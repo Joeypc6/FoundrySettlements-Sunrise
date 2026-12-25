@@ -36,7 +36,7 @@ pub const ROW_BUDGET: usize = 26_000;
 
 /// Whether `screen` is a colony sheet.
 pub fn is_sheet(screen: Screen) -> bool {
-    matches!(screen, Screen::Stock | Screen::StockStorage(_) | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench | Screen::Butcher(_) | Screen::Activity | Screen::Infestation | Screen::Corpse(_) | Screen::Memorials | Screen::CraftPermissions | Screen::MakeList(_) | Screen::Recipe(_) | Screen::Seller { .. })
+    matches!(screen, Screen::Stock | Screen::StockStorage(_) | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench | Screen::Bills(_) | Screen::BillAdd(_) | Screen::Bill(_) | Screen::Butcher(_) | Screen::Activity | Screen::Infestation | Screen::Corpse(_) | Screen::Memorials | Screen::CraftPermissions | Screen::MakeList(_) | Screen::Recipe(_) | Screen::Seller { .. })
         || matches!(screen, Screen::Tab { window: Window::Colony, target: 0, tab_id } if tab_id.data_index().is_some())
         || matches!(screen, Screen::Tab { window: Window::Colony, target: 0, tab_id } if matches!(registry::by_id(tab_id), Some(tab) if tab.window == Window::Colony && matches!(tab.page, Page::Rows { .. })))
 }
@@ -76,6 +76,9 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         Screen::Orders => super::zones::page(rows),
         Screen::Trade => super::trade::page(rows, live),
         Screen::Bench => super::bench::page(rows, live),
+        Screen::Bills(bench) => super::bills::page(rows, bench),
+        Screen::BillAdd(bench) => super::bills::add_page(rows, bench),
+        Screen::Bill(id) => super::bills::bill_page(rows, id)?,
         Screen::Butcher(table) => super::butcher::page(rows, live, table),
         Screen::Activity => super::activity::page(rows, live),
         Screen::Corpse(id) => super::graveyard::corpse_page(rows, id, live)?,
