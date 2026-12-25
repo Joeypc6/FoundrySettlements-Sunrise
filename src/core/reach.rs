@@ -3,9 +3,9 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::camp::{block_of, Camp};
-use super::jobs::{Job, JobKey};
+use super::jobs::{Detail, Job, JobKey};
 use super::pathing::{Cell, Probe, Traversal};
-use super::{manhattan, ColonistId, Creature, Pos, Vec3, World};
+use super::{manhattan, ColonistId, Creature, Pos, Vec3, Work, World};
 
 /// Ticks without gaining ground before a melee chase ends.
 pub const GIVE_UP_TICKS: u64 = 60;
@@ -51,6 +51,8 @@ pub struct Spots {
 
 /// Placing, digging, hauling: a block's reach.
 pub const WORK: Spots = Spots { around: 4, below: 4, reach_sq: 4.5 * 4.5 };
+/// Building: up to [`super::camp::BUILD_UP`] above the feet, as a builder places and digs from where it stands.
+const BUILD: Spots = Spots { around: 4, below: super::camp::BUILD_UP as i32, reach_sq: 13.0 * 13.0 };
 /// A blow: next to the monster.
 pub const MELEE: Spots = Spots { around: 2, below: 2, reach_sq: 2.5 * 2.5 };
 
@@ -69,6 +71,7 @@ pub enum Reach {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Subject {
     Site(Pos),
+    Build(Pos),
     Monster(u64),
 }
 
@@ -76,14 +79,15 @@ impl Subject {
     fn spots(self) -> Spots {
         match self {
             Subject::Site(_) => WORK,
+            Subject::Build(_) => BUILD,
             Subject::Monster(_) => MELEE,
         }
     }
 
     fn ttl(self, reachable: bool) -> u64 {
         match self {
-            Subject::Site(_) if reachable => FRESH,
-            Subject::Site(_) => RECHECK,
+            Subject::Site(_) | Subject::Build(_) if reachable => FRESH,
+            Subject::Site(_) | Subject::Build(_) => RECHECK,
             Subject::Monster(_) => MONSTER_TICKS,
         }
     }
@@ -175,7 +179,7 @@ impl ReachRt {
     /// Whether `colonist` found `target` unreachable and nothing nearby changed since.
     pub fn blocks(&self, colonist: ColonistId, target: Pos) -> bool {
         let Some(&ability) = self.ability.get(&colonist) else { return false };
-        self.seen.get(&(colonist, Subject::Site(target), ability)).is_some_and(|s| s.why.is_some())
+        [Subject::Site(target), Subject::Build(target)].into_iter().any(|subject| self.seen.get(&(colonist, subject, ability)).is_some_and(|s| s.why.is_some()))
     }
 
     pub(super) fn route_waits(&self, id: ColonistId) -> bool {
@@ -320,7 +324,7 @@ impl Camp {
             _ => None,
         };
         r.seen.insert((id, subject, ability), Seen { from, to, at: r.now, why });
-        if let (Some(why), Subject::Site(site)) = (why, subject) {
+        if let (Some(why), Subject::Site(site) | Subject::Build(site)) = (why, subject) {
             let now = r.now;
             self.tell_unreachable(site, why, now);
         }
@@ -345,6 +349,21 @@ impl Camp {
         self.rt.reach.now = now;
         let id = self.colonists[i].id;
         self.can_walk(id, w, probe, Subject::Site(target), target, centre(target))
+    }
+
+    /// [`Camp::reach_check`] for a job's site: building work counts every stand spot it can be done from.
+    pub(crate) fn reach_job(&mut self, i: usize, w: &dyn World, now: u64, probe: &mut Probe, job: &Job) -> bool {
+        self.rt.reach.now = now;
+        let id = self.colonists[i].id;
+        let building = matches!(job.detail, Detail::Place { .. } | Detail::Clear { .. } | Detail::Turn { .. });
+        let subject = if building { Subject::Build(job.at) } else { Subject::Site(job.at) };
+        self.can_walk(id, w, probe, subject, job.at, centre(job.at))
+    }
+
+    /// Every builder who could place it has found no way to `pos`.
+    pub(crate) fn no_builder_reaches(&self, claimed: Option<ColonistId>, pos: Pos) -> bool {
+        let mut builders = self.colonists.iter().filter(|c| claimed.map_or_else(|| c.priorities.get(Work::Build).is_some(), |b| b == c.id)).peekable();
+        builders.peek().is_some() && builders.all(|c| self.rt.reach.blocks(c.id, pos))
     }
 
     /// Whether the check applies to `job`: fights and fires walk wherever their target is.
@@ -477,7 +496,7 @@ impl Camp {
                 skipped = Some(job.at);
                 continue;
             }
-            if !Self::checks_reach(&job) || self.reach_check(i, w, now, probe, job.at) {
+            if !Self::checks_reach(&job) || self.reach_job(i, w, now, probe, &job) {
                 return Some(job);
             }
             skipped = Some(job.at);
