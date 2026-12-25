@@ -1,112 +1,109 @@
 use super::state::{CODEC, State};
 use super::world::SunriseWorld;
 use crate::core::Pos;
-use crate::core::lava_flow::lava_step;
-use crate::core::river_flood::{
-    self, FloodNote, FloodProbe, FloodRecord, FloodStage, Fluid, below, chunk_of,
-};
+use crate::core::lava_flow::volcanic_biome;
+use crate::core::river_flood::{self, FloodProbe, FloodRecord, Fluid};
+use mod_api::client::fog::FogType;
 use mod_api::*;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{HashMap, VecDeque};
 use std::ops::ControlFlow;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, Once, OnceLock};
 
-const ATTACHMENT: &str = "foundry_settlements:river_flood";
+const ATTACHMENT: &str = "foundry_settlements:event_fluids";
+const FLOOD_WATER: &str = "foundry_settlements:flood_water";
+const EVENT_LAVA: &str = "foundry_settlements:event_lava";
+const RUNNING_WATER: &str = "foundry_settlements:flowing_flood_water";
+const RUNNING_LAVA: &str = "foundry_settlements:flowing_event_lava";
 const GROUND_COVER: [&str; 3] = [
     "minecraft:short_grass",
     "minecraft:fern",
     "minecraft:dead_bush",
 ];
-const ICE: [&str; 2] = ["minecraft:ice", "minecraft:frosted_ice"];
 const STEP: usize = 4;
-/// Block changes kept between two ticks; past it every record is compared with the world instead.
-const MAX_NOTES: usize = 4096;
+/// Ticks between two looks at the same event fluid block; the wait is saved with its chunk.
+const CHECK_TICKS: i32 = 600;
+const MAX_STRAYS: usize = 4096;
+/// Flood water slows as deep water does.
+const WADING: f32 = 0.5;
 
 static SAVED: OnceLock<AttachmentKey<Compound>> = OnceLock::new();
-static WATCH: Mutex<Watch> = Mutex::new(Watch {
-    chunks: BTreeMap::new(),
-    notes: Vec::new(),
-    missed: false,
-});
-/// Whether any loaded chunk has event water or lava, so the hooks can return early.
-static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Event fluid blocks to look at in the next level tick. Never held across a host call.
+static STRAYS: Mutex<VecDeque<Pos>> = Mutex::new(VecDeque::new());
 
-struct Watch {
-    chunks: BTreeMap<[i32; 2], Watched>,
-    notes: Vec<FloodNote>,
-    missed: bool,
+struct EventFluid {
+    fluid: Fluid,
+    block: BlockKey,
 }
 
-/// The record of a loaded chunk, None when the saved one can't be read.
-struct Watched {
-    record: Option<Arc<FloodRecord>>,
-    /// The sources that are the event's own.
-    wet: BTreeMap<Pos, Fluid>,
-    /// Every recorded cell and the block below it.
-    near: BTreeSet<Pos>,
+fn at(p: BlockPos) -> Pos {
+    [p.x, p.y, p.z]
 }
 
-impl Watched {
-    fn new(record: Option<Arc<FloodRecord>>) -> Watched {
-        let (mut wet, mut near) = (BTreeMap::new(), BTreeSet::new());
-        for part in record.iter().flat_map(|r| &r.parts) {
-            for cell in &part.cells {
-                near.extend([cell.pos, below(cell.pos)]);
-                if cell.stage == FloodStage::Wet {
-                    wet.insert(cell.pos, part.fluid);
-                }
+/// The parts of the two fluid blocks touch no state.
+#[mod_api::sunrise_part]
+impl BlockPart for EventFluid {
+    fn on_place(&self, level: &mut dyn LevelWriteHost, event: &mut OnPlaceEvent) {
+        level.schedule_block_tick(at(event.pos), self.block, CHECK_TICKS);
+    }
+
+    fn tick_block(&self, level: &mut dyn LevelWriteHost, event: &mut TickBlockEvent) -> Flow {
+        let pos = at(event.pos);
+        if event.dimension != LevelDimension::Overworld {
+            // No event runs there.
+            if let Some(air) = level.block_state_id("minecraft:air") {
+                let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+                level.set_block(pos, air, flags);
             }
+            return Flow::Cancel;
         }
-        Watched { record, wet, near }
-    }
-}
-
-impl Watch {
-    fn note(&mut self, note: FloodNote) {
-        if self.notes.len() < MAX_NOTES {
-            self.notes.push(note);
-        } else {
-            self.missed = true;
+        if self.fluid == Fluid::Lava {
+            // Lava that ran dries when its source is gone, even if that was in another chunk.
+            level.schedule_fluid_tick(pos, RUNNING_LAVA, 1);
         }
+        look_at(pos);
+        level.schedule_block_tick(pos, self.block, CHECK_TICKS);
+        Flow::Cancel
     }
-}
 
-/// Never held across a host call: the hooks below run inside our own block writes.
-fn watch() -> MutexGuard<'static, Watch> {
-    WATCH.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The event fluid whose source stands at `p`.
-fn fluid_at(p: Pos) -> Option<Fluid> {
-    if !ACTIVE.load(Ordering::Relaxed) {
-        return None;
+    fn entity_inside(&self, _level: &mut dyn LevelRandomHost, event: &mut EntityInsideEvent<'_>) {
+        if self.fluid == Fluid::Water {
+            event.apply(InsideEffect::Extinguish);
+            return;
+        }
+        event.apply(InsideEffect::ClearFreeze);
+        event.apply(InsideEffect::LavaIgnite);
+        event.run_after(InsideEffect::LavaIgnite, |entity| {
+            entity.hurt("minecraft:lava", 4.0);
+        });
     }
-    watch().chunks.get(&chunk_of(p))?.wet.get(&p).copied()
-}
 
-fn is_wet(p: Pos) -> bool {
-    fluid_at(p) == Some(Fluid::Water)
+    fn block_speed_factor(&self, _context: &dyn LoopContext, event: &mut BlockSpeedFactorEvent) {
+        event.factor = WADING;
+    }
+
+    fn block_path_type(
+        &self,
+        _level: &dyn LevelHost,
+        _event: &mut BlockPathTypeEvent,
+    ) -> Option<PathType> {
+        (self.fluid == Fluid::Lava).then_some(PathType::Lava)
+    }
 }
 
 pub fn register(r: &mut dyn Registrar) {
+    for (id, fluid) in [(FLOOD_WATER, Fluid::Water), (EVENT_LAVA, Fluid::Lava)] {
+        let block = r.block_key(id);
+        r.block_part(block, EventFluid { fluid, block });
+    }
     match r.register_attachment_type(
         AttachmentDescriptor::new(ATTACHMENT, Compound::new).serialize(CODEC),
     ) {
         Ok(key) => {
             let _ = SAVED.set(key);
         }
-        Err(e) => log::error!("foundry: no river floods, their record is refused: {e:?}"),
+        Err(e) => log::error!("foundry: no floods or lava flows, their record is refused: {e:?}"),
     }
-}
-
-/// The server stopped: another world may open next.
-pub fn reset() {
-    let mut watch = watch();
-    watch.chunks.clear();
-    watch.notes.clear();
-    watch.missed = false;
-    ACTIVE.store(false, Ordering::Relaxed);
 }
 
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, time: u64) {
@@ -123,185 +120,181 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         night: false,
         power: None,
     };
-    let floods = river_flood::flood_step(&mut w, &mut state.camps, time);
-    let lava = lava_step(&mut w, &mut state.camps, time);
-    if floods || lava {
+    if river_flood::fluid_step(&mut w, &mut state.camps, time) {
         state.dirty = true;
     }
 }
 
-/// `Hooks::block_changed` (server). Never touches `STATE`.
-pub fn block_changed(level: &dyn LevelHost, event: &BlockChangedEvent) {
-    if !ACTIVE.load(Ordering::Relaxed) || event.dimension != LevelDimension::Overworld {
+/// Has the next level tick compare an event fluid block with its chunk's record.
+pub(crate) fn look_at(pos: Pos) {
+    let mut strays = STRAYS.lock().unwrap_or_else(|e| e.into_inner());
+    if strays.len() < MAX_STRAYS {
+        strays.push_back(pos);
+    }
+}
+
+pub fn strays(max: usize) -> Vec<Pos> {
+    let mut strays = STRAYS.lock().unwrap_or_else(|e| e.into_inner());
+    let n = strays.len().min(max);
+    strays.drain(..n).collect()
+}
+
+/// Whether an event's fluid may run into a block, None for any other fluid; `to` is None for air.
+/// Flood water stands still; event lava stays at its height and takes nothing but ground cover.
+fn may_run(fluid: &str, direction: Direction, to: Option<&str>) -> Option<bool> {
+    match fluid {
+        FLOOD_WATER | RUNNING_WATER => Some(false),
+        EVENT_LAVA | RUNNING_LAVA => Some(
+            !matches!(direction, Direction::Down)
+                && to.is_none_or(|id| id == EVENT_LAVA || GROUND_COVER.contains(&id)),
+        ),
+        _ => None,
+    }
+}
+
+/// `Hooks::fluid_passage` (server).
+pub fn fluid_passage(level: &dyn LevelHost, event: &mut FluidPassageEvent<'_>) {
+    let air = level.block_states().is_air(event.to_state) == Some(true);
+    let to = (!air).then(|| level.state_block(event.to_state).unwrap_or_default());
+    if let Some(runs) = may_run(event.fluid, event.direction, to) {
+        event.passes &= runs;
+    }
+}
+
+/// `Hooks::register_fluid_models` (client).
+pub fn fluid_models(event: &mut RegisterFluidModelsEvent<'_>) {
+    let mut lava = FluidModel::default();
+    lava.fluid = EVENT_LAVA.to_owned();
+    lava.flowing = Some("minecraft:block/lava_flow".to_owned());
+    event.register(lava);
+}
+
+/// `Hooks::camera_submersion` (client): the fog of the game's own fluids.
+pub fn camera_submersion(host: &dyn ClientHost, event: &mut CameraSubmersionEvent<'_>) {
+    if *event.fog_type != FogType::Atmospheric {
         return;
     }
-    let pos = [event.pos.x, event.pos.y, event.pos.z];
-    if !watched(pos) {
-        return;
-    }
-    let Some(meta) = level.block_states().metadata() else {
-        return;
+    let h: &dyn Host = host;
+    let pos = event.camera.map(|v| v.floor() as i32);
+    let state = host
+        .local_player()
+        .and_then(|p| p.level(h))
+        .and_then(|level| level.block_state(h, pos));
+    let Some(state) = state else { return };
+    let fog = match state.block().id(h) {
+        Some(FLOOD_WATER) => FogType::Water,
+        Some(EVENT_LAVA) => FogType::Lava,
+        _ => return,
     };
-    let block = meta.name(event.new.block()).unwrap_or_default().to_owned();
-    let held = match fluid_at(pos) {
-        Some(Fluid::Lava) => super::lava_flow::is_source(&*meta, event.new),
-        _ => holds_water(&*meta, event.new),
-    };
-    changed(pos, held, block);
-}
-
-fn watched(p: Pos) -> bool {
-    watch()
-        .chunks
-        .get(&chunk_of(p))
-        .is_some_and(|c| c.near.contains(&p))
-}
-
-/// The state-free half of [`block_changed`].
-pub(crate) fn changed(pos: Pos, held: bool, block: String) {
-    watch().note(FloodNote::Changed { pos, held, block });
-}
-
-/// `Hooks::entity_place` (server): ice someone places in flood water is theirs.
-pub fn entity_place(host: &dyn ServerHost, event: &EntityPlaceEvent) {
-    let pos = [event.pos.x, event.pos.y, event.pos.z];
-    if event.cancelled || !is_wet(pos) {
-        return;
-    }
-    let overworld = host.level(super::DIMENSION);
-    let here = event.placer.is_none_or(|p| p.level(host) == overworld);
-    if here && event.state.block().id(host).is_some_and(|id| ICE.contains(&id)) {
-        watch().note(FloodNote::Poured(pos));
+    let depth = 8 - flow_level(h, state).unwrap_or(0).min(7);
+    if event.camera[1] - f64::from(pos[1]) < f64::from(depth) / 9.0 {
+        *event.fog_type = fog;
     }
 }
 
-/// `Hooks::vanilla_game_event` (server): a fluid poured into the same fluid changes no block.
-pub fn game_event(event: &VanillaGameEventEvent<'_>) {
-    if event.event != "minecraft:fluid_place" || event.dimension != super::DIMENSION {
-        return;
-    }
-    let pos = event.pos.map(|v| v.floor() as i32);
-    if fluid_at(pos).is_some() {
-        watch().note(FloodNote::Poured(pos));
-    }
+/// A fluid block's `level`: 0 for a source.
+fn flow_level(host: &dyn Host, state: BlockState) -> Option<u8> {
+    let meta = host.block_states().metadata()?;
+    state.property(&*meta, "level").ok()??.parse().ok()
 }
 
-/// `Hooks::fluid_passage` (server): flood water stands still, so it washes nothing away.
-pub fn fluid_passage(event: &mut FluidPassageEvent<'_>) {
-    if event.dimension == LevelDimension::Overworld
-        && is_wet([event.from.x, event.from.y, event.from.z])
-    {
-        event.passes = false;
-    }
+/// One bad record must not fill the log every tick.
+fn unreadable(e: &dyn std::fmt::Display) {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| log::error!("foundry: an event fluid record can't be read: {e}"));
 }
 
-/// `Hooks::create_fluid_source` (server): event water and lava make no new sources.
-pub fn create_fluid_source(event: &mut CreateFluidSourceEvent) {
-    if event.dimension == LevelDimension::Overworld
-        && fluid_at([event.pos.x, event.pos.y, event.pos.z]).is_some()
-    {
-        event.can_convert = false;
-    }
-}
-
-fn decode(data: &Compound) -> Option<FloodRecord> {
-    let Some(Tag::ByteArray(bytes)) = data.get(&JavaString::from("json")) else {
-        log::error!("foundry: a chunk's river flood record has no data");
-        return None;
-    };
-    ::serde_json::from_slice(bytes)
-        .map_err(|e| log::error!("foundry: a chunk's river flood record can't be read: {e}"))
-        .ok()
-}
-
-/// The loaded chunks with a record, and whether each has to be compared with the world.
-pub fn chunks(host: &dyn Host) -> Vec<([i32; 2], bool)> {
-    let known: BTreeSet<[i32; 2]> = watch().chunks.keys().copied().collect();
-    let (loaded, read) = match read_records(host, &known) {
-        Ok(found) => found,
+/// The loaded chunks whose record has something due.
+pub fn chunks(host: &dyn Host, now: u64) -> Vec<[i32; 2]> {
+    let mut due = Vec::new();
+    let Some(key) = SAVED.get() else { return due };
+    let query = match AttachmentQueries::query(host, key) {
+        Ok(query) => query,
         Err(e) => {
-            log::warn!("foundry: river flood records not read, tried again: {e}");
-            return Vec::new();
+            unreadable(&AttachmentRowError::Value(e));
+            return due;
         }
     };
-    let mut watch = watch();
-    let missed = std::mem::take(&mut watch.missed);
-    watch.chunks.retain(|chunk, _| loaded.contains(chunk));
-    watch.chunks.extend(read);
-    ACTIVE.store(!watch.chunks.is_empty(), Ordering::Relaxed);
-    loaded
-        .into_iter()
-        .map(|chunk| (chunk, missed || !known.contains(&chunk)))
-        .collect()
-}
-
-type Records = (BTreeSet<[i32; 2]>, Vec<([i32; 2], Watched)>);
-
-fn read_records(host: &dyn Host, known: &BTreeSet<[i32; 2]>) -> Result<Records, AttachmentRowError> {
-    let (mut loaded, mut read) = (BTreeSet::new(), Vec::new());
-    let Some(key) = SAVED.get() else {
-        return Ok((loaded, read));
-    };
-    let query = AttachmentQueries::query(host, key).map_err(AttachmentRowError::Value)?;
     let mut rows = query.iter();
-    while let Some(row) = rows.try_next()? {
+    loop {
+        let row = match rows.try_next() {
+            Ok(Some(row)) => row,
+            Ok(None) => return due,
+            // Only this row is passed over; its chunk is tried again.
+            Err(e @ AttachmentRowError::Value(_)) => {
+                unreadable(&e);
+                continue;
+            }
+            Err(e) => {
+                unreadable(&e);
+                return due;
+            }
+        };
         let AttachmentHolder::Chunk(chunk) = row.holder else {
             continue;
         };
-        let chunk = chunk.pos();
-        loaded.insert(chunk);
-        if !known.contains(&chunk) {
-            let record = row.with_value(host.attachment_read_scope()?, decode)?;
-            read.push((chunk, Watched::new(record.map(Arc::new))));
+        let next = host
+            .attachment_read_scope()
+            .and_then(|scope| row.with_value(scope, next_of));
+        match next {
+            Ok(next) if next <= now => due.push(chunk.pos()),
+            Ok(_) => {}
+            Err(e) => unreadable(&e),
         }
     }
-    Ok((loaded, read))
 }
 
-pub fn record(chunk: [i32; 2]) -> Option<Arc<FloodRecord>> {
-    watch().chunks.get(&chunk)?.record.clone()
+fn next_of(data: &Compound) -> u64 {
+    match data.get(&JavaString::from("next")) {
+        Some(Tag::Long(next)) => u64::try_from(*next).unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// A broken record counts as empty: its fluid is then found block by block.
+fn decode(data: &Compound) -> FloodRecord {
+    let json: &[u8] = match data.get(&JavaString::from("json")) {
+        Some(Tag::ByteArray(bytes)) => bytes.as_slice(),
+        _ => &[],
+    };
+    ::serde_json::from_slice(json).unwrap_or_else(|e| {
+        unreadable(&e);
+        FloodRecord::default()
+    })
+}
+
+/// A loaded chunk's record, None when it can't be read now.
+pub fn record(host: &mut dyn ServerHost, level: LevelRef, chunk: [i32; 2]) -> Option<FloodRecord> {
+    if !level.is_loaded(&*host, [chunk[0] << 4, 64, chunk[1] << 4]) {
+        return None;
+    }
+    let read = |data: Option<&Compound>| data.map(decode).unwrap_or_default();
+    SAVED
+        .get()?
+        .get_existing(host, Holder::Chunk(chunk), read)
+        .map_err(|e| unreadable(&AttachmentRowError::Value(e)))
+        .ok()
 }
 
 /// Saves a chunk's record with its blocks, or removes an empty one.
-pub fn set_record(host: &mut dyn ServerHost, chunk: [i32; 2], record: FloodRecord) -> bool {
+pub fn set_record(host: &mut dyn ServerHost, chunk: [i32; 2], record: &FloodRecord) -> bool {
     let Some(key) = SAVED.get() else { return false };
-    if watch()
-        .chunks
-        .get(&chunk)
-        .is_some_and(|c| c.record.is_none())
-    {
-        return false;
-    }
     let holder = Holder::Chunk(chunk);
-    let empty = record.parts.is_empty();
-    let written = if empty {
+    let written = if record.parts.is_empty() {
         key.remove(host, holder).map(|_| ())
     } else {
-        let Ok(bytes) = ::serde_json::to_vec(&record) else {
+        let Ok(bytes) = ::serde_json::to_vec(record) else {
             return false;
         };
+        let next = i64::try_from(record.next()).unwrap_or(i64::MAX);
         let mut out = Compound::new();
+        out.insert(JavaString::from("next"), Tag::Long(next));
         out.insert(JavaString::from("json"), Tag::ByteArray(bytes));
         key.set(host, holder, out)
     };
-    if let Err(e) = written {
-        log::warn!("foundry: a chunk's river flood record was not saved: {e:?}");
-        return false;
-    }
-    let mut watch = watch();
-    if empty {
-        watch.chunks.remove(&chunk);
-    } else {
-        watch
-            .chunks
-            .insert(chunk, Watched::new(Some(Arc::new(record))));
-    }
-    ACTIVE.store(!watch.chunks.is_empty(), Ordering::Relaxed);
-    true
-}
-
-pub fn take_notes() -> Vec<FloodNote> {
-    std::mem::take(&mut watch().notes)
+    written
+        .map_err(|e| log::warn!("foundry: an event fluid record was not saved: {e:?}"))
+        .is_ok()
 }
 
 /// The nearest sampled river-biome column within `radius` whose surface is water.
@@ -328,9 +321,14 @@ pub fn river(host: &dyn Host, level: LevelRef, center: Pos, radius: i32) -> Opti
         let river = level
             .biome_at(host, p)
             .is_some_and(|b| b.ends_with("river"));
-        // Another flood's water is no river to flood from.
-        (river && !is_wet(p) && probe(host, level, p) == FloodProbe::Water).then_some(p)
+        (river && probe(host, level, p) == FloodProbe::Water).then_some(p)
     })
+}
+
+pub fn volcanic(host: &dyn Host, level: LevelRef, p: Pos) -> bool {
+    level
+        .biome_at(host, p)
+        .is_some_and(|b| volcanic_biome(&b.to_string()))
 }
 
 pub fn probe(host: &dyn Host, level: LevelRef, p: Pos) -> FloodProbe {
@@ -344,83 +342,77 @@ pub fn probe(host: &dyn Host, level: LevelRef, p: Pos) -> FloodProbe {
     if states.is_air(state) == Some(true) {
         return FloodProbe::Air;
     }
+    let source = || flow_level(host, state) == Some(0);
     match state.block().id(host) {
-        Some("minecraft:water") => match states.metadata() {
-            Some(meta) if holds_water(&*meta, state) => FloodProbe::Water,
-            Some(_) => FloodProbe::Stream,
-            None => FloodProbe::Keep,
-        },
+        Some("minecraft:water") if source() => FloodProbe::Water,
+        Some("minecraft:water") => FloodProbe::Stream,
+        Some("minecraft:lava") if source() => FloodProbe::Lava,
+        Some(FLOOD_WATER) => FloodProbe::Source(Fluid::Water),
+        Some(EVENT_LAVA) if source() => FloodProbe::Source(Fluid::Lava),
+        Some(EVENT_LAVA) => FloodProbe::Running,
         Some(id) if GROUND_COVER.contains(&id) => FloodProbe::Plant(id.to_owned()),
         Some(_) if states.collision_is_full_block(state) == Some(true) => FloodProbe::Solid,
         _ => FloodProbe::Keep,
     }
 }
 
-/// Whether a state is still the water source it once was: standing, frozen or inside a block.
-fn holds_water(meta: &dyn BlockMetadata, state: BlockState) -> bool {
-    let is = |name: &str, value: &str| state.property(meta, name).ok().flatten() == Some(value);
-    match meta.name(state.block()) {
-        Ok("minecraft:water") => is("level", "0"),
-        Ok("minecraft:bubble_column") => true,
-        Ok(id) => ICE.contains(&id) || is("waterlogged", "true"),
-        Err(_) => false,
-    }
-}
-
-pub fn held(host: &dyn Host, level: LevelRef, p: Pos) -> bool {
-    level.is_loaded(host, p)
-        && level.block_state(host, p).is_some_and(|state| {
-            host.block_states()
-                .metadata()
-                .is_some_and(|meta| holds_water(&*meta, state))
-        })
-}
-
-fn default_state(meta: &dyn BlockMetadata, id: &str) -> Option<BlockState> {
+fn default_state(host: &dyn Host, id: &str) -> Option<BlockState> {
+    let meta = host.block_states().metadata()?;
     meta.default_state(meta.key(id)?).ok()
 }
 
-pub fn fill(host: &mut dyn ServerHost, level: LevelRef, p: Pos) -> bool {
-    if !matches!(
-        probe(&*host, level, p),
-        FloodProbe::Air | FloodProbe::Plant(_)
-    ) {
-        return false;
-    }
-    let meta = host.block_states().metadata();
-    let Some(water) = meta.and_then(|meta| default_state(&*meta, "minecraft:water")) else {
-        return false;
+pub fn put(host: &mut dyn ServerHost, level: LevelRef, p: Pos, fluid: Fluid) {
+    let (id, flags) = match fluid {
+        // The water stands still.
+        Fluid::Water => (FLOOD_WATER, BlockUpdateFlags::KNOWN_SHAPE),
+        Fluid::Lava => (EVENT_LAVA, BlockUpdateFlags::NEIGHBORS),
     };
-    // No fluid tick: the water stands still.
-    let flags = BlockUpdateFlags::CLIENTS
-        | BlockUpdateFlags::KNOWN_SHAPE
-        | BlockUpdateFlags::SKIP_ON_PLACE;
-    matches!(level.set_block(host, p, water, flags), Ok(true))
+    if let Some(state) = default_state(&*host, id) {
+        let _ = level.set_block(host, p, state, flags | BlockUpdateFlags::CLIENTS);
+    }
 }
 
-/// Takes the water out of a cell and puts ground cover back; a block standing in it only dries.
-pub fn drain(host: &mut dyn ServerHost, level: LevelRef, p: Pos, plant: Option<&str>) -> bool {
-    if !level.is_loaded(&*host, p) {
-        return false;
-    }
-    let Some(state) = level.block_state(&*host, p) else {
-        return false;
-    };
-    let Some(meta) = host.block_states().metadata() else {
-        return false;
-    };
-    if !holds_water(&*meta, state) {
-        return true;
-    }
-    let logged = state.property(&*meta, "waterlogged").ok().flatten().is_some();
-    let dry = if logged {
-        state.with(&*meta, "waterlogged", "false").ok()
-    } else {
-        plant
-            .and_then(|id| default_state(&*meta, id))
-            .filter(|&s| level.can_survive(&*host, p, s) == Ok(true))
-            .or_else(|| default_state(&*meta, "minecraft:air"))
-    };
+/// Takes a fluid out of a cell and leaves `leave` if that can stand there; whether it did.
+pub fn clear(host: &mut dyn ServerHost, level: LevelRef, p: Pos, leave: Option<&str>) -> bool {
+    let state = leave
+        .and_then(|id| default_state(&*host, id))
+        .filter(|&s| level.can_survive(&*host, p, s) == Ok(true))
+        .or_else(|| default_state(&*host, "minecraft:air"));
     let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
-    dry.is_some_and(|dry| matches!(level.set_block(host, p, dry, flags), Ok(true)))
+    state.is_some_and(|state| matches!(level.set_block(host, p, state, flags), Ok(true)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn event_fluids_run_only_where_they_may() {
+        let sides = [
+            Direction::North,
+            Direction::South,
+            Direction::West,
+            Direction::East,
+        ];
+        for side in sides {
+            for to in [None, Some("minecraft:short_grass"), Some(EVENT_LAVA)] {
+                assert_eq!(may_run(FLOOD_WATER, side, to), Some(false));
+                assert_eq!(may_run(EVENT_LAVA, side, to), Some(true));
+                assert_eq!(may_run(RUNNING_LAVA, side, to), Some(true));
+            }
+            for to in ["minecraft:torch", "minecraft:water", "minecraft:wheat", ""] {
+                assert_eq!(may_run(RUNNING_LAVA, side, Some(to)), Some(false), "{to}");
+            }
+        }
+        assert_eq!(may_run(EVENT_LAVA, Direction::Down, None), Some(false));
+        assert_eq!(may_run("minecraft:water", Direction::Down, None), None);
+        assert_eq!(may_run("minecraft:flowing_lava", Direction::North, None), None);
+    }
+
+    #[test]
+    fn a_broken_record_is_due_at_once_and_counts_as_empty() {
+        let mut data = Compound::new();
+        data.insert(JavaString::from("json"), Tag::ByteArray(b"{".to_vec()));
+        assert_eq!((next_of(&data), decode(&data)), (0, FloodRecord::default()));
+    }
 }

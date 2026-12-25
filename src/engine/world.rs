@@ -4985,48 +4985,32 @@ impl World for SunriseWorld<'_, '_> {
         super::river_flood::probe(&**self.host.borrow(), self.level, p)
     }
 
-    fn event_flood_fill(&mut self, p: Pos) -> bool {
-        super::river_flood::fill(&mut **self.host.get_mut(), self.level, p)
+    fn event_volcanic(&self, p: Pos) -> bool {
+        super::river_flood::volcanic(&**self.host.borrow(), self.level, p)
     }
 
-    fn event_flood_drain(&mut self, p: Pos, plant: Option<&str>) -> bool {
-        super::river_flood::drain(&mut **self.host.get_mut(), self.level, p, plant)
+    fn event_fluid_put(&mut self, p: Pos, fluid: crate::core::river_flood::Fluid) {
+        super::river_flood::put(&mut **self.host.get_mut(), self.level, p, fluid);
     }
 
-    fn event_flood_held(&self, p: Pos) -> bool {
-        super::river_flood::held(&**self.host.borrow(), self.level, p)
+    fn event_fluid_clear(&mut self, p: Pos, leave: Option<&str>) -> bool {
+        super::river_flood::clear(&mut **self.host.get_mut(), self.level, p, leave)
     }
 
-    fn event_flood_chunks(&mut self) -> Vec<([i32; 2], bool)> {
-        super::river_flood::chunks(&**self.host.get_mut())
+    fn event_fluid_chunks(&mut self, now: u64) -> Vec<[i32; 2]> {
+        super::river_flood::chunks(&**self.host.get_mut(), now)
     }
 
-    fn event_flood_record(&self, chunk: [i32; 2]) -> Option<std::sync::Arc<crate::core::river_flood::FloodRecord>> {
-        super::river_flood::record(chunk)
+    fn event_fluid_record(&mut self, chunk: [i32; 2]) -> Option<crate::core::river_flood::FloodRecord> {
+        super::river_flood::record(&mut **self.host.get_mut(), self.level, chunk)
     }
 
-    fn set_event_flood_record(&mut self, chunk: [i32; 2], record: crate::core::river_flood::FloodRecord) -> bool {
+    fn set_event_fluid_record(&mut self, chunk: [i32; 2], record: &crate::core::river_flood::FloodRecord) -> bool {
         super::river_flood::set_record(&mut **self.host.get_mut(), chunk, record)
     }
 
-    fn event_flood_notes(&mut self) -> Vec<crate::core::river_flood::FloodNote> {
-        super::river_flood::take_notes()
-    }
-
-    fn event_lava_reach(&self, p: Pos) -> Option<u8> {
-        super::lava_flow::reach(&**self.host.borrow(), self.level, p)
-    }
-
-    fn event_lava_pour(&mut self, p: Pos) -> bool {
-        super::lava_flow::pour(&mut **self.host.get_mut(), self.level, p)
-    }
-
-    fn event_lava_held(&self, p: Pos) -> bool {
-        super::lava_flow::held(&**self.host.borrow(), self.level, p)
-    }
-
-    fn event_lava_cool(&mut self, p: Pos) -> bool {
-        super::lava_flow::cool(&mut **self.host.get_mut(), self.level, p)
+    fn event_fluid_strays(&mut self, max: usize) -> Vec<Pos> {
+        super::river_flood::strays(max)
     }
 
     fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {

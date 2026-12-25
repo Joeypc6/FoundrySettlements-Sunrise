@@ -17,8 +17,11 @@ function Camera([double] $x, [double] $y, [double] $z, [double] $yaw, [double] $
     Try-Cmd "setblock $([math]::Floor($x)) $($y - 1) $([math]::Floor($z)) minecraft:barrier"
     Go $x $y $z $yaw $pitch
 }
-# Every water block of the whole platform, the river's own included, so that none can stay behind unseen.
-function Water { [int] (Ctl blocks -32 99 -24 31 101 39 | ConvertFrom-Json).counts.'minecraft:water' }
+# Every water block of the whole platform, the river's and the flood's, so that none can stay behind unseen.
+function Water {
+    $c = (Ctl blocks -32 99 -24 31 101 39 | ConvertFrom-Json).counts
+    [int] $c.'minecraft:water' + [int] $c.'foundry_settlements:flood_water'
+}
 function Rejoin {
     Ctl pause | Out-Null
     Ctl click-button 'Save and Quit' | Out-Null
@@ -28,7 +31,7 @@ function Rejoin {
     Ctl wait-ready | Out-Null
     Ctl wait 200 | Out-Null
 }
-function Flooded { $n = 0; foreach ($p in $banks) { if (Is-Block $p 'minecraft:water') { $n++ } }; $n }
+function Flooded { $n = 0; foreach ($p in $banks) { if (Is-Block $p 'foundry_settlements:flood_water') { $n++ } }; $n }
 
 function Game-Time { [long] (Cmd 'time query gametime').result }
 
@@ -66,9 +69,9 @@ $checks['river floods its banks'] = $during -ge 1
 $wet = Water
 Note "water blocks during: $wet"
 $checks['the player torch stays'] = Is-Block '-14 100 7' 'minecraft:torch'
-$under = Is-Block '4 100 6' 'minecraft:water'
+$under = Is-Block '4 100 6' 'foundry_settlements:flood_water'
 $checks['the water takes the plant cell'] = $under
-$checks['the water keeps clear of the torch'] = $during -ge 1 -and -not (Is-Block '-13 100 7' 'minecraft:water') -and -not (Is-Block '-14 100 6' 'minecraft:water')
+$checks['the water keeps clear of the torch'] = $during -ge 1 -and -not (Is-Block '-13 100 7' 'foundry_settlements:flood_water') -and -not (Is-Block '-14 100 6' 'foundry_settlements:flood_water')
 Camera 0.5 108 -2.5 0 42
 Evidence-Shot '10-flooded'
 
@@ -105,6 +108,7 @@ Note "water blocks after: $left (before: $river)"
 $checks['no water is left behind'] = $left -eq $river
 $checks['the player torch stays after draining'] = Is-Block '-14 100 7' 'minecraft:torch'
 $checks['the plant is back'] = $under -and (Is-Block '4 100 6' 'minecraft:short_grass')
+$checks['the grass block below it is back'] = $under -and (Is-Block '4 99 6' 'minecraft:grass_block')
 Camera 0.5 108 -2.5 0 42
 Evidence-Shot '30-drained'
 

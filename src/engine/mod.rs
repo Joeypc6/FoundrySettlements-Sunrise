@@ -58,7 +58,6 @@ pub mod evolution;
 pub mod regions;
 pub mod river_flood;
 mod event_marks;
-mod lava_flow;
 // FACTIONS-EVO S2
 pub mod discovery;
 pub mod draft;
@@ -469,7 +468,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             // NET6: after the grid took this tick's block changes.
             ae2_net::level_tick(host, level, &mut state.power, time);
             battery::recover_shipments(host, level, state, time);
-            // Flood water ends on its own, with or without a camp.
+            // Event fluids end on their own, with or without a camp.
             river_flood::level_tick(host, level, state, time);
             lights::level_tick(state, time);
         }

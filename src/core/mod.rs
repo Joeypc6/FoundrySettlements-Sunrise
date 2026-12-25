@@ -945,7 +945,7 @@ pub fn reads_as_air(id: &str, air: bool, replaceable: bool) -> bool {
 pub fn hazard(id: &str) -> bool {
     matches!(
         short(id),
-        "lava" | "fire" | "soul_fire" | "magma_block" | "campfire" | "soul_campfire" | "cactus" | "sweet_berry_bush" | "wither_rose" | "powder_snow" | "pointed_dripstone"
+        "lava" | "event_lava" | "fire" | "soul_fire" | "magma_block" | "campfire" | "soul_campfire" | "cactus" | "sweet_berry_bush" | "wither_rose" | "powder_snow" | "pointed_dripstone"
     )
 }
 
@@ -1944,48 +1944,31 @@ pub trait World {
     fn event_flood_probe(&self, _p: Pos) -> river_flood::FloodProbe {
         river_flood::FloodProbe::Keep
     }
-    /// Puts flood water into an air or ground-cover cell; whether it did.
-    fn event_flood_fill(&mut self, _p: Pos) -> bool {
+    /// Whether lava may break out of the ground at `p`.
+    fn event_volcanic(&self, _p: Pos) -> bool {
         false
     }
-    /// Takes the water out of a flood cell and puts `plant` back; false when it has to be tried again later.
-    fn event_flood_drain(&mut self, _p: Pos, _plant: Option<&str>) -> bool {
+    /// Puts a source of an event's own fluid into a cell.
+    fn event_fluid_put(&mut self, _p: Pos, _fluid: river_flood::Fluid) {}
+    /// Takes the fluid out of a cell and leaves `leave` or air; false when it has to be tried again.
+    fn event_fluid_clear(&mut self, _p: Pos, _leave: Option<&str>) -> bool {
         false
     }
-    /// Whether the cell holds a water source: standing, frozen or inside a block.
-    fn event_flood_held(&self, _p: Pos) -> bool {
-        false
-    }
-    /// The loaded chunks that have a flood record; true for one that has to be compared with the world first.
-    fn event_flood_chunks(&mut self) -> Vec<([i32; 2], bool)> {
+    /// The loaded chunks whose event fluid record has something due.
+    fn event_fluid_chunks(&mut self, _now: u64) -> Vec<[i32; 2]> {
         Vec::new()
     }
-    fn event_flood_record(&self, _chunk: [i32; 2]) -> Option<std::sync::Arc<river_flood::FloodRecord>> {
+    /// The event fluid record of a loaded chunk, empty when it has none; None when it can't be read now.
+    fn event_fluid_record(&mut self, _chunk: [i32; 2]) -> Option<river_flood::FloodRecord> {
         None
     }
     /// Keeps `record` with the chunk's blocks, in the same save; an empty one is removed. Whether it was taken.
-    fn set_event_flood_record(&mut self, _chunk: [i32; 2], _record: river_flood::FloodRecord) -> bool {
+    fn set_event_fluid_record(&mut self, _chunk: [i32; 2], _record: &river_flood::FloodRecord) -> bool {
         false
     }
-    /// The changes to recorded cells and the blocks below them since the last call, in order.
-    fn event_flood_notes(&mut self) -> Vec<river_flood::FloodNote> {
+    /// At most `max` event fluid blocks that are due for a look, each once.
+    fn event_fluid_strays(&mut self, _max: usize) -> Vec<Pos> {
         Vec::new()
-    }
-    /// How far lava runs at `p`, or None where no lava may break out.
-    fn event_lava_reach(&self, _p: Pos) -> Option<u8> {
-        None
-    }
-    /// Places a lava source; whether it did.
-    fn event_lava_pour(&mut self, _p: Pos) -> bool {
-        false
-    }
-    /// Whether a lava source stands at `p`.
-    fn event_lava_held(&self, _p: Pos) -> bool {
-        false
-    }
-    /// Turns a lava source to stone; false when it has to be tried again later.
-    fn event_lava_cool(&mut self, _p: Pos) -> bool {
-        false
     }
     /// Lightning on the surface of column (`x`, `z`); where it hit, None when unloaded or refused.
     fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
