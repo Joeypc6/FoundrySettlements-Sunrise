@@ -72,16 +72,18 @@ $name = $Matches[1]
 Say "foundry needs $name 100 100" | Out-Null
 
 Part 'bridge' {
-    Camera 0.5 101 -45.5 0 20
+    # Close and side on: the crouch shows in the body, which a far picture of a stride does not tell apart.
+    Camera 0.5 100 -41 0 22
     Send @(-17, 100, -38) @(16, 100, -38)
     $samples = [System.Collections.Generic.List[object]]::new()
-    $shots = @{ on = 0; past = 0; low = 1000.0 }
+    $shots = @{ crouched = $false; moved = $false; upright = $false; low = 1000.0 }
     $arrived = Arrive @(16, 100, -38) 90 {
         param($p)
         $samples.Add([pscustomobject]@{ x = $p[0]; t = Tick-Now })
         $shots.low = [math]::Min($shots.low, $p[1])
-        if ($p[0] -gt -5 -and $p[0] -lt 5 -and $shots.on -lt 3) { $shots.on++; Evidence-Shot "m1-bridge-$($shots.on)" }
-        if ($p[0] -gt 8.6 -and $shots.past -lt 1) { $shots.past++; Evidence-Shot 'm1-past' }
+        if ($p[0] -gt -1.5 -and $p[0] -lt 1.5 -and -not $shots.crouched) { $shots.crouched = $true; Evidence-Shot 'm1-crouched' }
+        if ($p[0] -gt 3 -and -not $shots.moved) { $shots.moved = $true; Camera 13.5 100 -41 0 22 }
+        if ($p[0] -gt 11.2 -and -not $shots.upright) { $shots.upright = $true; Evidence-Shot 'm1-upright' }
     }
     # Blocks per tick between samples lying wholly in a stretch.
     function Pace([double] $from, [double] $to) {
@@ -93,7 +95,7 @@ Part 'bridge' {
         if ($t) { $d / $t } else { 0.0 }
     }
     $wide = Pace -15.5 -10; $narrow = Pace -5 5
-    Note ("bridge: platform {0:N3} blocks/tick, bridge {1:N3}, lowest y {2}, shots on {3}" -f $wide, $narrow, $shots.low, $shots.on)
+    Note ("bridge: platform {0:N3} blocks/tick, bridge {1:N3}, lowest y {2}" -f $wide, $narrow, $shots.low)
     $checks['1 crosses the narrow bridge'] = $arrived
     $checks['1 goes slower on the bridge than on the platform'] = $narrow -gt 0 -and $narrow -lt 0.6 * $wide
     $checks['1 nobody falls'] = $arrived -and $shots.low -gt 99.9 -and (Healthy)
