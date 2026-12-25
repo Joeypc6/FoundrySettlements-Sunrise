@@ -105,7 +105,7 @@ pub fn view(
             &camp.name
         )),
         scroll,
-        manage: camp.can(viewer, Action::ManageHuts),
+        manage: camp.can(viewer, Action::ManageSchedules),
         edit_perms: camp.can(viewer, Action::EditPermissions),
         hidden_tabs: 0,
         extra_tabs: Vec::new(),

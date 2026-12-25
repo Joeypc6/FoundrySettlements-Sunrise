@@ -5115,7 +5115,7 @@ mod garment_wiring {
         assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::Sew { .. })).count(), 24, "every recipe");
         let row = targets.rows.iter().position(|c| *c == click).expect("a wool shirt button");
         assert!(matches!(tab.rows[row], Row::Button { enabled: true, marked: false, .. }));
-        assert_eq!(screens::click_needs(&click), Some(Action::ManageHuts));
+        assert_eq!(screens::click_needs(&click), Some(Action::ManageBills));
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
         assert_eq!(camp.sewing.ordered("foundry_settlements:wool_shirt"), 2);

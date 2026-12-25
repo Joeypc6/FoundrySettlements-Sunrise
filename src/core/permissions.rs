@@ -1,12 +1,13 @@
 //! H2-permissions: MineColonies' five ranks (owner, officer, friend, neutral, hostile) and its
 //! default actions (`Action.java`, `Permissions.loadRanks`). Pure data; the engine asks `can` on the
-//! server for every action (a client is never trusted). Custom ranks (id >= 5) are not copied.
+//! server for every action (a client is never trusted). SCALE3 (#866) adds Member and Visitor and the
+//! actions from [`Action::ManageSchedules`] on, for settlements that several players share.
 
 use super::Line;
 use crate::line;
 use serde::{Deserialize, Serialize};
 
-/// MineColonies' rank ids 0..4.
+/// MineColonies' rank ids 0..4, then SCALE3's. Saves and clicks use the ids, so new ranks go last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Rank {
     Owner,
@@ -14,10 +15,19 @@ pub enum Rank {
     Friend,
     Neutral,
     Hostile,
+    /// Lives here: works on the settlement without running it.
+    Member,
+    /// Let in as a guest: walks in, opens doors, touches nothing else.
+    Visitor,
 }
 
+/// How many ranks there are.
+pub const RANKS: usize = 7;
+
 impl Rank {
-    pub const ALL: [Rank; 5] = [Rank::Owner, Rank::Officer, Rank::Friend, Rank::Neutral, Rank::Hostile];
+    pub const ALL: [Rank; RANKS] = [Rank::Owner, Rank::Officer, Rank::Friend, Rank::Neutral, Rank::Hostile, Rank::Member, Rank::Visitor];
+    /// From the most to the least trusted, as the permissions page lists them.
+    pub const SHOWN: [Rank; RANKS] = [Rank::Owner, Rank::Officer, Rank::Member, Rank::Friend, Rank::Visitor, Rank::Neutral, Rank::Hostile];
 
     pub fn id(self) -> usize {
         self as usize
@@ -34,20 +44,29 @@ impl Rank {
             Rank::Friend => "friend",
             Rank::Neutral => "neutral",
             Rank::Hostile => "hostile",
+            Rank::Member => "member",
+            Rank::Visitor => "visitor",
         }
     }
 
     pub fn parse(s: &str) -> Option<Rank> {
-        Rank::ALL.into_iter().find(|r| r.key().eq_ignore_ascii_case(s.trim()))
+        let s = s.trim();
+        // The page calls a Friend an ally.
+        if s.eq_ignore_ascii_case("ally") {
+            return Some(Rank::Friend);
+        }
+        Rank::ALL.into_iter().find(|r| r.key().eq_ignore_ascii_case(s))
     }
 
     pub fn title(self) -> Line {
         match self {
             Rank::Owner => line!("perm.rank.owner", "Owner"),
             Rank::Officer => line!("perm.rank.officer", "Officer"),
-            Rank::Friend => line!("perm.rank.friend", "Friend"),
+            Rank::Friend => line!("perm.rank.friend", "Ally"),
             Rank::Neutral => line!("perm.rank.neutral", "Neutral"),
             Rank::Hostile => line!("perm.rank.hostile", "Hostile"),
+            Rank::Member => line!("perm.rank.member", "Member"),
+            Rank::Visitor => line!("perm.rank.visitor", "Visitor"),
         }
     }
 }
@@ -88,9 +107,17 @@ pub enum Action {
     MapBorder = 28,
     MapDeaths = 29,
     AccessToggleables = 30,
+    // SCALE3 (#866): what a shared settlement hands out apart from MANAGE_HUTS.
+    ManageSchedules = 31,
+    ManageBills = 32,
+    ManageDrugs = 33,
+    ManageAreas = 34,
+    ManageDefences = 35,
+    UseComms = 36,
+    StartReactor = 37,
 }
 
-pub const ACTION_COUNT: usize = 31;
+pub const ACTION_COUNT: usize = 38;
 
 impl Action {
     pub const ALL: [Action; ACTION_COUNT] = [
@@ -125,6 +152,13 @@ impl Action {
         Action::MapBorder,
         Action::MapDeaths,
         Action::AccessToggleables,
+        Action::ManageSchedules,
+        Action::ManageBills,
+        Action::ManageDrugs,
+        Action::ManageAreas,
+        Action::ManageDefences,
+        Action::UseComms,
+        Action::StartReactor,
     ];
 
     pub fn id(self) -> usize {
@@ -169,6 +203,13 @@ impl Action {
             Action::MapBorder => "map_border",
             Action::MapDeaths => "map_deaths",
             Action::AccessToggleables => "access_toggleables",
+            Action::ManageSchedules => "manage_schedules",
+            Action::ManageBills => "manage_bills",
+            Action::ManageDrugs => "manage_drugs",
+            Action::ManageAreas => "manage_areas",
+            Action::ManageDefences => "manage_defences",
+            Action::UseComms => "use_comms",
+            Action::StartReactor => "start_reactor",
         }
     }
 
@@ -190,6 +231,9 @@ impl Action {
                 | Action::BreakBlocks
                 | Action::RightclickBlock
                 | Action::OpenContainer
+                | Action::ManageSchedules
+                | Action::ManageBills
+                | Action::UseComms
         )
     }
 }
@@ -217,12 +261,20 @@ pub fn is_container_menu(kind: &str) -> bool {
     })
 }
 
-const fn bit(a: Action) -> u32 {
-    1 << a as u32
+const fn bit(a: Action) -> u64 {
+    1 << a as u64
 }
 
-const NEUTRAL: u32 = bit(Action::AccessToggleables) | bit(Action::MapBorder);
-const FRIEND: u32 = NEUTRAL
+/// SCALE3's actions: whoever could manage huts before they existed keeps doing all of this.
+const SPLIT_FROM_MANAGE_HUTS: u64 = bit(Action::ManageSchedules)
+    | bit(Action::ManageBills)
+    | bit(Action::ManageDrugs)
+    | bit(Action::ManageAreas)
+    | bit(Action::ManageDefences)
+    | bit(Action::UseComms)
+    | bit(Action::StartReactor);
+const NEUTRAL: u64 = bit(Action::AccessToggleables) | bit(Action::MapBorder);
+const FRIEND: u64 = NEUTRAL
     | bit(Action::AccessHuts)
     | bit(Action::UseScanTool)
     | bit(Action::TossItem)
@@ -234,7 +286,7 @@ const FRIEND: u32 = NEUTRAL
     | bit(Action::AttackCitizen)
     | bit(Action::AttackEntity)
     | bit(Action::TeleportToColony);
-const OFFICER: u32 = FRIEND
+const OFFICER: u64 = FRIEND
     | bit(Action::PlaceHuts)
     | bit(Action::BreakHuts)
     | bit(Action::ManageHuts)
@@ -244,11 +296,25 @@ const OFFICER: u32 = FRIEND
     | bit(Action::FillBucket)
     | bit(Action::OpenContainer)
     | bit(Action::RallyGuards)
-    | bit(Action::MapDeaths);
-const OWNER: u32 = OFFICER | bit(Action::EditPermissions);
-const HOSTILE: u32 = bit(Action::HurtCitizen) | bit(Action::HurtVisitor) | bit(Action::MapBorder);
+    | bit(Action::MapDeaths)
+    | SPLIT_FROM_MANAGE_HUTS;
+/// Builds, stores, fights and runs the daily work, but does not decide what stands where.
+const MEMBER: u64 = FRIEND
+    | bit(Action::ReceiveMessages)
+    | bit(Action::PlaceBlocks)
+    | bit(Action::BreakBlocks)
+    | bit(Action::FillBucket)
+    | bit(Action::OpenContainer)
+    | bit(Action::RallyGuards)
+    | bit(Action::MapDeaths)
+    | bit(Action::ManageSchedules)
+    | bit(Action::ManageBills)
+    | bit(Action::UseComms);
+const VISITOR: u64 = NEUTRAL | bit(Action::RightclickBlock) | bit(Action::RightclickEntity);
+const OWNER: u64 = OFFICER | bit(Action::EditPermissions);
+const HOSTILE: u64 = bit(Action::HurtCitizen) | bit(Action::HurtVisitor) | bit(Action::MapBorder);
 /// `Permissions.OP_RANK`: what an operator in creative mode may do whatever their rank.
-const OP_RANK: u32 = bit(Action::AccessHuts)
+const OP_RANK: u64 = bit(Action::AccessHuts)
     | bit(Action::UseScanTool)
     | bit(Action::TossItem)
     | bit(Action::PickupItem)
@@ -268,20 +334,22 @@ const OP_RANK: u32 = bit(Action::AccessHuts)
     | bit(Action::FillBucket)
     | bit(Action::OpenContainer)
     | bit(Action::RallyGuards)
-    | bit(Action::MapBorder);
+    | bit(Action::MapBorder)
+    | SPLIT_FROM_MANAGE_HUTS;
 /// The owner can never lose these (`upgradePermissions`, "Fix bad saved values").
-const OWNER_LOCKED: u32 = bit(Action::EditPermissions) | bit(Action::AccessHuts) | bit(Action::ManageHuts);
+const OWNER_LOCKED: u64 = bit(Action::EditPermissions) | bit(Action::AccessHuts) | bit(Action::ManageHuts);
 
 /// W1-abandoned (`Permissions.fullyAbandonedPermissionsFlag`): every action except
 /// `EDIT_PERMISSIONS`, `MANAGE_HUTS`, `TELEPORT_TO_COLONY`, `EXPLODE`, `RALLY_GUARDS`.
-const FULLY_ABANDONED_DENIED: u32 = bit(Action::EditPermissions)
+const FULLY_ABANDONED_DENIED: u64 = bit(Action::EditPermissions)
     | bit(Action::ManageHuts)
     | bit(Action::TeleportToColony)
     | bit(Action::Explode)
-    | bit(Action::RallyGuards);
+    | bit(Action::RallyGuards)
+    | SPLIT_FROM_MANAGE_HUTS;
 
-pub const fn fully_abandoned_flag() -> u32 {
-    let all_mask = (1u32 << ACTION_COUNT) - 1;
+pub const fn fully_abandoned_flag() -> u64 {
+    let all_mask = (1u64 << ACTION_COUNT) - 1;
     all_mask & !FULLY_ABANDONED_DENIED
 }
 
@@ -290,15 +358,40 @@ pub const fn fully_abandoned_allows(action: Action) -> bool {
 }
 
 /// The current saved format.
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 
 /// A colony's ranks: one action bitset per rank and the players that are not Neutral.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Saved")]
 pub struct Permissions {
     /// 0 = never set (an old save: the camp migrates `members`); [`VERSION`] = current.
     pub version: u8,
-    pub flags: [u32; 5],
+    pub flags: [u64; RANKS],
     pub players: Vec<(u128, Rank)>,
+}
+
+/// What a save holds: version 1 has five ranks and no SCALE3 actions.
+#[derive(Deserialize)]
+struct Saved {
+    version: u8,
+    flags: Vec<u64>,
+    #[serde(default)]
+    players: Vec<(u128, Rank)>,
+}
+
+impl From<Saved> for Permissions {
+    fn from(saved: Saved) -> Permissions {
+        let mut flags = Permissions::defaults().flags;
+        for (slot, kept) in flags.iter_mut().zip(&saved.flags) {
+            *slot = *kept;
+            if saved.version == 1 && kept & bit(Action::ManageHuts) != 0 {
+                *slot |= SPLIT_FROM_MANAGE_HUTS;
+            }
+        }
+        // Version 0 stays: the camp still has its legacy members to migrate.
+        let version = if saved.version == 0 { 0 } else { VERSION };
+        Permissions { version, flags, players: saved.players }
+    }
 }
 
 impl Default for Permissions {
@@ -311,7 +404,7 @@ impl Default for Permissions {
 impl Permissions {
     /// MineColonies' default actions per rank.
     pub fn defaults() -> Permissions {
-        Permissions { version: VERSION, flags: [OWNER, OFFICER, FRIEND, NEUTRAL, HOSTILE], players: Vec::new() }
+        Permissions { version: VERSION, flags: [OWNER, OFFICER, FRIEND, NEUTRAL, HOSTILE, MEMBER, VISITOR], players: Vec::new() }
     }
 
     /// An unmigrated (version 0) value: legacy `members` become Officers, so nobody loses build rights.
@@ -333,9 +426,14 @@ impl Permissions {
         self.players.iter().find(|(p, _)| *p == player).map_or(Rank::Neutral, |(_, r)| *r)
     }
 
-    /// Owner, Officer or Friend: one of the colony's own (REPAIR.md section 1).
+    /// Owner, Officer, Member or Friend: one of the colony's own (REPAIR.md section 1).
     pub fn is_member(&self, player: u128, owner: u128) -> bool {
-        matches!(self.rank_of(player, owner), Rank::Owner | Rank::Officer | Rank::Friend)
+        matches!(self.rank_of(player, owner), Rank::Owner | Rank::Officer | Rank::Member | Rank::Friend)
+    }
+
+    /// Whose presence keeps the settlement's time running: the owner, officers and members, not allies or guests.
+    pub fn residents(&self, owner: u128) -> Vec<u128> {
+        std::iter::once(owner).chain(self.players.iter().filter(|(_, r)| matches!(r, Rank::Officer | Rank::Member)).map(|(p, _)| *p)).collect()
     }
 
     pub fn rank_can(&self, rank: Rank, action: Action) -> bool {
@@ -389,11 +487,13 @@ impl Permissions {
         std::iter::once(owner).chain(self.players.iter().map(|(p, _)| *p)).filter(|p| self.can(*p, owner, action)).collect()
     }
 
-    /// The next rank in the page's cycle (Neutral -> Friend -> Officer -> Hostile -> Neutral).
+    /// The next rank in the page's cycle (Neutral -> Visitor -> Friend -> Member -> Officer -> Hostile -> Neutral).
     pub fn cycle(r: Rank) -> Rank {
         match r {
-            Rank::Neutral => Rank::Friend,
-            Rank::Friend => Rank::Officer,
+            Rank::Neutral => Rank::Visitor,
+            Rank::Visitor => Rank::Friend,
+            Rank::Friend => Rank::Member,
+            Rank::Member => Rank::Officer,
             Rank::Officer => Rank::Hostile,
             _ => Rank::Neutral,
         }

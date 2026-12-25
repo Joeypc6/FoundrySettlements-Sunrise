@@ -63,15 +63,20 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     end_hunts(host, state, settings.predators, peaceful, now);
     if settings.predators && now % HUNT_EVERY == 0 && !state.camps.is_empty() {
         let relations = Relations::build(&state.camps);
-        for camp in 0..state.camps.len() {
+        for camp in running(state) {
             hunt(host, level, state, camp, &relations, day_time / DAY, peaceful, now);
         }
     }
     if rules::robbing_allowed(settings.fox_theft, peaceful, is_night_time(day_time), animals::hunger::mob_griefing(&*host)) {
-        for camp in 0..state.camps.len() {
+        for camp in running(state) {
             rob(host, level, state, camp, day_time / DAY);
         }
     }
+}
+
+/// The settlements whose time runs.
+fn running(state: &State) -> Vec<usize> {
+    (0..state.camps.len()).filter(|&i| !state.camps[i].clock.paused()).collect()
 }
 
 struct Seen {

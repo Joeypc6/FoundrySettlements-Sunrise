@@ -872,7 +872,7 @@ fn craft_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: Option<&st
 
 pub(super) fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: &str, count: u32) -> Text {
     use crate::core::recipes::jobs::{CraftError, Requester};
-    if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageHuts) {
+    if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageBills) {
         return tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.");
     }
     match camp.request_craft_job(&*w, item, count, Requester::Player(who)) {
@@ -896,7 +896,7 @@ fn smelt_cmd(host: &mut dyn ServerHost, source: &CommandSource, item: Option<&st
 fn smelt_lines(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: Option<&str>, count: Option<u32>) -> Vec<Text> {
     use crate::core::furnace_orders::Refusal;
     if let (Some(item), Some(count)) = (item, count) {
-        if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageHuts) {
+        if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageBills) {
             return vec![tr!("message.foundry_settlements.smelt_denied", "You cannot give furnace orders.")];
         }
         if !item.contains(':') {
@@ -1187,7 +1187,9 @@ fn schedule_help() -> Text {
 fn schedule_command(host: &mut dyn ServerHost, source: &CommandSource, name: String, edit: impl FnOnce(&mut Camp, ColonistId, &str) -> Text) -> Answer {
     let who = player_of(source)?.uuid();
     with_camp(host, source, move |host, camp| {
-        check_manage_rights(camp, who)?;
+        if !camp.can(who, Action::ManageSchedules) {
+            return fail(tr!("message.foundry_settlements.no_manage_schedules", "Your rank may not change day plans."));
+        }
         let id = colonist(camp, &name)?;
         if camp.index(id).is_some_and(|i| camp.colonists[i].prisoner.is_some()) {
             return fail(tr!("message.foundry_settlements.schedule_prisoner", "%s is a prisoner and has no day plan.", name));
@@ -1661,10 +1663,28 @@ fn blaze_ignite(host: &mut dyn ServerHost, source: &CommandSource, size: f32) ->
     }
 }
 
+fn cap_command(host: &mut dyn ServerHost, _source: &CommandSource, cmd: &CommandInvocation) -> Answer {
+    let change = word(cmd, "cap").zip(word(cmd, "value"));
+    match super::scheduler::cap_command(word(cmd, "settlement").unwrap_or_default(), change) {
+        Ok(lines) => {
+            lines.into_iter().for_each(|line| say(host, line));
+            Ok(1)
+        }
+        Err(why) => fail(why),
+    }
+}
+
 pub fn all() -> Vec<CommandRegistration> {
     vec![
         Command::new("foundry potion <actor_uuid:word> <target_uuid:word> <slot:integer(0,14)>")
             .executes(potion_command),
+        // SCALE2 (#865)
+        Command::op("foundry perf", 2).executes(|host, _source, _| {
+            super::scheduler::perf_lines().into_iter().for_each(|line| say(host, line));
+            Ok(1)
+        }),
+        Command::op("foundry cap <settlement:word>", 2).executes(cap_command),
+        Command::op("foundry cap <settlement:word> <cap:word> <value:word>", 2).executes(cap_command),
         // FACTIONS-EVO (begin): the factor and its breakdown; `set` is for tests and may lower it.
         Command::op("foundry evolution", 2).executes(|host, _source, _| {
             let (line, permille, today, clock) = with_state(|state| {
@@ -3160,10 +3180,10 @@ pub fn all() -> Vec<CommandRegistration> {
                     return fail(tr!("message.foundry_settlements.invite_leader_only", "Only the camp's leader can invite."));
                 }
                 // MineColonies' invite level is Friend; /foundry rank raises them further.
-                if guest != me && camp.permissions.rank_of(guest, camp.owner) == Rank::Neutral {
+                if guest != me && matches!(camp.permissions.rank_of(guest, camp.owner), Rank::Neutral | Rank::Visitor) {
                     camp.permissions.set_rank(guest, Rank::Friend);
                 }
-                say(host, tr!("message.foundry_settlements.invited", "They are a Friend of %s now: they can see and command it. /foundry rank raises them.", camp.name));
+                say(host, tr!("message.foundry_settlements.invited", "They are an ally of %s now: they can see it. /foundry rank raises them.", camp.name));
                 Ok(1)
             })
         }),
@@ -3186,7 +3206,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let Some(CommandArgumentValue::Player(guest)) = cmd.argument("who") else { return fail(tr!("message.foundry_settlements.name_player", "Name a player.")) };
             let guest = guest.uuid();
             let Some(rank) = word(cmd, "rank").and_then(Rank::parse) else {
-                return fail(tr!("message.foundry_settlements.perm_bad_rank", "Ranks: officer, friend, neutral, hostile."));
+                return fail(tr!("message.foundry_settlements.perm_bad_rank", "Ranks: officer, member, ally, visitor, neutral, hostile."));
             };
             with_camp_claims(host, source, |host, camp| {
                 if !camp.can(me, Action::EditPermissions) {
@@ -3203,7 +3223,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry perm <rank:word> <action:word> <state:word>").executes(|host, source, cmd| {
             let me = player_of(source)?.uuid();
             let (Some(rank), Some(action)) = (word(cmd, "rank").and_then(Rank::parse), word(cmd, "action").and_then(Action::parse)) else {
-                return fail(tr!("message.foundry_settlements.perm_bad_args", "Use /foundry perm <owner|officer|friend|neutral|hostile> <action, e.g. place_blocks> <on|off>."));
+                return fail(tr!("message.foundry_settlements.perm_bad_args", "Use /foundry perm <owner|officer|member|ally|visitor|neutral|hostile> <action, e.g. place_blocks> <on|off>."));
             };
             let on = match word(cmd, "state").map(str::to_ascii_lowercase).as_deref() {
                 Some("on" | "true" | "yes" | "allow") => true,

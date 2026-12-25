@@ -743,6 +743,9 @@ pub struct PowerGrid {
     repairs: Vec<PowerRepairRecord>,
     #[serde(skip)]
     loaded_chunks: BTreeSet<[i32; 2]>,
+    /// Loaded chunks a power storm has cut off: nothing in them ticks.
+    #[serde(skip)]
+    dark_chunks: BTreeSet<[i32; 2]>,
     #[serde(skip)]
     networks: Vec<PowerNetwork>,
     #[serde(skip)]
@@ -783,7 +786,8 @@ impl PowerGrid {
     }
 
     pub fn is_pos_loaded(&self, pos: Pos) -> bool {
-        self.loaded_chunks.contains(&chunk_of(pos))
+        let chunk = chunk_of(pos);
+        self.loaded_chunks.contains(&chunk) && !self.dark_chunks.contains(&chunk)
     }
 
     pub fn loaded_chunk_count(&self) -> usize {
@@ -972,9 +976,9 @@ impl PowerGrid {
         self.recompute_if_dirty();
         self.tick_amps.clear();
         self.sink_amps.clear();
-        let loaded = &self.loaded_chunks;
+        let (loaded, dark) = (&self.loaded_chunks, &self.dark_chunks);
         for (&pos, node) in &mut self.nodes {
-            if !loaded.contains(&chunk_of(pos)) {
+            if !loaded.contains(&chunk_of(pos)) || dark.contains(&chunk_of(pos)) {
                 continue;
             }
             match node {
@@ -1431,9 +1435,9 @@ impl PowerGrid {
     pub fn step_consumers(&mut self, rules: &Rules) -> Vec<(Pos, bool)> {
         let mut light_changes = Vec::new();
         let shed_set = if rules.power_enabled && rules.power_brownout { self.compute_brownout_shed(rules) } else { BTreeSet::new() };
-        let loaded = &self.loaded_chunks;
+        let (loaded, dark) = (&self.loaded_chunks, &self.dark_chunks);
         for (&pos, node) in &mut self.nodes {
-            if !loaded.contains(&chunk_of(pos)) {
+            if !loaded.contains(&chunk_of(pos)) || dark.contains(&chunk_of(pos)) {
                 continue;
             }
             let PowerNode::Consumer(c) = node else { continue };
@@ -1466,12 +1470,20 @@ impl PowerGrid {
         light_changes
     }
 
-    /// A power storm: every loaded consumer stops and its lamp goes dark; stored EU is kept.
-    pub fn outage(&mut self) -> Vec<(Pos, bool)> {
+    /// A power storm over the chunks for which `hit` holds: they leave the grid, every consumer there stops and
+    /// its lamp goes dark; stored EU is kept. The other chunks go on.
+    pub fn outage(&mut self, hit: impl Fn([i32; 2]) -> bool) -> Vec<(Pos, bool)> {
+        let dark: BTreeSet<[i32; 2]> = self.loaded_chunks.iter().copied().filter(|c| hit(*c)).collect();
+        if dark != self.dark_chunks {
+            self.dark_chunks = dark;
+            self.dirty = true;
+        }
         let mut light_changes = Vec::new();
-        let loaded = &self.loaded_chunks;
+        if self.dark_chunks.is_empty() {
+            return light_changes;
+        }
         for (&pos, node) in &mut self.nodes {
-            if !loaded.contains(&chunk_of(pos)) {
+            if !self.dark_chunks.contains(&chunk_of(pos)) {
                 continue;
             }
             let PowerNode::Consumer(c) = node else { continue };

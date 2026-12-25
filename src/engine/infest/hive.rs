@@ -259,6 +259,11 @@ fn spread(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: Opt
 /// One clock step of the hive at `pos`.
 fn tick_hive(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, pos: Pos, now: u64) {
     let Some(mut data) = read_hive(&*host, level, pos) else { return };
+    if host.level(DIMENSION) == Some(level) && crate::engine::timing::ground_paused(pos) {
+        hive::hold(&mut data, STEP_EVERY);
+        write_hive(host, level, pos, &data);
+        return;
+    }
     let before = data;
     let ci = if host.level(DIMENSION) == Some(level) { camp_for(state, pos) } else { None };
     if let Some(i) = ci {

@@ -17,6 +17,7 @@
 use super::blueprint::{self, Blueprint};
 use super::hostility::{self, React, Response};
 use super::jobs::{Action, BED2, Detail, Job, JobKey, MELEE2, REACH2, Stage};
+use super::scheduler::Part;
 use super::{Arg, Line};
 use super::trip_load::TripLoad;
 use super::people::{self, Bonds, CauseKind, EventKind, Memorial, Memory, Trait};
@@ -827,6 +828,10 @@ pub struct Runtime {
     /// Wild (unpenned, harmless) animals near the camp hunters may take.
     pub wild: Vec<Creature>,
     pub last_tick: Option<u64>,
+    /// SCALE2: the id its passes are spread by (`scheduler::mark`); the world sets it.
+    pub stagger: Option<u32>,
+    /// SCALE2: what this tick costs, while the world times it.
+    pub laps: Option<super::scheduler::Laps>,
     pub last_plan: Option<u64>,
     pub last_dispatch: Option<u64>,
     pub last_threats: Option<u64>,
@@ -1208,6 +1213,12 @@ pub struct Camp {
     /// H2-permissions: ranks and what each may do.
     #[serde(default)]
     pub permissions: super::permissions::Permissions,
+    /// SCALE1: whether the settlement's time runs.
+    #[serde(default, skip_serializing_if = "super::timing::SettlementClock::is_new")]
+    pub clock: super::timing::SettlementClock,
+    /// SCALE2: an operator's own caps for this settlement.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub caps: super::scheduler::CapOverrides,
     /// #192: the colony's default hostility response.
     #[serde(default)]
     pub response: super::hostility::Response,
@@ -1534,6 +1545,8 @@ impl Camp {
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
+            clock: Default::default(),
+            caps: BTreeMap::new(),
             response: Default::default(),
             wants: BTreeMap::new(),
             visitor: None,
@@ -2582,7 +2595,7 @@ impl Camp {
         }
         self.rt.reach.begin(now);
         if self.rt.last_threats.is_none_or(|t| now >= t + THREAT_EVERY || now < t) {
-            self.rt.last_threats = Some(now);
+            self.rt.last_threats = Some(super::scheduler::mark(now, THREAT_EVERY, self.rt.stagger, super::scheduler::Pass::Threats));
             self.refresh_carried_lights(w);
             self.watch(w);
             super::animals::tick(self, w, now);
@@ -2596,13 +2609,15 @@ impl Camp {
             self.refresh_reach(w);
         }
         super::animals::leading::tick(self, w, now);
+        self.lap(Part::Watch);
         let claim = super::claims::Claim::of(self);
         self.rt.colony_chest_scan.refresh(&mut self.colony_chests, &claim, w, now);
         if std::mem::take(&mut self.rt.replan) || self.rt.last_plan.is_none_or(|t| now >= t + PLAN_EVERY || now < t) {
-            self.rt.last_plan = Some(now);
+            self.rt.last_plan = Some(super::scheduler::mark(now, PLAN_EVERY, self.rt.stagger, super::scheduler::Pass::Plan));
             self.convert_vanilla_beds(w);
             self.plan(w);
         }
+        self.lap(Part::Plan);
         self.step_iceboxes(w);
         self.pay_refunds(w);
         self.pay_returns(w);
@@ -2613,6 +2628,7 @@ impl Camp {
         for colonist in &self.colonists {
             w.set_traversal(colonist.id, colonist.body.traversal());
         }
+        self.lap(Part::Upkeep);
         // FIRE-F4
         self.fight_tick(w, now);
         for i in 0..self.colonists.len() {
@@ -2625,11 +2641,12 @@ impl Camp {
             }
         }
         self.rt.acting = None;
+        self.lap(Part::Colonists);
         let hold = self.queue_follow_ups(w, now);
         // A builder done with a block takes the next at once (after the plan, if that must run first).
         let next = !hold && !self.rt.replan && std::mem::take(&mut self.rt.dispatch_now);
         if next || self.rt.last_dispatch.is_none_or(|t| now >= t + DISPATCH_EVERY || now < t) {
-            self.rt.last_dispatch = Some(now);
+            self.rt.last_dispatch = Some(super::scheduler::mark(now, DISPATCH_EVERY, self.rt.stagger, super::scheduler::Pass::Dispatch));
             self.send_rescuers(w, now);
             self.send_self_tenders(w, now);
             self.send_guest_tenders(w, now);
@@ -2642,8 +2659,9 @@ impl Camp {
         }
         self.note_switches();
         self.queue_tally(now);
+        self.lap(Part::Dispatch);
         if self.rt.last_social.is_none_or(|t| now >= t + SOCIAL_EVERY || now < t) {
-            self.rt.last_social = Some(now);
+            self.rt.last_social = Some(super::scheduler::mark(now, SOCIAL_EVERY, self.rt.stagger, super::scheduler::Pass::Social));
             self.exposure_pass(w, now);
             self.ash_pass(w, now);
             self.observe_corpses(w, now);
@@ -2653,6 +2671,7 @@ impl Camp {
             self.social(w, now);
             self.body_speeds(w);
         }
+        self.lap(Part::Social);
         self.ash_sweep(w, now);
         self.jail_tick(w, now, dt as u32);
         self.faction_tick(now);
@@ -2660,10 +2679,11 @@ impl Camp {
         self.mind_walkouts(w);
         self.banish_pass(w, now);
         if self.rt.last_modules.is_none_or(|t| now >= t + super::modules::EVERY || now < t) {
-            self.rt.last_modules = Some(now);
+            self.rt.last_modules = Some(super::scheduler::mark(now, super::modules::EVERY, self.rt.stagger, super::scheduler::Pass::Modules));
             super::modules::tick(self, w, now);
         }
         super::research_tree::tick(self, w, now);
+        self.lap(Part::Events);
         // RAIDS: the schedule and the running raid (R0 and R2), movement, fate, fire, kidnapping.
         super::raids::tick(self, w);
         super::raid_move::tick(self, w);
@@ -2671,6 +2691,7 @@ impl Camp {
         super::raid_fire::tick(self, w);
         super::pvp::camp_tick(self, w);
         super::kidnap::tick(self, w);
+        self.lap(Part::Raids);
         // FIRE-F1
         self.fire_tick(w, now);
         // FILTH-FL2
@@ -2682,6 +2703,13 @@ impl Camp {
         super::infest::tick(self, w, now);
         if self.rt.queue_snapshot_pending.is_some() { self.capture_queue_snapshot(w, now); }
         self.sample_ai(w, now);
+        self.lap(Part::Hazards);
+    }
+
+    pub(crate) fn lap(&mut self, part: Part) {
+        if let Some(laps) = &mut self.rt.laps {
+            laps.lap(part);
+        }
     }
 
     /// B-2: fills the faction book on first use and applies the daily drift.

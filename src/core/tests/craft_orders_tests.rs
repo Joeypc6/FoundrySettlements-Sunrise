@@ -209,11 +209,11 @@ fn kept_stock_is_never_used_up() {
 }
 
 #[test]
-fn the_window_click_changes_only_listed_items_and_needs_manage_huts() {
+fn the_window_click_changes_only_listed_items_and_needs_manage_bills() {
     let (_, mut camp, _) = setup(&[], true);
     camp.crafting.set(STAIRS, Answer::Allowed);
     let flip = Click::CraftAnswer { item: STAIRS.into(), answer: Some(Answer::Refused) };
-    assert_eq!(screens::click_needs(&flip), Some(crate::core::permissions::Action::ManageHuts));
+    assert_eq!(screens::click_needs(&flip), Some(crate::core::permissions::Action::ManageBills));
     screens::apply(&mut camp, Screen::CraftPermissions, &flip, false);
     assert_eq!(camp.crafting.answer(STAIRS), Some(Answer::Refused));
     screens::apply(&mut camp, Screen::CraftPermissions, &Click::CraftAnswer { item: "minecraft:tnt".into(), answer: Some(Answer::Allowed) }, false);

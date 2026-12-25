@@ -210,10 +210,14 @@ fn a_power_storm_darkens_lights_and_keeps_their_charge() {
         _ => (true, 0),
     };
     let before = kept(&grid).1;
-    assert_eq!(grid.outage(), vec![(light_pos, false)]);
+    assert!(grid.outage(|c| c == [9, 9]).is_empty(), "another settlement's storm");
+    assert_eq!(grid.outage(|_| true), vec![(light_pos, false)]);
     assert_eq!(kept(&grid), (false, before));
     assert!(grid.powered_consumers(ConsumerKind::ElectricLight).is_empty());
-    assert!(grid.outage().is_empty(), "already dark");
+    assert!(grid.outage(|_| true).is_empty(), "already dark");
+    assert!(grid.step_consumers(&rules).is_empty(), "cut off from the grid");
+    assert!(grid.outage(|_| false).is_empty());
+    assert_eq!(grid.step_consumers(&rules), vec![(light_pos, true)], "back after the storm");
 }
 
 #[test]

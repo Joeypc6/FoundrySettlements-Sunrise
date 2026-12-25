@@ -112,6 +112,15 @@ pub fn spread_clear(pos: Pos, others: &[Pos]) -> bool {
     others.iter().all(|q| (0..3).any(|i| pos[i].abs_diff(q[i]) > 1))
 }
 
+/// Moves the clocks `ticks` later: the settlement's time stood still.
+pub fn hold(hive: &mut Hive, ticks: u64) {
+    for clock in [&mut hive.next_insect, &mut hive.next_spread, &mut hive.next_jelly] {
+        if *clock != 0 {
+            *clock += ticks;
+        }
+    }
+}
+
 pub fn age(hive: &mut Hive, ticks: u64) {
     for clock in [&mut hive.next_insect, &mut hive.next_spread, &mut hive.next_jelly] {
         if *clock != 0 {

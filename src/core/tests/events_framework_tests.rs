@@ -15,8 +15,9 @@ use crate::core::event_registry::{
     AnimalChange, EventDef, EventCategory, EventDifficulty, EventLoadError, EventRegistry, EventSettings, MobDisposition, can_schedule_big_threat,
     parse_event, pick_weighted, resource_to_event_id, threat_budget,
 };
+use crate::core::event_scope::{EventScope, Sky};
 use crate::core::events::{
-    EventState, PlannedEvent, Role, cold_snap_centers, daylight_level, growth_stopped, in_event_box, is_wild_animal_spawn, ticks_until_its_hour, wildlife_percent_at, wildlife_roll, wildlife_snapshot, wildlife_spawn_kept,
+    EventState, PlannedEvent, Role, daylight_level, is_wild_animal_spawn, ticks_until_its_hour, wildlife_roll, wildlife_spawn_kept,
 };
 use crate::core::factions::{FactionKind, Why};
 use crate::core::markers;
@@ -1724,7 +1725,7 @@ fn long_winter_offsets_apply_then_expire_together() {
     assert_eq!(camp.event_temp_offset(until), 0.0);
     assert_eq!(camp.event_light_offset(until), 0);
     assert_eq!(camp.event_wildlife_percent(until), None);
-    assert!(wildlife_snapshot(std::slice::from_ref(&camp), until).is_empty());
+    assert_eq!(Sky::of(&camp, until, None).wildlife_percent, None);
     let mut w = EventMockWorld { time: until, ..Default::default() };
     camp.events_step(&mut w, until);
     assert!(camp.trade.events.wildlife.is_empty());
@@ -1772,7 +1773,7 @@ fn long_winter_thins_about_half_of_positions_and_is_repeatable() {
 }
 
 #[test]
-fn long_winter_overlapping_camps_take_the_lowest_share_and_only_near_affected_camps() {
+fn long_winter_thins_each_settlements_own_land_and_nothing_far_away() {
     let near = wintered_camp();
     let mut second = wintered_camp();
     second.center = [100, 64, 0];
@@ -1780,13 +1781,13 @@ fn long_winter_overlapping_camps_take_the_lowest_share_and_only_near_affected_ca
     let mut calm = test_camp(2);
     calm.center = [1_000, 64, 0];
     let camps = [near, second, calm];
-    let snapshot = wildlife_snapshot(&camps, WINTER_AT);
-    assert_eq!(snapshot.len(), 2);
-    assert_eq!(wildlife_percent_at(&snapshot, [50, 64, 0]), Some(30));
-    assert_eq!(wildlife_percent_at(&snapshot, [200, 64, 0]), Some(30));
-    assert_eq!(wildlife_percent_at(&snapshot, [-128, 0, 128]), Some(50));
-    assert_eq!(wildlife_percent_at(&snapshot, [-129, 64, 0]), None);
-    assert_eq!(wildlife_percent_at(&snapshot, [1_000, 64, 0]), None);
+    let scope = EventScope::of(&camps, WINTER_AT, |_| None);
+    let percent = |pos| scope.sky_at(pos).and_then(|s| s.wildlife_percent);
+    assert_eq!(percent([40, 64, 0]), Some(50));
+    assert_eq!(percent([200, 64, 0]), Some(30));
+    assert_eq!(percent([-128, 0, 128]), Some(50));
+    assert_eq!(percent([-129, 64, 0]), None);
+    assert_eq!(percent([1_000, 64, 0]), None);
 }
 
 #[test]
@@ -2516,13 +2517,11 @@ fn a_scheduled_feast_waits_for_evening_and_an_eclipse_darkens_the_day() {
     assert_eq!(daylight_level(0, 15, 0, 0), 15);
     assert_eq!(daylight_level(0, 15, 0, -15), 0);
     assert_eq!(daylight_level(12, 15, 0, -15), 12, "lamps still light");
-    assert!(in_event_box([128, -128], [0, 0]) && !in_event_box([129, 0], [0, 0]));
 
-    let camps = std::slice::from_ref(&camp);
-    assert!(cold_snap_centers(camps, now).is_empty());
+    assert!(!Sky::of(&camp, now, None).cold_snap);
     let mut cold = test_camp(2);
     cold.fire_event_by_id(&mut w, now, "cold_snap", None).unwrap();
-    assert_eq!(cold_snap_centers(std::slice::from_ref(&cold), now), vec![cold.center], "crops outside pause");
+    assert!(Sky::of(&cold, now, None).cold_snap, "crops outside pause");
 }
 
 #[test]
@@ -2932,9 +2931,9 @@ fn a_crop_effect_step_stops_growth_for_a_while() {
     data_event(&mut camp, r#""effects":[{"type":"crop_effect","action":"growth_stop","radius":10,"duration_ticks":2000}]"#);
     let mut world = EventMockWorld::default();
     camp.fire_event_by_id(&mut world, 100, "test:filtered", None).unwrap();
-    let stops: Vec<(Pos, u32)> = camp.trade.events.growth_stops.iter().map(|g| (g.center, g.radius)).collect();
-    assert!(growth_stopped(&stops, [10, 80, -10]));
-    assert!(!growth_stopped(&stops, [11, 64, 0]) && !growth_stopped(&stops, [0, 64, -11]));
+    let sky = Sky::of(&camp, 101, None);
+    assert!(sky.growth_stopped([10, 80, -10]));
+    assert!(!sky.growth_stopped([11, 64, 0]) && !sky.growth_stopped([0, 64, -11]));
     let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
     assert_eq!(loaded.growth_stops, camp.trade.events.growth_stops);
     camp.events_step(&mut world, 2099);

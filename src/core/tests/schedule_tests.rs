@@ -299,18 +299,19 @@ const PLANS: Screen = Screen::Schedule {
 };
 
 #[test]
-fn a_click_paints_an_hour_and_needs_the_right_of_work_priorities() {
+fn a_click_paints_an_hour_and_needs_the_right_to_change_day_plans() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
     camp.permissions.set_rank(FRIEND, Rank::Friend);
     let id = camp.colonists[1].id;
     let paint = Click::Schedule(Change::Paint { id, hour: 3 });
+    assert_eq!(screens::click_needs(&paint), Some(crate::core::permissions::Action::ManageSchedules));
     assert_eq!(
-        screens::click_needs(&paint),
         screens::click_needs(&Click::Priority {
             id,
             work: Work::Farm
-        })
+        }),
+        Some(crate::core::permissions::Action::ManageHuts)
     );
     let (_, t) = open(&camp, PLANS);
     assert_eq!(

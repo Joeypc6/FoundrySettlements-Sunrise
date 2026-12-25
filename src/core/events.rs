@@ -236,10 +236,6 @@ pub struct GrowthStopEffect {
     pub until: u64,
 }
 
-pub fn growth_stopped(stops: &[(Pos, u32)], pos: Pos) -> bool {
-    stops.iter().any(|&(c, r)| (pos[0] - c[0]).unsigned_abs() <= r && (pos[2] - c[2]).unsigned_abs() <= r)
-}
-
 /// Colour-cycling festival light while `until` is in the future.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FestivalEffect {
@@ -255,19 +251,6 @@ pub struct WildlifeEffect {
     pub id: String,
     pub percent: u8,
     pub until: u64,
-}
-
-/// Overlapping camps take the lowest share rather than multiplying.
-pub fn wildlife_percent_at(camps: &[(Pos, u8)], pos: Pos) -> Option<u8> {
-    camps
-        .iter()
-        .filter(|(c, _)| (pos[0] - c[0]).abs() <= 128 && (pos[2] - c[2]).abs() <= 128)
-        .map(|&(_, percent)| percent)
-        .min()
-}
-
-pub fn wildlife_snapshot(camps: &[Camp], now: u64) -> Vec<(Pos, u8)> {
-    camps.iter().filter_map(|c| Some((c.center, c.event_wildlife_percent(now)?))).collect()
 }
 
 pub fn is_wild_animal_spawn(animal: bool, def: Option<&AnimalDef>) -> bool {
@@ -405,22 +388,12 @@ pub fn ticks_until_its_hour(def: &EventDef, day_time: u64) -> u64 {
     }
 }
 
-/// Camps whose cold snap (-10 C or colder) stops crops under the open sky.
-pub fn cold_snap_centers(camps: &[Camp], now: u64) -> Vec<Pos> {
-    camps.iter().filter(|c| c.event_temp_offset(now) <= -10.0).map(|c| c.center).collect()
-}
-
 /// An event sky offset this low is an eclipse: solar panels stop and the sky is darkened on screen.
 pub const ECLIPSE_OFFSET: i32 = -10;
 
 /// Light as colonists see it under an event's sky offset (eclipse, long winter); block light is untouched.
 pub fn daylight_level(block: i32, sky: i32, darken: i32, offset: i32) -> u8 {
     block.max(sky - darken + offset).clamp(0, 15) as u8
-}
-
-/// Whether column `at` is inside the box a camp's sky and weather events reach.
-pub fn in_event_box(at: [i32; 2], center: [i32; 2]) -> bool {
-    (at[0] - center[0]).abs() <= 128 && (at[1] - center[1]).abs() <= 128
 }
 
 impl Camp {
@@ -587,6 +560,10 @@ impl Camp {
 
     /// Cooldown and requirements of `def`, without the category switches.
     pub(crate) fn event_conditions_ok(&self, def: &EventDef, now: u64) -> bool {
+        let threat = matches!(def.category, EventCategory::ThreatBig | EventCategory::ThreatSmall);
+        if threat && !self.has_room(super::scheduler::Cap::Threats, self.active_threats()) {
+            return false;
+        }
         if def.effects.iter().any(|step| matches!(step, EffectStep::RansomOffer {}))
             && !self.kidnapped.iter().any(|rec| super::ransom::event_offer_eligible(self, rec))
         {

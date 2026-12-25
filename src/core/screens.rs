@@ -156,7 +156,7 @@ pub enum Click {
     Fire { id: ColonistId },
     /// H2-permissions: toggle an action (id) for a rank (id) of the colony.
     PermToggle { rank: u8, action: u8 },
-    /// H2-permissions: cycle a listed player's rank (Neutral -> Friend -> Officer -> Hostile).
+    /// H2-permissions: cycle a listed player's rank (`Permissions::cycle`).
     PermPlayer { player: u128 },
     /// BP2: order or cancel an operation.
     Op(super::operations::OpClick),
@@ -787,6 +787,8 @@ pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
         Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
+        Click::Schedule(_) => Some(Action::ManageSchedules),
+        Click::CraftOrder { .. } | Click::CraftCancel { .. } | Click::CraftAnswer { .. } | Click::Sew { .. } | Click::Fabricate { .. } | Click::ButcherBill { .. } | Click::ButcherStockBill { .. } => Some(Action::ManageBills),
         Click::ResearchStart(_) | Click::ResearchCancel(_) | Click::ResearchQueue(_) | Click::ResearchUnqueue(_) => Some(super::research_tree::RIGHT),
         Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(Action::TossItem),
         _ => Some(Action::ManageHuts),
