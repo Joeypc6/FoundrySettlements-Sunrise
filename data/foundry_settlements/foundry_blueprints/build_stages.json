@@ -9,6 +9,6 @@
   ],
   "decor": [
     "*_bed", "*_banner", "flower_pot", "potted_*", "painting", "item_frame", "glow_item_frame", "armor_stand", "chest", "trapped_chest", "ender_chest", "barrel",
-    "*shulker_box", "loom", "lectern", "cauldron", "brewing_stand", "*_head", "*_skull", "*_wall_head", "*_wall_skull", "decorated_pot", "jukebox", "note_block"
+    "*shulker_box", "loom", "lectern", "cauldron", "brewing_stand", "*_head", "*_skull", "*_wall_head", "*_wall_skull", "decorated_pot", "jukebox", "note_block", "building_terminal"
   ]
 }

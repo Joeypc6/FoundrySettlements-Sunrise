@@ -231,6 +231,13 @@ fn sunrise_creatures_entries_are_mod_gated_and_exclude_non_animals() {
         assert!(!tag_mod_ids.iter().any(|id| id == forbidden), "{forbidden} must not appear in tameable.json");
     }
 
+    let excluded = read("data/foundry/tags/entity_type/not_animals.json");
+    let excluded: Vec<&str> = excluded["values"].as_array().expect("tag values").iter().filter_map(|e| (e["required"] == false).then(|| e["id"].as_str()).flatten()).collect();
+    for id in ["cyclops:boulder", "cyclops:cyclops", "magma_golem:magma_golem", "storm_spirits:storm_spirit", "aether_maw:aether_maw", "sporelins:sporelin", "living_flowers:living_flower", "butterflies:butterfly", "worms:worm"] {
+        assert!(excluded.contains(&id), "{id} must be in not_animals.json, or the unlisted default takes it");
+    }
+    assert!(data::NOT_ANIMAL_TAGS.contains(&"foundry:not_animals"));
+
     // Huntable defaults to chores::GAME, and data-map huntable overrides it.
     assert!(data::is_huntable("minecraft:cow", None));
     assert!(!data::is_huntable("minecraft:wolf", None));

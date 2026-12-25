@@ -28,7 +28,7 @@ pub struct Survey {
 
 /// Fluids and fire have no block to dig; filth is cleared by placing over it or by cleaners.
 fn nothing_to_dig(id: &str) -> bool {
-    matches!(id, "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column" | "minecraft:fire" | "minecraft:soul_fire") || super::beauty::is_filth_block(id)
+    matches!(id, "minecraft:water" | "minecraft:lava" | "foundry_settlements:event_lava" | "minecraft:bubble_column" | "minecraft:fire" | "minecraft:soul_fire") || super::beauty::is_filth_block(id)
 }
 
 fn unbreakable(id: &str) -> bool {
@@ -156,7 +156,7 @@ impl Camp {
         }
         // A repair puts blocks back and clears nothing else.
         if order.kind != Kind::Repair && !order.ghosts {
-            let neighbours: Vec<(Pos, Pos)> = self.orders.iter().filter(|o| !o.ghosts && o.origin != order.origin).map(BuildOrder::plot).collect();
+            let neighbours: Vec<(Pos, Pos)> = self.orders.iter().filter(|o| !o.ghosts && o.origin != order.origin).flat_map(BuildOrder::held).collect();
             let theirs = |p: Pos| {
                 wanted.contains(&p)
                     || self.keeps_terminal(p)

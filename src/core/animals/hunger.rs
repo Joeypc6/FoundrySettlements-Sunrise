@@ -200,7 +200,7 @@ pub fn malnutrition_speed_delta(severity: f32) -> f64 {
 /// Whether the animal is below 30% food and should seek food (spec 5A).
 pub fn needs_food(data: &AnimalData, def: &AnimalDef, baby: bool) -> bool {
     let max = max_food(def, baby);
-    data.food < max * SEEK_FOOD_FRAC
+    def.hunger() > 0.0 && data.food < max * SEEK_FOOD_FRAC
 }
 
 /// Whether the animal is full enough to stop eating.
@@ -232,6 +232,10 @@ pub fn is_starvation_dead(data: &AnimalData) -> bool {
 
 /// The stage of an animal's food (spec 5A).
 pub fn hunger_stage(data: &AnimalData, def: &AnimalDef, baby: bool) -> Hunger {
+    // Without hunger (an unlisted mod mob, #157) old food values mean nothing.
+    if def.hunger() <= 0.0 {
+        return Hunger::Fed;
+    }
     if data.food <= 0.0 {
         return Hunger::Starving;
     }

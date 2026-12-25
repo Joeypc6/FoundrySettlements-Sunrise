@@ -17,8 +17,13 @@ function Camera([double] $x, [double] $y, [double] $z, [double] $yaw, [double] $
     Try-Cmd "setblock $([math]::Floor($x)) $($y - 1) $([math]::Floor($z)) minecraft:barrier"
     Go $x $y $z $yaw $pitch
 }
-# Every water block of the whole platform, the river's own included, so that none can stay behind unseen.
-function Water { [int] (Ctl blocks -32 99 -24 31 101 39 | ConvertFrom-Json).counts.'minecraft:water' }
+# The whole platform is counted, the game's own water apart from the events' fluids.
+function Counts { (Ctl blocks -32 99 -24 31 101 39 | ConvertFrom-Json).counts }
+function River-Water { [int] (Counts).'minecraft:water' }
+function Event-Cells {
+    $c = Counts
+    [int] $c.'foundry_settlements:flood_water' + [int] $c.'foundry_settlements:event_lava'
+}
 function Rejoin {
     Ctl pause | Out-Null
     Ctl click-button 'Save and Quit' | Out-Null
@@ -28,7 +33,7 @@ function Rejoin {
     Ctl wait-ready | Out-Null
     Ctl wait 200 | Out-Null
 }
-function Flooded { $n = 0; foreach ($p in $banks) { if (Is-Block $p 'minecraft:water') { $n++ } }; $n }
+function Flooded { $n = 0; foreach ($p in $banks) { if (Is-Block $p 'foundry_settlements:flood_water') { $n++ } }; $n }
 
 function Game-Time { [long] (Cmd 'time query gametime').result }
 
@@ -54,27 +59,26 @@ Cmd 'setblock 4 99 6 minecraft:grass_block' | Out-Null
 Cmd 'setblock 4 100 6 minecraft:short_grass' | Out-Null
 Camera 0.5 108 -2.5 0 42
 Evidence-Shot '05-before'
-$river = Water
-Note "water blocks before: $river"
-$checks['dry before'] = (Flooded) -eq 0
+$river = River-Water
+Note "river water before: $river"
+$checks['dry before'] = $river -gt 0 -and (Flooded) -eq 0 -and (Event-Cells) -eq 0
 $fired = Game-Time
 Note (Say 'foundry event fire river_flood')
 Ctl wait 200 | Out-Null
 $during = Flooded
 Note "flooded bank cells: $during of $($banks.Count)"
 $checks['river floods its banks'] = $during -ge 1
-$wet = Water
-Note "water blocks during: $wet"
+Note "during: $(River-Water) river water, $(Event-Cells) event cells"
 $checks['the player torch stays'] = Is-Block '-14 100 7' 'minecraft:torch'
-$under = Is-Block '4 100 6' 'minecraft:water'
+$under = Is-Block '4 100 6' 'foundry_settlements:flood_water'
 $checks['the water takes the plant cell'] = $under
-$checks['the water keeps clear of the torch'] = $during -ge 1 -and -not (Is-Block '-13 100 7' 'minecraft:water') -and -not (Is-Block '-14 100 6' 'minecraft:water')
+$checks['the water keeps clear of the torch'] = $during -ge 1 -and -not (Is-Block '-13 100 7' 'foundry_settlements:flood_water') -and -not (Is-Block '-14 100 6' 'foundry_settlements:flood_water')
 Camera 0.5 108 -2.5 0 42
 Evidence-Shot '10-flooded'
 
 # Restart while the water stands.
 Rejoin
-$checks['water still there after the restart'] = $during -ge 1 -and (Flooded) -eq $during -and (Water) -gt $river
+$checks['water still there after the restart'] = $during -ge 1 -and (Flooded) -eq $during -and (Event-Cells) -gt 0
 Camera 0.5 108 -2.5 0 42
 Evidence-Shot '20-after-restart'
 
@@ -100,11 +104,14 @@ $checks['river keeps its water'] = Is-Block '0 99 10' 'minecraft:water'
 # After a long sprint the client shows no block change at all, a plain fill included (seen on this engine), so
 # the player rejoins before the water is counted and the last picture taken.
 Rejoin
-$left = Water
-Note "water blocks after: $left (before: $river)"
-$checks['no water is left behind'] = $left -eq $river
+$left = River-Water
+$cells = Event-Cells
+Note "after: $left river water (before: $river), $cells event cells"
+$checks['the river has all its water'] = $left -eq $river
+$checks['no event cell is left behind'] = $during -ge 1 -and $cells -eq 0
 $checks['the player torch stays after draining'] = Is-Block '-14 100 7' 'minecraft:torch'
 $checks['the plant is back'] = $under -and (Is-Block '4 100 6' 'minecraft:short_grass')
+$checks['the grass block below it is back'] = $under -and (Is-Block '4 99 6' 'minecraft:grass_block')
 Camera 0.5 108 -2.5 0 42
 Evidence-Shot '30-drained'
 

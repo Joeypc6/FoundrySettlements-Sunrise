@@ -253,11 +253,15 @@ impl BuildOrder {
         self.reserve.unwrap_or_else(|| self.bounds())
     }
 
-    /// The footprint's corners.
+    /// The footprint's corners; the terminal a hut may set beside itself does not widen them.
     pub fn bounds(&self) -> (Pos, Pos) {
         let mut min = [i32::MAX; 3];
         let mut max = [i32::MIN; 3];
+        let beside = self.terminal_part().filter(|_| self.blueprint.parts.len() > 1);
         for (i, part) in self.blueprint.parts.iter().enumerate() {
+            if Some(i) == beside {
+                continue;
+            }
             let p = self.part_pos(i);
             for k in 0..3 {
                 min[k] = min[k].min(p[k]);
@@ -274,6 +278,21 @@ impl BuildOrder {
         (min, max)
     }
 
+    /// The terminal part a hut's order adds to its building; the hub's is one of its own blocks.
+    fn terminal_part(&self) -> Option<usize> {
+        let part = self.blueprint.parts.iter().position(|p| p.block == super::net_hub::TERMINAL_BLOCK);
+        part.filter(|_| super::net_hub::spoke(&self.blueprint))
+    }
+
+    pub fn terminal_cell(&self) -> Option<Pos> {
+        self.terminal_part().map(|i| self.part_pos(i))
+    }
+
+    /// The ground nothing new may take: the plot, and the terminal that may stand outside it.
+    pub fn held(&self) -> impl Iterator<Item = (Pos, Pos)> {
+        std::iter::once(self.plot()).chain(self.terminal_cell().map(|c| (c, c)))
+    }
+
     /// Candidate standing spots for placing part `i`, best first: outward from the building's centre on
     /// the dominant axis, at the origin's level, turned a quarter further on each retry.
     pub fn stand(&self, i: usize, attempt: u32) -> Pos {
@@ -284,7 +303,7 @@ impl BuildOrder {
         if self.blueprint.style.is_some() && attempt > 0 {
             // An imported building is walled or fenced in: after a failed try, from just outside it,
             // on the nearest side (MineColonies' builders work from around the site the same way).
-            let (min, max) = self.bounds();
+            let (min, max) = union(self.bounds(), (p, p));
             let sides = [(p[0] - min[0], [min[0] - 1, p[2]]), (max[0] - p[0], [max[0] + 1, p[2]]), (p[2] - min[2], [p[0], min[2] - 1]), (max[2] - p[2], [p[0], max[2] + 1])];
             let mut order: Vec<_> = sides.to_vec();
             order.sort_by_key(|s| s.0);
@@ -785,6 +804,8 @@ pub struct Runtime {
     pub net_online: bool,
     /// NET10: huts with no free floor cell for a terminal, and when to look again.
     pub net_retry: HashMap<Pos, u64>,
+    /// Why a standing hut has no terminal order yet, by hut origin.
+    pub net_why: HashMap<Pos, Line>,
     /// NET11: the network as last read.
     pub net: super::net_stock::NetStock,
     /// NET8: the roads seen and the cable run planned under them.
@@ -1973,7 +1994,13 @@ impl Camp {
     /// Places a build order whose plot covers every one of `levels` (the hut's later levels) at the same
     /// origin and rotation, so upgrades never run into a neighbour. Refused where the plot overlaps
     /// another order's plot, except the workplace `upgrading` (its own earlier levels).
-    pub fn place_order(&mut self, blueprint: Blueprint, origin: Pos, rot: u8, staging: Option<Pos>, levels: &[Blueprint], upgrading: Option<u32>) -> Result<u32, Line> {
+    pub fn place_order(&mut self, mut blueprint: Blueprint, origin: Pos, rot: u8, staging: Option<Pos>, levels: &[Blueprint], upgrading: Option<u32>) -> Result<u32, Line> {
+        self.fit_terminal(&mut blueprint, origin, rot % 4);
+        self.place_order_as_is(blueprint, origin, rot, staging, levels, upgrading)
+    }
+
+    /// [`Camp::place_order`] with the blueprint's parts left as they are (a removal takes what stands).
+    pub(super) fn place_order_as_is(&mut self, blueprint: Blueprint, origin: Pos, rot: u8, staging: Option<Pos>, levels: &[Blueprint], upgrading: Option<u32>) -> Result<u32, Line> {
         // Installed mods' blocks where a hut's tier calls for them; vanilla otherwise.
         let blueprint = blueprint.with_mods(|id| self.rt.mods.iter().any(|m| m == id));
         if let Some((_, tier)) = blueprint.workplace() {
@@ -2043,7 +2070,12 @@ impl Camp {
                     continue;
                 }
             }
-            if overlaps(plot, other.plot()) {
+            // An upgrade or repair is only held to plots: its ground was taken when the hut was placed.
+            let taken = match upgrading {
+                None => other.held().any(|held| overlaps(plot, held)),
+                Some(_) => overlaps(plot, other.plot()),
+            };
+            if taken {
                 return Err(line!(
                     "error.foundry_settlements.overlaps_building",
                     "the building (with room for its upgrades) overlaps %s's plot (order #%s)",
@@ -3244,6 +3276,7 @@ impl Camp {
         }).collect();
         let mut board = Vec::new();
         self.hold_craft_stock(w);
+        self.drop_terminal_parts(w);
         self.plan_builds(w, &mut board, now);
         self.plan_farms(w, &mut board);
         self.plan_furnace_orders(w, &mut board);
@@ -3720,7 +3753,10 @@ impl Camp {
             // B3: only the current stage's parts are on the board (a torch never goes up before its wall);
             // sand and gravel last and bottom-up, then the parts with a neighbour first.
             let manual = self.builder_manual(order);
-            let mut visible = construction::visible_parts(order, &pending, manual);
+            // A part no builder can walk to waits, so the later stages and the window go on.
+            let mut open = pending.clone();
+            open.retain(|&i| !self.no_builder_reaches(order.claimed_by, order.part_pos(i)));
+            let mut visible = construction::visible_parts(order, if open.is_empty() { &pending } else { &open }, manual);
             let later_stage = visible.len() < pending.len();
             if !self.rt.rules.task_queue || !(clearing || filling || holding) {
                 visible.sort_by_key(|&i| construction::order_key(order, i, manual, held(i)));
@@ -4348,7 +4384,7 @@ impl Camp {
                     let open = self.shelters(i).filter(|&p| !super::infest::keeps_out(self, &self.colonists[i], p));
                     let safe = hostility::refuge(open, pos, threat.pos).unwrap_or_else(|| self.safe_spot(&threat, pos));
                     self.colonists[i].task = Some(Task::new(TaskKind::Flee, vec![Stage::new(safe, Action::Watch)], vec![], now));
-                    self.colonists[i].status = line!("status.foundry_settlements.fleeing", "Fleeing a %s", short(&threat.kind));
+                    self.colonists[i].status = line!("status.foundry_settlements.fleeing", "Fleeing a %s", super::Arg::entity(&threat.kind));
                 }
             }
             _ if fleeing => {
@@ -4370,7 +4406,7 @@ impl Camp {
         let mut task = Task::new(TaskKind::Job(key), vec![Stage::new(block_of(threat.pos), Action::Attack { target: threat.handle })], vec![], now);
         task.worked = HIT_EVERY * 100;
         self.colonists[i].task = Some(task);
-        self.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting a %s", short(&threat.kind));
+        self.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting a %s", super::Arg::entity(&threat.kind));
     }
 
     /// Somewhere away from a threat: ten blocks straight away from it, kept inside the camp, and
@@ -6372,6 +6408,8 @@ impl Camp {
             .min_by_key(|(p, j)| {
                 let work = j.key.work();
                 (
+                    // A cable job with no cable to fetch holds nothing else up; alone it says what it waits for.
+                    matches!(&j.detail, Detail::Cable { item, .. } if !cargo.get_or_init(|| w.cargo(c.id)).contains_key(item) && self.source(w, item, j.at, &[]).is_none()),
                     *p,
                     emergency_rank(&j.key),
                     !j.urgent,
@@ -7434,7 +7472,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", Arg::item(ore)),
         Detail::SmeltUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", Arg::item(output)),
         Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&recipe.output)),
-        Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight a %s", short(kind)),
+        Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight a %s", super::Arg::entity(kind)),
         Detail::Patrol => line!("job.foundry_settlements.patrol", "Patrol"),
         Detail::Revive => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Treat { .. } => line!("job.foundry_settlements.treat", "Treat a patient"),
@@ -7453,7 +7491,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::MachineUnload { item, .. } => line!("job.foundry_settlements.unload", "Unload %s", Arg::item(item)),
         Detail::CraftStep { item, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(item)),
         Detail::MachineRun { .. } => line!("job.foundry_settlements.machine_run", "Run a machine at %s", at(job.at)),
-        Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt a %s", short(kind)),
+        Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt a %s", super::Arg::entity(kind)),
         Detail::Tidy { block, .. } if super::beauty::is_filth_block(block) => {
             let name = super::filth::Kind::of_block(block).map_or_else(|| Arg::item(block), |k| k.line().into());
             line!("job.foundry_settlements.clean_filth", "Clean up %s at %s", name, at(job.at))

@@ -1,0 +1,76 @@
+{
+  "values": [
+    {
+      "id": "cyclops:boulder",
+      "required": false
+    },
+    {
+      "id": "scorpions:thrown_dagger",
+      "required": false
+    },
+    {
+      "id": "magma_golem:magma_glob",
+      "required": false
+    },
+    {
+      "id": "gecko:gecko_egg",
+      "required": false
+    },
+    {
+      "id": "cyclops:cyclops",
+      "required": false
+    },
+    {
+      "id": "magma_golem:magma_golem",
+      "required": false
+    },
+    {
+      "id": "storm_spirits:storm_spirit",
+      "required": false
+    },
+    {
+      "id": "aether_maw:aether_maw",
+      "required": false
+    },
+    {
+      "id": "sporelins:sporelin",
+      "required": false
+    },
+    {
+      "id": "living_flowers:living_flower",
+      "required": false
+    },
+    {
+      "id": "butterflies:butterfly",
+      "required": false
+    },
+    {
+      "id": "butterflies:moth",
+      "required": false
+    },
+    {
+      "id": "fireflies:firefly",
+      "required": false
+    },
+    {
+      "id": "ladybugs:ladybug",
+      "required": false
+    },
+    {
+      "id": "phasmids:leaf_insect",
+      "required": false
+    },
+    {
+      "id": "phasmids:stick_insect",
+      "required": false
+    },
+    {
+      "id": "dung_beetles:dung_beetle",
+      "required": false
+    },
+    {
+      "id": "worms:worm",
+      "required": false
+    }
+  ]
+}

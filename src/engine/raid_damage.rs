@@ -106,17 +106,23 @@ pub fn incoming(level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'
     if causing.is_some() || event.source.direct > 0 || ABSOLUTE.contains(&crate::core::short(event.source.damage_type)) {
         return Flow::Continue;
     }
-    let now = level.game_time().unwrap_or(0).max(0) as u64;
     let Some((health, max)) = level.victim().and_then(|v| Some((v.health()?, v.max_health()?))) else { return Flow::Continue };
-    let Ok(mut fight) = FIGHT.lock() else { return Flow::Continue };
-    let Some(env) = u32::try_from(event.entity).ok().and_then(|id| fight.get_mut(&id)) else { return Flow::Continue };
-    match weather(env, now, damage, health, max) {
+    let Some(dealt) = surroundings(event.entity, damage, health, max) else { return Flow::Continue };
+    match dealt {
         Some(dealt) => {
             let _ = event.container.set_new_damage(dealt);
             Flow::Continue
         }
         None => Flow::Cancel,
     }
+}
+
+/// [`weather`] by the world's clock; None: not a unit of a running raid.
+fn surroundings(entity: i32, damage: f32, health: f32, max: f32) -> Option<Option<f32>> {
+    let now = super::damage::now();
+    let mut fight = FIGHT.lock().ok()?;
+    let env = u32::try_from(entity).ok().and_then(|id| fight.get_mut(&id))?;
+    Some(weather(env, now, damage, health, max))
 }
 
 fn push_hit(entity: u32, hit: CapturedHit) {
@@ -621,6 +627,20 @@ mod tests {
         assert_eq!(weather(&mut env, 130, 50.0, 15.0, 20.0), Some(9.0), "never below 30% of 20");
         assert_eq!(weather(&mut env, 200, 5.0, 6.0, 20.0), None);
         assert_eq!(env.last, Some(130), "a hit that deals nothing starts no wait");
+    }
+
+    #[test]
+    fn a_raider_takes_the_surroundings_again_as_the_clock_goes_on() {
+        let _guard = crate::engine::state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        FIGHT.lock().unwrap().insert(61_005, Env { walking: true, floor: 0.0, last: None });
+        super::super::damage::set_now(9_000);
+        assert_eq!(surroundings(61_005, 2.0, 20.0, 20.0), Some(Some(2.0)));
+        assert_eq!(surroundings(61_005, 2.0, 18.0, 20.0), Some(None));
+        super::super::damage::set_now(9_000 + raid_fate::ENV_EVERY);
+        assert_eq!(surroundings(61_005, 2.0, 18.0, 20.0), Some(Some(2.0)));
+        assert_eq!(surroundings(61_006, 2.0, 18.0, 20.0), None, "not a raider");
+        FIGHT.lock().unwrap().remove(&61_005);
+        super::super::damage::set_now(0);
     }
 
     #[test]
