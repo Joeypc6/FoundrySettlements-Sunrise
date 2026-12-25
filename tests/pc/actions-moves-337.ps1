@@ -127,6 +127,8 @@ function Enter([int] $x, [string] $door, [string] $label) {
     Send @($x, 100, 4) @($x, 100, 10)
     $in = Arrive @($x, 100, 10) 45 { param($p) if (-not $seen.open -and (Passes "execute if block $x 100 8 minecraft:$door[open=true]")) { $seen.open = $true; Evidence-Shot "$label-open" } }
     Ctl wait 60 | Out-Null
+    $states = foreach ($y in 100, 101) { foreach ($o in 'true', 'false') { "y$y open=$o $(Passes "execute if block $x $y 8 minecraft:$door[open=$o]")" } }
+    Note "$label door after: $($states -join ', ')"
     Evidence-Shot "$label-after"
     [pscustomobject]@{ in = $in; open = $seen.open }
 }
