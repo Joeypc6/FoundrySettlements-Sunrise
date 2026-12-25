@@ -3160,7 +3160,7 @@ impl Camp {
                 continue;
             }
             let def = w.animal_def(&c.kind);
-            if !c.hostile && super::animals::data::is_huntable(&c.kind, def.as_ref()) && !pastures.iter().any(|z| z.contains_point(c.pos)) {
+            if !c.hostile && super::animals::data::is_huntable(&c.kind, def.as_ref()) && super::animals::pens::pen_at(&self.zones, block_of(c.pos)).is_none() {
                 wild.push(c);
             }
         }
@@ -3168,7 +3168,7 @@ impl Camp {
         for z in &pastures {
             let reach = ((z.max[0] - z.min[0]).max(z.max[2] - z.min[2]) / 2 + 2).max(4);
             for c in w.creatures(z.center(), reach) {
-                if !z.contains_point(c.pos) {
+                if !super::animals::pens::holds_cell(&self.zones, z, block_of(c.pos)) {
                     continue;
                 }
                 if c.corpse {
