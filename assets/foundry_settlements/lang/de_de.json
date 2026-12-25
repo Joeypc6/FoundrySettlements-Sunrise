@@ -5284,7 +5284,7 @@
   "message.foundry_settlements.research_in_queue": "In der Warteschlange: %s",
   "message.foundry_settlements.debug_queued": "%s eingereiht.",
   "message.foundry_settlements.debug_no_button": "Das offene Fenster hat keinen Knopf %s.",
-  "message.foundry_settlements.debug_pressed": "%s gedrückt.",
+  "message.foundry_settlements.debug_pressed": "%s gedrückt. Die Aktion kann trotzdem abgelehnt werden; prüfe das Ergebnis.",
   "status.foundry_settlements.why_medicine_policy": "die Medizinregel verbietet die Operation",
   "status.foundry_settlements.why_nothing_to_load": "nichts aufzuladen",
   "status.foundry_settlements.why_already_ordered": "bereits beauftragt",

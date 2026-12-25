@@ -5284,7 +5284,7 @@
   "message.foundry_settlements.research_in_queue": "في قائمة الانتظار: %s",
   "message.foundry_settlements.debug_queued": "أُضيف %s إلى قائمة الانتظار.",
   "message.foundry_settlements.debug_no_button": "لا يوجد زر %s في النافذة المفتوحة.",
-  "message.foundry_settlements.debug_pressed": "ضُغط %s.",
+  "message.foundry_settlements.debug_pressed": "ضُغط %s. قد يُرفض الإجراء رغم ذلك، فتحقق من النتيجة.",
   "status.foundry_settlements.why_medicine_policy": "قاعدة الدواء تمنع العملية",
   "status.foundry_settlements.why_nothing_to_load": "لا شيء للتحميل",
   "status.foundry_settlements.why_already_ordered": "تم طلبه من قبل",

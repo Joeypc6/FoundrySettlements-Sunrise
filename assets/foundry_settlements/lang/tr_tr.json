@@ -5284,7 +5284,7 @@
   "message.foundry_settlements.research_in_queue": "Sırada: %s",
   "message.foundry_settlements.debug_queued": "%s sıraya alındı.",
   "message.foundry_settlements.debug_no_button": "Açık pencerede %s düğmesi yok.",
-  "message.foundry_settlements.debug_pressed": "%s düğmesine basıldı.",
+  "message.foundry_settlements.debug_pressed": "%s düğmesine basıldı. İşlem yine de reddedilebilir; sonucu kontrol et.",
   "status.foundry_settlements.why_medicine_policy": "ilaç kuralı ameliyata izin vermiyor",
   "status.foundry_settlements.why_nothing_to_load": "yüklenecek bir şey yok",
   "status.foundry_settlements.why_already_ordered": "zaten emredildi",

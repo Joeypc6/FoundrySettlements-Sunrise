@@ -3753,7 +3753,10 @@ impl Camp {
             // B3: only the current stage's parts are on the board (a torch never goes up before its wall);
             // sand and gravel last and bottom-up, then the parts with a neighbour first.
             let manual = self.builder_manual(order);
-            let mut visible = construction::visible_parts(order, &pending, manual);
+            // A part no builder can walk to waits, so the later stages and the window go on.
+            let mut open = pending.clone();
+            open.retain(|&i| !self.no_builder_reaches(order.claimed_by, order.part_pos(i)));
+            let mut visible = construction::visible_parts(order, if open.is_empty() { &pending } else { &open }, manual);
             let later_stage = visible.len() < pending.len();
             if !self.rt.rules.task_queue || !(clearing || filling || holding) {
                 visible.sort_by_key(|&i| construction::order_key(order, i, manual, held(i)));
@@ -6405,6 +6408,8 @@ impl Camp {
             .min_by_key(|(p, j)| {
                 let work = j.key.work();
                 (
+                    // A cable job with no cable to fetch holds nothing else up; alone it says what it waits for.
+                    matches!(&j.detail, Detail::Cable { item, .. } if !cargo.get_or_init(|| w.cargo(c.id)).contains_key(item) && self.source(w, item, j.at, &[]).is_none()),
                     *p,
                     emergency_rank(&j.key),
                     !j.urgent,

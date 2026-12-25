@@ -5284,7 +5284,7 @@
   "message.foundry_settlements.research_in_queue": "In the queue: %s",
   "message.foundry_settlements.debug_queued": "Queued %s.",
   "message.foundry_settlements.debug_no_button": "The open window has no %s button.",
-  "message.foundry_settlements.debug_pressed": "Pressed %s.",
+  "message.foundry_settlements.debug_pressed": "Pressed %s. The action may still refuse; check the result.",
   "status.foundry_settlements.why_medicine_policy": "medicine policy forbids surgery",
   "status.foundry_settlements.why_nothing_to_load": "nothing to load",
   "status.foundry_settlements.why_already_ordered": "already ordered",

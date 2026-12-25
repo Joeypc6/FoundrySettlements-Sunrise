@@ -216,13 +216,13 @@ fn debug_press(host: &mut dyn ServerHost, source: &CommandSource, button: &str, 
     debug_pressed(host, pressed, button.to_owned())
 }
 
-/// The reply to a debug press: no such button, sent but refused, or sent and taken.
+/// The reply to a debug press: no such button, refused by the window's gates, or passed them (the action is not checked).
 fn debug_pressed(host: &mut dyn ServerHost, pressed: Option<bool>, what: String) -> Answer {
     match pressed {
         None => fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", what)),
         Some(false) => fail(tr!("message.foundry_settlements.debug_refused", "Sent %s; the server refused it.", what)),
         Some(true) => {
-            say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", what));
+            say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s. The action may still refuse; check the result.", what));
             Ok(1)
         }
     }
