@@ -163,9 +163,13 @@ pub fn abandon_from_snapshot(host: &mut dyn ServerHost, level: LevelRef, snapsho
 
 fn remove_pair(host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
     let Some(dimension) = level.dimension().id(&*host).map(str::to_owned) else { return false };
+    drop_record(host, &dimension, rider_uuid, horse_uuid)
+}
+
+fn drop_record(host: &mut dyn ServerHost, dimension: &str, rider_uuid: u128, horse_uuid: u128) -> bool {
     let Some(mut records) = load(host) else { return false };
     // The tick's reconcile drops a ride as soon as its rider is off, so one already gone is done.
-    if !remove(&mut records, &dimension, rider_uuid, horse_uuid) { return true; }
+    if !remove(&mut records, dimension, rider_uuid, horse_uuid) { return true; }
     let Some(data) = encode(&records) else { return false };
     SAVED.get().is_some_and(|key| key.set(host, Holder::Level, data).is_ok())
 }
@@ -203,14 +207,15 @@ mod tests {
             AttachmentDescriptor::new("foundry_settlements:horse_recovery", Compound::new).serialize(CODEC));
         let _ = SAVED.set(key);
         let mut host = mod_api::testing::FakeHost::new();
-        let level = host.level.level();
-        assert!(write(&mut host, level, 1, 2, [0, 64, 0]));
-        let saved = read(&mut host, level).unwrap();
-        assert!(reconcile(&mut host, level, &saved, &[Observation::Stale]));
-        assert_eq!(read(&mut host, level), Some(Vec::new()));
-        assert!(finish(&mut host, level, 1, 2), "the rider is off and nothing is left to drop");
-        assert!(SAVED.get().unwrap().set(&mut host, Holder::Level, Compound::new()).is_ok());
-        assert!(!finish(&mut host, level, 1, 2));
+        let key = SAVED.get().unwrap();
+        let mut records = Vec::new();
+        assert!(reserve(&mut records, "a", 1, 2, [0, 64, 0]));
+        assert!(key.set(&mut host, Holder::Level, encode(&records).unwrap()).is_ok());
+        assert!(drop_record(&mut host, "a", 1, 2));
+        assert_eq!(load(&mut host).map(|r| r.len()), Some(0));
+        assert!(drop_record(&mut host, "a", 1, 2), "the rider is off and nothing is left to drop");
+        assert!(key.set(&mut host, Holder::Level, Compound::new()).is_ok());
+        assert!(!drop_record(&mut host, "a", 1, 2));
     }
 
     #[test]

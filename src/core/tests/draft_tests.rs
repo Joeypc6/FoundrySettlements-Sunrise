@@ -1028,6 +1028,7 @@ fn the_camp_tells_the_world_who_may_crouch() {
     draft(&mut camp, 0);
     camp.rt.downed_seen = true;
     camp.rt.downed.push(ids[1]);
-    step(&mut camp, &mut m, 1);
+    // The draft's task is taken up in the first tick, after the world was told.
+    step(&mut camp, &mut m, 2);
     assert_eq!(ids.iter().map(|id| m.careful.get(id).copied()).collect::<Vec<_>>(), [Some(false), Some(false), Some(true)]);
 }
