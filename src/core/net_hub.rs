@@ -1,7 +1,7 @@
 //! NET7/NET10 (#485, #488): the Network Hub hut and the building terminals of a networked colony.
 
 use super::blueprint::{self, Blueprint, Part};
-use super::camp::Camp;
+use super::camp::{Camp, overlaps};
 use super::claims::{self, Claim};
 use super::construction::Kind;
 use super::jobs::BlockOrderKind;
@@ -208,15 +208,15 @@ impl Camp {
             return;
         }
         let site = Site::of(bp, origin, rot);
+        // A terminal that already stands takes no new ground.
         let kept = self
             .net
             .huts
             .iter()
             .find(|t| t.hut == origin)
-            .map(|t| t.at)
-            .filter(|&at| {
-                !site.parts.contains(&at) && !site.reserved.contains(&at) && !self.restricted(at)
-            });
+            .filter(|t| site.free(t.at) && !self.restricted(t.at))
+            .filter(|t| t.standing || !inside(&self.held_by_others(origin), t.at))
+            .map(|t| t.at);
         let Some(at) = kept.or_else(|| self.planned_slot(&site, origin)) else {
             return;
         };
@@ -268,9 +268,8 @@ impl Camp {
     pub(super) fn plan_net(&mut self, w: &dyn World) {
         self.sync_terminals(w);
         if !self.hubbed() {
-            let huts = &self.net.huts;
-            self.block_orders
-                .retain(|o| !huts.iter().any(|t| t.at == o.pos));
+            let cells = self.net.huts.iter().map(|t| t.at).collect();
+            self.drop_terminal_orders(&cells);
             self.rt.net_why.clear();
             return;
         }
@@ -310,9 +309,11 @@ impl Camp {
                 self.rt.net_why.remove(&origin);
                 continue;
             }
-            let usable = |at: &Pos| {
-                matches!(w.block(*at), BlockView::Air | BlockView::Unloaded)
-                    || stands(w, *at) == Some(true)
+            // A cell another hut has taken since is left, unless the terminal already stands there.
+            let usable = |at: &Pos| match w.block(*at) {
+                BlockView::Unloaded => true,
+                BlockView::Air => !inside(&self.held_by_others(origin), *at),
+                _ => stands(w, *at) == Some(true),
             };
             let own = self.terminal_part(origin);
             let kept = own
@@ -357,10 +358,10 @@ impl Camp {
                 }
                 continue;
             }
-            let ordered = self.block_orders.iter().any(|o| {
-                o.pos == at
-                    && matches!(&o.kind, BlockOrderKind::Place { item, .. } if item == TERMINAL_BLOCK)
-            });
+            let ordered = self
+                .block_orders
+                .iter()
+                .any(|o| o.pos == at && orders_terminal(&o.kind));
             let refused = if ordered {
                 None
             } else {
@@ -397,7 +398,7 @@ impl Camp {
             .filter(|t| !origins.contains(&t.hut))
             .map(|t| t.at)
             .collect();
-        self.block_orders.retain(|o| !gone.contains(&o.pos));
+        self.drop_terminal_orders(&gone);
         self.net.huts.retain(|t| origins.contains(&t.hut));
         self.rt.net_why.retain(|hut, _| origins.contains(hut));
         for t in &mut self.net.huts {
@@ -406,6 +407,25 @@ impl Camp {
             }
         }
         self.net.loose.retain(|&p| stands(w, p) != Some(false));
+    }
+
+    /// Withdraws the terminal orders at `cells`; whatever else is ordered there stays.
+    fn drop_terminal_orders(&mut self, cells: &HashSet<Pos>) {
+        self.block_orders
+            .retain(|o| !(cells.contains(&o.pos) && orders_terminal(&o.kind)));
+    }
+
+    /// The ground other huts hold, which the terminal of the hut at `origin` may not take.
+    fn held_by_others(&self, origin: Pos) -> Vec<(Pos, Pos)> {
+        let mut held: Vec<(Pos, Pos)> = self
+            .orders
+            .iter()
+            .filter(|o| !o.ghosts && o.origin != origin)
+            .flat_map(|o| o.held())
+            .collect();
+        let entries = self.net.huts.iter().filter(|t| t.hut != origin);
+        held.extend(entries.map(|t| (t.at, t.at)));
+        held
     }
 
     fn set_terminal(&mut self, w: &dyn World, hut: Pos, at: Pos) {
@@ -445,6 +465,7 @@ impl Camp {
             }
         }
         let claim = Claim::of(self);
+        let held = self.held_by_others(origin);
         let by_station = beside(station);
         let mut ways = super::net_road::WaysOut::new(w, &parts);
         let mut best: Option<((bool, bool, bool, bool, bool, i32, usize, Pos), Pos)> = None;
@@ -453,9 +474,7 @@ impl Camp {
                 for dz in -REACH..=REACH {
                     let c = step(origin, [dx, dy, dz]);
                     let below = step(c, [0, -1, 0]);
-                    if parts.contains(&c)
-                        || self.net.huts.iter().any(|t| t.hut != origin && t.at == c)
-                    {
+                    if parts.contains(&c) || inside(&held, c) {
                         continue;
                     }
                     let score = (
@@ -498,6 +517,7 @@ impl Camp {
     /// The terminal's cell in a building not yet standing, read from the blueprint alone.
     fn planned_slot(&self, site: &Site, origin: Pos) -> Option<Pos> {
         let claim = Claim::of(self);
+        let held = self.held_by_others(origin);
         let by_station = beside(site.station);
         // Last resort for a blueprint with little but its hut block: the cells beside the station.
         let bare = by_station.map(|s| step(s, [0, -1, 0]));
@@ -513,7 +533,7 @@ impl Camp {
                     && !site.ground.contains(&c)
                     && claim.holds(c)
                     && !self.restricted(c)
-                    && !self.net.huts.iter().any(|t| t.hut != origin && t.at == c)
+                    && !inside(&held, c)
                     && !beside(c).iter().any(|s| site.doors.contains(s))
             })
             .map(|c| {
@@ -558,8 +578,17 @@ impl Camp {
 }
 
 /// A hut that is owed a terminal beside its own blocks: every workplace but the hub.
-fn spoke(bp: &Blueprint) -> bool {
+pub(super) fn spoke(bp: &Blueprint) -> bool {
     bp.workplace().is_some() && bp.building_id().as_deref() != Some(HUB)
+}
+
+/// Whether a block order sets down a terminal.
+fn orders_terminal(kind: &BlockOrderKind) -> bool {
+    matches!(kind, BlockOrderKind::Place { item, .. } if item == TERMINAL_BLOCK)
+}
+
+fn inside(boxes: &[(Pos, Pos)], c: Pos) -> bool {
+    boxes.iter().any(|&b| overlaps(b, (c, c)))
 }
 
 /// `at` as a blueprint offset from `origin` under rotation `rot`.

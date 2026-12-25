@@ -215,7 +215,7 @@ pub fn check_plot(camp: &Camp, claim: &Claim, plot: (Pos, Pos)) -> Result<(), Li
             return Err(line!("error.foundry_settlements.plot_off_land", "the plot reaches past %s's land", claim.name.clone()));
         }
     }
-    if let Some(other) = camp.orders.iter().find(|o| !o.ghosts && overlaps(plot, o.plot())) {
+    if let Some(other) = camp.orders.iter().find(|o| !o.ghosts && o.held().any(|held| overlaps(plot, held))) {
         return Err(line!(
             "error.foundry_settlements.overlaps_building",
             "the building (with room for its upgrades) overlaps %s's plot (order #%s)",

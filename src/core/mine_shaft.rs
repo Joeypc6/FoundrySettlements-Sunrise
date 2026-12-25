@@ -186,13 +186,19 @@ fn behind(origin: Pos, rot: u8, z: i32) -> [i32; 2] {
     [origin[0] + r[0], origin[2] + r[2]]
 }
 
+/// The building's rearmost own block; a network terminal set behind it is not the building.
+fn rearmost(bp: &blueprint::Blueprint) -> Option<i32> {
+    let own = bp.parts.iter().filter(|q| q.block != super::net_hub::TERMINAL_BLOCK);
+    own.map(|q| q.at[2]).min()
+}
+
 /// Where a mine without a ladder of its own sinks its shaft: behind every tier the built-in hut grows into, so no
 /// upgrade covers it (#687). `None` for another building or one with a ladder.
 pub fn back_column(bp: &blueprint::Blueprint, origin: Pos, rot: u8) -> Option<[i32; 2]> {
     if bp.building_id().as_deref() != Some("mine") || own_ladder(bp, origin, rot).is_some() {
         return None;
     }
-    let own = bp.parts.iter().map(|q| q.at[2]).min()?;
+    let own = rearmost(bp)?;
     let grown = if bp.style.is_none() {
         -blueprint::half_width(blueprint::MAX_TIER)
     } else {
@@ -258,7 +264,7 @@ fn settle(camp: &mut Camp, w: &dyn World, wp: &Workplace) -> bool {
     let bp = &order.blueprint;
     let (Some(lasting), Some(own)) = (
         back_column(bp, order.origin, order.rot),
-        bp.parts.iter().map(|q| q.at[2]).min(),
+        rearmost(bp),
     ) else {
         return true;
     };

@@ -734,3 +734,162 @@ fn a_refused_terminal_order_says_why() {
         Some("message.foundry_settlements.net_terminal_refused")
     );
 }
+
+/// A hut older than the hub whose standing terminal a neighbour's plot has since taken in.
+fn crowded_hut() -> (Camp, Mock, u32, Pos) {
+    let (mut camp, mut m, _, hut) = colony();
+    let levels = [oak("build", 2)];
+    let (_, max) = crate::core::placement::footprint(&oak("build", 1), HUT_AT, 0, &levels);
+    let at = [max[0] + 1, HUT_AT[1], HUT_AT[2]];
+    let mut neighbour = small_hut();
+    neighbour.name = "shed".into();
+    neighbour.parts.retain(|p| p.at == [0, 0, 0]);
+    camp.add_order(neighbour, at, 0, None).unwrap();
+    m.blocks.insert(at, block(TERMINAL_BLOCK));
+    camp.net.huts.push(HutTerminal {
+        hut: HUT_AT,
+        at,
+        standing: true,
+    });
+    (camp, m, hut, at)
+}
+
+#[test]
+fn a_terminal_in_a_neighbours_plot_refuses_no_repair_or_upgrade() {
+    let (mut camp, _, hut, at) = crowded_hut();
+    let repair = camp
+        .repair(hut, None, |_, _, level| Some(oak("build", level)))
+        .unwrap();
+    assert_eq!(wanted(&camp, repair), [at]);
+    let (mut camp, _, hut, at) = crowded_hut();
+    let up = camp
+        .upgrade(hut, None, |_, _, level| Some(oak("build", level)))
+        .unwrap();
+    assert_eq!(wanted(&camp, up), [at]);
+}
+
+#[test]
+fn a_terminal_beside_its_hut_is_outside_the_plot_and_still_covered() {
+    let (mut camp, mut m) = networked();
+    stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
+    let origin = [-24, 64, -24];
+    let mut table = small_hut();
+    table
+        .parts
+        .retain(|p| p.block == "minecraft:crafting_table");
+    let id = camp.add_order(table, origin, 0, None).unwrap();
+    let cell = wanted(&camp, id)[0];
+    let table_at = [origin[0], origin[1] + 1, origin[2]];
+    assert_eq!(order(&camp, id).plot(), (table_at, table_at));
+    let mut shed = small_hut();
+    shed.name = "shed".into();
+    shed.parts.retain(|p| p.at == [0, 0, 0]);
+    assert_eq!(
+        camp.add_order(shed, cell, 0, None).map_err(|l| l.key),
+        Err("error.foundry_settlements.overlaps_building".into())
+    );
+    let claim = crate::core::claims::Claim::of(&camp);
+    assert!(crate::core::preview::check_plot(&camp, &claim, (cell, cell)).is_err());
+    // Another hut that had the cell on record is given a different one.
+    let other = [-24, 64, -12];
+    camp.net.huts.push(HutTerminal {
+        hut: other,
+        at: cell,
+        standing: false,
+    });
+    let mut bp = small_hut();
+    camp.fit_terminal(&mut bp, other, 0);
+    let terminal = bp.parts.iter().find(|p| p.block == TERMINAL_BLOCK).unwrap();
+    assert_ne!(
+        [
+            other[0] + terminal.at[0],
+            other[1] + terminal.at[1],
+            other[2] + terminal.at[2]
+        ],
+        cell
+    );
+    // Removing the hut lifts the cable under its terminal too.
+    finish(&mut camp, &mut m, id);
+    camp.road_cable.cells.insert(below(cell));
+    m.blocks.insert(below(cell), block(CABLE_BLOCK));
+    let wp = camp.workplaces.iter().find(|w| w.origin == origin).unwrap();
+    let remove = camp.remove_building(wp.id, None, |_, _, _| None).unwrap();
+    let o = camp.orders.iter().position(|o| o.id == remove).unwrap();
+    let mut board = Vec::new();
+    camp.plan_remove(o, &m, &mut board, 1);
+    assert!(board.iter().any(|job| job.at == below(cell)));
+}
+
+#[test]
+fn a_missing_terminal_holds_back_no_other_block() {
+    let (mut camp, mut m) = networked();
+    stand(&mut camp, &mut m, oak("build", 1), HUT_AT);
+    stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
+    let id = camp.colonists[0].id;
+    camp.hire(id, Work::Build).unwrap();
+    let mut bp = small_hut();
+    for at in [[-1, 1, -1], [1, 1, 1]] {
+        let mut wall = bp.parts[0].clone();
+        wall.at = at;
+        bp.parts.push(wall);
+    }
+    let new = camp.add_order(bp, [-32, 64, 32], 0, None).unwrap();
+    let cell = wanted(&camp, new)[0];
+    let o = order(&camp, new);
+    let rest: Vec<(Pos, BlockView)> = (0..o.blueprint.parts.len())
+        .filter(|&i| o.blueprint.parts[i].block != TERMINAL_BLOCK)
+        .map(|i| (o.part_pos(i), block(&o.blueprint.parts[i].block)))
+        .collect();
+    stock(&mut m, "minecraft:cobblestone", 11);
+    stock(&mut m, "minecraft:crafting_table", 1);
+    let built = |_: &Camp, m: &Mock| rest.iter().all(|(at, want)| m.block(*at) == *want);
+    assert!(
+        run(&mut camp, &mut m, 6000, built),
+        "{}",
+        camp.colonists[0].status
+    );
+    assert_eq!(m.block(cell), BlockView::Air);
+}
+
+#[test]
+fn a_recorded_cell_over_a_fitting_is_not_kept() {
+    let (mut camp, mut m) = networked();
+    stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
+    let origin = [-24, 64, -24];
+    camp.net.huts.push(HutTerminal {
+        hut: origin,
+        at: [origin[0], origin[1] + 2, origin[2]],
+        standing: false,
+    });
+    let mut bp = small_hut();
+    camp.fit_terminal(&mut bp, origin, 0);
+    let terminal = bp.parts.iter().find(|p| p.block == TERMINAL_BLOCK).unwrap();
+    assert_ne!(terminal.at, [0, 2, 0], "the crafting table is under it");
+}
+
+#[test]
+fn losing_the_hub_withdraws_terminal_orders_and_no_other() {
+    let (mut camp, mut m) = networked();
+    let second = [-16, 65, 16];
+    stand(&mut camp, &mut m, oak("build", 1), HUT_AT);
+    stand(&mut camp, &mut m, oak("build", 1), second);
+    let (torch_at, terminal_at) = ([3, 64, 3], [5, 64, 3]);
+    for (hut, at, id) in [
+        (HUT_AT, torch_at, "minecraft:torch"),
+        (second, terminal_at, TERMINAL_BLOCK),
+    ] {
+        camp.net.huts.push(HutTerminal {
+            hut,
+            at,
+            standing: false,
+        });
+        let place = BlockOrderKind::Place {
+            item: id.into(),
+            block: id.into(),
+        };
+        camp.add_block_order(&m, camp.owner, at, place).unwrap();
+    }
+    camp.plan_net(&m);
+    let left: Vec<Pos> = camp.block_orders.iter().map(|o| o.pos).collect();
+    assert_eq!(left, [torch_at]);
+}

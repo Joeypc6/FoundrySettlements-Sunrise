@@ -105,8 +105,7 @@ fn pad(lo: Pos, hi: Pos, by: i32) -> Boxed {
 pub fn protected_boxes(camp: &Camp) -> Vec<Boxed> {
     let mut out = Vec::new();
     for order in &camp.orders {
-        let (lo, hi) = order.plot();
-        out.push(pad(lo, hi, 1));
+        out.extend(order.held().map(|(lo, hi)| pad(lo, hi, 1)));
         let (lo, hi) = order.bounds();
         out.push(pad(lo, hi, 1));
     }
