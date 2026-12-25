@@ -328,6 +328,27 @@ pub fn is_refused_kind(kind: &str) -> bool {
     kind == "minecraft:player" || kind == "foundry_settlements:colonist" || crate::core::raiders::unit_id(kind).is_some()
 }
 
+/// A kind some other mod added: neither vanilla nor Foundry's own.
+pub fn is_mod_kind(kind: &str) -> bool {
+    kind.split_once(':').is_some_and(|(namespace, _)| !matches!(namespace, "minecraft" | "foundry_settlements" | "foundry"))
+}
+
+/// Entity type tags whose mobs are never cared for as animals, whatever their spawn group.
+pub const NOT_ANIMAL_TAGS: [&str; 2] = ["foundry:not_animals", "c:bosses"];
+
+/// What a mod's mob that no data map or tag lists is taken for: a monster like the zombie, an animal with the
+/// defaults. Vanilla kinds stay as listed.
+pub fn unlisted(kind: &str, monster: bool, animal: bool, excluded: bool) -> Option<AnimalDef> {
+    if !is_mod_kind(kind) || excluded {
+        return None;
+    }
+    if monster {
+        let foods = vec!["minecraft:rotten_flesh".to_owned()];
+        return Some(AnimalDef { wildness: Some(0.95), tame_only_when_downed: Some(true), foods: Some(foods), ..Default::default() });
+    }
+    animal.then(AnimalDef::default)
+}
+
 /// Whether `World::creatures` keeps an entity: Monster, Creature, or any kind with a data-map row (spec 0.3).
 pub fn is_tracked_creature(is_monster: bool, is_creature: bool, def: Option<&AnimalDef>) -> bool {
     is_monster || is_creature || def.is_some()

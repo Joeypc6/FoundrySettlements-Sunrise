@@ -34,7 +34,8 @@ use crate::core::animals::{self, AnimalData, Note};
 use crate::core::events::{is_wild_animal_spawn, wildlife_roll, wildlife_spawn_kept};
 use crate::engine::state::State;
 use mod_api::*;
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
+use std::sync::{OnceLock, RwLock};
 
 const ANIMAL_MAP: &str = "foundry_settlements:animal";
 const MOB_RULES_MAP: &str = "foundry_settlements:mob_rules";
@@ -164,11 +165,38 @@ pub fn def(host: &dyn Host, kind: &str) -> Option<AnimalDef> {
     if crate::core::animals::data::is_refused_kind(kind) {
         return None;
     }
-    let mut d: AnimalDef = map_value(host, "minecraft:entity_type", kind, ANIMAL_MAP)?;
+    let mut d: AnimalDef = match map_value(host, "minecraft:entity_type", kind, ANIMAL_MAP) {
+        Some(mapped) => mapped,
+        None => unlisted(host, kind)?,
+    };
     if let Some(size) = crate::engine::health::body_size(host, kind, crate::core::health::Stage::Adult) {
         d.body_size = Some(size);
     }
     Some(d)
+}
+
+/// The default for a mod's mob nobody listed, read from its spawn group and tags.
+fn unlisted(host: &dyn Host, kind: &str) -> Option<AnimalDef> {
+    use crate::core::animals::data;
+    if !data::is_mod_kind(kind) {
+        return None;
+    }
+    host.entity_type_default_attribute(kind, "minecraft:max_health")?;
+    let category = category_of(host, kind)?;
+    let excluded = data::NOT_ANIMAL_TAGS.iter().any(|tag| host.entity_type_in_tag(kind, tag));
+    data::unlisted(kind, category == MobCategory::Monster, matches!(category, MobCategory::Creature | MobCategory::Axolotls), excluded)
+}
+
+/// A kind's spawn group never changes, so a found one is kept.
+fn category_of(host: &dyn Host, kind: &str) -> Option<MobCategory> {
+    static SEEN: RwLock<BTreeMap<String, MobCategory>> = RwLock::new(BTreeMap::new());
+    if let Some(found) = SEEN.read().unwrap_or_else(|e| e.into_inner()).get(kind) {
+        return Some(*found);
+    }
+    let key = host.entity_type_keys().into_iter().find(|&k| k.id(host).is_some_and(|n| n.as_str() == kind))?;
+    let category = key.category(host)?;
+    SEEN.write().unwrap_or_else(|e| e.into_inner()).insert(kind.to_owned(), category);
+    Some(category)
 }
 
 /// S0.
