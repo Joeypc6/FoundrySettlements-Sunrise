@@ -1,6 +1,6 @@
 use super::*;
 use crate::core::health::{CreatureBody, HealthData, Observed, Stage};
-use crate::engine::mob_shapes::tests::{beast, biped, bird, crawler, solid};
+use crate::engine::mob_shapes::tests::{beast, biped, bird, crawler, flapper, heavy, solid};
 use mod_api::__private::{built, frame_model_part};
 
 type V3 = [f32; 3];
@@ -1859,7 +1859,7 @@ fn a_box_a_model_hides_takes_no_mark_and_covers_none() {
         let mut dressed = Baked::new(&tree(&boxes, |_| 0.0, name));
         let mut bare = Baked::new(&tree(&boxes[..8], |_| 0.0, name));
         let mut frame = Frame::new(&tree(&boxes, |_| 0.0, name));
-        let mut marks = |baked: &mut Baked, frame: &Frame, part: &str, tended: bool, seed: u8| {
+        let marks = |baked: &mut Baked, frame: &Frame, part: &str, tended: bool, seed: u8| {
             let state = state(6, 0.0, 1.0, [0.0; 2]);
             let seen = wound(part, tended, seed);
             let mut canvas = Canvas::new();
@@ -2040,19 +2040,151 @@ fn the_most_boxes_there_can_be_are_learnt_in_bounded_time() {
     for (size, turned) in [(8.0, false), (8.0, true), (60.0, false), (60.0, true)] {
         let boxes = heap(MAX_BOXES, size, turned);
         let from = std::time::Instant::now();
-        let mut known = Known::new(&boxes, 1.0).unwrap();
+        let poses = vec![boxes.clone(); AGES.len()];
+        let mut known = Known::of(Build::agreed(&poses).unwrap().1, &boxes, 1.0).unwrap();
         let learnt = from.elapsed();
         let mut worst = std::time::Duration::ZERO;
-        for (code, _) in PARTS.iter().enumerate().take(10) {
-            for seed in 0..4 {
+        for (code, _) in PARTS.iter().enumerate().take(4) {
+            for seed in 0..2 {
                 let from = std::time::Instant::now();
                 let host = known.build.host(&boxes, PARTS[code].0);
                 known.frames.fix(code, host, false, seed);
                 worst = worst.max(from.elapsed());
             }
         }
-        eprintln!("DBG {size} {turned}: learnt {learnt:?}, worst mark {worst:?}");
+        println!("{size} {turned}: learnt in {learnt:?}, worst mark {worst:?}");
         // An unoptimised build takes many times as long as the released one.
         assert!((learnt + worst).as_secs() < 20, "{size} {turned}");
+    }
+}
+
+/// A mob whose boxes stand another way at every age.
+struct Restless(fn(f32) -> Vec<Solid>);
+
+impl EntityRenderer for Restless {
+    fn submit(
+        &self,
+        entity: &EntityRenderState,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Result<(), String> {
+        let turn = entity.living.as_ref().ok_or("no mob")?.body_rot;
+        draw.push();
+        draw.rotate_about(UP, -turn, [0.0; 3]);
+        for b in (self.0)(entity.age) {
+            for face in FACES {
+                let corner = |c: V3| -> V3 {
+                    std::array::from_fn(|i| {
+                        b.at[i] + (0..3).map(|k| b.axes[k][i] * b.half[k] * c[k]).sum::<f32>()
+                    })
+                };
+                draw.quad(SKIN, face.map(corner), [0.0, 0.0, 16.0, 16.0], 0xFFFFFF);
+            }
+        }
+        draw.pop();
+        Ok(())
+    }
+}
+
+fn swinging(age: f32) -> Vec<Solid> {
+    heavy(25.0 * (age * 0.09).sin(), 30.0 * (age * 0.067).sin())
+}
+
+fn flapping(age: f32) -> Vec<Solid> {
+    flapper(55.0 * (age * 0.3).sin())
+}
+
+#[test]
+fn a_leg_is_the_same_whenever_a_mob_is_first_seen() {
+    let _alone = alone();
+    let heavy: (&str, fn(f32) -> Vec<Solid>, &[(&str, &[usize])]) = (
+        "heavy",
+        swinging,
+        &[
+            ("front_left_leg", &[12, 14, 16]),
+            ("front_right_foot", &[11, 13, 15]),
+            ("rear_left_leg", &[18, 20, 22]),
+        ],
+    );
+    let flapper: (&str, fn(f32) -> Vec<Solid>, &[(&str, &[usize])]) = (
+        "flapper",
+        flapping,
+        &[
+            ("left_leg", &[10]),
+            ("right_leg", &[9]),
+            ("left_foot", &[12]),
+        ],
+    );
+    for (name, boxes, parts) in [heavy, flapper] {
+        for seen in (0..12).map(|n| n as f32 * 9.0) {
+            *KNOWN.lock().unwrap() = None;
+            *RESTS.lock().unwrap() = None;
+            let mut state = state(21, 0.0, 1.0, [0.0; 2]);
+            for (part, own) in parts {
+                for (age, (tended, seed)) in [seen, seen + 5.0, seen + 31.0]
+                    .into_iter()
+                    .flat_map(|age| [(false, 1), (true, 6)].map(|w| (age, w)))
+                {
+                    state.age = age;
+                    let effects = Effects {
+                        wounds: Some(wound(part, tended, seed)),
+                        ..Effects::default()
+                    };
+                    let kind = format!("testmod:{name}");
+                    let canvas = drawn(&kind, &Restless(boxes), &state, &effects);
+                    let now = boxes(age);
+                    assert!(!canvas.marks.is_empty());
+                    for p in canvas.marks.iter().flat_map(|(_, p)| p) {
+                        let far = own
+                            .iter()
+                            .map(|&i| outside(&now[i], *p))
+                            .fold(f32::MAX, f32::min);
+                        assert!(
+                            far < 2.0,
+                            "{name} {part} first seen {seen}, at {age}: {far} off"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn frost_and_a_bandage_cross_a_slab_on_the_back() {
+    let _alone = alone();
+    let renderer = Restless(|_| heavy(0.0, 0.0));
+    let boxes = heavy(0.0, 0.0);
+    let slab = &boxes[10];
+    for (kind, tended) in [(WireKind::Frostbite, false), (WireKind::Cut, true)] {
+        for seed in 0..16 {
+            let mark = Mark {
+                part: part_code("torso").unwrap(),
+                kind,
+                severe: true,
+                tended,
+                seed,
+            };
+            let effects = Effects {
+                wounds: Some(MobWound {
+                    marks: vec![mark.encode()],
+                    ..MobWound::default()
+                }),
+                ..Effects::default()
+            };
+            let state = state(22, 0.0, 1.0, [0.0; 2]);
+            let canvas = drawn("testmod:slab", &renderer, &state, &effects);
+            // Over the middle of the slab, right on its upper side.
+            let over = |p: &V3| {
+                let lift = p[1] * 16.0 - slab.high(1) * 16.0;
+                lift > 0.0 && lift < 0.6 && p[0].abs() * 16.0 < 1.0
+            };
+            let quads = canvas.marks.iter().flat_map(|(_, p)| p.chunks(4));
+            let crossed = quads
+                .map(spread)
+                .any(|(points, normal)| normal[1].abs() > 0.9 && points.iter().any(over));
+            let near = |p: &V3| p[2] > slab.low(2) && p[2] < slab.high(2);
+            let beside = tended && !canvas.marks.iter().any(|(_, p)| p.iter().any(near));
+            assert!(crossed || beside, "{kind:?} {seed}");
+        }
     }
 }

@@ -349,6 +349,66 @@ impl Solid {
         }))
     }
 
+    /// How far a point is from it.
+    fn gap(&self, p: V3) -> f32 {
+        let off = sub(p, self.at);
+        length(std::array::from_fn(|k| {
+            (dot(off, self.axes[k]).abs() - self.half[k]).max(0.0)
+        }))
+    }
+
+    /// The end of it that is nearer to another box, and how near.
+    fn hung(&self, on: &Solid) -> (V3, f32) {
+        let [a, b] = self.ends().map(|p| (p, on.gap(p)));
+        if b.1 < a.1 { b } else { a }
+    }
+
+    /// How far the middle lines of two boxes are apart where an end of one is nearest to the other.
+    fn apart(&self, other: &Solid) -> f32 {
+        if self.crosses(other.at, other.at) || other.crosses(self.at, self.at) {
+            return 0.0;
+        }
+        let near = |a: &Solid, b: &Solid| {
+            let [low, high] = b.ends();
+            let along = sub(high, low);
+            let square = dot(along, along).max(TINY * TINY);
+            a.ends()
+                .map(|p| {
+                    let t = (dot(sub(p, low), along) / square).clamp(0.0, 1.0);
+                    length(sub(p, add(low, times(along, t))))
+                })
+                .into_iter()
+                .fold(f32::MAX, f32::min)
+        };
+        near(self, other).min(near(other, self))
+    }
+
+    /// Whether it is a slab that lies flat on a side of another box.
+    fn lies_on(&self, other: &Solid) -> bool {
+        const STEPS: [f32; 5] = [-0.8, -0.4, 0.0, 0.4, 0.8];
+        let thin = (0..3)
+            .min_by(|&a, &b| self.half[a].total_cmp(&self.half[b]))
+            .unwrap_or(1);
+        let (e, f) = ((thin + 1) % 3, (thin + 2) % 3);
+        if self.half[thin] > 0.35 * self.half[e].min(self.half[f]) {
+            return false;
+        }
+        let way = times(self.axes[thin], self.half[thin] + SLIGHT);
+        [way, times(way, -1.0)].iter().any(|way| {
+            let on = STEPS
+                .iter()
+                .flat_map(|&i| STEPS.map(|j| (i, j)))
+                .filter(|&(i, j)| {
+                    let mut at = [0.0; 3];
+                    (at[e], at[f]) = (i, j);
+                    let p = add(self.corner(at), *way);
+                    other.crosses(p, p)
+                })
+                .count();
+            on >= 15
+        })
+    }
+
     /// Whether two pieces of a limb hang together: the middle line of one meets the other.
     fn joins(&self, other: &Solid) -> bool {
         let reach = self.thickness().max(other.thickness()) * 1.1 + 0.003;
@@ -444,17 +504,54 @@ fn largest(solids: &[Solid], among: impl Iterator<Item = usize>) -> Option<usize
 impl Build {
     /// Reads a build off a mob's boxes at rest; `None` without any.
     pub fn new(solids: &[Solid]) -> Option<Build> {
+        let build = Build::read(solids, None)?;
+        let legs: Vec<usize> = build.legs.iter().flat_map(|l| l.boxes.clone()).collect();
+        if legs.is_empty() {
+            return Some(build);
+        }
+        // What had looked like a foot may have been a wing or a nose, so the trunk is looked for again.
+        Build::read(solids, Some(&legs))
+    }
+
+    /// The build most of a mob's poses agree on, and the first pose that shows it.
+    pub fn agreed(poses: &[Vec<Solid>]) -> Option<(usize, Build)> {
+        let count = poses.first()?.len();
+        let read = poses.iter().enumerate().filter(|(_, p)| p.len() == count);
+        let all: Vec<(usize, Build)> = read
+            .filter_map(|(n, p)| Some((n, Build::new(p)?)))
+            .collect();
+        let legs = |build: &Build| {
+            let sorted = |l: &Leg| {
+                let mut boxes = l.boxes.clone();
+                boxes.sort_unstable();
+                (l.left, boxes)
+            };
+            let mut legs: Vec<_> = build.legs.iter().map(sorted).collect();
+            legs.sort();
+            (legs, build.head)
+        };
+        let signs: Vec<_> = all.iter().map(|(_, b)| legs(b)).collect();
+        let votes = |n: usize| signs.iter().filter(|s| **s == signs[n]).count();
+        let best = (0..all.len()).max_by_key(|&n| (votes(n), std::cmp::Reverse(n)))?;
+        all.into_iter().nth(best)
+    }
+
+    fn read(solids: &[Solid], known: Option<&[usize]>) -> Option<Build> {
         let all = || 0..solids.len().min(MAX_BOXES);
         let biggest = largest(solids, all())?;
         let most = solids[biggest].volume();
         let middle = largest(solids, all().filter(|&i| centred(&solids[i], 0.0)))
             .filter(|&i| solids[i].volume() > 0.25 * most)
             .unwrap_or(biggest);
-        let ground = all().map(|i| solids[i].low(1)).fold(f32::MAX, f32::min);
+        let legs_of = |i: usize| known.is_none_or(|k| k.contains(&i));
+        let ground = all()
+            .filter(|&i| legs_of(i))
+            .map(|i| solids[i].low(1))
+            .fold(f32::MAX, f32::min);
         let top = all().map(|i| solids[i].high(1)).fold(f32::MIN, f32::max);
-        let grounded = |i: usize| solids[i].low(1) <= ground + 0.15 * (top - ground);
+        let near = |i: usize, ground: f32| solids[i].low(1) <= ground + 0.15 * (top - ground);
 
-        let body = body(solids, middle, &grounded);
+        let body = body(solids, middle, &|i| legs_of(i) && near(i, ground));
         let trunk = solids[body];
         let wide = trunk.reach(0);
         let aside = |i: usize| i != body && !centred(&solids[i], wide);
@@ -464,15 +561,11 @@ impl Build {
                 && solids[i].volume() <= 0.6 * size
                 && solids[i].at[1] <= trunk.at[1] + trunk.reach(1)
         };
-        let foot = |i: usize| grounded(i) && solids[i].at[1] < trunk.at[1] - 0.2 * trunk.reach(1);
-        let legs = legs(solids, all().filter(|&i| limb(i)).collect(), foot);
-
+        let on_trunk = |i: usize| i != body && solids[i].lies_on(&trunk);
         let mut taken = vec![false; solids.len()];
         taken[body] = true;
-        for &i in legs.iter().flat_map(|l| &l.boxes) {
-            taken[i] = true;
-        }
-        let line = |i: usize, taken: &[bool]| !taken[i] && centred(&solids[i], wide);
+        let line =
+            |i: usize, taken: &[bool]| !taken[i] && centred(&solids[i], wide) && !on_trunk(i);
         let ahead = |i: usize| {
             let s = &solids[i];
             s.at[2] > trunk.at[2] + 0.3 * trunk.reach(2)
@@ -484,6 +577,59 @@ impl Build {
             all().filter(|&i| line(i, &taken) && ahead(i)).collect(),
             &trunk,
         );
+        let cores: Vec<usize> = all()
+            .filter(|&i| {
+                let own = || trunk.shared(&solids[i]) > 0.3 || solids[i].volume() > 0.2 * size;
+                i == body
+                    || Some(i) != head
+                        && Some(i) != snout
+                        && centred(&solids[i], wide)
+                        && !head.is_some_and(|h| solids[h].shared(&solids[i]) > 0.3)
+                        && own()
+            })
+            .collect();
+        // A nose or a horn hangs from the head, however low it reaches.
+        let skull: Vec<usize> = all()
+            .filter(|i| !cores.contains(i))
+            .filter(|&i| {
+                Some(i) == snout
+                    || head.is_some_and(|h| {
+                        i == h || centred(&solids[i], wide) && solids[h].shared(&solids[i]) > 0.3
+                    })
+            })
+            .collect();
+        let of_head = hanging(solids, body, &cores, &skull);
+        let legs = {
+            let limbs: Vec<usize> = all().filter(|&i| limb(i) && !of_head[i]).collect();
+            let foot = |ground: f32| {
+                move |i: usize| {
+                    near(i, ground) && solids[i].at[1] < trunk.at[1] - 0.2 * trunk.reach(1)
+                }
+            };
+            let lowest = all().map(|i| solids[i].low(1)).fold(f32::MAX, f32::min);
+            let half = cores
+                .iter()
+                .map(|&i| solids[i].reach(0))
+                .fold(wide, f32::max);
+            let under = trunk.low(1) - 0.3 * trunk.reach(1);
+            let hang = hanging_limbs(solids, &limbs, &cores);
+            // Where something hangs down close to the body the mob stands on that, not on the tips of its wings.
+            let close = hang.iter().filter(|h| h.out <= half && h.low < under);
+            let ground = close.map(|h| h.low).fold(f32::MAX, f32::min);
+            if ground == f32::MAX {
+                legs(solids, limbs, foot(lowest))
+            } else {
+                let far = |i: &usize| {
+                    hang.iter()
+                        .any(|h| h.out > 1.1 * half && h.boxes.contains(i))
+                };
+                let limbs = limbs.iter().copied().filter(|i| !far(i)).collect();
+                legs(solids, limbs, foot(ground))
+            }
+        };
+        for &i in legs.iter().flat_map(|l| &l.boxes) {
+            taken[i] = true;
+        }
         for i in [head, snout].into_iter().flatten() {
             taken[i] = true;
         }
@@ -511,7 +657,7 @@ impl Build {
                 .filter(|&i| line(i, &taken) && Some(i) != tail && solids[i].volume() > 0.2 * size),
         );
         // What stands beside the head is an ear or a horn.
-        let of_head = |i: usize| {
+        let beside_head = |i: usize| {
             head.is_some_and(|h| {
                 let (s, h) = (&solids[i], &solids[h]);
                 s.at[1] > h.low(1) && (s.at[2] - h.at[2]).abs() < 1.5 * h.reach(2)
@@ -521,7 +667,11 @@ impl Build {
             largest(
                 solids,
                 all().filter(|&i| {
-                    !taken[i] && aside(i) && (solids[i].at[0] > 0.0) == left && !of_head(i)
+                    !taken[i]
+                        && aside(i)
+                        && (solids[i].at[0] > 0.0) == left
+                        && !of_head[i]
+                        && !beside_head(i)
                 }),
             )
         });
@@ -625,9 +775,6 @@ impl Build {
     pub fn stack(&self, solids: &[Solid], host: usize, role: Role) -> Option<Stack> {
         let own = solids.get(host)?;
         let all = || (0..solids.len().min(MAX_BOXES)).filter(|&i| i != host);
-        if !all().any(|i| solids[i].sunk(own, SUNK)) {
-            return None;
-        }
         let is = |i: usize, part: Option<usize>| part == Some(i);
         let to = |i: usize, part: Option<usize>| {
             part.and_then(|p| solids.get(p))
@@ -685,7 +832,13 @@ impl Build {
             if leg.is_some() {
                 return leg_of(i) == leg && level(&solids[i], &solids[at], 1) && shared() >= 0.3;
             }
-            if !beside(i) || is(i, self.snout) || shared() < least(i) {
+            if !beside(i) || is(i, self.snout) {
+                return false;
+            }
+            if role != Role::Other && i != self.body && solids[i].lies_on(&solids[at]) {
+                return !is(i, head);
+            }
+            if shared() < least(i) {
                 return false;
             }
             if trunk {
@@ -709,6 +862,9 @@ impl Build {
                 }
             }
             next += 1;
+        }
+        if boxes.len() == 1 && !all().any(|i| solids[i].sunk(own, SUNK)) {
+            return None;
         }
         let mut round = boxes.clone();
         round.extend(all().filter(|i| {
@@ -802,6 +958,118 @@ fn body(solids: &[Solid], middle: usize, grounded: &dyn Fn(usize) -> bool) -> us
         .filter(|&i| centred(&solids[i], 0.0) && solids[i].volume() > 0.4 * most)
         .min_by(|&a, &b| far(a).total_cmp(&far(b)))
         .unwrap_or(middle)
+}
+
+/// The shortest ways to the boxes `among` from some of them: how long each is, and where it starts.
+fn ways(
+    solids: &[Solid],
+    among: &[usize],
+    from: &[(usize, f32)],
+    step: impl Fn(&Solid, &Solid) -> Option<f32>,
+) -> (Vec<f32>, Vec<usize>) {
+    let mut far = vec![f32::MAX; solids.len()];
+    let mut root: Vec<usize> = (0..solids.len()).collect();
+    for &(i, d) in from {
+        far[i] = d;
+    }
+    let mut open = among.to_vec();
+    while let Some(n) = (0..open.len()).min_by(|&a, &b| far[open[a]].total_cmp(&far[open[b]])) {
+        let at = open.swap_remove(n);
+        if far[at] == f32::MAX {
+            break;
+        }
+        for &i in &open {
+            if far[i] <= far[at] {
+                continue;
+            }
+            if let Some(by) = step(&solids[at], &solids[i])
+                && far[at] + by < far[i]
+            {
+                (far[i], root[i]) = (far[at] + by, root[at]);
+            }
+        }
+    }
+    (far, root)
+}
+
+/// How far a box hangs from the nearest of others, and by which end.
+fn nearest(solids: &[Solid], i: usize, cores: &[usize]) -> (V3, f32) {
+    let ends = cores.iter().map(|&c| solids[i].hung(&solids[c]));
+    ends.min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap_or((solids[i].at, f32::MAX))
+}
+
+/// Whether a box touches one of others, or all but does.
+fn touches(solids: &[Solid], i: usize, cores: &[usize]) -> bool {
+    cores
+        .iter()
+        .any(|&c| solids[i].sunk(&solids[c], -2.0 * SLIGHT))
+}
+
+/// Which boxes hang from the head: they touch it or each other, and are nearer to it than to the trunk that way.
+fn hanging(solids: &[Solid], body: usize, trunk: &[usize], head: &[usize]) -> Vec<bool> {
+    let mut hang = vec![false; solids.len()];
+    if head.is_empty() {
+        return hang;
+    }
+    let free: Vec<usize> = (0..solids.len().min(MAX_BOXES))
+        .filter(|i| !head.contains(i) && !trunk.contains(i))
+        .collect();
+    let direct: Vec<(usize, f32)> = free
+        .iter()
+        .map(|&i| (i, nearest(solids, i, trunk).1))
+        .collect();
+    let step = |a: &Solid, b: &Solid| Some(a.apart(b));
+    // What reaches the trunk as well as the head, such as an arm under a wide one, is no part of the head.
+    let least = solids[body].thickness();
+    let roots: Vec<(usize, f32)> = direct
+        .iter()
+        .filter(|&&(i, d)| touches(solids, i, head) && nearest(solids, i, head).1 + least < d)
+        .map(|&(i, _)| (i, 0.0))
+        .collect();
+    if roots.is_empty() {
+        return hang;
+    }
+    let (to_trunk, _) = ways(solids, &free, &direct, step);
+    let (to_head, _) = ways(solids, &free, &roots, step);
+    for i in free {
+        hang[i] = to_head[i] < to_trunk[i];
+    }
+    hang
+}
+
+/// Boxes on one side that hang together.
+struct Hanging {
+    boxes: Vec<usize>,
+    low: f32,
+    /// How much further out it reaches than where it hangs from the trunk.
+    out: f32,
+}
+
+fn hanging_limbs(solids: &[Solid], limbs: &[usize], trunk: &[usize]) -> Vec<Hanging> {
+    let hips: Vec<(usize, f32)> = limbs
+        .iter()
+        .filter(|&&i| touches(solids, i, trunk))
+        .map(|&i| (i, nearest(solids, i, trunk).1))
+        .collect();
+    let (_, root) = ways(solids, limbs, &hips, |a, b| {
+        let same = (a.at[0] > 0.0) == (b.at[0] > 0.0);
+        (same && (a.sunk(b, -2.0 * SLIGHT) || a.joins(b))).then(|| a.apart(b))
+    });
+    let mut all: Vec<(usize, Hanging)> = Vec::new();
+    for &i in limbs {
+        let hip = nearest(solids, root[i], trunk).0[0].abs();
+        let tip = solids[i].ends().map(|p| p[0].abs());
+        let (out, low) = (tip[0].max(tip[1]) - hip, solids[i].low(1));
+        if let Some((_, h)) = all.iter_mut().find(|(r, _)| *r == root[i]) {
+            h.boxes.push(i);
+            (h.out, h.low) = (h.out.max(out), h.low.min(low));
+        } else {
+            let boxes = vec![i];
+            all.push((root[i], Hanging { boxes, low, out }));
+        }
+    }
+    all.into_iter().map(|(_, h)| h).collect()
 }
 
 /// The legs among the boxes `limbs`: those that hang together and stand on the ground.
@@ -945,6 +1213,83 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_wing_lower_than_the_feet_is_no_leg() {
+        for down in [-70.0, -30.0, 0.0, 25.0, 40.0, 55.0, 60.0] {
+            let all = flapper(down);
+            let build = Build::new(&all).unwrap();
+            let on = |part: &str| build.host(&all, part).solid;
+            assert_eq!((on("torso"), on("head")), (0, 1), "{down}");
+            assert_eq!((on("right_leg"), on("left_leg")), (9, 10), "{down}");
+            assert_eq!((on("right_foot"), on("left_foot")), (11, 12), "{down}");
+            assert_eq!(build.legs.len(), 2, "{down}");
+            assert!((3..6).contains(&on("right_arm")) && (6..9).contains(&on("left_arm")));
+        }
+    }
+
+    #[test]
+    fn a_nose_down_to_the_ground_is_no_leg() {
+        for aside in [-30.0, -20.0, -8.0, 0.0, 5.0, 12.0, 20.0, 30.0] {
+            for back in [-15.0, 0.0, 15.0, 35.0] {
+                let all = heavy(aside, back);
+                let build = Build::new(&all).unwrap();
+                let legs: Vec<Vec<usize>> = build
+                    .legs
+                    .iter()
+                    .map(|l| {
+                        let mut boxes = l.boxes.clone();
+                        boxes.sort_unstable();
+                        boxes
+                    })
+                    .collect();
+                let of = |n: usize| vec![n, n + 2, n + 4];
+                assert_eq!(legs, [of(11), of(12), of(17), of(18)], "{aside} {back}");
+                assert!(
+                    (3..6).contains(&build.host(&all, "head").solid),
+                    "{aside} {back}"
+                );
+                assert!((0..3).contains(&build.body), "{aside} {back}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_slab_on_the_back_is_of_the_trunk() {
+        let all = heavy(0.0, 0.0);
+        let build = Build::new(&all).unwrap();
+        for role in [Role::Trunk, Role::Other] {
+            let stack = build.stack(&all, build.body, role).unwrap();
+            for i in [0, 1, 2, 10] {
+                assert!(stack.boxes.contains(&i) && stack.round.contains(&i), "{i}");
+            }
+            assert_eq!(stack.boxes.len(), 4);
+        }
+        assert_ne!(build.neck, Some(10));
+    }
+
+    #[test]
+    fn the_build_most_poses_show_is_taken() {
+        let odd = flapper(80.0);
+        let poses = [
+            odd.clone(),
+            flapper(20.0),
+            odd,
+            flapper(-10.0),
+            flapper(45.0),
+        ];
+        let (nth, build) = Build::agreed(&poses).unwrap();
+        assert_eq!(build.legs, Build::new(&flapper(0.0)).unwrap().legs);
+        assert!(nth <= 1);
+        // A pose with other boxes says nothing about these.
+        let poses = [beast(), biped(), biped(), biped()];
+        assert_eq!(
+            Build::agreed(&poses),
+            Some((0, Build::new(&beast()).unwrap()))
+        );
+        assert_eq!(Build::agreed(&[]), None);
+        assert_eq!(Build::agreed(&[Vec::new(), beast()]), None);
+    }
+
+    #[test]
     fn boxes_that_lie_in_each_other_are_one_part() {
         for all in [beast(), biped(), bird(), crawler()] {
             let build = Build::new(&all).unwrap();
@@ -991,6 +1336,61 @@ pub(super) mod tests {
         assert!(tall.sunk(&frame, 0.1) && tall.crosses([0.0; 3], [0.0; 3]));
         assert!(tall.crosses([0.0, 3.0, 0.0], [0.0, 1.0, 0.0]));
         assert!(!tall.crosses([1.2, 3.0, 0.0], [1.2, 1.0, 0.0]));
+    }
+
+    /// A bird whose wings of three pieces hang `down` by so many degrees; at 40 the tips are lower than the feet.
+    pub fn flapper(down: f32) -> Vec<Solid> {
+        let mut all = bird();
+        let still = all.split_off(5);
+        all.truncate(3);
+        for side in [-1.0, 1.0] {
+            for n in 0..3 {
+                let hip = [side * 3.0 / 16.0, 10.0 / 16.0, 0.0];
+                let pose = Affine::NONE.then(Op::Move(hip)).then(Op::Turn(
+                    [0.0, 0.0, 1.0],
+                    -side * down,
+                    [0.0; 3],
+                ));
+                let from = n as f32 * 6.0;
+                let ends = [[side * from, 0.0, -3.0], [side * (from + 6.0), 1.0, 3.0]];
+                let [a, b] = ends.map(|p| times(p, 1.0 / 16.0));
+                all.push(Solid::new(&pose, a, b).unwrap());
+            }
+        }
+        // The legs and the feet are the last four.
+        all.extend(still);
+        all
+    }
+
+    /// A heavy mob: a trunk and a head of three boxes, a nose down to the ground that is swung to its left and back, a slab
+    /// on its back, then legs of three boxes, the front ones first, right before left.
+    pub fn heavy(aside: f32, back: f32) -> Vec<Solid> {
+        let mut all = vec![
+            solid([-7.0, 14.0, -13.0], [14.0, 18.0, 26.0]),
+            solid([-9.0, 15.0, -14.0], [18.0, 15.0, 28.0]),
+            solid([-11.0, 16.0, -12.0], [22.0, 11.0, 24.0]),
+            solid([-5.0, 22.0, 14.0], [10.0, 14.0, 14.0]),
+            solid([-6.0, 23.0, 14.5], [12.0, 11.0, 13.0]),
+            solid([-7.0, 24.0, 15.0], [14.0, 8.0, 12.0]),
+        ];
+        let root = [0.0, 26.0 / 16.0, 28.0 / 16.0];
+        let pose = Affine::NONE
+            .then(Op::Move(root))
+            .then(Op::Turn([1.0, 0.0, 0.0], back, [0.0; 3]))
+            .then(Op::Turn([0.0, 0.0, 1.0], aside, [0.0; 3]));
+        for n in 0..4 {
+            let top = -6.4 * n as f32;
+            let ends = [[-2.0, top - 7.0, -1.0], [2.0, top, 3.0]];
+            let [a, b] = ends.map(|p| times(p, 1.0 / 16.0));
+            all.push(Solid::new(&pose, a, b).unwrap());
+        }
+        all.push(solid([-6.0, 32.0, -12.0], [12.0, 1.0, 20.0]));
+        for z in [5.0, -11.0] {
+            all.extend(pair([3.0, 0.0, z], [6.0, 16.0, 6.0]));
+            all.extend(pair([2.5, 1.0, z - 0.5], [7.0, 10.0, 7.0]));
+            all.extend(pair([2.0, 2.0, z - 1.0], [8.0, 7.0, 8.0]));
+        }
+        all
     }
 
     fn at(all: &[Solid], part: &str) -> usize {

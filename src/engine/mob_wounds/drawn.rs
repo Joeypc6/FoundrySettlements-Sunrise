@@ -260,6 +260,13 @@ impl Frames {
             })
             .collect();
         covers.sort_by_key(|(_, [x, y])| std::cmp::Reverse((x[1] - x[0]) * (y[1] - y[0])));
+        // Just off the face and as far as it is looked: the corner, a step to the right and one down.
+        let ways: [[[f32; 3]; 3]; 2] = [OFFSET / 2.0, SIGHT].map(|lift| {
+            let at = |p: [f32; 2]| on_body(own, cube, grid.point(p, lift));
+            let start = at([0.0; 2]);
+            let step = |to: [f32; 3]| std::array::from_fn(|i| to[i] - start[i]);
+            [start, step(at([1.0, 0.0])), step(at([0.0, 1.0]))]
+        });
         let mut open = vec![true; cells[0] * cells[1]];
         let mut left = open.len();
         for (other, [columns, rows]) in covers {
@@ -276,8 +283,9 @@ impl Frames {
                     let hits = |by: &[f32; 2]| {
                         let p = [column as f32 + by[0], row as f32 + by[1]];
                         let p: [f32; 2] = std::array::from_fn(|i| p[i].min(grid.size[i] - 0.02));
-                        let [from, to] = [OFFSET / 2.0, SIGHT]
-                            .map(|lift| on_body(own, cube, grid.point(p, lift)));
+                        let [from, to] = ways.map(|[start, right, down]| {
+                            std::array::from_fn(|i| start[i] + right[i] * p[0] + down[i] * p[1])
+                        });
                         other.crosses(from, to)
                     };
                     let covered = whole || looks.get() == 0 || {
@@ -1633,8 +1641,12 @@ struct Rest {
 }
 
 impl Known {
+    #[cfg(test)]
     fn new(solids: &[Solid], scale: f32) -> Option<Known> {
-        let build = Build::new(solids)?;
+        Known::of(Build::new(solids)?, solids, scale)
+    }
+
+    fn of(build: Build, solids: &[Solid], scale: f32) -> Option<Known> {
         let mut sides = solids.get(build.body)?.half.map(|h| h * 32.0 / scale);
         sides.sort_by(f32::total_cmp);
         // On a body thinner than a wound the texels shrink with it.
@@ -1793,6 +1805,9 @@ impl Steps {
     }
 }
 
+/// The ages a kind is looked at: what flaps or swings by itself is in another place at most of them.
+const AGES: [f32; 5] = [40.0, 47.0, 57.0, 71.0, 92.0];
+
 /// The state of a mob that stands still and looks ahead.
 fn at_rest(entity: &EntityRenderState) -> EntityRenderState {
     let mut state = entity.clone();
@@ -1804,6 +1819,12 @@ fn at_rest(entity: &EntityRenderState) -> EntityRenderState {
         (living.has_red_overlay, living.is_upside_down) = (false, false);
         (living.pose, living.bed_orientation) = (Pose::Standing, None);
     }
+    state
+}
+
+fn aged(state: &EntityRenderState, age: f32) -> EntityRenderState {
+    let mut state = state.clone();
+    (state.age, state.partial) = (age, 0.0);
     state
 }
 
@@ -1827,9 +1848,21 @@ impl Subject<'_> {
         }
     }
 
-    fn learn(&self, state: &EntityRenderState, draw: &mut dyn BlockEntityDrawContext) -> Rest {
-        let solids: Vec<Solid> = self.look(state, draw).iter().map(|d| d.solid).collect();
-        let known = Known::new(&solids, self.scale);
+    /// Reads the kind off some poses of a mob.
+    fn learn(
+        &self,
+        states: impl Iterator<Item = EntityRenderState>,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Rest {
+        let mut poses: Vec<Vec<Solid>> = states
+            .map(|state| self.look(&state, draw).iter().map(|d| d.solid).collect())
+            .collect();
+        let found = Build::agreed(&poses);
+        let (solids, build) = match found {
+            Some((nth, build)) => (poses.swap_remove(nth), Some(build)),
+            None => (Vec::new(), None),
+        };
+        let known = build.and_then(|b| Known::of(b, &solids, self.scale));
         let rest = Rest {
             size: known.as_ref().map(|k| k.build.size(&solids)),
             biped: known.as_ref().is_some_and(|k| k.build.is_biped()),
@@ -1859,7 +1892,8 @@ impl Subject<'_> {
     }
 
     fn learn_rest(&self, draw: &mut dyn BlockEntityDrawContext) -> Rest {
-        let rest = self.learn(&at_rest(self.entity), draw);
+        let rest = at_rest(self.entity);
+        let rest = self.learn(AGES.iter().map(|&age| aged(&rest, age)), draw);
         // A renderer may draw nothing until its model is there.
         if rest.size.is_some() {
             let key = (self.kind.to_owned(), self.living.is_baby);
@@ -1890,7 +1924,8 @@ impl Subject<'_> {
         }
         // It draws another number of boxes than at rest.
         if new(&key) {
-            self.learn(state, draw);
+            let ages = AGES.iter().map(|&age| aged(state, age));
+            self.learn(std::iter::once(state.clone()).chain(ages), draw);
         }
         let mut guard = KNOWN.lock().ok()?;
         Some(f(guard.as_mut()?.get_mut(&key)?, draw))
