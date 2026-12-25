@@ -339,7 +339,7 @@ if ($part -eq '3') {
         $body = @([int] $Matches[1], [int] $Matches[2], [int] $Matches[3])
         try { Cmd 'clear @s' | Out-Null } catch { }
         Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
-        Ctl interact $body[0] $body[1] $body[2] up | Out-Null
+        Ctl interact $body[0] $body[1] $body[2] | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '51-body-window-marked'
         Ctl click-at 240 153 | Out-Null
