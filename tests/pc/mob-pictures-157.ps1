@@ -19,9 +19,9 @@ function Clear-Mobs {
     Try-Cmd 'kill @e[type=minecraft:item]'
 }
 # How high the middle of each is, how far its close views are and how far the view of both is.
-$mid = @{ 'elephant:elephant' = 1.5; 'minecraft:cow' = 0.8; 'vulture:vulture' = 0.7; 'minecraft:chicken' = 0.4; 'scorpions:scorpion' = 0.4; 'butterflies:butterfly' = 0.3 }
-$far = @{ 'elephant:elephant' = 5.0; 'minecraft:cow' = 3.0; 'vulture:vulture' = 3.0; 'minecraft:chicken' = 2.0; 'scorpions:scorpion' = 2.8; 'butterflies:butterfly' = 2.0 }
-$wide = @{ 'elephant:elephant' = 9.0; 'vulture:vulture' = 5.5; 'scorpions:scorpion' = 4.5; 'butterflies:butterfly' = 3.0 }
+$mid = @{ 'elephant:elephant' = 1.5; 'minecraft:cow' = 0.8; 'vulture:vulture' = 0.7; 'minecraft:chicken' = 0.4; 'scorpions:scorpion' = 0.4; 'butterflies:butterfly' = 0.3; 'minecraft:horse' = 1.0 }
+$far = @{ 'elephant:elephant' = 5.0; 'minecraft:cow' = 3.0; 'vulture:vulture' = 3.0; 'minecraft:chicken' = 2.0; 'scorpions:scorpion' = 2.8; 'butterflies:butterfly' = 2.0; 'minecraft:horse' = 3.5 }
+$wide = @{ 'elephant:elephant' = 9.0; 'vulture:vulture' = 5.5; 'scorpions:scorpion' = 4.5; 'butterflies:butterfly' = 3.0; 'minecraft:horse' = 5.0 }
 $kindOf = @{}
 $at = @{}
 # A camera whose eyes stand at (cx, cy, cz), looking at (x, y, z).
@@ -36,6 +36,8 @@ function Look([string] $label, [switch] $low) {
     $d = $wide[$kindOf['t_mod']]; $h = 100 + $mid[$kindOf['t_mod']]
     View "$label-side" (-0.1 * $d) ($h + 0.12 * $d) (-$d) (-0.1 * $d) ($h - 0.3) 0
     if ($low) { View "$label-low" (-0.1 * $d) 100.35 (-$d) (-0.1 * $d) 100.8 0 }
+    # A skeleton's legs point to the far side.
+    if ($low) { View "$label-legs" (-0.1 * $d) ($h + 0.3 * $d) (0.85 * $d) (-0.1 * $d) 100.5 0 }
     foreach ($t in 't_mod', 't_van') {
         $x, $z = $at[$t]; $h = 100 + $mid[$kindOf[$t]]; $d = $far[$kindOf[$t]]; $who = $t.Substring(2)
         View "$label-$who-left" ($x + 0.2 * $d) ($h + 0.2 * $d) ($z - 0.96 * $d) $x $h $z
@@ -104,6 +106,14 @@ Ctl key f1 tap | Out-Null
 if ($part -eq 1) {
     Run-Group 'elephant' 100 { Effects 'elephant' 'elephant:elephant' 'minecraft:cow' 'front_left_leg' 'front_left_leg' }
     Run-Group 'vulture' 100 { Effects 'vulture' 'vulture:vulture' 'minecraft:chicken' 'left_leg' 'left_leg' }
+    Run-Group 'horse bones' 40 {
+        Pair 'minecraft:horse' 'minecraft:cow'
+        foreach ($t in 't_mod', 't_van') { Cmd "damage @e[tag=$t,limit=1] 1000 minecraft:mob_attack" | Out-Null }
+        Ctl wait 40 | Out-Null
+        At 't_mod' 'foundry animal rot 2500'; At 't_van' 'foundry animal rot 2500'
+        Ctl wait 40 | Out-Null
+        Look 'horse-rot2500' -low
+    }
 } elseif ($part -eq 2) {
     Run-Group 'scorpion' 100 { Effects 'scorpion' 'scorpions:scorpion' 'minecraft:cow' 'leg_1' 'front_left_leg' }
 
@@ -192,6 +202,7 @@ if ($part -eq 3) {
     }
 }
 
+foreach ($line in @(Select-String -LiteralPath "$($drv.home)\logs\latest.log" -Pattern 'no health data for')) { Note "LOG $($line.Line)" }
 $bad = @(Select-String -LiteralPath "$($drv.home)\logs\latest.log" -Pattern 'wound layer was refused', 'renderer disabled', 'it is drawn without them')
 foreach ($line in $bad) { Note "LOG $($line.Line)" }
 if (-not (Test-Path -LiteralPath "$($drv.home)\logs\latest.log")) { $failed.Add('log') }
