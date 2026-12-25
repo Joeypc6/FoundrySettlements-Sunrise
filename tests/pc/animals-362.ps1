@@ -36,7 +36,7 @@ $names = @{
     '6' = '123 ground-zoned pen: the cow led in, gate shut, lead off', '123 ground-zoned pen: no second lead job and no "No Path" for 60 s',
         '123 two handlers: both cows in, gate shut, lead off'
     '7' = '123 ground pen: the handler shears the sheep', '123 ground pen: the sheep grazes inside and never outside',
-        '123 ground pen: the handler fills the trough', '123 ground pen: the marked cow outside is hunted, the one inside is not'
+        '123 ground pen: the handler fills the trough', '123 ground pen: the wild cow outside is hunted, the one inside is not'
 }
 if (-not $names.ContainsKey($part)) { throw "ANIMALS_PART must be 1, 2, 3, 4, 5, 6 or 7, not $part" }
 $checks = [ordered]@{}
@@ -676,7 +676,8 @@ if ($part -eq '7') {
     foreach ($wall in '-17 100 -5 -9 100 -5', '-17 100 3 -9 100 3', '-17 100 -4 -17 100 2', '-9 100 -4 -9 100 2') { Cmd "fill $wall minecraft:oak_fence" | Out-Null }
     Cmd 'setblock -9 100 -1 minecraft:oak_fence_gate[facing=east]' | Out-Null
     Cmd "setblock $chest minecraft:chest" | Out-Null
-    $stock = 'shears', 'wheat 64', 'bread 32', 'stone_sword', 'bow', 'arrow 64'
+    # No food in stock: under 32 the colony hunts every wild animal it may, marked or not.
+    $stock = 'shears', 'wheat 64', 'stone_sword', 'bow', 'arrow 64'
     for ($slot = 0; $slot -lt $stock.Count; $slot++) { Cmd "item replace block $chest container.$slot with minecraft:$($stock[$slot])" | Out-Null }
     $crew = @()
     foreach ($i in 1..2) {
@@ -717,6 +718,8 @@ if ($part -eq '7') {
         }
         Note "grass eaten: $eaten inside, $out outside; sheep $(Tagged 's' 'Pos'), food $(Food-Of 's')"
         $checks['123 ground pen: the sheep grazes inside and never outside'] = $eaten -gt 0 -and $out -eq 0 -and (Food-Of 's') -gt 0.01
+        Cmd 'tp @s -13 104 8 180 30' | Out-Null
+        Ctl wait 10 | Out-Null
         Evidence-Shot 'look-123-ground-sheep'
     }
 
@@ -739,19 +742,16 @@ if ($part -eq '7') {
     Run-Group '123 ground pen: hunt' 150 {
         Say "foundry priority $($crew[1]) hunt 1" | Out-Null
         Say "foundry skill set $($crew[1]) hunt 20" | Out-Null
+        # Neither is marked: a mark on a penned wild animal is an order for the handler to slaughter it.
         Summon 'cow' -11 1 'w_in' ',NoAI:1b'
         Summon 'cow' -3 6 'w_out' ',NoAI:1b'
-        foreach ($c in @(@('w_in', -11, 1), @('w_out', -3, 6))) {
-            Beside $c[1] $c[2]
-            try { Note "mark $($c[0]): $(Animal 'mark slaughter')" } catch { Note "mark $($c[0]): $_" }
-        }
         Cmd 'tp @s -6 100 12 160 20' | Out-Null
         $hunted = Wait-Until { (Count-Of '@e[tag=w_out]') -eq 0 -or (Tagged 'w_out' 'Tags') -match 'foundry\.corpse' } 1800 40
         Ctl wait 200 | Out-Null
         $spared = (Count-Of '@e[tag=w_in]') -eq 1 -and (Tagged 'w_in' 'Health') -match '10\.0f' -and (Tagged 'w_in' 'Tags') -notmatch 'foundry\.corpse'
         if (-not $hunted -or -not $spared) { Say 'foundry roster' | Out-Null; Note "inside: $(Tagged 'w_in' 'Health')" }
         Evidence-Shot 'look-123-ground-hunt'
-        $checks['123 ground pen: the marked cow outside is hunted, the one inside is not'] = $hunted -and $spared
+        $checks['123 ground pen: the wild cow outside is hunted, the one inside is not'] = $hunted -and $spared
     }
 }
 
