@@ -111,6 +111,8 @@ if ($part -eq '1') {
         Try-Cmd 'forceload add -32 -32 192 32'
         Ctl wait 40 | Out-Null
         Try-Cmd 'fill -30 99 -30 180 99 30 minecraft:grass_block'
+        # A party only comes home to a colony with a loaded stockpile.
+        Put-Stock '3 100 3' @('minecraft:bread 32')
         Say 'foundry expedition follow' | Out-Null
         Say "foundry expedition form 130 0 $($names[0]) $($names[1])" | Out-Null
         $who = @()
