@@ -257,7 +257,7 @@ pub fn validate_with_claims(
             return Err(PlacementError::OutsideLand { colony: claim.name.clone() });
         }
     }
-    if let Some(other) = camp.orders.iter().find(|o| !o.ghosts && overlaps(plot, o.plot())) {
+    if let Some(other) = camp.orders.iter().find(|o| !o.ghosts && o.held().any(|held| overlaps(plot, held))) {
         return Err(PlacementError::OverlapsOrder {
             building: other.blueprint.name.replace('_', " "),
             order_id: other.id,
