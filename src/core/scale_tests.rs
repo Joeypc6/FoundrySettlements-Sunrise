@@ -92,6 +92,16 @@ fn a_night_skip_leaves_a_paused_settlement_alone() {
 }
 
 #[test]
+fn people_are_held_while_paused_and_let_go_after() {
+    assert_eq!(timing::hold(true, false, false), Some(true));
+    assert_eq!(timing::hold(true, true, true), None, "held already");
+    assert_eq!(timing::hold(false, true, true), Some(false), "also one that loads long after");
+    assert_eq!(timing::hold(false, false, true), None, "still for a reason of its own");
+    assert_eq!(timing::hold(true, false, true), None, "and it stays that way");
+    assert_eq!(timing::hold(false, false, false), None);
+}
+
+#[test]
 fn deadlines_wait_while_a_settlement_is_paused_even_across_a_restart() {
     let mut c = camp(A, "Oak", 1, 0);
     c.trade.events.next_at = NOW + 700;

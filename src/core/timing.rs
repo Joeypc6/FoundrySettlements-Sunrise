@@ -67,6 +67,16 @@ pub fn night_skip(was: (u64, u64), is: (u64, u64)) -> u64 {
     if is.0 % MC_DAY < DAWN && skipped > DAWN && skipped <= MC_DAY { skipped } else { 0 }
 }
 
+/// What to do with a colonist's body: `Some(true)` holds it still, `Some(false)` lets it go, `None` leaves it be.
+/// `held` marks the ones held here, saved with the body: whoever stands still for another reason is never let go.
+pub fn hold(paused: bool, held: bool, still: bool) -> Option<bool> {
+    match (paused, held) {
+        (true, false) if !still => Some(true),
+        (false, true) => Some(false),
+        _ => None,
+    }
+}
+
 /// Whether a settlement's time runs, saved with it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
