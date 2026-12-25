@@ -36,6 +36,8 @@ Say 'foundry found MobTest' | Out-Null
 $joined = Say 'foundry recruit'
 if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
 $name = $Matches[1]
+# A recruit with the Night Owl trait sleeps all day.
+Say "foundry schedule $name day" | Out-Null
 Say "foundry priority $name haul 1" | Out-Null
 
 # Row 150: a finished order leaves 192 cobblestone 40 blocks from the store; only a pack animal carries that.
