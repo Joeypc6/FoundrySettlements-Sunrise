@@ -1,10 +1,10 @@
 # Animals (#362 rows 116-127, 134, 135; hunger #42; the replay of the #830 egg and shorn-sheep fixes; the animal window
 # items left from #364; miners and nests from #395; the reload, cooldown and mob-rule cases of the A1, T1 and M1
 # recipes), dot-sourced by the maintainer's game driver in -Mode scenario. Fresh flat world, op player.
-# Six runs, one per part, each within 10 minutes: $env:ANIMALS_PART = 1 (by hand and the window, the default),
+# Seven runs, one per part, each within 10 minutes: $env:ANIMALS_PART = 1 (by hand and the window, the default),
 # 2 (colonist work), 3 (reload, taming rules, mob rules), 4 (refused taming, revenge, mooshroom shears),
 # 5 (leading through a fence gate: 3x3 pen, llama, blocked gate, pack llama), 6 (a pen zoned on its ground blocks, two
-# handlers at once). Screenshots named `look-*` must be looked at.
+# handlers at once), 7 (shear, trough, grazing and hunting in a pen zoned on its ground blocks). Screenshots named `look-*` must be looked at.
 # The game is muted: taming, window, shearing and zombie sounds are not checked here.
 
 $part = if ($env:ANIMALS_PART) { $env:ANIMALS_PART } else { '1' }
@@ -35,8 +35,10 @@ $names = @{
         '123 a blocked gate: the gate shut, the lead off, "No Path" and no retry', '150 the pack llama is back in the pen, gate shut, lead off'
     '6' = '123 ground-zoned pen: the cow led in, gate shut, lead off', '123 ground-zoned pen: no second lead job and no "No Path" for 60 s',
         '123 two handlers: both cows in, gate shut, lead off'
+    '7' = '123 ground pen: the handler shears the sheep', '123 ground pen: the sheep grazes inside and never outside',
+        '123 ground pen: the handler fills the trough', '123 ground pen: the marked cow outside is hunted, the one inside is not'
 }
-if (-not $names.ContainsKey($part)) { throw "ANIMALS_PART must be 1, 2, 3, 4, 5 or 6, not $part" }
+if (-not $names.ContainsKey($part)) { throw "ANIMALS_PART must be 1, 2, 3, 4, 5, 6 or 7, not $part" }
 $checks = [ordered]@{}
 foreach ($n in $names[$part]) { $checks[$n] = $false }
 
@@ -658,6 +660,91 @@ if ($part -eq '6') {
         Note "most handlers leading at once: $both"
         Evidence-Shot 'look-123-two-handlers'
         $checks['123 two handlers: both cows in, gate shut, lead off'] = $one -and $two
+    }
+}
+
+if ($part -eq '7') {
+    # Grass inside and around the pen; the pasture is zoned by the grass blocks themselves (y 99).
+    Cmd 'fill -24 99 -12 -2 99 10 minecraft:grass_block' | Out-Null
+    foreach ($wall in '-17 100 -5 -9 100 -5', '-17 100 3 -9 100 3', '-17 100 -4 -17 100 2', '-9 100 -4 -9 100 2') { Cmd "fill $wall minecraft:oak_fence" | Out-Null }
+    Cmd 'setblock -9 100 -1 minecraft:oak_fence_gate[facing=east]' | Out-Null
+    Cmd "setblock $chest minecraft:chest" | Out-Null
+    $stock = 'shears', 'wheat 64', 'bread 32', 'stone_sword', 'bow', 'arrow 64'
+    for ($slot = 0; $slot -lt $stock.Count; $slot++) { Cmd "item replace block $chest container.$slot with minecraft:$($stock[$slot])" | Out-Null }
+    $crew = @()
+    foreach ($i in 1..2) {
+        $joined = Say 'foundry recruit'
+        if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+        $crew += $Matches[1]
+    }
+    foreach ($n in $crew) { Say "foundry priority $n haul 0" | Out-Null }
+    foreach ($n in $crew) { Say "foundry schedule $n day" | Out-Null }
+    Say "foundry priority $($crew[0]) ranch 1" | Out-Null
+    Say "foundry skill set $($crew[0]) ranch 20" | Out-Null
+    Say "foundry zone stockpile $chest $chest" | Out-Null
+    Say 'foundry zone pasture -16 99 -4 -10 99 2' | Out-Null
+    Summon 'sheep' -14 -2 's'
+    Beside -14 -2
+    Animal 'tame' | Out-Null
+    if ((Owner-Of 's') -ne 'Colony') { throw 'The sheep is not the colony''s' }
+
+    Run-Group '123 ground pen: shear and graze' 200 {
+        $checks['123 ground pen: the handler shears the sheep'] = Wait-Until { (Tagged 's' 'Sheared') -match '\b1b' } 1200 40
+        Say 'foundry config animal_hunger_percent 500' | Out-Null
+        $inside = 'fill -16 100 -4 -10 100 2 minecraft:short_grass replace minecraft:air'
+        $outside = 'fill -20 100 -8 -6 100 -6 minecraft:short_grass replace minecraft:air', 'fill -20 100 4 -6 100 6 minecraft:short_grass replace minecraft:air',
+            'fill -20 100 -5 -18 100 3 minecraft:short_grass replace minecraft:air', 'fill -8 100 -5 -6 100 3 minecraft:short_grass replace minecraft:air'
+        function Refill([string] $fill) {
+            try { $answer = Text $fill } catch { if ("$_" -match 'No blocks were filled') { return 0 }; throw }
+            if ($answer -match 'filled (\d+)') { [int] $Matches[1] } else { 0 }
+        }
+        foreach ($f in @($inside) + $outside) { $null = Refill $f }
+        Cmd 'tp @s @e[tag=s,limit=1]' | Out-Null
+        Animal 'food 0' | Out-Null
+        $eaten = 0
+        $out = 0
+        foreach ($poll in 1..15) {
+            Ctl wait 80 | Out-Null
+            $eaten += Refill $inside
+            foreach ($f in $outside) { $out += Refill $f }
+        }
+        Note "grass eaten: $eaten inside, $out outside; sheep $(Tagged 's' 'Pos'), food $(Food-Of 's')"
+        $checks['123 ground pen: the sheep grazes inside and never outside'] = $eaten -gt 0 -and $out -eq 0 -and (Food-Of 's') -gt 0.01
+        Evidence-Shot 'look-123-ground-sheep'
+    }
+
+    Run-Group '123 ground pen: trough' 120 {
+        $wheat = Chest-Count 'wheat'
+        Cmd 'setblock -15 100 1 foundry_settlements:feed_trough' | Out-Null
+        Cmd 'tp @s -15 100 -1' | Out-Null
+        Hold ''
+        $checks['123 ground pen: the handler fills the trough'] = Wait-Until {
+            Ctl interact -15 100 1 | Out-Null
+            Ctl wait 10 | Out-Null
+            (Said 'Feed trough: [1-9]\d*/') -gt 0 -and (Chest-Count 'wheat') -lt $wheat
+        } 1200 40
+        Say 'foundry menu pens' | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot 'look-123-ground-pens-page'
+        Close-Screen
+    }
+
+    Run-Group '123 ground pen: hunt' 150 {
+        Say "foundry priority $($crew[1]) hunt 1" | Out-Null
+        Say "foundry skill set $($crew[1]) hunt 20" | Out-Null
+        Summon 'cow' -11 1 'w_in' ',NoAI:1b'
+        Summon 'cow' -3 6 'w_out' ',NoAI:1b'
+        foreach ($c in @(@('w_in', -11, 1), @('w_out', -3, 6))) {
+            Beside $c[1] $c[2]
+            try { Note "mark $($c[0]): $(Animal 'mark slaughter')" } catch { Note "mark $($c[0]): $_" }
+        }
+        Cmd 'tp @s -6 100 12 160 20' | Out-Null
+        $hunted = Wait-Until { (Count-Of '@e[tag=w_out]') -eq 0 -or (Tagged 'w_out' 'Tags') -match 'foundry\.corpse' } 1800 40
+        Ctl wait 200 | Out-Null
+        $spared = (Count-Of '@e[tag=w_in]') -eq 1 -and (Tagged 'w_in' 'Health') -match '10\.0f' -and (Tagged 'w_in' 'Tags') -notmatch 'foundry\.corpse'
+        if (-not $hunted -or -not $spared) { Say 'foundry roster' | Out-Null; Note "inside: $(Tagged 'w_in' 'Health')" }
+        Evidence-Shot 'look-123-ground-hunt'
+        $checks['123 ground pen: the marked cow outside is hunted, the one inside is not'] = $hunted -and $spared
     }
 }
 
