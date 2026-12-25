@@ -487,7 +487,7 @@ if ($part -eq '3') {
             Ctl interact-entity $cow.id | Out-Null
             Ctl wait 10 | Out-Null
         }
-        $calf = '@e[type=minecraft:cow,tag=!t_dad,tag=!t_mum,tag=!t_tame,limit=1]'
+        $calf = '@e[type=minecraft:cow,tag=!t_dad,tag=!t_mum,tag=!t_tame,x=1,y=100,z=18,distance=..10,limit=1]'
         $born = Wait-Until { (Count-Of $calf) -eq 1 } 600 20
         $checks['T1 a calf of tamed cows is born tame'] = $born -and (Text "data get entity $calf Tags") -match 'foundry\.tamed'
     }
@@ -549,7 +549,9 @@ if ($part -eq '3') {
             Summon 'zombie' 24 -22 't_gone' ',NoAI:1b'
             Cmd 'difficulty peaceful' | Out-Null
             Ctl wait 60 | Out-Null
-            $checks['T1 a tamed zombie does not despawn'] = (Count-Of '@e[tag=t_gone]') -eq 0 -and (Count-Of '@e[tag=t_dead]') -eq 1
+            $wild, $tamed = (Count-Of '@e[tag=t_gone]'), (Count-Of '@e[tag=t_dead]')
+            Note "peaceful: $wild wild and $tamed tamed zombie left"
+            $checks['T1 a tamed zombie does not despawn'] = $wild -eq 0 -and $tamed -eq 1
         } finally {
             Cmd 'difficulty easy' | Out-Null
             Try-Cmd 'kill @e[type=minecraft:zombie]'
@@ -605,8 +607,12 @@ if ($part -eq '3') {
             Hold ''
             Summon 'zombie' 0.5 -20 't_mob' ',PersistenceRequired:1b'
             $checks['M1 a neutral zombie does not attack'] = (Lowest 600) -ge 20
+            $before = Tagged 't_mob' 'Health'
             Punch
+            Ctl wait 5 | Out-Null
+            Note "punch: $before -> $(Tagged 't_mob' 'Health')"
             $checks['M1 a hit provokes it'] = (Lowest 100) -lt 20
+            Note "after the punch: player $(Health), zombie $(Tagged 't_mob' 'Pos'), difficulty $((Cmd 'difficulty').chat -join ' ')"
             Cmd 'setblock 0 104 -26 minecraft:stone' | Out-Null
             Cmd 'tp @s 0.5 105 -25.5' | Out-Null
             Ctl wait 700 | Out-Null
@@ -636,7 +642,6 @@ if ($part -eq '3') {
         if (-not (Downed 't_reload') -or (Owner-Of 't_keep') -ne 'Colony') { throw 'Nothing to reload' }
         $lay = (Tagged 't_reload' 'Pos') -replace '^.*data: '
         Ctl pause | Out-Null
-        Ctl wait 10 | Out-Null
         Ctl click-button 'Save and Quit' | Out-Null
         Ctl wait-for screen title --timeout 60 | Out-Null
         Ctl open $world | Out-Null
