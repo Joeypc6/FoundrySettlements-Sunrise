@@ -26,10 +26,15 @@ struct Follow {
     live_seen: u64,
 }
 
-/// Sneaking is 30% of walking speed.
-const SNEAK: f64 = 0.3;
+/// Sneaking is 30% of walking pace.
+const SNEAK_PACE: f64 = 0.3;
 /// Ticks without headway after which a crouched walker goes on upright until its next cell.
 const STALL: u64 = 40;
+
+/// The speed setting of a crouched walk: a mob's pace goes with the square of it.
+fn crouched(speed: f64) -> f64 {
+    speed * SNEAK_PACE.sqrt()
+}
 
 /// Whether a walk is crouched beside a drop.
 #[derive(Default)]
@@ -207,7 +212,7 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
         let loaded = |p: Pos| level.block_state(&*host, p).is_some();
         follow.cautious = follow.caution.judge(&|p| cell(&*host, level, p), &loaded, at, next, now);
     }
-    let speed = if follow.cautious { speed * SNEAK } else { speed };
+    let speed = if follow.cautious { crouched(speed) } else { speed };
     // The brain's own walking takes the slower speed too.
     steer(entity, Some((goal, speed)));
     follow.own = follow.swimming || order != Order::Vanilla;
@@ -510,6 +515,12 @@ mod movement_tests {
         assert!(!c.judge(&read, &all, at, Some([0, 0, 1]), 140));
         assert!(!c.judge(&read, &all, at, Some([0, 0, 1]), 200));
         assert!(c.judge(&read, &all, [0.5, 0.0, 1.5], Some([0, 0, 2]), 201));
+    }
+
+    #[test]
+    fn a_crouched_walk_keeps_thirty_percent_of_the_pace() {
+        let pace = (crouched(0.6) / 0.6).powi(2);
+        assert!((pace - 0.3).abs() < 1e-9, "{pace}");
     }
 
     #[test]

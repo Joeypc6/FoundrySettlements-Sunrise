@@ -63,6 +63,8 @@ Cmd 'fill -24 99 -24 56 99 24 minecraft:stone' | Out-Null
 Try-Cmd 'fill -20 99 -44 -8 99 -32 minecraft:stone'
 Try-Cmd 'fill -7 99 -38 7 99 -38 minecraft:stone'
 Try-Cmd 'fill 8 99 -44 20 99 -32 minecraft:stone'
+# A walkway to the west platform, so the colony hall stays reachable and the escape logic leaves the colonist alone.
+Try-Cmd 'fill -18 99 -31 -16 99 -25 minecraft:stone'
 Go 0.5 100 0.5 0 20
 Say 'foundry found Moves' | Out-Null
 if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
@@ -114,7 +116,7 @@ Part 'ladder' {
 
 # A shut 3x3 room with its door in the north wall.
 function Room([int] $x, [string] $door) {
-    Cmd "fill $($x - 2) 100 8 $($x + 2) 103 12 minecraft:stone hollow" | Out-Null
+    Cmd "fill $($x - 2) 99 8 $($x + 2) 103 12 minecraft:stone hollow" | Out-Null
     Cmd "setblock $x 100 8 minecraft:$door[half=lower,facing=south]" | Out-Null
     Cmd "setblock $x 101 8 minecraft:$door[half=upper,facing=south]" | Out-Null
 }
