@@ -66,6 +66,7 @@ fn observe(host: &dyn Host, entity: &str) -> Option<Observed> {
         misc: category == MobCategory::Misc,
         undead: tagged("minecraft:undead"),
         arthropod: tagged("minecraft:arthropod"),
+        tagged: crate::core::health::PLAN_TAGS.iter().find(|(tag, _)| tagged(tag)).map(|&(_, plan)| plan),
     })
 }
 
