@@ -171,6 +171,26 @@ Run-Group 'vulture' 60 {
     Evidence-Shot 'look-vulture'
 }
 
+# One try per animal per 12,000 ticks (scorpion 27%, spider 41% at skill 10): a failed try is repeated on a fresh one.
+function Tame-Downed([string] $kind, [string] $tag) {
+    foreach ($try in 1..10) {
+        if ((Seconds-Left) -lt 100) { Note "$kind : stopped before try $try to leave time for the rest"; break }
+        Try-Cmd "kill @e[tag=$tag]"
+        Cmd "summon $kind 14 100 8 {Tags:[`"$tag`"],PersistenceRequired:1b}" | Out-Null
+        Ctl wait 10 | Out-Null
+        Cmd "tp @s @e[tag=$tag,limit=1]" | Out-Null
+        Say 'foundry animal down' | Out-Null
+        Ctl wait 20 | Out-Null
+        if ((Count-Of "@e[tag=$tag,tag=foundry.downed]") -ne 1) { throw "The $kind is not downed" }
+        Say 'foundry animal mark tame' | Out-Null
+        Cmd 'tp @s 0 108 0' | Out-Null
+        $seen = Wait-Until { (Count-Of "@e[tag=$tag,tag=foundry.tamed]") -eq 1 -or (Say "foundry debug animal $tag") -match '"next_tame":[1-9]' } 600 20
+        if ((Count-Of "@e[tag=$tag,tag=foundry.tamed]") -eq 1) { Note "$kind tamed on try $try"; return $true }
+        if (-not $seen) { Note "$kind : no taming try within 600 ticks: $(Say 'foundry roster')"; break }
+    }
+    $false
+}
+
 if ($scorpions) { Run-Group 'scorpion' 130 {
     # One colonist stands walled in beside the scorpion, the guard starts far off.
     Cmd 'fill -1 100 9 1 102 11 minecraft:glass' | Out-Null
@@ -184,25 +204,10 @@ if ($scorpions) { Run-Group 'scorpion' 130 {
     Say 'foundry roster' | Out-Null
     Evidence-Shot 'look-scorpion'
     Say "foundry priority $guard guard 0" | Out-Null
-    # One try per animal per 12,000 ticks at 27% (skill 10, wildness 0.6): a failed try is repeated on a fresh scorpion.
-    $tamed = $false
-    foreach ($try in 1..10) {
-        if ((Seconds-Left) -lt 100) { Note "scorpion: stopped before try $try to leave time for the butterflies"; break }
-        Try-Cmd 'kill @e[tag=t_sco]'
-        Cmd 'summon scorpions:scorpion 14 100 8 {Tags:["t_sco"],PersistenceRequired:1b}' | Out-Null
-        Ctl wait 10 | Out-Null
-        Cmd 'tp @s @e[tag=t_sco,limit=1]' | Out-Null
-        Say 'foundry animal down' | Out-Null
-        Ctl wait 20 | Out-Null
-        if ((Count-Of '@e[tag=t_sco,tag=foundry.downed]') -ne 1) { throw 'The scorpion is not downed' }
-        Say 'foundry animal mark tame' | Out-Null
-        Cmd 'tp @s 0 108 0' | Out-Null
-        $seen = Wait-Until { (Count-Of '@e[tag=t_sco,tag=foundry.tamed]') -eq 1 -or (Say 'foundry debug animal t_sco') -match '"next_tame":[1-9]' } 600 20
-        $tamed = (Count-Of '@e[tag=t_sco,tag=foundry.tamed]') -eq 1
-        if ($tamed) { Note "scorpion tamed on try $try"; break }
-        if (-not $seen) { Note "no taming try within 600 ticks: $(Say 'foundry roster')"; break }
-    }
+    $tamed = Tame-Downed 'scorpions:scorpion' 't_sco'
     $checks['a downed scorpion is marked and tamed'] = $tamed -and (Owner-Of 't_sco') -eq 'Colony'
+    # The same steps on a vanilla spider, to tell the mod's kind from the rule.
+    if ((Seconds-Left) -gt 180) { Note "control spider tamed: $(Tame-Downed 'minecraft:spider' 't_spi')"; Try-Cmd 'kill @e[tag=t_spi]' }
 } } else { foreach ($n in 'guard gets the fight job with a colonist walled in', 'a downed scorpion is marked and tamed') { Note "CREATURES157 $n NOT RUN (the scorpion mod is not built for this pin)" } }
 
 # A cow is the control: it is in the Wild and hunting lists where the butterflies are not.
