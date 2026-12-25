@@ -1981,10 +1981,15 @@ pub trait World {
         false
     }
     /// Places a barrel at `at` (or takes the empty one there) and fills it from `loot_table`; what does not fit
-    /// lies on top. False when it must be tried again: then the world is as it was.
+    /// is held for `event_crate_rest`. False when it must be tried again: then the world is as it was.
     fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
         let _ = (at, loot_table);
         false
+    }
+    /// Drops what the filled crate at `at` had no room for; false while some of it is still held back.
+    fn event_crate_rest(&mut self, at: Pos) -> bool {
+        let _ = at;
+        true
     }
     /// The size of structure template `id` placed at `at`, when it is loadable and holds no command, jigsaw or structure block.
     fn event_structure_size(&mut self, id: &str, at: Pos) -> Option<Pos> {
@@ -2430,6 +2435,16 @@ pub trait World {
     fn leash_animal(&mut self, _c: ColonistId, _handle: u64, _on: bool) -> Result<(), Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }
+    /// Whether the colonist still has the animal on its lead.
+    fn holds_lead(&self, _c: ColonistId, _handle: u64) -> bool { true }
+    /// Where the animal is now; `None` leaves the last scan to answer.
+    fn creature_pos(&self, _handle: u64) -> Option<Vec3> { None }
+    /// The doors and gates the colonist's walk opened and has not shut; the caller shuts them.
+    fn take_opened_ways(&mut self, _c: ColonistId) -> Vec<Pos> { Vec::new() }
+    /// Orders an animal that is on no lead to walk to `to`; its own goals may replace the order.
+    fn walk_animal(&mut self, _handle: u64, _to: Pos) {}
+    /// Shuts a door or gate; false while it is not loaded.
+    fn shut_way(&mut self, _p: Pos) -> bool { true }
     fn slaughter_animal(&mut self, _c: ColonistId, _handle: u64) -> Result<(), Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }

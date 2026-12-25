@@ -1151,7 +1151,7 @@ impl EntityRenderLayer for CitizenLayer {
             use crate::core::body::Side;
             super::action_poses::apply_clutch(root, super::action_poses::clutch(&look.wounds), |left| holds_on_side(&sig, if left { Side::Left } else { Side::Right }));
         }
-        let shift = if matches!(body_pose, 0 | 8) { super::action_poses::apply_reactions(root, entity.id) } else { [0.0; 3] };
+        let shift = if matches!(body_pose, 0 | 8) { super::action_poses::apply_reactions(root, entity.id, entity.age) } else { [0.0; 3] };
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         draw.push();
         draw.translate(shift);
@@ -1431,7 +1431,7 @@ pub(super) fn decode_limp(encoded: u8) -> (u8, f32, bool) {
 pub(super) const WALKING: f32 = 0.01;
 
 fn limp_walking(body_pose: u8, bent: bool, entity_pose: mod_api::Pose, speed: f32) -> bool {
-    body_pose == 0 && !bent && entity_pose == mod_api::Pose::Standing && speed.is_finite() && speed > WALKING
+    body_pose == 0 && !bent && entity_pose == mod_api::Pose::Standing && speed.is_finite() && speed > WALKING
 }
 
 /// Before any look arrived: an unemployed citizen chosen by the entity id.

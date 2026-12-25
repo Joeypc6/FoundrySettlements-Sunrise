@@ -314,6 +314,9 @@ impl ConsumerKind {
         }
     }
 
+    pub const HIGHEST_PRIORITY: u8 = 4;
+
+    /// 1 to [`Self::HIGHEST_PRIORITY`]: the lowest is shed first.
     pub const fn keep_priority(self) -> u8 {
         match self {
             ConsumerKind::ElectricLight => 1,
@@ -445,7 +448,7 @@ impl ConsumerState {
             self.tick_consume(false);
             return false;
         }
-        if !self.tick_consume(true) {
+        if self.shed || !self.tick_consume(true) {
             return false;
         }
         self.smelt_ticks += 1;

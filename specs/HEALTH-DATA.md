@@ -95,6 +95,7 @@ If two other packs list the same entity, the later one by `namespace:name` wins 
 
 | the type is | plan |
 |---|---|
+| in `#foundry:body/<plan>` (a mod's type often tells only its template's size) | that plan |
 | in `#minecraft:arthropod` | `insect` |
 | in `#minecraft:undead` and at least twice as tall as wide | `undead_humanoid` |
 | aquatic (tag or water spawn group) and not undead | `fish` |

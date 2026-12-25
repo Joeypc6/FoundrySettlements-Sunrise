@@ -143,8 +143,7 @@ fn herd_rows(camp: &Camp, page: u8, live: &Live, b: &mut Rows) {
     for animal in herd.iter().skip(start).take(30) {
         let current = live.herd.iter().find(|a| a.uuid == animal.uuid && a.data.owner == Some(Owner::Colony(camp.colony_id)) && a.data.corpse.is_none());
         let data = current.map_or(&animal.data, |a| &a.data);
-        let kind = crate::core::short(&animal.kind).replace('_', " ");
-        b.push(Row::Header(Txt::lit(format!("{} ({kind})", animal.name))));
+        b.push(Row::Header(named_kind(&animal.name, &animal.kind)));
         if current.is_none() {
             b.push(Row::text(Txt::key("screen.foundry_settlements.herd_away"), Tone::Muted));
         }
@@ -166,6 +165,11 @@ fn herd_rows(camp: &Camp, page: u8, live: &Live, b: &mut Rows) {
     }
 }
 
+/// An animal's own name with its species.
+pub(crate) fn named_kind(name: &str, kind: &str) -> Txt {
+    Txt::Template { en: "%s (%s)".into(), args: vec![Txt::lit(name), Txt::entity(kind)] }
+}
+
 fn percent(value: f32) -> Txt {
     Txt::lit(format!("{:.0}%", value * 100.0))
 }
@@ -174,7 +178,7 @@ fn wild_rows(camp: &Camp, live: &Live, b: &mut Rows) {
     let taming = camp.rt.animal_rules.animals && camp.rt.animal_rules.taming;
     for animal in live.wild.iter().take(WILD_SHOWN) {
         let marks = core_herd::row(camp, animal.uuid).map(|r| r.marks).unwrap_or_default();
-        b.push(Row::Header(Txt::lit(crate::core::short(&animal.kind).replace('_', " "))));
+        b.push(Row::Header(Txt::entity(&animal.kind)));
         b.push(Row::pair(Txt::key("screen.foundry_settlements.wild_wildness"), percent(animal.wildness)));
         b.push(Row::pair(Txt::key("screen.foundry_settlements.wild_handling"), Txt::lit(animal.min_handling.to_string())));
         b.push(Row::pair(Txt::key("screen.foundry_settlements.wild_revenge"), percent(animal.revenge)));
@@ -209,7 +213,7 @@ fn pen_rows(camp: &Camp, live: &Live, b: &mut Rows) {
         }
         for kind in pen_kinds(camp, zone.id) {
             let marked = pen.kinds.contains(&kind);
-            let label = Txt::lit(crate::core::short(&kind).replace('_', " "));
+            let label = Txt::entity(&kind);
             b.button(None, label, None, Click::Animal(AnimalClick::PenKind { zone: zone.id, kind }), true, marked);
         }
         let max = if pen.max_adults == 0 { Txt::key("screen.foundry_settlements.pen_no_limit") } else { Txt::lit(pen.max_adults.to_string()) };

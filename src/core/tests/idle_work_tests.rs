@@ -76,6 +76,20 @@ fn work_switched_off_is_never_offered() {
 }
 
 #[test]
+fn a_wait_nothing_records_any_more_is_not_kept() {
+    let mut camp = one();
+    let why = Reason::WaitingFor("ae2:silicon".into());
+    camp.colonists[0].status = why.line();
+    camp.rt.backoff.insert(JobKey::Tidy { pos: [3, 64, 3] }, (400, why.clone()));
+    camp.note_idle(0);
+    assert_eq!(camp.colonists[0].status, why.line());
+    // The item arrived and the job's retry time ran out.
+    camp.rt.backoff.clear();
+    camp.note_idle(0);
+    assert!(is_idle_status(&camp.colonists[0].status.key));
+}
+
+#[test]
 fn an_earlier_failure_keeps_its_status() {
     let mut camp = one();
     camp.colonists[0].status = Reason::NoPath.line();

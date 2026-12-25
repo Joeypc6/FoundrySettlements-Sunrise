@@ -230,6 +230,23 @@ fn recovery_traversal(mut traversal: Traversal, recovering: bool) -> Traversal {
     traversal
 }
 
+/// The doors and gates `entity`'s walk left open, now the caller's to shut.
+pub fn take_opened(host: &dyn Host, level: LevelRef, entity: EntityRef) -> Vec<Pos> {
+    let Some(mut follow) = follows(|m| m.remove(&entity)) else { return Vec::new() };
+    let ways = follow.walker.hand_over(&|p| cell(host, level, p));
+    follows(|m| m.insert(entity, follow));
+    ways
+}
+
+/// Shuts the door or gate at `p`; false while it is not loaded.
+pub fn shut(host: &mut dyn ServerHost, level: LevelRef, p: Pos) -> bool {
+    if level.block_state(&*host, p).is_none() {
+        return false;
+    }
+    set_open(host, level, p, false);
+    true
+}
+
 /// Releases the colonist: its own path ends and the doors it held open shut.
 pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
     steer(entity, None);

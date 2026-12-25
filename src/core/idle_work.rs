@@ -55,10 +55,19 @@ impl Camp {
         }
     }
 
+    /// Whether a shortage still on record is the one colonist `i`'s status names.
+    fn still_waits(&self, i: usize) -> bool {
+        let c = &self.colonists[i];
+        self.rt.material_status.contains_key(&c.id) || self.rt.backoff.values().any(|(_, why)| why.line() == c.status)
+    }
+
     /// Sets the idle status unless an earlier failure already explains it.
     pub(crate) fn note_idle(&mut self, i: usize) {
         let key = self.colonists[i].status.key.to_string();
-        if key.starts_with("status.foundry_settlements.no_") || key == "status.foundry_settlements.waiting_for" || key == "status.foundry_settlements.missing_part" || key == "status.foundry_settlements.part_rotten" {
+        if key.starts_with("status.foundry_settlements.no_") || key == "status.foundry_settlements.missing_part" || key == "status.foundry_settlements.part_rotten" {
+            return;
+        }
+        if key == "status.foundry_settlements.waiting_for" && self.still_waits(i) {
             return;
         }
         self.colonists[i].status = self.idle_reason(i);

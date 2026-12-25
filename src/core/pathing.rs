@@ -615,6 +615,13 @@ impl Walker {
         !self.opened.is_empty()
     }
 
+    /// The doors and gates it opened and has not shut: the caller shuts them from now on.
+    pub fn hand_over(&mut self, read: &dyn Fn(Pos) -> Cell) -> Vec<Pos> {
+        let (ways, kept) = std::mem::take(&mut self.opened).into_iter().partition(|&p| read(p).kind == Kind::Door);
+        self.opened = kept;
+        ways
+    }
+
     /// The shut iron doors the colonist waits at this tick.
     pub fn take_knocks(&mut self) -> Vec<Pos> {
         std::mem::take(&mut self.knocks)

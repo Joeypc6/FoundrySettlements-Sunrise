@@ -4973,7 +4973,7 @@
   "block.foundry_settlements.hut_networkhub": "محور الشبكة",
   "block.foundry_settlements.building_terminal": "طرفية المبنى",
   "guide.foundry_settlements.network.4": "محور الشبكة كوخ للكهربائيين، يُفتح بعد بحث المستعمرة المتصلة. يحتاج البنّاؤون إلى وحدة تحكم ME ومحركات الأقراص ومستقبل الطاقة كأي مواد أخرى. وهو لا يولّد طاقة: غذِّ مستقبل الطاقة بوحدات FE أو صِل غرفة اهتزاز AE2 مزودة بالوقود. ضع خلايا التخزين في محركاته.",
-  "guide.foundry_settlements.network.5": "بعد قيام المحور يضع بنّاء طرفية مبنى من المخزن في كل كوخ عمل آخر. انقر عليها بالزر الأيمن لاستخدام الشبكة؛ تحتاج إلى دخول المستعمرة وإذن فتح الحاويات.",
+  "guide.foundry_settlements.network.5": "بعد قيام المحور يتضمن كل طلب بناء أو ترقية أو إصلاح لكوخ عمل طرفية مبنى، ويضع البنّاء أيضاً واحدة في الأكواخ القائمة من قبل. انقر عليها بالزر الأيمن لاستخدام الشبكة؛ تحتاج إلى دخول المستعمرة وإذن فتح الحاويات.",
   "guide.foundry_settlements.network.6": "لا تعمل الطرفية إلا والشبكة مزودة بالطاقة والكابلات تصل إليها، ولا تشغل أي قناة. عند تفعيل قنوات AE2 يحتاج كل محرك في المحور إلى قناة من وحدة التحكم. وبدون AE2 لا يفعل المحور شيئاً ويبقى في مكانه.",
   "ui.foundry_settlements.season_spring": "الربيع",
   "ui.foundry_settlements.season_summer": "الصيف",
@@ -5284,7 +5284,7 @@
   "message.foundry_settlements.research_in_queue": "في قائمة الانتظار: %s",
   "message.foundry_settlements.debug_queued": "أُضيف %s إلى قائمة الانتظار.",
   "message.foundry_settlements.debug_no_button": "لا يوجد زر %s في النافذة المفتوحة.",
-  "message.foundry_settlements.debug_pressed": "ضُغط %s.",
+  "message.foundry_settlements.debug_pressed": "ضُغط %s. قد يُرفض الإجراء رغم ذلك، فتحقق من النتيجة.",
   "status.foundry_settlements.why_medicine_policy": "قاعدة الدواء تمنع العملية",
   "status.foundry_settlements.why_nothing_to_load": "لا شيء للتحميل",
   "status.foundry_settlements.why_already_ordered": "تم طلبه من قبل",
@@ -5308,5 +5308,9 @@
   "message.foundry_settlements.wound_none": "ليس لدى %s جرح مفتوح مناسب لذلك.",
   "message.foundry_settlements.wound_infected": "%s: الالتهاب عند %s%%.",
   "message.foundry_settlements.wound_tended": "%s: الجروح المضمدة: %s.",
-  "message.foundry_settlements.wound_scarred": "%s: الجروح التي صارت ندوبًا: %s."
+  "message.foundry_settlements.wound_scarred": "%s: الجروح التي صارت ندوبًا: %s.",
+  "block.foundry_settlements.flood_water": "مياه الفيضان",
+  "block.foundry_settlements.event_lava": "حمم بركانية",
+  "message.foundry_settlements.net_terminal_no_cell": "لا يوجد موضع أرضي فارغ لطرفية الشبكة في هذا الكوخ. ستُعاد المحاولة.",
+  "message.foundry_settlements.net_terminal_refused": "رُفض طلب طرفية الشبكة لهذا الكوخ (%s). ستُعاد المحاولة."
 }

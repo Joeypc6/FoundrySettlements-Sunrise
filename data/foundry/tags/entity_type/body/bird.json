@@ -1,0 +1,24 @@
+{
+  "values": [
+    {
+      "id": "vulture:vulture",
+      "required": false
+    },
+    {
+      "id": "toucan:toucan",
+      "required": false
+    },
+    {
+      "id": "blackbirds:blackbird",
+      "required": false
+    },
+    {
+      "id": "seagulls:seagull",
+      "required": false
+    },
+    {
+      "id": "auk:auk",
+      "required": false
+    }
+  ]
+}

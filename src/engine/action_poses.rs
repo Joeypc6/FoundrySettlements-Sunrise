@@ -5,7 +5,7 @@ use mod_api::*;
 use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ActionPose {
@@ -257,15 +257,23 @@ pub(super) fn lunge(elapsed: f32) -> Option<(f32, f32)> {
     Some((0.3 * k, 0.35 * k))
 }
 
+/// A blow first drawn this long after it landed is never played.
+const STALE: Duration = Duration::from_secs(1);
+
 #[derive(Clone, Copy)]
 struct Seen {
     at: Instant,
     rel: f32,
+    /// The model's age in ticks when it first showed the reaction, so that it runs in game time.
+    from: Option<f32>,
 }
 
 impl Seen {
-    fn ticks(self) -> f32 {
-        self.at.elapsed().as_secs_f32() * 20.0
+    fn ticks(&mut self, age: f32) -> Option<f32> {
+        if self.from.is_none() && self.at.elapsed() < STALE {
+            self.from = Some(age.floor());
+        }
+        self.from.map(|from| age - from)
     }
 }
 
@@ -280,17 +288,20 @@ fn remember(map: &Mutex<Option<HashMap<u32, Seen>>>, id: u32, rel: f32) {
     if map.len() >= SEEN_CAP {
         map.clear();
     }
-    map.insert(id, Seen { at: Instant::now(), rel });
+    map.insert(id, Seen { at: Instant::now(), rel, from: None });
 }
 
-fn seen(map: &Mutex<Option<HashMap<u32, Seen>>>, id: u32) -> Option<Seen> {
-    map.lock().ok()?.as_ref()?.get(&id).copied()
+/// Ticks since the model began to react, and the attacker's direction.
+fn seen(map: &Mutex<Option<HashMap<u32, Seen>>>, id: u32, age: f32) -> Option<(f32, f32)> {
+    let mut g = map.lock().ok()?;
+    let seen = g.as_mut()?.get_mut(&id)?;
+    Some((seen.ticks(age)?, seen.rel))
 }
 
 /// Client: what a hit adds to one model this frame; returns the translation in the layer's frame.
-pub(super) fn apply_reactions(root: &mut ModelPart, id: u32) -> [f32; 3] {
+pub(super) fn apply_reactions(root: &mut ModelPart, id: u32, age: f32) -> [f32; 3] {
     let mut shift = [0.0; 3];
-    if let Some(f) = seen(&FLINCHED, id).and_then(|s| flinch(s.ticks(), s.rel)) {
+    if let Some(f) = seen(&FLINCHED, id, age).and_then(|(ticks, rel)| flinch(ticks, rel)) {
         if let Some(head) = root.get_child_mut("head") {
             head.x_rot += f.head_x;
             head.y_rot += f.head_y;
@@ -298,7 +309,7 @@ pub(super) fn apply_reactions(root: &mut ModelPart, id: u32) -> [f32; 3] {
         hinge(root, [f.body_x, f.body_y, 0.0]);
         shift = [f.step[0], 0.0, f.step[1]];
     }
-    if let Some((forward, pitch)) = seen(&LUNGED, id).and_then(|s| lunge(s.ticks())) {
+    if let Some((forward, pitch)) = seen(&LUNGED, id, age).and_then(|(ticks, _)| lunge(ticks)) {
         if let Some(head) = root.get_child_mut("head") {
             head.x_rot -= pitch * 0.5;
         }
@@ -308,9 +319,19 @@ pub(super) fn apply_reactions(root: &mut ModelPart, id: u32) -> [f32; 3] {
     shift
 }
 
+/// Client: how far ahead a biter lunges this frame, in blocks.
+pub(super) fn lunging(id: u32, age: f32) -> Option<f32> {
+    seen(&LUNGED, id, age).and_then(|(ticks, _)| lunge(ticks)).map(|(forward, _)| forward)
+}
+
+#[cfg(test)]
+pub(super) fn bite(id: u32) {
+    remember(&LUNGED, id, 0.0);
+}
+
 /// Client: the lunge of a biter drawn by the game's own model (wolf, zombie...).
 pub fn posed(event: &mut LivingModelPosedEvent<'_>) {
-    let Some((forward, pitch)) = seen(&LUNGED, event.entity.id).and_then(|s| lunge(s.ticks())) else { return };
+    let Some((forward, pitch)) = seen(&LUNGED, event.entity.id, event.entity.age).and_then(|(ticks, _)| lunge(ticks)) else { return };
     let root = event.model.root();
     let (index, mut pose) = (root.index, root.pose());
     // A model's front is -z, in texels.
@@ -655,6 +676,15 @@ mod injury_tests {
         assert!(flinch(3.5, 0.0).unwrap().step[1] < 0.0);
         assert_eq!(flinch(FLINCH_TICKS, 0.0), None);
         assert_eq!(flinch(1.0, f32::NAN), None);
+    }
+
+    #[test]
+    fn a_reaction_runs_in_model_ticks_and_a_stale_blow_never_plays() {
+        let mut seen = Seen { at: Instant::now(), rel: 0.0, from: None };
+        assert_eq!(seen.ticks(100.5), Some(0.5));
+        assert_eq!(seen.ticks(103.0), Some(3.0));
+        let mut late = Seen { at: Instant::now() - STALE, rel: 0.0, from: None };
+        assert_eq!(late.ticks(100.0), None);
     }
 
     #[test]

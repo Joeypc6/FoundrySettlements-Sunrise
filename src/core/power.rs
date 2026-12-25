@@ -13,7 +13,7 @@
 use super::battery::BatteryBufferState;
 use super::net_cable::{self, CABLE_BLOCK};
 use super::power_machines::{ConsumerKind, ConsumerState, GeneratorKind, GeneratorState};
-use super::rf_converter::{self, RF_CONVERTER_BLOCK, RfConverterState};
+use super::rf_converter::{self, RF_CONVERTER_BLOCK, RfConverterState, SCALED_DENOM};
 use super::rules::Rules;
 use super::Pos;
 use serde::{Deserialize, Serialize};
@@ -753,6 +753,9 @@ pub struct PowerGrid {
     tick_amps: BTreeMap<Pos, u32>,
     #[serde(skip)]
     sink_amps: BTreeMap<Pos, u32>,
+    /// The packet on its way is one that no running machine wanted: shed machines of this priority may charge from it.
+    #[serde(skip)]
+    spare_for: Option<u8>,
     #[serde(skip)]
     scattered_batteries: Vec<(Pos, Vec<super::battery::BatteryItem>)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1287,7 +1290,19 @@ impl PowerGrid {
             if !c.is_active(rules) || c.stored_eu < lv {
                 continue;
             }
-            let used = self.inject_packet(pos, c.out_face, Packet::new(lv, rf_converter::OUTPUT_AMPS), rules, events);
+            let packet = Packet::new(lv, rf_converter::OUTPUT_AMPS);
+            let mut used = self.inject_packet(pos, c.out_face, packet, rules, events);
+            if used == 0 && c.stored_eu >= rf_converter::BUFFER_CAPACITY_EU {
+                // The most important machine first, or a nearer one would take every spare packet.
+                for priority in (1..=ConsumerKind::HIGHEST_PRIORITY).rev() {
+                    self.spare_for = Some(priority);
+                    used = self.inject_packet(pos, c.out_face, packet, rules, events);
+                    if used > 0 {
+                        break;
+                    }
+                }
+                self.spare_for = None;
+            }
             if used > 0 {
                 if let Some(PowerNode::RfConverter(c_mut)) = self.nodes.get_mut(&pos) {
                     let spent = used * lv;
@@ -1486,6 +1501,12 @@ impl PowerGrid {
             queue.push_back(start);
             let mut has_source = false;
             let mut supply_eu: u32 = 0;
+            let mut converted: u64 = 0;
+            let mut ready_eu: u32 = 0;
+            let mut fed_by_rf = false;
+            let mut one_is_low = false;
+            let mut still_shed: Vec<Pos> = Vec::new();
+            let mut held_priority = 0;
             let mut consumers: Vec<(Pos, ConsumerKind, u32)> = Vec::new();
 
             while let Some(cur) = queue.pop_front() {
@@ -1496,13 +1517,24 @@ impl PowerGrid {
                     }
                     Some(PowerNode::RfConverter(c)) => {
                         has_source = true;
-                        supply_eu = supply_eu.saturating_add(c.supply_eu(rules));
+                        if c.is_active(rules) {
+                            fed_by_rf = true;
+                            converted += c.supply_scaled(rules);
+                            let lv = VoltageTier::Lv.voltage();
+                            ready_eu = ready_eu.saturating_add(c.last_eu_out.max(if c.stored_eu >= lv { lv } else { 0 }));
+                        }
                     }
                     Some(PowerNode::BatteryBuffer(b)) => {
                         has_source = true;
                         supply_eu = supply_eu.saturating_add((b.max_amps_out() + b.output_amps_this_tick()).saturating_mul(b.max_voltage()));
                     }
                     Some(PowerNode::Consumer(c)) => {
+                        if c.shed && c.stored_eu < c.capacity_eu() / 4 * 3 {
+                            still_shed.push(cur);
+                            held_priority = held_priority.max(c.kind.keep_priority());
+                        } else {
+                            one_is_low |= c.stored_eu < c.kind.draw_eu_per_tick() * rf_converter::LOW_CHARGE_TICKS;
+                        }
                         consumers.push((cur, c.kind, c.kind.draw_eu_per_tick()));
                     }
                     _ => {}
@@ -1518,9 +1550,22 @@ impl PowerGrid {
                 }
             }
 
+            let only_rf = supply_eu == 0;
+            supply_eu = supply_eu.saturating_add(if only_rf { (converted / u64::from(SCALED_DENOM)) as u32 } else { ready_eu });
             let demand_eu: u32 = consumers.iter().map(|(_, _, d)| *d).sum();
             if !has_source || demand_eu <= supply_eu {
                 continue;
+            }
+            // What a converter's source gives is only an estimate, so the machines' own charge decides: a machine is
+            // shed when one runs low, and comes back once spare packets have charged it again. Nothing less important
+            // runs meanwhile, or it could take every packet. A generator or battery has no spare packets: with one of
+            // them on the grid, what a converter has ready counts and priority alone decides, as without a converter.
+            if fed_by_rf && only_rf {
+                shed.extend(consumers.iter().filter(|(_, kind, _)| kind.keep_priority() < held_priority).map(|&(pos, ..)| pos));
+                shed.extend(still_shed);
+                if !one_is_low {
+                    continue;
+                }
             }
             consumers.sort_by_key(|&(pos, kind, _)| (kind.keep_priority(), pos));
             let mut remaining = demand_eu;
@@ -1537,6 +1582,7 @@ impl PowerGrid {
 
     pub fn colony_summary(&self, center: Pos, radius: i32, rules: &Rules) -> PowerSummary {
         let mut s = PowerSummary::default();
+        let mut converted: u64 = 0;
         let in_range = |pos: Pos| (pos[0] - center[0]).abs() <= radius && (pos[2] - center[2]).abs() <= radius;
         for (&pos, node) in &self.nodes {
             if !in_range(pos) {
@@ -1554,11 +1600,7 @@ impl PowerGrid {
                 }
                 PowerNode::RfConverter(c) => {
                     if self.is_pos_loaded(pos) && rules.power_rf_converter && c.is_active(rules) {
-                        let avail = c.supply_eu(rules);
-                        s.generation_eu = s.generation_eu.saturating_add(avail);
-                        s.external_eu = s.external_eu.saturating_add(avail);
-                        let made = &mut s.tiers[VoltageTier::Lv as usize][0];
-                        *made = made.saturating_add(avail);
+                        converted += c.sustained_scaled(rules);
                         s.external_rf_in = s.external_rf_in.saturating_add(c.last_rf_in);
                     }
                     s.stored_eu = s.stored_eu.saturating_add(u64::from(c.stored_eu));
@@ -1603,6 +1645,11 @@ impl PowerGrid {
                 PowerNode::Cable { .. } | PowerNode::Machine(_) | PowerNode::NetworkCable => {}
             }
         }
+        let external = (converted / u64::from(SCALED_DENOM)) as u32;
+        s.external_eu = external;
+        s.generation_eu = s.generation_eu.saturating_add(external);
+        let made = &mut s.tiers[VoltageTier::Lv as usize][0];
+        *made = made.saturating_add(external);
         for rec in &self.repairs {
             if !in_range(rec.pos) || rec.block_id == CABLE_BLOCK {
                 continue;
@@ -1933,7 +1980,7 @@ impl PowerGrid {
             Some(PowerNode::BatteryBuffer(b)) => b.accepts_on_face(face) && (voltage > b.max_voltage() || (voltage == b.max_voltage() && b.max_amps_in(rules) > 0)),
             Some(PowerNode::Generator(g)) => g.emits_on_face(face) && voltage > g.max_voltage(),
             Some(PowerNode::Consumer(c)) => {
-                used < c.max_amps() && (voltage > c.max_voltage() || (!c.shed && c.capacity_eu().saturating_sub(c.stored_eu) >= voltage))
+                used < c.max_amps() && (voltage > c.max_voltage() || ((!c.shed || self.spare_for == Some(c.kind.keep_priority())) && c.capacity_eu().saturating_sub(c.stored_eu) >= voltage))
             }
             _ => false,
         }

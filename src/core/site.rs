@@ -156,7 +156,7 @@ impl Camp {
         }
         // A repair puts blocks back and clears nothing else.
         if order.kind != Kind::Repair && !order.ghosts {
-            let neighbours: Vec<(Pos, Pos)> = self.orders.iter().filter(|o| !o.ghosts && o.origin != order.origin).map(BuildOrder::plot).collect();
+            let neighbours: Vec<(Pos, Pos)> = self.orders.iter().filter(|o| !o.ghosts && o.origin != order.origin).flat_map(BuildOrder::held).collect();
             let theirs = |p: Pos| {
                 wanted.contains(&p)
                     || self.keeps_terminal(p)

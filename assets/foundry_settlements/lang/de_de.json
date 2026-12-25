@@ -4973,7 +4973,7 @@
   "block.foundry_settlements.hut_networkhub": "Netzwerkknoten",
   "block.foundry_settlements.building_terminal": "Gebäudeterminal",
   "guide.foundry_settlements.network.4": "Der Netzwerkknoten ist eine Hütte für Elektriker, sobald „Vernetzte Kolonie“ erforscht ist. Seine Baumeister brauchen ME-Controller, Laufwerke und Energieakzeptor wie jedes andere Material. Er erzeugt keinen Strom: Speise FE in den Energieakzeptor oder schließe eine befeuerte AE2-Vibrationskammer an. Lege Speicherzellen in seine Laufwerke.",
-  "guide.foundry_settlements.network.5": "Steht ein Netzwerkknoten, setzt ein Baumeister in jede andere Arbeitshütte ein Gebäudeterminal aus dem Lager. Mit Rechtsklick benutzt du das Netz; du brauchst Zugang zur Kolonie und das Recht, Behälter zu öffnen.",
+  "guide.foundry_settlements.network.5": "Steht ein Netzwerkknoten, gehört zu jedem Bau-, Ausbau- oder Reparaturauftrag einer Arbeitshütte ein Gebäudeterminal; in schon stehende Hütten setzt ein Baumeister eines nach. Mit Rechtsklick benutzt du das Netz; du brauchst Zugang zur Kolonie und das Recht, Behälter zu öffnen.",
   "guide.foundry_settlements.network.6": "Ein Terminal funktioniert nur, solange das Netz Strom hat und Kabel es erreichen, und es belegt keinen Kanal. Mit eingeschalteten AE2-Kanälen braucht jedes Laufwerk im Knoten einen Kanal vom Controller. Ohne AE2 tut der Knoten nichts und bleibt stehen.",
   "ui.foundry_settlements.season_spring": "Frühling",
   "ui.foundry_settlements.season_summer": "Sommer",
@@ -5284,7 +5284,7 @@
   "message.foundry_settlements.research_in_queue": "In der Warteschlange: %s",
   "message.foundry_settlements.debug_queued": "%s eingereiht.",
   "message.foundry_settlements.debug_no_button": "Das offene Fenster hat keinen Knopf %s.",
-  "message.foundry_settlements.debug_pressed": "%s gedrückt.",
+  "message.foundry_settlements.debug_pressed": "%s gedrückt. Die Aktion kann trotzdem abgelehnt werden; prüfe das Ergebnis.",
   "status.foundry_settlements.why_medicine_policy": "die Medizinregel verbietet die Operation",
   "status.foundry_settlements.why_nothing_to_load": "nichts aufzuladen",
   "status.foundry_settlements.why_already_ordered": "bereits beauftragt",
@@ -5308,5 +5308,9 @@
   "message.foundry_settlements.wound_none": "%s hat keine passende offene Wunde.",
   "message.foundry_settlements.wound_infected": "%s: Entzündung bei %s%%.",
   "message.foundry_settlements.wound_tended": "%s: verbundene Wunden: %s.",
-  "message.foundry_settlements.wound_scarred": "%s: zu Narben verheilte Wunden: %s."
+  "message.foundry_settlements.wound_scarred": "%s: zu Narben verheilte Wunden: %s.",
+  "block.foundry_settlements.flood_water": "Flutwasser",
+  "block.foundry_settlements.event_lava": "Vulkanische Lava",
+  "message.foundry_settlements.net_terminal_no_cell": "Kein freier Bodenplatz für das Netzwerkterminal dieser Hütte. Es wird erneut versucht.",
+  "message.foundry_settlements.net_terminal_refused": "Der Auftrag für das Netzwerkterminal dieser Hütte wurde abgelehnt (%s). Es wird erneut versucht."
 }

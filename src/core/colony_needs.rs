@@ -117,7 +117,7 @@ pub fn suggest_spot(camp: &Camp, w: &dyn World, work: Work) -> Option<Pos> {
     if reach.is_empty() {
         return None;
     }
-    let taken: Vec<(Pos, Pos)> = camp.orders.iter().filter(|o| !o.ghosts).map(|o| o.plot()).collect();
+    let taken: Vec<(Pos, Pos)> = camp.orders.iter().filter(|o| !o.ghosts).flat_map(|o| o.held()).collect();
     let radius = camp.radius.clamp(RINGS.start() + STEP, *RINGS.end());
     let hut = (blueprint::hut(work, 1), (2..=blueprint::MAX_TIER).map(|t| blueprint::hut(work, t)).collect::<Vec<_>>());
     let mut best: Option<(i32, Pos)> = None;

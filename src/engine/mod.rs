@@ -41,6 +41,7 @@ mod wound_layers;
 mod wound_render;
 mod wound_runs;
 mod mob_face;
+mod mob_shapes;
 mod mob_skins;
 pub mod mob_wounds;
 pub mod climate;
@@ -383,6 +384,7 @@ pub fn colonist_death_vetoed(host: &mut dyn ServerHost, entity: EntityRef) -> bo
 
 /// The overworld's tick: load once, run every camp, save now and then.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
+    filth::learn_species(&*host);
     // VILLAGES-V2 (R3): infection/cure tick runs before villages::drain on every level.
     if let Some(time) = level.game_time(&*host) {
         hitscan::debug::sync(host, level, time.max(0) as u64);

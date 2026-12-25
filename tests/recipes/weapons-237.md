@@ -24,7 +24,7 @@ Chance: one blow in three is blunt, and iron armour turns some cuts into bruises
 ## 3. The fletcher's hut arms a hunter
 
 1. Build and finish `hunt_hut -10 99 8 0` and `medievaloak.fletcher1 10 100 10 0`. `/foundry hire <third> craft`.
-2. Add 4 leather, 8 string and 16 arrows to the chest. Read the chest and the fourth colonist's hand as above: no bow, empty hand.
+2. Turn tailoring off for all four (`/foundry priority <name> tailor 0`), or the camp sews clothes from the same stock. Add 4 leather, 8 string and 16 arrows to the chest. Read the chest and the fourth colonist's hand as above: no bow, empty hand.
 3. `/foundry hire <fourth> hunt`. Expected within 2 minutes: the hunter holds a bow with the model `foundry_settlements:short_bow`; 2 leather and 4 string are gone.
 
 Do part 3 after the guard is armed: a guard with no melee weapon takes a bow from the stock.

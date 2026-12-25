@@ -5292,6 +5292,7 @@ mod hospital_bed_tests;
 mod crops_tests;
 mod care_scenario_tests;
 mod friend_visit_tests;
+mod mob_parity_tests;
 mod tool_tests;
 
 #[test]

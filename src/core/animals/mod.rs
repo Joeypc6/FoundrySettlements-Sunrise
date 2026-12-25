@@ -13,6 +13,7 @@ pub mod horse;
 pub mod hunger;
 pub mod jobs;
 pub mod knock;
+pub mod leading;
 pub mod mobrules;
 pub mod pens;
 pub mod ranch;
@@ -31,7 +32,7 @@ mod animals_tests;
 
 use super::camp::{Camp, Colonist};
 use super::jobs::{Action, Detail, Job, Stage};
-use super::{Arg, Counts, Creature, Line, Pos, Reason, World, short};
+use super::{Arg, Counts, Creature, Line, Pos, Reason, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -391,7 +392,7 @@ pub(crate) fn permitted(camp: &Camp, c: &Colonist, job: &Job) -> bool {
 
 /// The job line of an animal job.
 pub(crate) fn describe(job: &Job) -> Line {
-    let name = |k: &str| short(k).replace('_', " ");
+    let name = |k: &str| Arg::entity(k);
     match &job.detail {
         Detail::Tame { kind, .. } => line!("job.foundry_settlements.animal_tame", "Tame a %s", name(kind)),
         Detail::Train { kind, .. } => line!("job.foundry_settlements.animal_train", "Train a %s", name(kind)),

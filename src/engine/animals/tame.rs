@@ -41,6 +41,23 @@ struct PendingBorn {
     expires: u64,
 }
 
+/// Sunrise adds a bred young at its parent's exact spot, within the breeding tick.
+const BORN_WAIT: u64 = 2;
+const BORN_SPOT_SQ: f64 = 0.25;
+
+fn queue_born(q: &mut Vec<PendingBorn>, born: PendingBorn) {
+    if q.len() >= 64 {
+        q.remove(0);
+    }
+    q.push(born);
+}
+
+fn take_born(q: &mut Vec<PendingBorn>, kind: &str, pos: [f64; 3], now: u64) -> Option<PendingBorn> {
+    q.retain(|p| now <= p.expires);
+    let at = q.iter().position(|p| p.kind == kind && (0..3).map(|i| (p.pos[i] - pos[i]).powi(2)).sum::<f64>() <= BORN_SPOT_SQ)?;
+    Some(q.remove(at))
+}
+
 static HEART: OnceLock<ParticleKey> = OnceLock::new();
 static SMOKE: OnceLock<ParticleKey> = OnceLock::new();
 static SNAPSHOT: RwLock<Option<Snapshot>> = RwLock::new(None);
@@ -323,7 +340,8 @@ pub(crate) fn event_wild(
         {
             let kind = crate::engine::kind_of(&*host, e);
             let monster = matches!(e.classification(&*host), Some(MobCategory::Monster));
-            if super::def(&*host, &kind).is_some_and(|d| crate::core::animals::data::event_may_turn(monster, &d)) {
+            // An unlisted mob may be another mod's trader or companion: no event takes it.
+            if super::listed(&*host, &kind) && super::def(&*host, &kind).is_some_and(|d| crate::core::animals::data::event_may_turn(monster, &d)) {
                 wild.push((e, kind));
             }
         }
@@ -453,6 +471,8 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     if let Some((tag, owner)) = born_tag {
         let _ = entity.remove_tag(host, &tag);
         let now = game_time(&*host);
+        // The tags arrived: the queued fallback is this young's, and it names the parents.
+        let parents = entity.position(&*host).and_then(|pos| take_born(&mut PENDING_BORN.lock().unwrap_or_else(|e| e.into_inner()), kind, pos, now)).map_or([0, 0], |p| p.parents);
         let def = super::def(&*host, kind).unwrap_or_default();
         if handled_by_own_mod(host, entity, &def) {
             let _ = entity.remove_tag(host, TAG_TAMED);
@@ -464,7 +484,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
         };
         tame_entity(host, entity, kind, &def, owner, master, None, now, true);
         if let Some(uuid) = entity.uuid(host) {
-            state::defer(Deferred::Animal(Note::Born { child: uuid, parents: [0, 0] }));
+            state::defer(Deferred::Animal(Note::Born { child: uuid, parents }));
         }
         return;
     }
@@ -472,17 +492,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     if host.living(entity).and_then(|l| l.baby(&*host)) == Some(true) {
         if let Some(pos) = entity.position(&*host) {
             let now = game_time(&*host);
-            let matched = {
-                let mut q = PENDING_BORN.lock().unwrap_or_else(|e| e.into_inner());
-                q.retain(|p| now <= p.expires);
-                let idx = q.iter().position(|p| {
-                    p.kind == kind && {
-                        let d2 = (p.pos[0] - pos[0]).powi(2) + (p.pos[1] - pos[1]).powi(2) + (p.pos[2] - pos[2]).powi(2);
-                        d2 <= 9.0
-                    }
-                });
-                idx.map(|i| q.remove(i))
-            };
+            let matched = take_born(&mut PENDING_BORN.lock().unwrap_or_else(|e| e.into_inner()), kind, pos, now);
             if let Some(pending) = matched {
                 let def = super::def(&*host, kind).unwrap_or_default();
                 if handled_by_own_mod(host, entity, &def) {
@@ -723,32 +733,22 @@ pub fn baby(host: &mut dyn ServerHost, event: &mut BabyEntitySpawnEvent<'_>) -> 
     let p1_uuid = host.entity(event.parent).and_then(|e| e.uuid(host)).unwrap_or(0);
     let p2_uuid = host.entity(event.partner).and_then(|e| e.uuid(host)).unwrap_or(0);
     let born_tag = core_tame::encode_born_tag(owner);
-    let mut tagged = false;
-    let mut fallback: Option<(String, [f64; 3])> = None;
+    let spot = host.entity(event.parent).and_then(|e| e.position(&*host));
+    let mut young = None;
     if let Some(mut child) = event.child.get_mut() {
         // #157: a kind only its own mod tames keeps that mod's owner; the adoption pass takes it over.
         let kind = child.kind().map(|k| k.to_string()).unwrap_or_default();
         if super::def(&*host, &kind).is_some_and(|def| core_tame::own_mod_handles(&def, None)) {
             return Flow::Continue;
         }
-        let ok1 = child.add_tag(TAG_TAMED).is_ok();
-        let ok2 = child.add_tag(&born_tag).is_ok();
-        tagged = ok1 && ok2;
-        if !tagged {
-            if let (Ok(k), Ok(pos)) = (child.kind(), child.position()) {
-                fallback = Some((k.to_string(), pos));
-            }
-        }
+        // Sunrise says these took, but does not carry a bred young's tags over: the queue below covers that.
+        let _ = child.add_tag(TAG_TAMED);
+        let _ = child.add_tag(&born_tag);
+        young = Some(kind);
     }
-    if !tagged {
-        if let Some((kind, pos)) = fallback {
-            let now = game_time(&*host);
-            let mut q = PENDING_BORN.lock().unwrap_or_else(|e| e.into_inner());
-            if q.len() >= 64 {
-                q.remove(0);
-            }
-            q.push(PendingBorn { kind, pos, owner, parents: [p1_uuid, p2_uuid], expires: now + 40 });
-        }
+    if let (Some(kind), Some(pos)) = (young, spot) {
+        let expires = game_time(&*host) + BORN_WAIT;
+        queue_born(&mut PENDING_BORN.lock().unwrap_or_else(|e| e.into_inner()), PendingBorn { kind, pos, owner, parents: [p1_uuid, p2_uuid], expires });
     }
     Flow::Continue
 }
@@ -768,7 +768,8 @@ fn compound<'a>(tag: &'a Compound, key: &str) -> Option<&'a Compound> {
 /// The owner another mod's taming saved on an entity; `data` is its data as `/data get` shows it.
 fn saved_owner(data: &Compound, own: &OwnTaming) -> Option<u128> {
     let (namespace, name) = own.attachment.split_once(':')?;
-    let saved = compound(compound(compound(data, ATTACHMENTS)?, namespace)?, name)?;
+    // Sunrise saves each attachment as `{value: ..}` (sunrise-mod-runtime/src/attachments.rs:1559 `envelope`).
+    let saved = compound(compound(compound(compound(data, ATTACHMENTS)?, namespace)?, name)?, "value")?;
     match saved.get(&JavaString::from(own.key.as_str())) {
         Some(Tag::IntArray(ints)) => crate::core::animals::volatile_oil::thrower_uuid(ints),
         _ => None,
@@ -1166,10 +1167,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_bred_young_is_matched_only_at_its_parents_spot() {
+        let born = || {
+            let mut q = Vec::new();
+            queue_born(&mut q, PendingBorn { kind: "minecraft:cow".into(), pos: [3.5, 64.0, 7.5], owner: Owner::Colony(2), parents: [11, 12], expires: 100 + BORN_WAIT });
+            q
+        };
+        let mut q = born();
+        assert!(take_born(&mut q, "minecraft:cow", [4.5, 64.0, 7.5], 100).is_none(), "a wild calf a block away");
+        assert!(take_born(&mut q, "minecraft:sheep", [3.5, 64.0, 7.5], 100).is_none());
+        assert_eq!(take_born(&mut q, "minecraft:cow", [3.5, 64.0, 7.5], 100).map(|p| p.parents), Some([11, 12]));
+        assert!(q.is_empty(), "one young per breeding");
+        let mut q = born();
+        assert!(take_born(&mut q, "minecraft:cow", [3.5, 64.0, 7.5], 101 + BORN_WAIT).is_none() && q.is_empty());
+    }
+
+    #[test]
     fn the_owner_is_read_from_the_mods_saved_attachment() {
         let own = OwnTaming { attachment: "creature:friend".into(), key: "Friend".into() };
         let wrap = |key: &str, value: Tag| Tag::Compound(Compound::from([(JavaString::from(key), value)]));
-        let friend = wrap("friend", wrap("Friend", Tag::IntArray(vec![0, 0, 1, 7])));
+        let friend = wrap("friend", wrap("value", wrap("Friend", Tag::IntArray(vec![0, 0, 1, 7]))));
         let Tag::Compound(saved) = wrap(ATTACHMENTS, wrap("creature", friend)) else { panic!("not a compound") };
         assert_eq!(saved_owner(&saved, &own), Some((1 << 32) | 7));
         assert_eq!(saved_owner(&Compound::new(), &own), None);

@@ -50,6 +50,8 @@ foreach ($i in 1..5) {
     $joined = Say 'foundry recruit'
     if ($joined -notmatch '(\w+) joined') { throw "Recruit $i failed: $joined" }
     $names += $Matches[1]
+    # A recruit with the Night Owl trait sleeps all day.
+    Say "foundry schedule $($Matches[1]) day" | Out-Null
 }
 $a, $b, $c, $d, $e = $names
 Note "doctor $a; patients $b $c $d; farmer and smith $e"

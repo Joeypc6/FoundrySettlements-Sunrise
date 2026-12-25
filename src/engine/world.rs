@@ -1699,6 +1699,11 @@ impl SunriseWorld<'_, '_> {
     }
 }
 
+/// The saved cargo list holding what a filled supply crate had no room for.
+fn crate_rest_key(at: Pos) -> u128 {
+    0xF0C4_A7E5_u128 << 96 | u128::from(at[0] as u32) << 64 | u128::from(at[1] as u32) << 32 | u128::from(at[2] as u32)
+}
+
 impl World for SunriseWorld<'_, '_> {
     fn material_data(&self) -> std::sync::Arc<crate::core::materials::MaterialData> { super::materials::data() }
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
@@ -2951,6 +2956,32 @@ impl World for SunriseWorld<'_, '_> {
     fn leash_animal(&mut self, c: ColonistId, handle: u64, on: bool) -> Result<(), Reason> {
         let e = self.animal(handle)?;
         super::animals::pens::leash(self, c, e, on)
+    }
+
+    fn holds_lead(&self, c: ColonistId, handle: u64) -> bool {
+        let (Some(animal), Some(&holder)) = (self.creature(handle), self.entities.get(&c)) else { return false };
+        let host = self.host.borrow();
+        matches!(animal.leash_holder(&**host), Some(LeashHolder::Entity(e)) if e == holder)
+    }
+
+    fn creature_pos(&self, handle: u64) -> Option<Vec3> {
+        let entity = self.creature(handle)?;
+        entity.position(&**self.host.borrow())
+    }
+
+    fn take_opened_ways(&mut self, c: ColonistId) -> Vec<Pos> {
+        let Some(&e) = self.entities.get(&c) else { return Vec::new() };
+        super::pathing::take_opened(&**self.host.borrow(), self.level, e)
+    }
+
+    fn walk_animal(&mut self, handle: u64, to: Pos) {
+        if let Some(e) = self.creature(handle) {
+            super::animals::pens::walk(self, e, to);
+        }
+    }
+
+    fn shut_way(&mut self, p: Pos) -> bool {
+        super::pathing::shut(&mut **self.host.get_mut(), self.level, p)
     }
 
     fn slaughter_animal(&mut self, c: ColonistId, handle: u64) -> Result<(), Reason> {
@@ -5061,23 +5092,35 @@ impl World for SunriseWorld<'_, '_> {
             }
             return false;
         };
-        // From here on the crate is delivered: what the barrel does not take lies on top of it.
+        // From here on the crate is delivered: what the barrel does not take is held for `event_crate_rest`.
         for stack in &stacks {
             let res = ItemResource::of(stack);
             let put = host.transaction(|h, tx| cap.insert(h, tx, &res, stack.count()).map_err(|_| ())).unwrap_or(0);
             let left = stack.count().saturating_sub(put);
-            if left == 0 {
-                continue;
-            }
-            let dropped = res.to_stack(left).is_some_and(|rest| {
-                matches!(level.spawn_item(host, centre[0], centre[1] + 0.7, centre[2], rest, 10), Ok(Some(_)))
-            });
-            if !dropped {
-                log::warn!("foundry: crate at {at:?} could not drop {left} items it had no room for");
+            if left > 0 && let Some(rest) = res.to_stack(left) {
+                self.cargo.entry(crate_rest_key(at)).or_default().stacks.push(rest);
             }
         }
         log::info!("foundry: crate at {at:?} got {} stacks", stacks.len());
         true
+    }
+
+    fn event_crate_rest(&mut self, at: Pos) -> bool {
+        let key = crate_rest_key(at);
+        let Some(cargo) = self.cargo.get_mut(&key) else { return true };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let top = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5];
+        let before = cargo.stacks.len();
+        cargo.stacks.retain(|stack| !matches!(level.spawn_item(host, top[0], top[1], top[2], stack.clone(), 10), Ok(Some(_))));
+        let left = cargo.stacks.len();
+        if left == 0 {
+            self.cargo.remove(&key);
+        }
+        if left < before {
+            self.save_soon();
+        }
+        left == 0
     }
 
     fn network_ready(&self, at: Pos) -> bool {

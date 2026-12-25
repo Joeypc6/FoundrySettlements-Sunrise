@@ -216,13 +216,13 @@ fn debug_press(host: &mut dyn ServerHost, source: &CommandSource, button: &str, 
     debug_pressed(host, pressed, button.to_owned())
 }
 
-/// The reply to a debug press: no such button, sent but refused, or sent and taken.
+/// The reply to a debug press: no such button, refused by the window's gates, or passed them (the action is not checked).
 fn debug_pressed(host: &mut dyn ServerHost, pressed: Option<bool>, what: String) -> Answer {
     match pressed {
         None => fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", what)),
         Some(false) => fail(tr!("message.foundry_settlements.debug_refused", "Sent %s; the server refused it.", what)),
         Some(true) => {
-            say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", what));
+            say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s. The action may still refuse; check the result.", what));
             Ok(1)
         }
     }
@@ -3646,7 +3646,7 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::new("foundry memorials").executes(|host, source, _| {
             let mut lines = Vec::new();
-            with_camp(host, source, |_, camp| {
+            with_camp(host, source, |host, camp| {
                 for m in &camp.memorials {
                     let who = m.profession.map_or_else(|| tr!("message.foundry_settlements.colonist_word", "colonist"), |w| text(&w.title_line()));
                     let remembered = if m.remembered.is_empty() { lit("") } else { tr!("message.foundry_settlements.memorial_remembered", ": %s", m.remembered.join("; ")) };
@@ -3656,7 +3656,7 @@ pub fn all() -> Vec<CommandRegistration> {
                         lit(m.name.clone()),
                         lit(m.level.to_string()),
                         who,
-                        lit(short(&m.cause)),
+                        if host.entity_type_dimensions(&m.cause).is_some() { super::lang::entity(&m.cause) } else { lit(short(&m.cause)) },
                         lit(m.at[0].to_string()),
                         lit(m.at[1].to_string()),
                         lit(m.at[2].to_string()),
