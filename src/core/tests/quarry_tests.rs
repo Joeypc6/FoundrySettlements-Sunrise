@@ -374,6 +374,36 @@ fn filth_tracked_into_the_pit_does_not_keep_its_layer_open() {
 }
 
 #[test]
+fn rubble_in_the_ladder_cell_is_built_over() {
+    let (mut camp, mut m, pit) = setup(1);
+    for p in cells(&pit, 0) {
+        m.blocks.insert(p, air());
+    }
+    let rung = pit.ladder_at(0);
+    m.blocks.insert(rung, solid("foundry_settlements:filth_rock_rubble"));
+    assert!(crate::core::beauty::is_filth_block(m.block(rung).id().unwrap()));
+    let board = board(&mut camp, &m);
+    let job = board
+        .iter()
+        .find(|j| j.at == rung && matches!(j.detail, jobs::Detail::MineSet { .. }))
+        .expect("no ladder job");
+    assert!(crate::core::camp::still_open(job, &m), "the ladder job is dropped");
+    let miner = camp.colonists[0].id;
+    m.cargo.entry(miner).or_default().insert("minecraft:ladder".into(), 1);
+    let props = [("facing".to_owned(), "north".to_owned())];
+    let ladder = crate::core::construction::Placing {
+        pos: rung,
+        item: "minecraft:ladder",
+        block: "minecraft:ladder",
+        yaw: None,
+        props: &props,
+    };
+    crate::core::construction::put_block(&mut m, miner, false, &ladder).unwrap();
+    assert_eq!(m.block(rung).id(), Some("minecraft:ladder"));
+    assert!(!crate::core::camp::still_open(job, &m));
+}
+
+#[test]
 fn a_save_in_the_middle_of_a_layer_goes_on_where_the_blocks_stand() {
     let (mut camp, mut m, pit) = setup(2);
     supplies(&mut m);

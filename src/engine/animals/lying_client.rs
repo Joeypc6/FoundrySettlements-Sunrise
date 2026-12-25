@@ -22,7 +22,7 @@ static STAGES: Mutex<Option<HashMap<u32, u8>>> = Mutex::new(None);
 /// The tests that set stages take turns.
 #[cfg(test)]
 pub(in crate::engine) static STAGES_IN_USE: Mutex<()> = Mutex::new(());
-static SKELETONS: Mutex<Option<HashMap<(u16, u16, bool), (ModelPart, ModelPart)>>> = Mutex::new(None);
+static SKELETONS: Mutex<Option<HashMap<([u16; 3], bool), (ModelPart, ModelPart)>>> = Mutex::new(None);
 static DUST_KEY: OnceLock<ParticleKey> = OnceLock::new();
 static TICK: AtomicU64 = AtomicU64::new(0);
 
@@ -123,18 +123,19 @@ fn lying_pose(base: [f32; 9], width: f32, height: f32) -> PartPose {
     pose
 }
 
-pub(crate) fn animal_skeleton_model(width: f32, height: f32, biped: bool) -> (ModelPart, ModelPart) {
-    let w = (width * 16.0).clamp(4.0, 28.0);
-    let h = (height * 16.0).clamp(4.0, 32.0);
-    let leg_h = (h * 0.48).clamp(2.0, 14.0);
-    let body_y = 24.0 - leg_h - (h * 0.36).clamp(2.5, 10.0);
-    let body_h = (h * 0.36).clamp(2.5, 10.0);
-    let body_w = (w * 0.65).clamp(2.5, 14.0);
-    let body_l = (w * 1.15).clamp(4.0, 24.0);
-    let rib_t = (body_h * 0.22).clamp(0.8, 1.8);
-    let leg_t = (w * 0.14).clamp(1.0, 2.5);
-    let head_s = (w * 0.48).clamp(2.5, 8.0);
-    let head_y = (body_y - head_s * 0.25).clamp(2.0, 20.0);
+/// The bones of an animal of that size in blocks, lying on the ground; `length` is from its nose to its rump, where known.
+pub(crate) fn animal_skeleton_model(width: f32, height: f32, length: Option<f32>, biped: bool) -> (ModelPart, ModelPart) {
+    let w = (width * 16.0).max(4.0);
+    let h = (height * 16.0).max(4.0);
+    let leg_h = (h * 0.48).max(2.0);
+    let body_h = (h * 0.36).max(2.5);
+    let body_y = 24.0 - leg_h - body_h;
+    let body_w = (w * 0.65).max(2.5);
+    let rib_t = (body_h * 0.22).max(0.8);
+    let leg_t = (w * 0.14).max(1.0);
+    let head_s = (w * 0.48).min(h).max(2.5);
+    let body_l = length.map_or(w * 1.15, |l| l * 16.0 - head_s * 0.45).max(4.0);
+    let head_y = body_y - head_s * 0.25;
     let head_z = -(body_l * 0.5 + head_s * 0.45);
     let box_part = || CubeListBuilder::create().tex_offs(0, 0);
 
@@ -166,31 +167,35 @@ pub(crate) fn animal_skeleton_model(width: f32, height: f32, biped: bool) -> (Mo
         mesh.add_or_replace_child(root, "right_hind_leg", box_part().add_box([-leg_t * 0.5, leg_y, bz - leg_t * 0.5], [leg_t, leg_h, leg_t]), PartPose::offset(-leg_x, 0.0, 0.0));
         mesh.add_or_replace_child(root, "left_hind_leg", box_part().add_box([-leg_t * 0.5, leg_y, bz - leg_t * 0.5], [leg_t, leg_h, leg_t]), PartPose::offset(leg_x, 0.0, 0.0));
     }
-    let mut bones = LayerDefinition::create(mesh, 16, 16).bake_root();
+    // Room for every unfolded box: a face past the sheet shows the next sprites of the atlas.
+    let sheet = (2.0 * (body_w + body_l + body_h + leg_h) + 4.0 * head_s).ceil() as u32;
+    let mut bones = LayerDefinition::create(mesh, sheet, sheet).bake_root();
 
     let mut face_mesh = MeshDefinition::new();
     let froot = face_mesh.root();
-    let eye = (head_s * 0.24).clamp(0.6, 2.0);
+    let eye = (head_s * 0.24).max(0.6);
     let face = box_part()
         .add_box([-head_s * 0.36, head_y + head_s * 0.25, head_z - 0.1], [eye, eye, 0.2])
         .add_box([head_s * 0.36 - eye, head_y + head_s * 0.25, head_z - 0.1], [eye, eye, 0.2]);
     face_mesh.add_or_replace_child(froot, "head", face, PartPose::ZERO);
-    let mut sockets = LayerDefinition::create(face_mesh, 16, 16).bake_root();
+    let mut sockets = LayerDefinition::create(face_mesh, sheet, sheet).bake_root();
 
-    let pose = lying_pose([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], width, height);
+    // They rest on their widest bone, not on the flank the skin had.
+    let half = (body_w * 0.5).max(leg_x + leg_t * 0.5).max(head_s * 0.5).max(rib_t * 0.6);
+    let pose = lying_pose([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], half / 8.0, height);
     bones.load_pose(pose);
     sockets.load_pose(pose);
     (bones, sockets)
 }
 
-pub(in crate::engine) fn draw_animal_skeleton(draw: &mut dyn BlockEntityDrawContext, width: f32, height: f32, biped: bool) {
-    let key = ((width * 100.0).round() as u16, (height * 100.0).round() as u16, biped);
+pub(in crate::engine) fn draw_animal_skeleton(draw: &mut dyn BlockEntityDrawContext, width: f32, height: f32, length: Option<f32>, biped: bool) {
+    let key = ([width, height, length.unwrap_or(0.0)].map(|v| (v * 100.0).round() as u16), biped);
     let Ok(mut guard) = SKELETONS.lock() else { return };
     let cache = guard.get_or_insert_with(HashMap::new);
     if cache.len() >= SKELETON_CACHE {
         cache.clear();
     }
-    let (bones, sockets) = cache.entry(key).or_insert_with(|| animal_skeleton_model(width, height, biped));
+    let (bones, sockets) = cache.entry(key).or_insert_with(|| animal_skeleton_model(width, height, length, biped));
     draw.push();
     draw.scale([1.0, -1.0, -1.0]);
     draw.translate([0.0, -1.501, 0.0]);
@@ -261,7 +266,7 @@ pub fn render(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Fl
     note(event.entity.id, may_lie(kind, event.entity.id).then_some((w, h)));
     if shows_bones(kind, event.entity.id) {
         let biped = is_biped(kind, |part| event.model.part(part).is_some());
-        draw_animal_skeleton(event.draw, w, h, biped);
+        draw_animal_skeleton(event.draw, w, h, None, biped);
         return Flow::Cancel;
     }
     Flow::Continue
@@ -314,7 +319,7 @@ mod tests {
 
     #[test]
     fn animal_skeleton_models_lay_quadrupeds_and_birds_on_their_side() {
-        let (cow, cow_sockets) = animal_skeleton_model(0.9, 1.4, false);
+        let (cow, cow_sockets) = animal_skeleton_model(0.9, 1.4, None, false);
         assert!((cow.z_rot - FRAC_PI_2).abs() < 1e-5);
         assert!((cow_sockets.z_rot - FRAC_PI_2).abs() < 1e-5);
         assert!(cow.get_child("head").is_some());
@@ -323,13 +328,46 @@ mod tests {
         assert!(cow.get_child("left_hind_leg").is_some());
         assert!(cow.get_child("right_leg").is_none());
 
-        let (chicken, _) = animal_skeleton_model(0.4, 0.7, true);
+        let (chicken, _) = animal_skeleton_model(0.4, 0.7, None, true);
         assert!((chicken.z_rot - FRAC_PI_2).abs() < 1e-5);
         assert!(chicken.get_child("right_leg").is_some());
         assert!(chicken.get_child("left_leg").is_some());
         assert!(chicken.get_child("right_front_leg").is_none());
         assert!(is_biped_animal("minecraft:chicken"));
         assert!(!is_biped_animal("minecraft:cow"));
+    }
+
+    /// Every corner of the bones: `[height above the ground, how far towards the feet, along the body]` in texels, with its texture spot.
+    fn corners(bones: &ModelPart) -> Vec<([f32; 3], [f32; 2])> {
+        let mut all = Vec::new();
+        for (_, part) in bones.children() {
+            for vertex in part.polygons.iter().flat_map(|p| p.vertices.iter()) {
+                let [x, y, z] = vertex.pos;
+                all.push(([24.0 - (bones.y + x + part.x), y + part.y - bones.x, z + part.z], [vertex.u, vertex.v]));
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn bones_lie_on_the_ground_and_grow_with_the_animal() {
+        let kinds = [("chicken", 0.4, 0.7, None), ("cow", 0.9, 1.4, None), ("horse", 1.4, 1.6, None), ("flat", 2.0, 0.6, Some(2.5)), ("giant", 3.2, 4.0, Some(5.0))];
+        for (name, width, height, length) in kinds {
+            let (bones, _) = animal_skeleton_model(width, height, length, name == "chicken");
+            let all = corners(&bones);
+            let ends = |i: usize| all.iter().map(|c| c.0[i]).fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(v), high.max(v)));
+            let (low, high) = ends(0);
+            assert!(low.abs() < 0.01, "{name}: {low} texels off the ground");
+            assert!(high > width * 16.0 * 0.5 && high < width * 16.0, "{name}: {high} texels thick");
+            // The legs reach out to where the feet were.
+            let (back, feet) = ends(1);
+            assert!((feet - height * 8.0).abs() < 0.01 && feet - back > height * 16.0 * 0.7, "{name}: {back} to {feet}");
+            let (front, rear) = ends(2);
+            if let Some(length) = length {
+                assert!(((rear - front) / (length * 16.0) - 1.0).abs() < 0.05, "{name}: {} texels long", rear - front);
+            }
+            assert!(all.iter().all(|c| c.1.iter().all(|v| (0.0..=1.0).contains(v))), "{name}: the texture runs into its neighbours");
+        }
     }
 
     #[test]

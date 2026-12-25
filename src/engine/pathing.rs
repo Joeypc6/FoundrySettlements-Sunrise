@@ -276,6 +276,15 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
     }
 }
 
+/// [`stop`] for an entity about to be removed: the door it stands in shuts too, and nothing is kept.
+pub fn leave(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
+    stop(host, level, entity);
+    let Some(mut follow) = follows(|m| m.remove(&entity)) else { return };
+    for p in follow.walker.hand_over(&|p| cell(&*host, level, p)) {
+        set_open(host, level, p, false);
+    }
+}
+
 fn safe_motion(read: &dyn Fn(Pos) -> Cell, at: Vec3, velocity: Vec3, next: Pos) -> Vec3 {
     let y = (at[1] - 0.05).floor() as i32;
     let supported = |x: f64, z: f64| {
