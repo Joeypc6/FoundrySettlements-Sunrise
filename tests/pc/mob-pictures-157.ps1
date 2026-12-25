@@ -20,8 +20,8 @@ function Clear-Mobs {
     Try-Cmd 'kill @e[type=minecraft:item]'
 }
 # How high the middle of each is, how far its close views are and how far the view of both is.
-$mid = @{ 'elephant:elephant' = 1.5; 'minecraft:cow' = 0.8; 'vulture:vulture' = 0.7; 'minecraft:chicken' = 0.4; 'scorpions:scorpion' = 0.15; 'butterflies:butterfly' = 0.3; 'minecraft:horse' = 1.0 }
-$far = @{ 'elephant:elephant' = 5.0; 'minecraft:cow' = 3.0; 'vulture:vulture' = 3.0; 'minecraft:chicken' = 2.0; 'scorpions:scorpion' = 1.2; 'butterflies:butterfly' = 2.0; 'minecraft:horse' = 3.5 }
+$mid = @{ 'elephant:elephant' = 1.5; 'minecraft:cow' = 0.8; 'vulture:vulture' = 0.7; 'minecraft:chicken' = 0.4; 'scorpions:scorpion' = 0.15; 'butterflies:butterfly' = 0.3; 'minecraft:horse' = 1.0; 'minecraft:spider' = 0.4 }
+$far = @{ 'elephant:elephant' = 5.0; 'minecraft:cow' = 3.0; 'vulture:vulture' = 3.0; 'minecraft:chicken' = 2.0; 'scorpions:scorpion' = 1.2; 'butterflies:butterfly' = 2.0; 'minecraft:horse' = 3.5; 'minecraft:spider' = 2.0 }
 $wide = @{ 'elephant:elephant' = 9.0; 'vulture:vulture' = 5.5; 'scorpions:scorpion' = 4.5; 'butterflies:butterfly' = 3.0; 'minecraft:horse' = 5.0 }
 $kindOf = @{}
 $at = @{}
@@ -131,7 +131,7 @@ if ($part -eq 1) {
         Look 'horse-rot2500' -low
     }
 } elseif ($part -eq 2) {
-    Run-Group 'scorpion' 100 { Effects 'scorpion' 'scorpions:scorpion' 'minecraft:cow' 'leg_1' 'front_left_leg' }
+    Run-Group 'scorpion' 100 { Effects 'scorpion' 'scorpions:scorpion' 'minecraft:spider' 'leg_1' 'leg_1' }
 
     # A walking limp: both are lured by the food held, the pictures are taken on the way.
     Run-Group 'limp' 60 {
@@ -162,9 +162,14 @@ if ($part -eq 1) {
         $who = $Matches[1]
         Say "foundry priority $who haul 0" | Out-Null
         Cmd "tp @e[type=foundry_settlements:colonist,name=$who,limit=1] 1.2 100 0" | Out-Null
-        Cmd 'summon scorpions:scorpion -0.8 100 0 {Tags:["t_mod"],PersistenceRequired:1b,Rotation:[-90f,0f]}' | Out-Null
-        Cmd 'tp @s 0 101 -3.5 0 25' | Out-Null
-        foreach ($i in 1..8) { Evidence-Shot "look-bite-$i"; Ctl wait 3 | Out-Null }
+        foreach ($biter in @(@('scorpions:scorpion', 'scorpion'), @('minecraft:spider', 'spider'))) {
+            $kind, $name = $biter
+            Try-Cmd 'kill @e[tag=t_mod]'
+            Cmd "tp @e[type=foundry_settlements:colonist,name=$who,limit=1] 1.2 100 0" | Out-Null
+            Cmd "summon $kind -0.8 100 0 {Tags:[`"t_mod`"],PersistenceRequired:1b,Rotation:[-90f,0f]}" | Out-Null
+            View "bite-$name-0" 0 101.2 -2.5 0 100.4 0
+            foreach ($i in 1..8) { Evidence-Shot "look-bite-$name-$i"; Ctl wait 3 | Out-Null }
+        }
     }
 
     # A mob Foundry has no data for: blood when hit, a body, its own name.
