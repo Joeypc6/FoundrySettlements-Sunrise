@@ -21,6 +21,8 @@ function Recruit {
     if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
     $n = $Matches[1]
     Add-Tag $n
+    # A recruit with the Night Owl trait sleeps all day.
+    Say "foundry schedule $n day" | Out-Null
     $n
 }
 function Fed { foreach ($n in $args) { Say "foundry needs $n 100 100" | Out-Null } }

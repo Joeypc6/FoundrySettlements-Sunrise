@@ -712,7 +712,7 @@ fn a_sound_mob_reaches_its_own_renderer_as_it_is() {
     }
     let state = state(0xFFFF_FFF0, 0.0, 1.0, [0.5, 1.0]);
     assert_eq!(
-        Effects::of(state.id, state.living.as_ref().unwrap()),
+        Effects::of(&state, state.living.as_ref().unwrap()),
         Effects::default()
     );
     let mut canvas = Canvas::new();
@@ -1106,6 +1106,7 @@ fn the_server_sends_the_wounds_of_every_mods_mobs() {
     );
     assert!(problems.is_empty(), "{problems:?}");
     let beast = Observed {
+        tagged: None,
         max_health: 20.0,
         width: 1.4,
         height: 1.5,

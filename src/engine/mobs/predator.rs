@@ -131,6 +131,7 @@ fn nearest_animal(
             && other.kind != hunter.kind
             && e.is_alive(host) == Some(true)
             && e.classification(host) == Some(MobCategory::Creature)
+            && animals::listed(host, &other.kind)
         {
             let block = other.pos.map(|v| v.floor() as i32);
             let prey = rules::animal_prey(camp, &other.def, other.flags.tamed, other.flags.owner, block);

@@ -264,7 +264,7 @@ fn pack_animals(camp: &Camp, _now: u64) -> Vec<Line> {
         .filter(|a| eligible_pack_animal(camp, a, None))
         .enumerate()
         .map(|(n, a)| {
-            let name = if a.name.is_empty() { crate::core::short(&a.kind).replace('_', " ") } else { a.name.clone() };
+            let name: crate::core::Arg = if a.name.is_empty() { crate::core::Arg::entity(&a.kind) } else { a.name.clone().into() };
             line!("message.foundry_settlements.expedition_animal", "%s: %s", n + 1, name)
         })
         .collect();

@@ -193,8 +193,8 @@ pub fn player_spawn_phantoms(host: &mut dyn ServerHost, event: &mut PlayerSpawnP
     pets::player_spawn_phantoms(host, event).or_else(|| phantom::player_spawn_phantoms(host, event))
 }
 
-pub fn entity_change_block_pre(host: &mut dyn ServerHost, event: &mut EntityChangeBlockPreEvent<'_>) -> Flow {
-    enderman::change_block_pre(host, event)
+pub fn living_destroy_block(host: &mut dyn ServerHost, event: &mut LivingDestroyBlockEvent<'_>) -> Flow {
+    enderman::destroy_block(host, event)
 }
 
 pub fn entity_change_block(host: &mut dyn ServerHost, event: &mut EntityChangeBlockEvent<'_>) {

@@ -1179,7 +1179,8 @@ struct Effects {
 }
 
 impl Effects {
-    fn of(id: u32, living: &LivingRenderState) -> Effects {
+    fn of(entity: &EntityRenderState, living: &LivingRenderState) -> Effects {
+        let id = entity.id;
         let (pos, speed) = (living.walk_animation_pos, living.walk_animation_speed);
         let walks = pos.is_finite() && speed.is_finite() && speed > 0.0;
         Effects {
@@ -1191,7 +1192,7 @@ impl Effects {
             limp: if walks { limp::code_of(id) } else { 0 },
             lying: matches!(living.pose, Pose::Sleeping) && living.bed_orientation.is_none(),
             bones: lying_client::corpse_stage(id) == Some(2),
-            lunge: action_poses::lunging(id).unwrap_or(0.0),
+            lunge: action_poses::lunging(id, entity.age).unwrap_or(0.0),
         }
     }
 }
@@ -1343,7 +1344,7 @@ impl EntityRenderer for Watched {
         let Some(living) = entity.living.as_ref().filter(|l| l.body_rot.is_finite()) else {
             return self.inner.submit(entity, draw);
         };
-        let effects = Effects::of(entity.id, living);
+        let effects = Effects::of(entity, living);
         if effects == Effects::default() {
             return self.inner.submit(entity, draw);
         }

@@ -78,16 +78,20 @@ pub(crate) fn hurt_by(victim: u32, now: u64) -> Option<u32> {
     with_rt(|rt| rt.memory.recent_attacker(victim, now))
 }
 
-pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
+pub fn damaged(_level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     if event.entity <= 0 || event.source.causing <= 0 || event.entity == event.source.causing {
         return;
     }
     if event.container.new_damage() <= 0.0 {
         return;
     }
-    let now = level.game_time().unwrap_or(0).max(0) as u64;
     let melee = core::is_melee_damage(event.source.causing, event.source.direct, event.source.damage_type);
-    with_rt(|rt| rt.memory.record_hit(event.entity as u32, event.source.causing as u32, melee, now));
+    remember_hit(event.entity as u32, event.source.causing as u32, melee);
+}
+
+fn remember_hit(victim: u32, attacker: u32, melee: bool) {
+    let now = crate::engine::damage::now();
+    with_rt(|rt| rt.memory.record_hit(victim, attacker, melee, now));
 }
 
 pub(super) fn stand_down(animal: u32) {
@@ -936,4 +940,21 @@ pub(crate) fn probe(id: u32) {
     with_rt(|rt| rt.memory.record_hit(id, id.wrapping_add(1), true, 100));
     let _ = is_busy(id);
     left(id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_recent_attacker_is_seen_in_an_old_world() {
+        let _guard = crate::engine::state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::engine::damage::set_now(500_000);
+        remember_hit(92_001, 92_002, true);
+        assert_eq!(hurt_by(92_001, 500_000), Some(92_002));
+        assert!(with_rt(|rt| rt.memory.recent_melee_target(92_002, 500_000)) == Some(92_001));
+        left(92_001);
+        left(92_002);
+        crate::engine::damage::set_now(0);
+    }
 }

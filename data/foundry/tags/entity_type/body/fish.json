@@ -1,0 +1,12 @@
+{
+  "values": [
+    {
+      "id": "flying_fish:flying_fish",
+      "required": false
+    },
+    {
+      "id": "jellyfish:jellyfish",
+      "required": false
+    }
+  ]
+}

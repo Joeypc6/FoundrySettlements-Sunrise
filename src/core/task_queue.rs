@@ -516,7 +516,7 @@ impl Camp {
             // chosen one once, with the same budget and traversal as dispatch.
             let read = super::reach::reader(w);
             let mut probe = super::pathing::Probe::new(&read);
-            if !self.reach_check(i, w, now, &mut probe, job.at) {
+            if !self.reach_job(i, w, now, &mut probe, &job) {
                 self.rt.claims.remove(&key);
                 self.note_bypass(i, Bypass::Stale);
                 continue;
