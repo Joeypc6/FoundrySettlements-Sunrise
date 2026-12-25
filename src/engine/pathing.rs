@@ -580,6 +580,7 @@ mod movement_tests {
 
     #[test]
     fn a_dropped_walk_stands_up_the_tick_after_next() {
+        use mod_api::prelude::EntitiesHost;
         let mut fake = mod_api::testing::FakeHost::new();
         fake.join(0x337, 33_701);
         let e = fake.entity(33_701).expect("joined");
