@@ -120,6 +120,7 @@ pub mod faction_demand;
 pub mod faction_politics;
 pub mod event_registry;
 pub mod narrator_styles;
+pub mod storyteller;
 pub mod event_structures;
 pub mod event_ground;
 pub mod seasons;

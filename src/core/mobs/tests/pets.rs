@@ -102,7 +102,7 @@ fn parrot_warns_once_at_dusk_before_a_booked_raid() {
     world.animals.push(Creature { kind: "minecraft:parrot".into(), pos: [1.0, 64.0, 0.0], tamed: true, ..Default::default() });
     pets::tick(&mut camp, &mut world, 50_000);
     assert!(world.sounds.is_empty(), "no raid booked");
-    camp.raids.next = Some(Pending { forced: true, day_at: None });
+    camp.raids.next = Some(Pending { forced: true, ..Pending::default() });
     world.day_time = 6_000;
     pets::tick(&mut camp, &mut world, 50_020);
     assert!(world.sounds.is_empty(), "not dusk");
@@ -176,7 +176,7 @@ fn parrot_stays_quiet_about_raids_that_cannot_come() {
         let mut camp = Camp::new(1, "Test", [0, 64, 0]);
         camp.rt.raid_settings.enabled = server;
         camp.raids.enabled = colony;
-        camp.raids.next = Some(Pending { forced, day_at: None });
+        camp.raids.next = Some(Pending { forced, ..Pending::default() });
         let mut world = PetWorld { day_time: 12_500, now: 50_000, ..Default::default() };
         world.animals.push(Creature { kind: "minecraft:parrot".into(), pos: [1.0, 64.0, 0.0], tamed: true, ..Default::default() });
         pets::tick(&mut camp, &mut world, 50_000);

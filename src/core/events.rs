@@ -479,7 +479,9 @@ impl Camp {
     }
 
     pub fn event_settings(&self) -> EventSettings {
-        EventSettings::of(&self.rt.rules)
+        let world = EventSettings::of(&self.rt.rules);
+        let (narrator, difficulty) = self.story_event_choice();
+        EventSettings { narrator: narrator.unwrap_or(world.narrator), difficulty: difficulty.unwrap_or(world.difficulty), ..world }
     }
 
     /// Approximate colony wealth from scanned rooms plus colonist baseline.
@@ -682,10 +684,36 @@ impl Camp {
         Some((def.id.clone(), def.category, at))
     }
 
-    fn pick_scheduled_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64, fits: impl Fn(&EventDef) -> bool) -> Option<&'a EventDef> {
-        let settings = self.event_settings();
+    /// The budget of random events; a settlement that just lost people has less to fear.
+    fn event_budget(&self, now: u64, settings: EventSettings) -> f32 {
         let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
         let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
+        if self.rt.rules.storyteller { budget * self.story.adaptation } else { budget }
+    }
+
+    /// Fires the big event the storyteller has planned, or puts it off when none fits here now.
+    fn story_event(&mut self, w: &mut dyn World, now: u64, reg: &EventRegistry) {
+        let seed = self.seed() ^ now;
+        let day_time = w.day_time();
+        let fits = |d: &EventDef| d.category.is_big_threat() && ticks_until_its_hour(d, day_time) == 0;
+        let fired = match self.pick_event(reg, now, seed, fits).cloned() {
+            Some(def) => self.fire_event_def(w, now, &def, None, false),
+            None => false,
+        };
+        if !fired {
+            self.story_postpone(now);
+        }
+    }
+
+    /// An event for the schedule; big threats are the storyteller's while there is one.
+    fn pick_scheduled_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64, fits: impl Fn(&EventDef) -> bool) -> Option<&'a EventDef> {
+        let told = self.rt.rules.storyteller;
+        self.pick_event(reg, now, seed, |d| !(told && d.category.is_big_threat()) && fits(d))
+    }
+
+    fn pick_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64, fits: impl Fn(&EventDef) -> bool) -> Option<&'a EventDef> {
+        let settings = self.event_settings();
+        let budget = self.event_budget(now, settings);
         let eligible: Vec<&EventDef> = reg.all().filter(|d| self.event_def_ok(d, now) && fits(d)).collect();
         event_registry::pick_weighted_scaled(&eligible, budget, self.trade.events.last_big_threat_at, now, settings, seed, |d| super::colonist_requests::direction::event_scale(self, d.category.key()))
     }
@@ -748,6 +776,11 @@ impl Camp {
             return;
         }
         let reg = self.event_registry();
+        let told = self.rt.rules.storyteller;
+        if told && self.raids.active.is_none() && self.story.due(now) == Some(super::storyteller::MajorKind::Event) {
+            self.story_event(w, now, &reg);
+            return;
+        }
         let seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37);
         if self.trade.events.next_at == 0 {
             let at = now + FIRST_EVENT_DAY * DAY + roll(seed) % DAY;
@@ -769,12 +802,8 @@ impl Camp {
             .as_ref()
             .and_then(|p| reg.get(&p.id))
             .filter(|d| self.event_def_ok(d, now))
-            .filter(|d| !d.category.is_big_threat() || event_registry::can_schedule_big_threat(self.trade.events.last_big_threat_at, now, settings))
-            .filter(|d| {
-                let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
-                let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
-                d.category.threat_cost() == 0.0 || d.category.threat_cost() <= budget
-            });
+            .filter(|d| !d.category.is_big_threat() || !told && event_registry::can_schedule_big_threat(self.trade.events.last_big_threat_at, now, settings))
+            .filter(|d| d.category.threat_cost() == 0.0 || d.category.threat_cost() <= self.event_budget(now, settings));
         // An event waits for its hour once. If the hour never comes (a stopped clock, a night slept through),
         // another event takes its place.
         let day_time = w.day_time();
@@ -887,6 +916,7 @@ impl Camp {
         }
         if def.category.is_big_threat() {
             self.trade.events.last_big_threat_at = Some(now);
+            self.story_struck(now);
         }
         true
     }

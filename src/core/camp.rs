@@ -899,6 +899,9 @@ pub struct Runtime {
     /// When each colonist last looked through the wardrobe and found nothing to change.
     pub outfit_checked: HashMap<ColonistId, u64>,
     pub last_modules: Option<u64>,
+    pub last_wealth: Option<u64>,
+    /// Raids under way in the world's other settlements.
+    pub raids_elsewhere: u32,
     /// B3: items a finished remove order gives back, paid into the stockpile on the next tick.
     pub refunds: Counts,
     /// M1: a cancel waiting for its confirming click (order, tick), and staging containers to empty.
@@ -1222,6 +1225,9 @@ pub struct Camp {
     /// SCALE2: an operator's own caps for this settlement.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub caps: super::scheduler::CapOverrides,
+    /// STORY: the storyteller, its next major threat, the adaptation and the counted wealth.
+    #[serde(default)]
+    pub story: super::storyteller::StoryState,
     /// #192: the colony's default hostility response.
     #[serde(default)]
     pub response: super::hostility::Response,
@@ -1550,6 +1556,7 @@ impl Camp {
             permissions: super::permissions::Permissions::defaults(),
             clock: Default::default(),
             caps: BTreeMap::new(),
+            story: Default::default(),
             response: Default::default(),
             wants: BTreeMap::new(),
             visitor: None,
@@ -2680,6 +2687,7 @@ impl Camp {
         self.ash_sweep(w, now);
         self.jail_tick(w, now, dt as u32);
         self.faction_tick(now);
+        self.story_tick(w, now);
         self.trade_tick(w, now);
         self.mind_walkouts(w);
         self.banish_pass(w, now);
@@ -2732,10 +2740,10 @@ impl Camp {
         self.carry_follow(w);
         super::animals::butcher::carry_follow(self, w);
         if !self.rt.downed_seen {
-            self.rt.downed_seen = true;
             for i in 0..self.colonists.len() {
                 self.update_downed(i, w, now);
             }
+            self.rt.downed_seen = true;
         }
         for i in 0..self.colonists.len() {
             let id = self.colonists[i].id;
@@ -3016,6 +3024,10 @@ impl Camp {
         let name = self.colonists[i].name.clone();
         if st.is && !was {
             self.undraft(i);
+            // The first look after a load finds those who were down before.
+            if self.rt.downed_seen && self.colonists[i].prisoner.is_none() {
+                self.story_loss(super::storyteller::Loss::Downed, now);
+            }
             self.rt.downed.push(id);
             self.lower_shield(i, w);
             self.rt.crawl.insert(id, super::crawl::Crawl::new(now));

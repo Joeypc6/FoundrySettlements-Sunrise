@@ -7,6 +7,7 @@ use super::infest::{Hive, hive};
 use super::inspirations::{Inspiration, Kind};
 use super::jail::Duty;
 use super::part_spoil::HeldPart;
+use super::storyteller::{Major, MajorKind, StoryState};
 use super::timing::MC_DAY;
 use super::{ColonistId, corpses, mobs, raids};
 use serde_json::Value;
@@ -150,6 +151,16 @@ fn full() -> Camp {
     c.infest.last_outbreak = NOW - 900;
     c.raids.active = Some(raids::Active { started: NOW - 200, updated: NOW - 25, ..Default::default() });
     c.trade.events.next_at = NOW + 1_000;
+    c.story = StoryState {
+        since: NOW - 2_000,
+        planned_from: NOW - 1_500,
+        last: Some(NOW - 1_400),
+        adapted_at: NOW - 27,
+        calm_from: NOW + 1_100,
+        quiet_until: NOW + 1_200,
+        next: Some(Major { at: NOW + 1_300, kind: MajorKind::Raid, strength: 1.0 }),
+        ..Default::default()
+    };
     c.chronicle_add(super::chronicle::What::Built, "a hut", NOW - 26);
     c
 }
@@ -227,6 +238,13 @@ fn every_saved_stamp_waits_or_is_history() {
         "kidnapped[].colonist.child_until",
         "infected[].colonist.bitten",
         "raids.active.started",
+        "story.since",
+        "story.planned_from",
+        "story.last",
+        "story.adapted_at",
+        "story.calm_from",
+        "story.quiet_until",
+        "story.next.at",
     ] {
         assert!(moved.contains(path), "{path} is not in {moved:#?}");
     }
