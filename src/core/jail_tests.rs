@@ -1382,3 +1382,25 @@ fn debug_captive_without_a_prison_is_refused() {
     assert!(camp.debug_captive(&mut m, None, 0).is_err());
     assert!(m.jailed.is_empty());
 }
+
+#[test]
+fn an_inspired_warden_recruits_with_one_talk_but_only_who_is_to_be_recruited() {
+    use super::inspirations::Kind as Inspired;
+    for (order, joins) in [(Order::Recruit, true), (Order::ReduceResistance, false)] {
+        let mut m = M::default();
+        let mut camp = jail_camp(1, true, &mut m);
+        let id = lock(&mut camp, &mut m, Kind::Raider);
+        camp.set_prisoner_order(id, order);
+        pr_mut(&mut camp, id).resistance = 50.0;
+        camp.colonists[0].set_skill(Work::Warden, 5);
+        let now = m.time;
+        assert!(camp.inspire(0, Inspired::InspiredRecruitment, now));
+        let talked = go(&mut camp, &mut m, 6_000, |c, _| {
+            c.colonists[c.index(id).unwrap()].prisoner.as_ref().is_none_or(|p| p.resistance < 50.0)
+        });
+        assert!(talked);
+        assert_eq!(camp.colonists[camp.index(id).unwrap()].prisoner.is_none(), joins);
+        assert_eq!(camp.colonists[0].inspiration.is_none(), joins, "used only when it counted");
+        assert_eq!(camp.colonists[0].title_progress.counters.contains_key("prisoners_recruited"), joins);
+    }
+}

@@ -3085,3 +3085,19 @@ fn the_spec_examples_load() {
     }
     assert_eq!(reg.len(), 2);
 }
+
+#[test]
+fn an_inspired_handler_wins_a_wild_person_at_the_first_try() {
+    use crate::core::inspirations::Kind;
+    for k in 0..20 {
+        let (mut camp, mut w) = wild_camp();
+        let now = 10 * DAY + k;
+        camp.colonists[0].priorities.0[Work::Ranch.index()] = 1;
+        camp.colonists[0].set_skill(Work::Ranch, 7);
+        assert!(camp.inspire(0, Kind::InspiredTaming, now));
+        let uuid = camp.trade.guests[0].uuid;
+        camp.tame_round(&mut w, 0, now, uuid, now, Some([0.5, 64.0, 0.5]));
+        assert_eq!(camp.colonists.len(), 2);
+        assert_eq!(camp.colonists[0].inspiration, None);
+    }
+}

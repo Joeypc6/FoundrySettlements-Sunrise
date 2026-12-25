@@ -591,26 +591,7 @@ impl Camp {
             match if ransom_hold { Outcome::Pending } else { prison::resolve(&p, seed, size, &self.factions, now) } {
                 Outcome::Pending => {}
                 Outcome::Recruited => {
-                    let c = &mut self.colonists[i];
-                    c.prisoner = None;
-                    c.sleeper = None;
-                    c.mood = 0;
-                    c.memory.record(now, super::people::EventKind::Joined);
-                    let name = c.name.clone();
-                    self.rt.jail.events.push(JailEvent::Recruited { id, by: None });
-                    self.credit_recruiter(id, now);
-                    if IMPRISONED_ON_RECRUIT {
-                        self.thought_one(id, &WAS_IMPRISONED, now);
-                    }
-                    super::captive_thoughts::clear_turned(self, id.0);
-                    if p.was_turned_captive {
-                        super::captive_thoughts::on_home_recruited(self, id, now);
-                    } else if !p.was_colonist {
-                        let seed = self.seed();
-                        super::kinship::on_join(self, id, seed, now);
-                    }
-                    w.undress(id);
-                    self.rt.jail.notes.push(line!("message.foundry_settlements.prisoner_recruited", "%s stopped resisting and joined the camp.", name));
+                    self.recruit_prisoner(w, i, &p, now);
                     continue;
                 }
                 Outcome::Refused => {
@@ -1114,6 +1095,31 @@ impl Camp {
         }
     }
 
+    /// Prisoner `i`, who was `p`, joins the camp.
+    fn recruit_prisoner(&mut self, w: &mut dyn World, i: usize, p: &Prisoner, now: u64) {
+        let id = self.colonists[i].id;
+        let c = &mut self.colonists[i];
+        c.prisoner = None;
+        c.sleeper = None;
+        c.mood = 0;
+        c.memory.record(now, super::people::EventKind::Joined);
+        let name = c.name.clone();
+        self.rt.jail.events.push(JailEvent::Recruited { id, by: None });
+        self.credit_recruiter(id, now);
+        if IMPRISONED_ON_RECRUIT {
+            self.thought_one(id, &WAS_IMPRISONED, now);
+        }
+        super::captive_thoughts::clear_turned(self, id.0);
+        if p.was_turned_captive {
+            super::captive_thoughts::on_home_recruited(self, id, now);
+        } else if !p.was_colonist {
+            let seed = self.seed();
+            super::kinship::on_join(self, id, seed, now);
+        }
+        w.undress(id);
+        self.rt.jail.notes.push(line!("message.foundry_settlements.prisoner_recruited", "%s stopped resisting and joined the camp.", name));
+    }
+
     fn talk_round(&mut self, w: &mut dyn World, i: usize, now: u64, prisoner: ColonistId, since: u64, pos: Option<[f64; 3]>) -> (bool, Option<Duty>) {
         let id = self.colonists[i].id;
         let keep = Some(Duty::Talk { prisoner, since });
@@ -1127,6 +1133,16 @@ impl Camp {
             return (false, keep);
         }
         w.gesture(id, at, false);
+        let recruiting = !self.pvp.holds(prisoner) && self.colonists[pi].prisoner.as_ref().is_some_and(|p| p.order == Order::Recruit);
+        if recruiting
+            && self.colonists[i].inspired(super::inspirations::Kind::InspiredRecruitment, now)
+            && let Some(p) = self.colonists[pi].prisoner.take()
+        {
+            self.spend_inspiration(i);
+            self.recruit_prisoner(w, pi, &p, now);
+            self.colonists[i].xp.0[Work::Warden.index()] += 6;
+            return (true, None);
+        }
         let (social, opinion) = {
             let c = &self.colonists[i];
             // A persuasive warden is listened to; an iron one is not argued with.

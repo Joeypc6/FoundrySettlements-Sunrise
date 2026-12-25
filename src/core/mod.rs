@@ -178,6 +178,7 @@ mod shield_camp;
 pub mod icebox;
 pub mod infection;
 pub mod infest;
+pub mod inspirations;
 pub mod jade_view;
 pub mod jail;
 pub mod journal;
@@ -2431,8 +2432,8 @@ pub trait World {
     }
     /// The next blow on `handle` kills with no knock-out roll; `corpse` says whether a body stays.
     fn mark_kill(&mut self, _handle: u64, _corpse: bool) {}
-    /// One taming attempt with a carried `item`; whether it was won over.
-    fn tame_animal(&mut self, _c: ColonistId, _handle: u64, _item: &str) -> Result<bool, Reason> {
+    /// One taming attempt with a carried `item` (`sure`: it can't fail); whether it was won over.
+    fn tame_animal(&mut self, _c: ColonistId, _handle: u64, _item: &str, _sure: bool) -> Result<bool, Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }
     /// One training attempt with a carried `item`; whether the step was learnt.

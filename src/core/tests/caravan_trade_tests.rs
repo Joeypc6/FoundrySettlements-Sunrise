@@ -307,3 +307,19 @@ fn a_sell_order_never_asks_for_more_than_the_stock() {
     assert_eq!(draft.manifest[GOLD], 6);
     assert_eq!(draft.manifest[SILVER], 15);
 }
+
+#[test]
+fn an_inspired_member_betters_the_partys_next_deal() {
+    use crate::core::inspirations::Kind;
+    let mut m = Mock::default();
+    let (mut camp, id) = led_to_market(&mut m);
+    let member = camp.index(camp.caravan(id).unwrap().members[0]).unwrap();
+    camp.colonists[member].xp.0 = [1_000; crate::core::WORKS];
+    let plain = caravan_terms(&camp, camp.caravan(id).unwrap());
+    assert!(camp.inspire(member, Kind::InspiredTrade, 10));
+    let terms = caravan_terms(&camp, camp.caravan(id).unwrap());
+    assert!(terms.mult() > plain.mult());
+    assert!(camp.stall_deal(42, id, &Deal::Sell { item: GOLD.into(), count: 1 }));
+    assert_eq!(camp.colonists[member].inspiration, None);
+    assert_eq!(caravan_terms(&camp, camp.caravan(id).unwrap()), plain);
+}
