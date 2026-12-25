@@ -640,6 +640,7 @@ pub struct TradeRt {
     pub force_caravan: Option<Kind>,
     pub force_event: Option<events::Kind>,
     pub force_event_id: Option<(String, Option<Pos>)>,
+    pub structures: Vec<super::event_structures::Pending>,
     pub event_registry: Option<std::sync::Arc<super::event_registry::EventRegistry>>,
     /// Guests who joined: the adapter gives their entity the colonist's plain name.
     pub renames: Vec<(u128, String)>,

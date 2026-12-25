@@ -1,12 +1,12 @@
 use super::animals::{HerdAnimal, Owner};
-use super::camp::{Camp, Colonist, FETCH_STACK, block_of};
+use super::camp::{Camp, Colonist, FETCH_STACK, block_of, standable};
 use super::caravan_route::route_factor;
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::mobs::pack::{effective_pack_slots, eligible_for_haul};
 use super::perish::{self, Lot};
 use super::rules::Rules;
 use super::sites::SiteKey;
-use super::{ColonistId, Counts, Line, Pos, Reason, Work, World, manhattan, short};
+use super::{BlockView, ColonistId, Counts, Line, Pos, Reason, Work, World, manhattan, short};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -551,6 +551,20 @@ pub fn assembly_point(center: Pos, radius: i32, destination: Pos) -> Pos {
     ]
 }
 
+/// The point is worked out at the hall's height: one inside a hill or over a drop moves back to standable ground.
+fn standing_point(w: &dyn World, center: Pos, at: Pos) -> Pos {
+    if w.block(at) == BlockView::Unloaded || standable(w, at) {
+        return at;
+    }
+    for quarters in (1..=4).rev() {
+        let [x, z] = [0, 2].map(|i| center[i] + (at[i] - center[i]) * quarters / 4);
+        if let Some(p) = [0, -1, 1].into_iter().map(|dy| [x, at[1] + dy, z]).find(|&p| standable(w, p)) {
+            return p;
+        }
+    }
+    center
+}
+
 pub fn eligible_colonist(camp: &Camp, c: &Colonist, now: u64) -> bool {
     c.prisoner.is_none()
         && c.leaving.is_none()
@@ -941,6 +955,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
     super::caravan_travel::tick(camp, w, now);
     for idx in 0..camp.caravans.len() {
         if camp.caravans[idx].state == CaravanState::Packing {
+            camp.caravans[idx].assembly = standing_point(w, camp.center, camp.caravans[idx].assembly);
             camp.pack_caravan_medicine(idx, w);
         }
     }

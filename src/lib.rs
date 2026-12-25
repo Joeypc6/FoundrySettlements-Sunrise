@@ -262,6 +262,7 @@ impl Hooks for Mod {
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { world_running: true }) {
+            engine::place_event_structures(host);
             engine::power::sync_converter_recipe(host);
             engine::recipes::refresh(host);
             engine::shots::fire_queued(host);
@@ -992,6 +993,7 @@ impl Hooks for Mod {
         engine::faction_npcs::reset();
         // FACTIONS-EVO S4
         engine::colony_build::reset();
+        engine::event_structures::reset();
         engine::animals::reset();
         engine::health::reset();
         engine::vehicle_nav::reset();

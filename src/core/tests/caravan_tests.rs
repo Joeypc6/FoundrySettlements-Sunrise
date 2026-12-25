@@ -313,3 +313,27 @@ fn packed_food_keeps_its_age() {
     let lots = &camp.caravan(id).unwrap().perishables["minecraft:bread"];
     assert!(lots.iter().all(|l| l.rot >= 0.5), "{lots:?}");
 }
+
+#[test]
+fn an_assembly_point_inside_a_hill_moves_to_ground_a_colonist_can_stand_on() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let members = vec![camp.colonists[0].id];
+    // Away from the point, so the party does not leave on the first pass.
+    m.pos.insert(members[0], [-40.0, 64.0, 0.0]);
+    let draft = CaravanDraft { destination: [300, 64, 0], members, ..Default::default() };
+    camp.form_caravan(None, draft, 0).unwrap();
+    let planned = camp.caravans[0].assembly;
+    crate::core::caravan::tick(&mut camp, &m, 1);
+    assert_eq!(camp.caravans[0].assembly, planned, "a free point stays");
+
+    for x in planned[0] - 2..=planned[0] + 2 {
+        for y in 64..70 {
+            m.blocks.insert([x, y, planned[2]], BlockView::Block { id: "minecraft:stone".into(), mature: false });
+        }
+    }
+    crate::core::caravan::tick(&mut camp, &m, 2);
+    let moved = camp.caravans[0].assembly;
+    assert!(crate::core::camp::standable(&m, moved), "{moved:?}");
+    assert!(moved[0] > CENTER[0] && moved[0] < planned[0] - 2, "back towards the hall: {moved:?}");
+}
