@@ -181,7 +181,7 @@ if ($part -eq '2') {
         Click-Tab "foundry menu $keeper" 7 9
         Note "window shows: $(Pack-Line $keeper)"
         Evidence-Shot '20-pack-window'
-        Scroll-Shot -30 '21-pack-window-bottom'
+        Scroll-Shot -7 '21-pack-window-slots'
         $checks['338 the pack window opens over a pack that holds 4 bread (read 20-pack-window)'] = (Screen-Name) -eq 'container' -and (Packed $keeper 'minecraft:bread') -eq 4
         Close-Screen
     }
@@ -284,7 +284,7 @@ if ($part -eq '2') {
             Say "foundry menu $n body" | Out-Null
             Ctl wait 20 | Out-Null
             Evidence-Shot "40-self-tend-$kind"
-            Scroll-Shot -30 "41-self-tend-$kind-wounds"
+            Scroll-Shot -9 "41-self-tend-$kind-wounds"
             Close-Screen
             Say "foundry body heal $n" | Out-Null
         }
