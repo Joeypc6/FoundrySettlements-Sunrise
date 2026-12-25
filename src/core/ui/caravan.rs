@@ -100,7 +100,7 @@ fn state_key(s: CaravanState) -> &'static str {
 
 pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
     let now = camp.rt.last_tick.unwrap_or(0);
-    if let Some(done) = camp.caravan_report.and_then(|id| camp.caravan(id)) {
+    if let Some(done) = camp.caravan_report.get(&viewer).and_then(|&id| camp.caravan(id)) {
         return Some(report(camp, viewer, done, scroll));
     }
     let mut b = Rows::new(camp, viewer);
@@ -828,9 +828,13 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
             let _ = camp.recall_caravan(*id);
         }
         CaravanClick::Report(id) => {
-            camp.caravan_report = camp.caravan(*id).filter(|c| c.state == CaravanState::Returned).map(|c| c.id);
+            if camp.caravan(*id).is_some_and(|c| c.state == CaravanState::Returned) {
+                camp.caravan_report.insert(player, *id);
+            }
         }
-        CaravanClick::CloseReport => camp.caravan_report = None,
+        CaravanClick::CloseReport => {
+            camp.caravan_report.remove(&player);
+        }
         CaravanClick::SelectMarket(purpose) => {
             if let Some(m) = caravan_trade::market(camp, *purpose) {
                 let dest = [m.pos[0], camp.center[1], m.pos[1]];

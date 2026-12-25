@@ -6,7 +6,7 @@ use super::mobs::pack::{effective_pack_slots, eligible_for_haul};
 use super::perish::{self, Lot};
 use super::rules::Rules;
 use super::sites::SiteKey;
-use super::{BlockView, ColonistId, Counts, Line, Pos, Reason, Work, World, manhattan, short};
+use super::{BlockView, ColonistId, Counts, Line, Pos, Reason, Vec3, Work, World, manhattan, short};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -565,6 +565,27 @@ fn standing_point(w: &dyn World, center: Pos, at: Pos) -> Pos {
     center
 }
 
+/// How long until a packing party's point is tried for a way to it again.
+const LOOK_AGAIN: u64 = 200;
+
+/// A free point can still be cut off, by a wall or a ravine: then the first one toward the hall that `from` can walk
+/// to, or where `from` stands. A way the colonists' own search gives up on counts as none.
+fn walkable_point(w: &dyn World, center: Pos, at: Pos, from: Vec3) -> Pos {
+    if w.block(at) == BlockView::Unloaded {
+        return at;
+    }
+    let read = super::reach::reader(w);
+    let reaches = |p: &Pos| standable(w, *p) && super::pathing::find(&read, from, *p).is_some_and(|path| path.complete);
+    std::iter::once(at)
+        .chain((0..=3).rev().flat_map(|quarters| {
+            let [x, z] = [0, 2].map(|i| center[i] + (at[i] - center[i]) * quarters / 4);
+            [0, -1, 1].map(|dy| [x, at[1] + dy, z])
+        }))
+        .chain([block_of(from)])
+        .find(reaches)
+        .unwrap_or(at)
+}
+
 pub fn eligible_colonist(camp: &Camp, c: &Colonist, now: u64) -> bool {
     c.prisoner.is_none()
         && c.leaving.is_none()
@@ -956,6 +977,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
     for idx in 0..camp.caravans.len() {
         if camp.caravans[idx].state == CaravanState::Packing {
             camp.caravans[idx].assembly = standing_point(w, camp.center, camp.caravans[idx].assembly);
+            look_for_a_way(camp, idx, w, now);
             camp.pack_caravan_medicine(idx, w);
         }
     }
@@ -973,6 +995,22 @@ pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
         .collect();
     for id in ready {
         let _ = camp.depart_caravan(id, Some(w), now);
+    }
+}
+
+fn look_for_a_way(camp: &mut Camp, idx: usize, w: &dyn World, now: u64) {
+    let c = &camp.caravans[idx];
+    if c.trip.looked != 0 && now < c.trip.looked + LOOK_AGAIN {
+        return;
+    }
+    let hall = camp.center;
+    let far = |p: &Vec3| manhattan(block_of(*p), hall);
+    let Some(from) = c.members.iter().filter_map(|&m| w.colonist_pos(m)).min_by_key(far) else { return };
+    let at = walkable_point(w, hall, c.assembly, from);
+    camp.caravans[idx].trip.looked = now.max(1);
+    if at != camp.caravans[idx].assembly {
+        camp.caravans[idx].assembly = at;
+        camp.rt.replan = true;
     }
 }
 

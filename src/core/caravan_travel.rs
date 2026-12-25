@@ -12,7 +12,8 @@ use super::caravan::{
 use super::caravan_trade::Stall;
 use super::chronicle::What;
 use super::claims::chunk;
-use super::{ColonistId, Pos, Work, World, food, manhattan, perish, traits};
+use super::camp::ZoneKind;
+use super::{BlockView, ColonistId, Pos, Work, World, food, manhattan, perish, traits};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -81,6 +82,9 @@ pub struct Trip {
     pub bagged: Vec<u128>,
     /// The captive this party freed and is bringing home.
     pub freed: Option<u32>,
+    /// When a packing party's assembly point was last tried for a way to it.
+    #[serde(skip)]
+    pub looked: u64,
 }
 
 /// A colonist or pack animal whose entity the game keeps until it is put back.
@@ -273,10 +277,7 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
         // Leading the party away ends the trade.
         c.trip.stall = None;
         c.state = CaravanState::Returning;
-    } else if c.state == CaravanState::Returning
-        && distance_2d(at, camp.center) <= camp.radius.max(16) as f32
-        && stockpile_loaded(camp, w)
-    {
+    } else if c.state == CaravanState::Returning && distance_2d(at, camp.center) <= camp.radius.max(16) as f32 {
         // A downed member can lie far behind a party that is home.
         let near = camp.radius.max(16) as f32 + LEFT_BEHIND;
         let behind: Vec<usize> = party
@@ -503,9 +504,10 @@ fn bring_home(camp: &Camp, c: &mut Caravan, w: &mut dyn World, now: u64) -> Vec<
     restored
 }
 
-/// Puts returned goods into the stockpile, each lot as old as it is.
+/// Puts returned goods into the stockpile, each lot as old as it is; what cannot be stored is dropped at the town hall.
 fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
-    if !stockpile_loaded(camp, w) {
+    let hall = camp.hall.unwrap_or(camp.center);
+    if w.block(hall) == BlockView::Unloaded || !stores_known(camp, w) {
         return;
     }
     let stockpiles = camp.rt.stockpiles.clone();
@@ -519,6 +521,7 @@ fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
             *goods.entry(item.clone()).or_default() += n;
         }
         let mut lots = std::mem::take(&mut c.perishables);
+        let (id, mut dropped) = (c.id, 0);
         for (item, n) in goods {
             let mut held = lots.remove(&item).unwrap_or_default();
             let aged: u32 = held.iter().map(|l| l.n).sum();
@@ -537,9 +540,18 @@ fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
                     left -= given;
                 }
             }
-            if let (true, Some(&p)) = (left > 0, stockpiles.first()) {
-                w.stock_spill(p, &item, left);
+            if left > 0 {
+                w.stock_spill(hall, &item, left);
+                dropped += left;
             }
+        }
+        if dropped > 0 {
+            camp.rt.jail.notes.push(line!(
+                "message.foundry_settlements.expedition_goods_dropped",
+                "Expedition #%s: %s items could not be stored and lie at the town hall.",
+                id,
+                dropped
+            ));
         }
     }
 }
@@ -621,11 +633,19 @@ fn send_home(camp: &mut Camp, c: &mut Caravan, now: u64) {
     }
 }
 
-fn stockpile_loaded(camp: &Camp, w: &dyn World) -> bool {
-    camp.rt
-        .stockpiles
-        .first()
-        .is_some_and(|&p| w.container(p).is_some())
+/// Whether the goods' fate can be settled: the stockpile found is loaded, or a look was taken and found none,
+/// with no ground still unloaded where one could be.
+fn stores_known(camp: &Camp, w: &dyn World) -> bool {
+    if let Some(&p) = camp.rt.stockpiles.first() {
+        return w.container(p).is_some();
+    }
+    camp.rt.planned_at > 0
+        && camp
+            .zones
+            .iter()
+            .filter(|z| z.kind == ZoneKind::Stockpile)
+            .flat_map(|z| [z.min, z.max])
+            .all(|p| w.block(p) != BlockView::Unloaded)
 }
 
 fn muster(camp: &Camp, c: &mut Caravan) {
@@ -668,10 +688,8 @@ fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
             c.state = CaravanState::AtSite;
             c.record(c.eta_tick, Event::Arrived, String::new());
         } else {
-            // Unloading needs a loaded stockpile, or the goods would be dropped.
-            if stockpile_loaded(camp, w) {
-                finish(camp, c, now);
-            }
+            // Home with or without a stockpile: `unload` sees to the goods.
+            finish(camp, c, now);
             return;
         }
     }

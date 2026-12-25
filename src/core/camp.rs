@@ -1399,8 +1399,9 @@ pub struct Camp {
     pub next_caravan_id: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caravan_draft: Option<super::caravan::CaravanDraft>,
+    /// The expedition report each player has open in the caravan window.
     #[serde(skip)]
-    pub caravan_report: Option<super::caravan::CaravanId>,
+    pub caravan_report: std::collections::BTreeMap<u128, super::caravan::CaravanId>,
     /// NET10: the colony's building terminals.
     #[serde(default, skip_serializing_if = "super::net_hub::NetHub::is_empty")]
     pub net: super::net_hub::NetHub,
@@ -1602,7 +1603,7 @@ impl Camp {
             caravans: Vec::new(),
             next_caravan_id: 0,
             caravan_draft: None,
-            caravan_report: None,
+            caravan_report: Default::default(),
             net: Default::default(),
             rt: Runtime::default(),
         }

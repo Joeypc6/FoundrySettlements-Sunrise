@@ -1243,6 +1243,10 @@ pub(crate) fn closed_core(uuid: u128, window: Option<i32>) -> bool {
             if open.window == window {
                 s.screens.remove(&uuid);
                 activity_cache(|m| m.remove(&uuid));
+                // A report stays open no longer than its window.
+                for camp in &mut s.camps {
+                    camp.caravan_report.remove(&uuid);
+                }
             }
         }
     });

@@ -104,19 +104,21 @@ fn autonomous_expedition_resolves_returns_and_reports() {
 }
 
 #[test]
-fn return_waits_for_a_stockpile() {
+fn a_party_is_home_without_a_stockpile_and_its_goods_lie_at_the_hall() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     camp.rt.stockpiles.clear();
+    camp.rt.planned_at = 1;
     let members = vec![camp.colonists[0].id];
     let id = set_out(&mut camp, members, ExpeditionKind::Scout, 256);
+    camp.caravans[0].cargo.insert("minecraft:stick".into(), 3);
 
-    come_home(&mut camp, &mut m, id);
-    assert_eq!(camp.caravan(id).unwrap().state, CaravanState::Returning);
-
-    camp.rt.stockpiles = vec![STOCK];
     come_home(&mut camp, &mut m, id);
     assert_eq!(camp.caravan(id).unwrap().state, CaravanState::Returned);
+    assert!(!camp.colonist_away_on_caravan(0));
+    let hall = camp.hall.unwrap_or(camp.center);
+    assert!(m.raid.spilled.contains(&(hall, "minecraft:stick".into(), 3)), "{:?}", m.raid.spilled);
+    assert!(camp.rt.jail.notes.iter().any(|n| n.to_english().contains("could not be stored")));
 }
 
 #[test]
@@ -141,7 +143,8 @@ fn report_window_opens_and_old_reports_are_pruned() {
         &CaravanClick::Report(last),
         false,
     );
-    assert_eq!(camp.caravan_report, Some(last));
+    assert_eq!(camp.caravan_report.get(&owner), Some(&last));
+    assert_eq!(camp.caravan_report.get(&(owner + 1)), None, "another member's window stays on the list");
     assert!(view(&camp, owner, &Live::default(), 0).is_some());
     apply(
         &mut camp,
@@ -150,7 +153,7 @@ fn report_window_opens_and_old_reports_are_pruned() {
         &CaravanClick::CloseReport,
         false,
     );
-    assert_eq!(camp.caravan_report, None);
+    assert!(camp.caravan_report.is_empty());
 }
 
 #[test]
