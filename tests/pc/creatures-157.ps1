@@ -176,6 +176,9 @@ function Tame-Downed([string] $kind, [string] $tag) {
     foreach ($try in 1..10) {
         if ((Seconds-Left) -lt 100) { Note "$kind : stopped before try $try to leave time for the rest"; break }
         Try-Cmd "kill @e[tag=$tag]"
+        # A colonist within reach of the fresh one strikes it dead before it is downed.
+        Cmd "tp @e[type=foundry_settlements:colonist,name=$guard] -20 100 -16" | Out-Null
+        Cmd "tp @e[type=foundry_settlements:colonist,name=$handler] -20 100 -14" | Out-Null
         Cmd "summon $kind 14 100 8 {Tags:[`"$tag`"],PersistenceRequired:1b}" | Out-Null
         Ctl wait 10 | Out-Null
         Cmd "tp @s @e[tag=$tag,limit=1]" | Out-Null
@@ -197,9 +200,12 @@ if ($scorpions) { Run-Group 'scorpion' 130 {
     Cmd 'fill 0 100 10 0 101 10 minecraft:air' | Out-Null
     Cmd "tp @e[type=foundry_settlements:colonist,name=$walled,limit=1] 0.5 100 10.5" | Out-Null
     Cmd "tp @e[type=foundry_settlements:colonist,name=$guard,limit=1] 20 100 -12" | Out-Null
+    Cmd "tp @e[type=foundry_settlements:colonist,name=$handler,limit=1] -20 100 -16" | Out-Null
     Cmd 'tp @s 0 108 0' | Out-Null
     Try-Cmd 'setblock 0 107 0 minecraft:glass'
     Cmd 'summon scorpions:scorpion 3 100 10 {Tags:["t_sco"]}' | Out-Null
+    Ctl wait 20 | Out-Null
+    Note "walled $walled at $((Text "data get entity @e[type=foundry_settlements:colonist,name=$walled,limit=1] Pos") -replace '.*data: '), scorpion at $((Text 'data get entity @e[tag=t_sco,limit=1] Pos') -replace '.*data: '): $((Cmd 'foundry roster').chat -join ' | ')"
     $checks['guard gets the fight job with a colonist walled in'] = Wait-Until { ((Cmd 'foundry roster').chat -join ' | ') -match "$guard \([^|]*Fight an? [^|]*scorpion" } 1200 20
     Say 'foundry roster' | Out-Null
     Evidence-Shot 'look-scorpion'
@@ -216,10 +222,11 @@ Run-Group 'butterflies' 40 {
     foreach ($kind in 'elephant:elephant', 'vulture:vulture', 'scorpions:scorpion') { Try-Cmd "kill @e[type=$kind]" }
     Cmd 'tp @s 0 101 0' | Out-Null
     Cmd 'summon minecraft:cow -6 100 14 {Tags:["t_cow"],NoAI:1b}' | Out-Null
-    Cmd 'summon butterflies:butterfly 18 101 16 {NoAI:1b,PersistenceRequired:1b}' | Out-Null
-    Cmd 'summon butterflies:moth 18 101 17 {NoAI:1b,PersistenceRequired:1b}' | Out-Null
-    foreach ($t in 1, 20, 100) { Ctl wait $t | Out-Null; Note "butterflies after +$t ticks: $(Count-Of '@e[type=butterflies:butterfly]') butterfly, $(Count-Of '@e[type=butterflies:moth]') moth" }
-    if ((Count-Of '@e[type=butterflies:butterfly]') -ne 1 -or (Count-Of '@e[type=butterflies:moth]') -ne 1) { throw 'The butterfly or the moth is gone' }
+    Cmd 'summon butterflies:butterfly 18 101 16 {Tags:["t_bf"],NoAI:1b,PersistenceRequired:1b}' | Out-Null
+    Cmd 'summon butterflies:moth 18 101 17 {Tags:["t_mo"],NoAI:1b,PersistenceRequired:1b}' | Out-Null
+    # The mod spawns butterflies of its own: only the tagged pair is counted.
+    foreach ($t in 1, 20, 100) { Ctl wait $t | Out-Null; Note "tagged after +$t ticks: $(Count-Of '@e[tag=t_bf]') butterfly, $(Count-Of '@e[tag=t_mo]') moth; all: $(Count-Of '@e[type=butterflies:butterfly]') butterfly, $(Count-Of '@e[type=butterflies:moth]') moth" }
+    if ((Count-Of '@e[tag=t_bf]') -ne 1 -or (Count-Of '@e[tag=t_mo]') -ne 1) { throw 'The butterfly or the moth is gone' }
     Cmd 'tp @s 18 100 14' | Out-Null
     Ctl wait 10 | Out-Null
     try { Say 'foundry animal info' | Out-Null } catch { $checks['butterflies have no animal entry'] = "$_" -match 'No animal nearby' }
