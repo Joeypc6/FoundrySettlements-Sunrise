@@ -448,7 +448,7 @@ impl ConsumerState {
             self.tick_consume(false);
             return false;
         }
-        if !self.tick_consume(true) {
+        if self.shed || !self.tick_consume(true) {
             return false;
         }
         self.smelt_ticks += 1;

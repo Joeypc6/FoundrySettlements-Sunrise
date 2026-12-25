@@ -654,3 +654,43 @@ fn spare_power_goes_to_the_most_important_machine_not_the_nearest() {
         }
     }
 }
+
+#[test]
+fn a_pause_of_the_source_does_not_leave_the_freezer_off() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    for freezer in [0, 1] {
+        for rf in [72, 80, 84] {
+            for pause in [20, 40, 60, 120] {
+                let (mut grid, convs, shops) = two_converters_and_workshops(2);
+                grid.set_node(shops[freezer], PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+                for tick in 0..1000 + pause {
+                    feed_tick(&mut grid, &convs, &[if tick < 1000 { rf } else { 0 }, 0], &rules);
+                }
+                for tick in 0..4000 {
+                    feed_tick(&mut grid, &convs, &[rf, 0], &rules);
+                    let on = matches!(grid.node(shops[freezer]), Some(PowerNode::Consumer(c)) if c.powered && !c.shed);
+                    assert!(tick < 1000 || on, "{rf} RF/t, pause {pause}, freezer at {freezer}: off at tick {tick}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_shed_furnace_stops_and_keeps_its_charge() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let (mut grid, convs, shops) = two_converters_and_workshops(1);
+    let furnace = shops[0];
+    grid.set_node(furnace, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFurnace)));
+    // 53 RF/t is 9.9 EU/t: the furnace needs 16 while it smelts.
+    let (mut smelted, mut off) = (0, 0);
+    for _ in 0..7000 {
+        feed_tick(&mut grid, &convs, &[53, 0], &rules);
+        let Some(PowerNode::Consumer(c)) = grid.node_mut(furnace) else { panic!("furnace gone") };
+        let (shed, before) = (c.shed, c.stored_eu);
+        smelted += u32::from(c.advance_smelt(true, 100));
+        assert!(!shed || c.stored_eu == before, "a shed furnace spent its charge");
+        off += u32::from(shed);
+    }
+    assert!((30..=45).contains(&smelted) && off > 1500, "smelted {smelted}, off for {off} of 7000 ticks");
+}

@@ -1505,6 +1505,7 @@ impl PowerGrid {
             let mut fed_by_rf = false;
             let mut one_is_low = false;
             let mut still_shed: Vec<Pos> = Vec::new();
+            let mut held_priority = 0;
             let mut consumers: Vec<(Pos, ConsumerKind, u32)> = Vec::new();
 
             while let Some(cur) = queue.pop_front() {
@@ -1525,6 +1526,7 @@ impl PowerGrid {
                     Some(PowerNode::Consumer(c)) => {
                         if c.shed && c.stored_eu < c.capacity_eu() / 4 * 3 {
                             still_shed.push(cur);
+                            held_priority = held_priority.max(c.kind.keep_priority());
                         } else {
                             one_is_low |= c.stored_eu < c.kind.draw_eu_per_tick() * rf_converter::LOW_CHARGE_TICKS;
                         }
@@ -1549,8 +1551,10 @@ impl PowerGrid {
                 continue;
             }
             // What a converter's source gives is only an estimate, so the machines' own charge decides: a machine is
-            // shed when one runs low, and comes back once spare packets have charged it again.
+            // shed when one runs low, and comes back once spare packets have charged it again. Nothing less important
+            // runs meanwhile, or it could take every packet.
             if fed_by_rf {
+                shed.extend(consumers.iter().filter(|(_, kind, _)| kind.keep_priority() < held_priority).map(|&(pos, ..)| pos));
                 shed.extend(still_shed);
                 if !one_is_low {
                     continue;
