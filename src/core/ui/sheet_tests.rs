@@ -240,14 +240,14 @@ fn the_infestation_tab_shows_after_events_once_a_site_exists() {
     let mut f = fixture();
     f.camp.infest_sites.push(crate::core::infest::Site { id: 1, ..Default::default() });
     let (_, t) = f.sheet(Screen::Stock);
-    assert_eq!(build::resolve(&t, Id::new(Act::SheetTab, 12)), Some(Click::Open(Screen::Infestation)));
+    assert_eq!(build::resolve(&t, Id::new(Act::SheetTab, 13)), Some(Click::Open(Screen::Infestation)));
 }
 
 #[test]
 fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
     let f = fixture();
     let events = Screen::Tab { window: Window::Colony, target: 0, tab_id: registry::tab_id("foundry:colony/events").unwrap() };
-    let pages = [Screen::Camp, Screen::Citizens, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::Activity, Screen::Animals(0), events];
+    let pages = [Screen::Camp, Screen::Citizens, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::SCHEDULE, Screen::Activity, Screen::Animals(0), events];
     let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
     for (screen, back) in [
         (Screen::Stock, Screen::Camp),

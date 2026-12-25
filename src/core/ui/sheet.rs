@@ -26,6 +26,7 @@ pub const REQUESTS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/reque
 pub const RESEARCH: TabDef = TabDef::opens(Window::Colony, "foundry:colony/research", "stats", "screen.foundry_settlements.research", 500, Screen::Research);
 pub const ROOMS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/rooms", "happiness", "screen.foundry_settlements.rooms_button", 600, Screen::Rooms);
 pub const PERMISSIONS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/permissions", "workers", "screen.foundry_settlements.permissions", 700, Screen::Permissions(Rank::Friend as u8));
+pub const SCHEDULE: TabDef = TabDef::opens(Window::Colony, "foundry:colony/schedule", "requests", "ui.foundry_settlements.schedule_open", 850, Screen::SCHEDULE);
 pub const ACTIVITY: TabDef = TabDef::opens(Window::Colony, "foundry:colony/activity", "info", "ui.foundry_settlements.tab_activity", 900, Screen::Activity);
 
 /// A sheet that is none of the side tabs' pages (trade, operations).

@@ -3,6 +3,7 @@
 
 use super::camp::Camp;
 use super::permissions::{Action, Permissions, Rank};
+use super::schedule::HourKind;
 use super::{ColonistId, Counts, Line, Slot, Work};
 use crate::line;
 
@@ -72,8 +73,9 @@ pub enum Screen {
     Reactivate { pos: super::Pos },
     /// The work priority grid (`ui::work`).
     Work,
-    /// Day plans (`ui::schedule`): the picked colonist, and whether the next name pressed gets its plan.
-    Schedule { picked: Option<ColonistId>, copying: bool },
+    /// Day plans (`ui::schedule`): the picked colonist, whether the next name pressed gets its plan, and the
+    /// kind a press paints (`None` steps to the next).
+    Schedule { picked: Option<ColonistId>, copying: bool, brush: Option<HourKind> },
     /// Live activity list of all colonists.
     Activity,
     Build(u8),
@@ -93,6 +95,10 @@ pub enum Screen {
     BatteryBuffer { pos: super::Pos },
     /// A window tab addressed by its registered tab id.
     Tab { window: super::ui::registry::Window, target: u32, tab_id: super::ui::registry::TabId },
+}
+
+impl Screen {
+    pub const SCHEDULE: Screen = Screen::Schedule { picked: None, copying: false, brush: None };
 }
 
 /// What a press on a window's button does.
@@ -418,8 +424,8 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         Click::Schedule(change) => {
             camp.change_schedule(*change, right);
-            Some(match *change {
-                super::schedule::Change::Copy { from, .. } => Screen::Schedule { picked: Some(from), copying: false },
+            Some(match (*change, screen) {
+                (super::schedule::Change::Copy { .. }, Screen::Schedule { picked, brush, .. }) => Screen::Schedule { picked, copying: false, brush },
                 _ => screen,
             })
         }

@@ -138,8 +138,8 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
     if screen == Screen::Work {
         return Some(super::work::view(camp, viewer, scroll));
     }
-    if let Screen::Schedule { picked, copying } = screen {
-        return Some(super::schedule::view(camp, viewer, picked, copying, scroll));
+    if matches!(screen, Screen::Schedule { .. }) {
+        return super::schedule::view(camp, viewer, screen, scroll);
     }
     let manage = camp.can(viewer, Action::ManageHuts);
     let edit_perms = camp.can(viewer, Action::EditPermissions);
@@ -387,8 +387,8 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     if t.screen == Screen::Work {
         return super::work::resolve(t, id);
     }
-    if let Screen::Schedule { picked, copying } = t.screen {
-        return super::schedule::resolve(t, id, picked, copying);
+    if matches!(t.screen, Screen::Schedule { .. }) {
+        return super::schedule::resolve(t, id);
     }
     if let Some(click) = super::lane_c::resolve(t, id) {
         return click;

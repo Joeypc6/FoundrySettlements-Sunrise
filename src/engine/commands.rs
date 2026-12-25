@@ -1194,7 +1194,7 @@ pub(crate) const NAMES: [&str; 24] = [
 ];
 
 fn schedule_help() -> Text {
-    tr!("message.foundry_settlements.schedule_help", "Use day, night or clear, or: hour 0-23 with anything, work, sleep or leisure.")
+    tr!("message.foundry_settlements.schedule_help", "Use day, owl, guard, biphasic or clear, or: hour 0-23 with anything, work, sleep or recreation.")
 }
 
 fn schedule_command(host: &mut dyn ServerHost, source: &CommandSource, name: String, edit: impl FnOnce(&mut Camp, ColonistId, &str) -> Text) -> Answer {
@@ -2004,7 +2004,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 "roster" | "camp" => Screen::Camp,
                 "citizens" => Screen::Citizens,
                 "work" | "priorities" => Screen::Work,
-                "schedule" => Screen::Schedule { picked: None, copying: false },
+                "schedule" => Screen::SCHEDULE,
                 "permissions" | "ranks" => Screen::Permissions(0),
                 "stock" => Screen::Stock,
                 "activity" => Screen::Activity,
@@ -2111,7 +2111,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let kind = word(cmd, "kind").and_then(|w| HourKind::parse(&w.to_ascii_lowercase())).ok_or_else(|| Box::new(schedule_help()))?;
             let hour = int(cmd, "hour").unwrap_or(0) as u8;
             schedule_command(host, source, name, |camp, id, name| {
-                camp.change_schedule(Change::Set { id, hour, kind }, false);
+                camp.change_schedule(Change::Fill { id, from: hour, to: hour, kind }, false);
                 trx!("message.foundry_settlements.schedule_hour_set", "%s at %s: %s", lit(name), lit(format!("{hour:02}:00")), text(&kind.line()))
             })
         }),
