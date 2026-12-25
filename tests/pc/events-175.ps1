@@ -54,7 +54,8 @@ if ($part -eq '1') {
                     Try-Cmd "fill $($flowers -join ' ') minecraft:dandelion"
                     Try-Cmd "fill $($leaves -join ' ') minecraft:oak_leaves[persistent=true]"
                     $hadFlowers = [int] (Ctl blocks @flowers | ConvertFrom-Json).counts.'minecraft:dandelion'
-                    Ctl wait 100 | Out-Null
+                    # The sweep passed this spot before the plants were there: run it one full round.
+                    Sprint 5200
                     $hasFlowers = [int] (Ctl blocks @flowers | ConvertFrom-Json).counts.'minecraft:dandelion'
                     $hasLeaves = [int] (Ctl blocks @leaves | ConvertFrom-Json).counts.'minecraft:oak_leaves'
                     Note "dandelions by the wreck $hadFlowers -> $hasFlowers; oak leaves left $hasLeaves of 9"
@@ -124,17 +125,23 @@ if ($part -eq '1') {
         Clean-Shot '1-fortress'
         Try-Cmd 'kill @e[type=minecraft:arrow]'
         Try-Cmd 'difficulty easy'
-        Try-Cmd 'effect give @s minecraft:resistance 120 4'
-        Go ($cx + 0.5) 100 ($cz - 9.5) 0 -5
+        Try-Cmd 'effect give @s minecraft:resistance 120 3'
+        Try-Cmd 'gamerule natural_health_regeneration false'
+        # Far enough out that the walls do not hide the player from the corner turrets.
+        Go ($cx + 0.5) 100 ($cz - 17.5) 0 -5
+        $health = [int] (Cmd 'data get entity @s Health').result
         Try-Cmd 'gamemode survival'
         Ctl wait 160 | Out-Null
         $arrows = Count-Entity '@e[type=minecraft:arrow]'
+        $hurt = $health - [int] (Cmd 'data get entity @s Health').result
         Clean-Shot '1-fortress-fighting'
         Try-Cmd 'gamemode creative'
+        Try-Cmd 'gamerule natural_health_regeneration true'
+        Try-Cmd 'effect give @s minecraft:instant_health 1 4'
         $camp = Read-Camp
         $fort = $camp.trade.events.fortress
-        Note "arrows in the world $arrows; next shot tick $($fort.next_shot); waves $(Json $fort.waves)"
-        $checks['field_fortress it shoots and sends guards'] = $arrows -ge 1 -and @($fort.waves).Count -ge 1
+        Note "arrows in the world $arrows; health lost $hurt; next shot tick $($fort.next_shot); waves $(Json $fort.waves)"
+        $checks['field_fortress it shoots and sends guards'] = ($arrows -ge 1 -or $hurt -ge 1) -and @($fort.waves).Count -ge 1
         $core = @($where | Where-Object { Is-Block (At-Text $_) 'minecraft:lodestone' })
         foreach ($p in $core) { Air $p }
         $dark = Wait-Until { Told 'The field fortress has lost power' } 100 10

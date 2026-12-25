@@ -47,7 +47,9 @@ function Look-At-Entity([string] $selector, [double] $back = 6, [double] $up = 2
 }
 # The mod writes its data into the world's attachments every 200 ticks; save-all puts them on disk.
 function Read-Camp {
-    Ctl wait 210 | Out-Null
+    # The mod saves its camp every 200 server ticks, and a slow server runs fewer of them than the client counts.
+    $from = Game-Time
+    while ((Game-Time) - $from -lt 210 -and (Seconds-Left) -gt 60) { Ctl sleep 1 | Out-Null }
     # A busy machine can stall the server past the control command's 10 s; the retry is noted, not hidden.
     foreach ($try in 1..3) {
         try { Ctl save-all | Out-Null; break } catch {
