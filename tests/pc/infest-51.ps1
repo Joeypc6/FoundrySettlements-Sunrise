@@ -15,7 +15,6 @@ function At-Text($p) { "$($p[0]) $($p[1]) $($p[2])" }
 function Hives($camp) { @(@($camp.infest_sites) | Where-Object { $_.kind -match 'hive' }) }
 function Jelly { Count-Entity '@e[type=item,nbt={Item:{id:"foundry_settlements:hive_jelly"}}]' }
 function Insects { Count-Entity '@e[tag=foundry.hive]' }
-function Widgets($pattern) { @((Ctl ui | ConvertFrom-Json).widgets | Where-Object { $_.label -match $pattern }) }
 # Stand inside the room, four blocks from the hive towards the room's middle, and look at it. No barrier: the floor is stone.
 function Face-Hive($p, [double] $back = 4) {
     $hx = $p[0] + 0.5; $hz = $p[2] + 0.5
@@ -70,30 +69,24 @@ if ($part -eq '1') {
         Note "block data: $((Cmd "data get block $(At-Text $p)").chat -join ' ')"
     }
 
-    Event-Block 'window' @('the Infestation page opens from the town hall', 'its Clear button marks the hive') {
-        Go 0.5 100 -6.5 0 25
-        # The strip's icons are not in `Ctl ui`, and some pages draw no strip: open the hall anew for each spot.
-        $clear = @()
-        foreach ($i in 0..19) {
-            Open-Window 'foundry hall'
-            Ctl click-at 125 (292 - 8 * $i) | Out-Null
-            Ctl wait 15 | Out-Null
-            $clear = @(Widgets '^Clear$')
-            if ($clear.Count) { break }
-            Close-Windows
-        }
+    Event-Block 'window' @('its tab and Clear button mark the hive', 'its Leave button takes the mark back') {
+        # Paper windows are drawn by the mod, so `Ctl ui` lists nothing: GUI points of the 640x360 layout.
+        # With the Infestation tab the strip has 14 tabs and it is the last; the row button is at the right.
+        Open-Window 'foundry hall'
+        Ctl click-at 125 284 | Out-Null
+        Ctl wait 30 | Out-Null
         Evidence-Shot '1-infestation-page'
-        $checks['window the Infestation page opens from the town hall'] = $clear.Count -ge 1
-        if ($clear.Count) {
-            Ctl click $clear[0].id | Out-Null
-            Ctl wait 40 | Out-Null
-            Evidence-Shot '1-infestation-page-marked'
-            $marked = @((Read-Camp).infest_sites)[0]
-            Note "after Clear: clear $($marked.clear), left $($marked.left)"
-            $checks['window its Clear button marks the hive'] = $marked.clear -eq $true
-            $leave = @(Widgets '^Leave$')
-            if ($leave.Count) { Ctl click $leave[0].id | Out-Null; Ctl wait 20 | Out-Null }
-        }
+        Ctl click-at 443 114 | Out-Null
+        Ctl wait 40 | Out-Null
+        Evidence-Shot '1-infestation-page-marked'
+        $marked = @((Read-Camp).infest_sites)[0]
+        Note "after Clear: clear $($marked.clear), left $($marked.left)"
+        $checks['window its tab and Clear button mark the hive'] = $marked.clear -eq $true
+        Ctl click-at 443 114 | Out-Null
+        Ctl wait 40 | Out-Null
+        $unmarked = @((Read-Camp).infest_sites)[0]
+        Note "after Leave: clear $($unmarked.clear), left $($unmarked.left)"
+        $checks['window its Leave button takes the mark back'] = $marked.clear -eq $true -and $unmarked.clear -eq $false -and $unmarked.left -eq $true
         Close-Windows
     }
 
