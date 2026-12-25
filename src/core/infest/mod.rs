@@ -86,6 +86,9 @@ pub struct Hive {
     pub next_spread: u64,
     pub next_jelly: u64,
     pub outbreak: u32,
+    /// The settlement it was last seen on (0: nobody's) and how long that one had stood still by then. `None` in
+    /// a hive saved before settlements could stand still.
+    pub held: Option<(u32, u64)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

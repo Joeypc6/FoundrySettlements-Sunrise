@@ -458,7 +458,7 @@ fn refusal(camp: &crate::core::camp::Camp, uuid: u128, screen: Screen, click: &C
     if !camp.admits(uuid) || matches!(screen, Screen::Butcher(pos) if !crate::core::claims::Claim::of(camp).holds(pos)) {
         return Some(None);
     }
-    screens::click_needs(click).is_some_and(|need| !camp.can(uuid, need)).then_some(Some(screen))
+    (!screens::may_click(camp, uuid, click)).then_some(Some(screen))
 }
 
 /// Applies `click` for `uuid` in their camp and says what to show next (`None` closes). Only the

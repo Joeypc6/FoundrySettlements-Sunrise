@@ -4,7 +4,7 @@ use crate::core::animals::data::AnimalDef;
 use crate::core::animals::hunger::{
     self as core_hunger, DEFAULT_FOOD_NUTRITION, GRAZE_NUTRITION, HUNGER_PASS_TICKS, Hunger, SEEK_RADIUS, TROUGH_CAP,
 };
-use crate::core::animals::{AnimalData, FEED_TROUGH, FEEDING_SPOT, Flags, Settings, TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
+use crate::core::animals::{AnimalData, FEED_TROUGH, FEEDING_SPOT, Flags, Owner, Settings, TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
 use crate::core::{ColonistId, Pos, Reason, short};
 use crate::engine::state::{State, try_with_state};
 use crate::engine::world::SunriseWorld;
@@ -322,6 +322,11 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
         data.food = core_hunger::max_food(&def, flags.baby);
         data.fed_at = now;
         let _ = super::write(host, entity, &data);
+        return;
+    }
+
+    // A settlement whose time stands still feeds nobody, so nobody gets hungry (`read` moved the clock along).
+    if matches!(data.owner, Some(Owner::Colony(id)) if crate::engine::timing::colony_paused(id) || !crate::engine::timing::known()) {
         return;
     }
 

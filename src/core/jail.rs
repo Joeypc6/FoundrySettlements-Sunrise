@@ -153,6 +153,17 @@ pub enum Duty {
     Out { cot: Pos, since: u64 },
 }
 
+impl Duty {
+    /// Its clocks, for a settlement whose time stood still.
+    pub(super) fn stamps(&mut self) -> impl Iterator<Item = &mut u64> {
+        let (since, next_try) = match self {
+            Duty::Carry { since, next_try, .. } => (since, Some(next_try)),
+            Duty::Talk { since, .. } | Duty::Feed { since, .. } | Duty::Rescue { since, .. } | Duty::Tame { since, .. } | Duty::Out { since, .. } => (since, None),
+        };
+        [since].into_iter().chain(next_try)
+    }
+}
+
 /// How far (blocks) past the door's plane, on the cot's side, a colonist counts as inside the cell.
 const INSIDE_T: f64 = 0.3;
 /// How far outside the door's plane a warden must be before the door shuts again.

@@ -423,6 +423,7 @@ impl Hooks for Mod {
     fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
         engine::weapon_profiles::begin_strike(&*level, event.entity, event.source);
         if engine::colonist_shielded(event.kind)
+            || engine::timing::shielded(event.entity)
             || engine::raider_body::handless_blow(event.source.damage_type, event.source.causing, event.source.direct)
         {
             return Flow::Cancel;
@@ -1008,6 +1009,8 @@ impl Hooks for Mod {
         engine::lids::reset();
         engine::build_contribution::reset();
         engine::crops::reset();
+        engine::timing::reset();
+        engine::scheduler::reset();
     }
 
     fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {

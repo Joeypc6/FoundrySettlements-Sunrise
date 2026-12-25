@@ -812,7 +812,7 @@ impl Camp {
         if self.rt.trade.last.is_some_and(|t| now >= t && now < t + SCAN) {
             return;
         }
-        self.rt.trade.last = Some(now);
+        self.rt.trade.last = Some(super::scheduler::mark(now, SCAN, self.rt.stagger, super::scheduler::Pass::Trade));
         if self.trade.start.is_none() {
             self.trade.start = Some(now);
         }

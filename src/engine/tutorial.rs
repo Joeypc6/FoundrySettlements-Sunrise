@@ -357,7 +357,7 @@ pub fn clicked(state: &mut State, player: u128, camp_id: &CampKey, click: &Click
         .iter()
         .find(|c| c.owner == camp_id.0 && c.name == camp_id.1)
         .is_some_and(|c| {
-            c.admits(player) && screens::click_needs(click).is_none_or(|need| c.can(player, need))
+            c.admits(player) && screens::may_click(c, player, click)
         });
     if allowed {
         note_in(state, player, Deed::Did(action));

@@ -205,6 +205,13 @@ pub mod pathing;
 pub mod people;
 pub mod perish;
 pub mod permissions;
+pub mod timing;
+pub mod scheduler;
+pub mod event_scope;
+#[cfg(test)]
+mod scale_tests;
+#[cfg(test)]
+mod pause_tests;
 pub mod poison;
 pub mod power;
 pub mod pvp;

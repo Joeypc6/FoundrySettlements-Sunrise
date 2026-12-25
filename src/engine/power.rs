@@ -483,19 +483,25 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
 
     super::battery::tick_player_batteries(host, state, time);
 
-    let outage = state.camps.iter().any(|c| c.event_power_outage(time));
-    if !state.rules.power_enabled || state.power.is_empty() || outage {
+    if !state.rules.power_enabled || state.power.is_empty() {
         note_live_change(live_wires().clear());
-        if outage {
-            for (pos, lit) in state.power.outage() {
-                let _ = level.set_block_property(host, pos, "lit", if lit { "true" } else { "false" }, BlockUpdateFlags::CLIENTS);
-            }
-        }
         for camp in &mut state.camps {
             camp.sync_power_with_rules(&state.power, &state.rules);
         }
         return;
     }
+
+    // Each settlement's storm and eclipse stay over its own land.
+    let scope = crate::core::event_scope::EventScope::of(&state.camps, time, |_| None);
+    let storm = scope.skies.iter().any(|s| s.power_outage);
+    let over = |chunk: [i32; 2]| storm && scope.sky_at([chunk[0] * 16 + 8, 0, chunk[1] * 16 + 8]).is_some_and(|s| s.power_outage);
+    for (pos, lit) in state.power.outage(over) {
+        let _ = level.set_block_property(host, pos, "lit", if lit { "true" } else { "false" }, BlockUpdateFlags::CLIENTS);
+    }
+
+    // A settlement whose time stands still burns no fuel and drains no battery.
+    let still: Vec<_> = state.camps.iter().filter(|c| c.clock.paused()).map(crate::core::event_scope::Ground::of).collect();
+    state.power.hold(|chunk| still.iter().any(|g| crate::core::claims::within(g.heart, chunk, g.radius)));
 
     state.power.begin_tick();
     if state.rules.power_rf_converter {
@@ -503,12 +509,13 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     }
     pull_fluids_for_generators(host, level, state);
     let day_time = level.day_time(&*host).unwrap_or(0).rem_euclid(24_000);
-    let eclipsed = state.camps.iter().any(|c| c.event_light_offset(time) <= crate::core::events::ECLIPSE_OFFSET);
-    let is_day = !eclipsed && !(13_000..23_000).contains(&day_time);
+    let is_day = !(13_000..23_000).contains(&day_time);
+    let eclipse = scope.skies.iter().any(|s| s.eclipse);
+    let eclipsed = |pos: Pos| eclipse && scope.sky_at(pos).is_some_and(|s| s.eclipse);
     let raining = level.is_raining(&*host).unwrap_or(false);
     let mut events = Vec::new();
     state.power.step_generators(
-        |pos| (is_day && level.can_see_sky(&*host, [pos[0], pos[1] + 1, pos[2]]) == Some(true), raining),
+        |pos| (is_day && !eclipsed(pos) && level.can_see_sky(&*host, [pos[0], pos[1] + 1, pos[2]]) == Some(true), raining),
         &state.rules,
         &mut events,
     );

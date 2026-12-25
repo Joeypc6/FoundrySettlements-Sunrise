@@ -202,6 +202,19 @@ fn camp_for(state: &State, pos: Pos) -> Option<usize> {
     state.camps.iter().position(lists).or_else(|| state.camps.iter().position(|c| Claim::of(c).holds(pos)))
 }
 
+/// The settlement a hive in this level stands on, and how long that one has stood still (`Hive::held`).
+fn held_by(host: &dyn Host, level: LevelRef, state: &State, pos: Pos) -> (u32, u64) {
+    let camp = if host.level(DIMENSION) == Some(level) { camp_for(state, pos) } else { None };
+    camp.map_or((0, 0), |i| (state.camps[i].colony_id, state.camps[i].clock.frozen))
+}
+
+/// The hive's data, its clocks past any time its settlement stood still (loaded or not).
+fn read_thawed(host: &dyn ServerHost, level: LevelRef, state: &State, pos: Pos) -> Option<Hive> {
+    let mut data = read_hive(host, level, pos)?;
+    hive::thaw(&mut data, held_by(host, level, state, pos));
+    Some(data)
+}
+
 /// Places a daughter hive on an eligible cell near `from`; false when none was found.
 fn spread(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: Option<usize>, from: Pos, outbreak: u32, now: u64) -> bool {
     let Some(block) = state_of(&*host, HIVE_BLOCK) else { return false };
@@ -246,7 +259,8 @@ fn spread(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: Opt
     if !matches!(level.set_block(host, cell, block, BlockUpdateFlags::CLIENTS), Ok(true)) {
         return false;
     }
-    if !write_hive(host, level, cell, &hive::new_hive(now, outbreak)) {
+    let held = held_by(&*host, level, state, cell);
+    if !write_hive(host, level, cell, &hive::new_hive(now, outbreak, held)) {
         log::warn!("foundry: the hive at {cell:?} kept no data");
     }
     if let Some(i) = ci {
@@ -258,9 +272,13 @@ fn spread(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: Opt
 
 /// One clock step of the hive at `pos`.
 fn tick_hive(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, pos: Pos, now: u64) {
-    let Some(mut data) = read_hive(&*host, level, pos) else { return };
-    let before = data;
     let ci = if host.level(DIMENSION) == Some(level) { camp_for(state, pos) } else { None };
+    if ci.is_some_and(|i| state.camps[i].clock.paused()) {
+        return;
+    }
+    let Some(before) = read_hive(&*host, level, pos) else { return };
+    let mut data = before;
+    hive::thaw(&mut data, held_by(&*host, level, state, pos));
     if let Some(i) = ci {
         state.dirty |= event::track_hive(&mut state.camps[i], pos, data.outbreak);
     }
@@ -316,9 +334,9 @@ pub(crate) fn jade_line(host: &mut dyn ServerHost, pos: Pos) -> Option<Line> {
     if block_at(&*host, level, pos) != Some(HIVE_BLOCK) {
         return None;
     }
-    let data = read_hive(&*host, level, pos)?;
     let now = u64::try_from(level.game_time(&*host)?).ok()?;
     crate::engine::state::with_state(|state| {
+        let data = read_thawed(&*host, level, state, pos)?;
         let ci = camp_for(state, pos);
         let campless;
         let camp = match ci {
@@ -439,7 +457,7 @@ pub fn cmd_list(host: &mut dyn ServerHost, player: PlayerRef) -> Vec<Text> {
         for (id, kind, pos) in sites {
             let [x, y, z] = at_text(pos);
             lines.push(trx!("message.foundry_settlements.infest_site_row", "#%s %s at %s %s %s", lang::lit(id.to_string()), lang::text(&kind.line()), x, y, z));
-            let Some(data) = read_hive(&*host, level, pos).filter(|_| kind == SiteKind::Hive) else { continue };
+            let Some(data) = read_thawed(&*host, level, state, pos).filter(|_| kind == SiteKind::Hive) else { continue };
             let left = |clock: u64| clock.saturating_sub(now);
             lines.push(tr!("message.foundry_settlements.infest_hive_clocks", "Insects in %s, spread in %s, jelly in %s ticks.", left(data.next_insect), left(data.next_spread), left(data.next_jelly)));
         }
@@ -456,7 +474,7 @@ pub fn cmd_age(host: &mut dyn ServerHost, player: PlayerRef, ticks: u64) -> Answ
             known_hives(&*host, level, state, at)
                 .into_iter()
                 .filter(|&pos| {
-                    let Some(mut data) = read_hive(&*host, level, pos) else { return false };
+                    let Some(mut data) = read_thawed(&*host, level, state, pos) else { return false };
                     hive::schedule(&mut data, now);
                     hive::age(&mut data, ticks);
                     write_hive(host, level, pos, &data)

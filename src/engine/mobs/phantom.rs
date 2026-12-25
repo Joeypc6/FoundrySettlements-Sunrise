@@ -78,7 +78,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
 
     let after_days = state.rules.phantom_after_days;
     let mut tracked = active().lock().unwrap_or_else(|e| e.into_inner());
-    for camp in &state.camps {
+    for camp in state.camps.iter().filter(|c| !c.clock.paused()) {
         let mut alive = tracked.iter().filter(|n| n.camp_owner == camp.owner).count();
         if alive >= MAX_PHANTOMS {
             continue;

@@ -129,6 +129,9 @@
 //! CAR3 (#412): `entity_interact` of `engine/caravan_commands.rs` (hand-loading a led pack animal) uses
 //! `try_with_state`; its `set_inventory_slot` runs with the state released.
 //!
+//! SCALE1 (#864): `living_incoming_damage` (`timing::shielded`), the animals' hunger tick and the hive's clock ask only
+//! `engine/timing.rs`'s published snapshot, never the state.
+//!
 //! DRAFT (#192): `right_click_block`, `use_item_on_block` and `entity_interact` of `engine/draft.rs` use `try_with_state` and
 //! give no order while it is held; the draft key's payload handler is network input, never inside a host op.
 //!
@@ -1530,6 +1533,23 @@ fn lights_visuals_hook_never_reenters_state() {
     assert!(with_state(|_| super::lights::eclipsed([10.0, 70.0, -10.0])), "the fog hook reads only client state");
     assert!(!super::lights::eclipsed([400.0, 70.0, 0.0]));
     super::lights::reset();
+}
+
+/// SCALE1: what the hooks ask about a paused settlement reads its own snapshot, never the state.
+#[test]
+fn a_paused_settlement_is_known_without_the_state() {
+    use super::timing;
+    let _q = queues();
+    timing::reset();
+    assert!(!timing::known() && !timing::shielded(41) && !timing::colony_paused(7) && timing::frozen(7).is_none());
+    timing::test_still(41, 7, 900);
+    with_state(|_| {
+        assert!(timing::shielded(41) && !timing::shielded(42));
+        assert!(timing::colony_paused(7) && !timing::colony_paused(8));
+        assert_eq!((timing::known(), timing::frozen(7), timing::frozen(8)), (true, Some(900), None));
+    });
+    timing::reset();
+    assert!(!timing::shielded(41));
 }
 
 /// LIGHT2: lamp/alarm interaction uses `try_with_state` and fails closed while `STATE` is held.

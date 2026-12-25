@@ -74,7 +74,7 @@ impl Camp {
     /// Whether `player` may draft and command here (rule `draft_permission_rank`); `bypass` is an operator's.
     pub fn may_draft(&self, player: u128, bypass: bool) -> bool {
         let least = Rank::parse(&self.rt.rules.draft_permission_rank).unwrap_or(Rank::Officer);
-        bypass || self.permissions.rank_of(player, self.owner).id() <= least.id()
+        bypass || self.permissions.rank_of(player, self.owner).at_least(least)
     }
 
     pub(crate) fn ready_to_throw(&self, i: usize) -> bool {

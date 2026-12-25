@@ -24,8 +24,6 @@ use super::{BlockView, ColonistId, Line, Pos, Vec3, WORKS, Work, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
-pub const QUEST_CAP: usize = 2;
-
 /// Captive hours after capture before a tie may offer a rescue quest (`KIDNAP.md` §6.3).
 pub const RESCUE_OFFER_AFTER_HOURS: u32 = 12;
 /// Captive-clock hours before an unaccepted rescue quest lapses.
@@ -388,7 +386,7 @@ fn try_offer_rescue(camp: &mut Camp) {
     if camp.quests.iter().any(|q| q.kind == QuestKind::Rescue) {
         return;
     }
-    if camp.quests.len() >= QUEST_CAP {
+    if !camp.has_room(super::scheduler::Cap::Quests, camp.quests.len()) {
         return;
     }
     for i in 0..camp.kidnapped.len() {
@@ -483,7 +481,7 @@ fn spawn_unknown_quest(camp: &mut Camp, w: &dyn World, salt: u64) -> Result<Line
             "An unknown-person quest is already active."
         ));
     }
-    if camp.quests.len() >= QUEST_CAP {
+    if !camp.has_room(super::scheduler::Cap::Quests, camp.quests.len()) {
         return Err(line!(
             "error.foundry_settlements.quest_stranger_active",
             "An unknown-person quest is already active."
