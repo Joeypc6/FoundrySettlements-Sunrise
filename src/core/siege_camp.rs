@@ -97,7 +97,7 @@ fn besiegers(camp: &Camp) -> Vec<u8> {
 
 pub(super) fn eligible(camp: &Camp) -> bool {
     camp.trade.events.siege.is_none()
-        && !camp.rt.trade.structures.iter().any(|p| matches!(p.then, Then::SiegeCamp(_)))
+        && !camp.trade.events.structures.iter().any(|p| matches!(p.then, Then::SiegeCamp(_)))
         && !besiegers(camp).is_empty()
 }
 

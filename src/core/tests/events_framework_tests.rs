@@ -118,7 +118,7 @@ impl World for EventMockWorld {
     }
     fn event_place_structure(&mut self, id: &str, at: Pos) -> Option<bool> {
         self.placed.push((id.to_owned(), at));
-        if self.queue_structures && self.structure_result.is_none() {
+        if self.queue_structures {
             return None;
         }
         if id.starts_with("foundry_settlements:fortress/") {
@@ -1205,15 +1205,62 @@ fn a_queued_event_structure_is_set_up_once_it_stands() {
     assert!(camp.trade.events.markers.iter().any(|m| m.id == bandit_camp::MARKER_ID));
 }
 
-#[test]
-fn a_queued_event_structure_that_was_refused_opens_no_quest() {
+/// A camp reloaded from its save: what the session knew about the queue is gone.
+fn reloaded(camp: &Camp) -> Camp {
+    serde_json::from_str(&serde_json::to_string(camp).unwrap()).unwrap()
+}
+
+fn queued_bandit_camp() -> (Camp, EventMockWorld, [i32; 3]) {
     let mut camp = test_camp(3);
     let mut world = EventMockWorld { structure_size: Some([5, 4, 5]), queue_structures: true, ..Default::default() };
     camp.fire_event_by_id(&mut world, 100, "bandit_camp", None).unwrap();
     let at = world.placed[0].1;
-    world.structure_result = Some((at, false));
+    world.spawners.extend([[at[0] + 1, at[1], at[2] + 1], [at[0] + 3, at[1], at[2] + 3]]);
+    (camp, world, at)
+}
+
+#[test]
+fn a_queued_event_structure_is_told_only_once_it_stands() {
+    let (mut camp, mut world, at) = queued_bandit_camp();
+    assert!(camp.rt.jail.notes.is_empty() && camp.trade.events.log.is_empty());
+    world.structure_result = Some((at, true));
     camp.events_step(&mut world, 200);
-    assert!(camp.trade.events.bandit.is_none() && camp.rt.trade.structures.is_empty());
+    assert_eq!(camp.trade.events.log.len(), 1);
+}
+
+#[test]
+fn a_refused_event_structure_is_tried_elsewhere_then_dropped_without_a_word() {
+    let (mut camp, mut world, _) = queued_bandit_camp();
+    for now in [200, 300, 400] {
+        let at = world.placed.last().unwrap().1;
+        world.structure_result = Some((at, false));
+        camp.events_step(&mut world, now);
+    }
+    assert_eq!(world.placed.len(), 3, "three spots");
+    assert!(camp.trade.events.structures.is_empty() && camp.trade.events.bandit.is_none());
+    assert!(camp.trade.events.log.is_empty() && camp.rt.jail.notes.is_empty());
+}
+
+#[test]
+fn a_queued_event_structure_lost_with_the_queue_is_asked_for_again_after_a_reload() {
+    let (camp, mut world, at) = queued_bandit_camp();
+    let mut camp = reloaded(&camp);
+    camp.events_step(&mut world, 200);
+    assert_eq!((world.placed.len(), world.placed[1].1), (2, at));
+    world.structure_result = Some((at, true));
+    camp.events_step(&mut world, 300);
+    assert!(camp.trade.events.bandit.is_some() && camp.trade.events.structures.is_empty());
+}
+
+#[test]
+fn a_structure_standing_after_a_reload_gets_its_quest_and_is_not_built_twice() {
+    let (camp, mut world, _) = queued_bandit_camp();
+    let mut camp = reloaded(&camp);
+    world.structure_blocked = true;
+    camp.events_step(&mut world, 200);
+    assert_eq!(world.placed.len(), 1);
+    assert!(camp.trade.events.bandit.is_some() && camp.trade.events.structures.is_empty());
+    assert_eq!(camp.trade.events.log.len(), 1);
 }
 
 #[test]

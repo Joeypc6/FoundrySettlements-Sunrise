@@ -2,12 +2,13 @@ use super::camp::Camp;
 use super::claims::Claim;
 use super::factions::FactionKind;
 use super::recreation::roll;
-use super::Pos;
+use super::{BlockView, Pos, World};
+use serde::{Deserialize, Serialize};
 
 pub type Boxed = (Pos, Pos);
 
 /// What an event sets up once its structure stands.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Then {
     Nothing,
     BanditCamp,
@@ -15,12 +16,41 @@ pub enum Then {
     Fortress(FactionKind),
 }
 
-/// A structure waiting for the server tick to place it.
-#[derive(Clone, Copy, Debug)]
+/// What the colony is told once an event's structure stands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Announce {
+    pub def: String,
+    pub partial: bool,
+    /// Other effects of the event already happened, so it is told even when no structure can be placed.
+    pub others: bool,
+}
+
+/// A structure the server tick has still to place, or whose outcome is still to be read. Saved with the colony.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pending {
     pub then: Then,
+    pub template: String,
     pub spot: Pos,
     pub size: Pos,
+    /// Where another spot is looked for when this one is refused: the middle, and the nearest and farthest ring.
+    pub center: Pos,
+    pub ring: [u32; 2],
+    pub seed: u64,
+    pub tries: u8,
+    #[serde(default)]
+    pub announce: Option<Announce>,
+    /// Whether this session asked for the placement: an entry read back from a save did not.
+    #[serde(skip)]
+    pub asked: bool,
+}
+
+/// How many spots a refused structure is given.
+pub const PLACE_TRIES: u8 = 3;
+
+/// Whether the corners of the volume are loaded, so its cells can be judged.
+pub fn loaded(w: &dyn World, at: Pos, size: Pos) -> bool {
+    let far = [0, 1, 2].map(|i| at[i] + size[i] - 1);
+    [at, [far[0], at[1], at[2]], [at[0], at[1], far[2]], far].iter().all(|&p| w.block(p) != BlockView::Unloaded)
 }
 
 pub const DEFAULT_MIN_DISTANCE: u32 = 8;
@@ -122,7 +152,7 @@ fn pad(lo: Pos, hi: Pos, by: i32) -> Boxed {
 /// Every area of the colony an event structure must stay clear of, one block padded.
 pub fn protected_boxes(camp: &Camp) -> Vec<Boxed> {
     let mut out = Vec::new();
-    out.extend(camp.rt.trade.structures.iter().map(|p| pad(p.spot, [0, 1, 2].map(|i| p.spot[i] + p.size[i] - 1), 1)));
+    out.extend(camp.trade.events.structures.iter().map(|p| pad(p.spot, [0, 1, 2].map(|i| p.spot[i] + p.size[i] - 1), 1)));
     for order in &camp.orders {
         out.extend(order.held().map(|(lo, hi)| pad(lo, hi, 1)));
         let (lo, hi) = order.bounds();

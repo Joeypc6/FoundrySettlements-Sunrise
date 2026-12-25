@@ -334,6 +334,9 @@ pub struct EventState {
     pub crypt: Option<super::sealed_crypt::SealedCrypt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fortress: Option<super::fortress::Fortress>,
+    /// Structures on their way into the world.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub structures: Vec<super::event_structures::Pending>,
     #[serde(default)]
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
@@ -883,6 +886,7 @@ impl Camp {
             _ => at,
         };
         let mut done = 0;
+        let waiting = self.trade.events.structures.len();
         for (idx, step) in def.effects.iter().enumerate() {
             let step_seed = roll(seed ^ (idx as u64).wrapping_mul(0x9E37_79B9));
             if self.execute_effect(w, now, def, step, at, rolled_duration, step_seed) {
@@ -895,7 +899,23 @@ impl Camp {
         if done == 0 {
             return false;
         }
-        let outcome = if done == def.effects.len() { Outcome::Done } else { Outcome::Partial };
+        self.trade.events.last.insert(def.short_id().to_owned(), now);
+        if def.short_id() != def.id {
+            self.trade.events.last.insert(def.id.clone(), now);
+        }
+        let partial = done != def.effects.len();
+        let queued = self.trade.events.structures.len() - waiting;
+        // A queued structure is told about once it stands.
+        match self.trade.events.structures.get_mut(waiting) {
+            Some(p) => p.announce = Some(super::event_structures::Announce { def: def.id.clone(), partial, others: done > queued }),
+            None => self.announce_event(w, now, def, partial),
+        }
+        true
+    }
+
+    /// The log entry, the letter and the big-threat pause of an event that happened.
+    fn announce_event(&mut self, w: &mut dyn World, now: u64, def: &EventDef, partial: bool) {
+        let outcome = if partial { Outcome::Partial } else { Outcome::Done };
         event_log::record(&mut self.trade.events.log, event_log::Entry::of(def, now, outcome));
         if let Some(letter) = &def.letter {
             let fallback = letter.fallback.clone().unwrap_or_else(|| letter.key.clone());
@@ -904,14 +924,9 @@ impl Camp {
                 w.event_letter_sound(&super::raid_run::receivers(self), sound);
             }
         }
-        self.trade.events.last.insert(def.short_id().to_owned(), now);
-        if def.short_id() != def.id {
-            self.trade.events.last.insert(def.id.clone(), now);
-        }
         if def.category.is_big_threat() {
             self.trade.events.last_big_threat_at = Some(now);
         }
-        true
     }
 
     fn resolve_event_spot(&self, w: &dyn World, at: Option<Pos>, mode: SpawnAt, salt: u64) -> Option<Pos> {
@@ -1313,48 +1328,105 @@ impl Camp {
     /// Places `template` on free ground in the claim around `center` and sets `then` up, at once or after the server tick has placed it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn place_event_structure(&mut self, w: &mut dyn World, now: u64, center: Pos, template: &str, lo: u32, hi: u32, seed: u64, then: super::event_structures::Then) -> bool {
+        let p = super::event_structures::Pending {
+            then,
+            template: template.to_owned(),
+            spot: [0; 3],
+            size: [0; 3],
+            center,
+            ring: [lo, hi],
+            seed,
+            tries: 0,
+            announce: None,
+            asked: true,
+        };
+        self.find_structure_spot(w, now, p)
+    }
+
+    fn find_structure_spot(&mut self, w: &mut dyn World, now: u64, mut p: super::event_structures::Pending) -> bool {
         use super::event_structures as es;
         let protected = es::protected_boxes(self);
+        let (center, [lo, hi]) = (p.center, p.ring);
         for n in 0..es::ATTEMPTS {
-            let col = es::candidate(center, lo, hi, seed, n);
+            let col = es::candidate(center, lo, hi, p.seed, n);
             let Some(spot) = super::traders::ground(w, col[0], col[2], center[1]) else { continue };
-            let Some(size) = w.event_structure_size(template, spot) else { return false };
+            let Some(size) = w.event_structure_size(&p.template, spot) else { return false };
             if es::in_claim(self, spot, size)
                 && es::safe_volume(spot, size, center, hi as i32 + size[0].max(size[2]), &protected, |_| true)
                 && w.event_volume_empty(spot, size)
             {
-                return match w.event_place_structure(template, spot) {
-                    Some(true) => self.finish_structure(w, now, then, spot, size),
+                (p.spot, p.size) = (spot, size);
+                return match w.event_place_structure(&p.template, spot) {
+                    Some(true) => self.structure_stands(w, now, p),
                     Some(false) => false,
                     None => {
-                        self.rt.trade.structures.push(es::Pending { then, spot, size });
+                        self.trade.events.structures.push(p);
                         true
                     }
                 };
             }
         }
-        log::warn!("Foundry Settlements: no free spot in the claim for event structure '{template}'");
+        log::warn!("Foundry Settlements: no free spot in the claim for event structure '{}'", p.template);
         false
     }
 
-    fn finish_structure(&mut self, w: &mut dyn World, now: u64, then: super::event_structures::Then, spot: Pos, size: Pos) -> bool {
+    fn structure_stands(&mut self, w: &mut dyn World, now: u64, p: super::event_structures::Pending) -> bool {
         use super::event_structures::Then;
-        match then {
+        let ok = match p.then {
             Then::Nothing => true,
-            Then::BanditCamp => self.raise_bandit_camp(w, now, spot, size),
-            Then::SiegeCamp(faction) => self.raise_siege_camp(w, now, faction, spot, size),
-            Then::Fortress(faction) => self.raise_field_fortress(w, faction, spot, size),
+            Then::BanditCamp => self.raise_bandit_camp(w, now, p.spot, p.size),
+            Then::SiegeCamp(faction) => self.raise_siege_camp(w, now, faction, p.spot, p.size),
+            Then::Fortress(faction) => self.raise_field_fortress(w, faction, p.spot, p.size),
+        };
+        if let Some(a) = p.announce.filter(|a| ok || a.others) {
+            self.announce_structure(w, now, &a, !ok);
+        }
+        ok
+    }
+
+    fn announce_structure(&mut self, w: &mut dyn World, now: u64, a: &super::event_structures::Announce, failed: bool) {
+        if let Some(def) = self.event_registry().get(&a.def).cloned() {
+            self.announce_event(w, now, &def, a.partial || failed);
+        }
+    }
+
+    /// A refused placement is tried on another spot a few times; then the event ends, and is told only if more of it happened.
+    fn structure_refused(&mut self, w: &mut dyn World, now: u64, mut p: super::event_structures::Pending) {
+        p.tries += 1;
+        if p.tries < super::event_structures::PLACE_TRIES {
+            p.seed = roll(p.seed);
+            p.asked = true;
+            if self.find_structure_spot(w, now, p.clone()) {
+                return;
+            }
+        }
+        log::warn!("Foundry Settlements: event structure '{}' could not be placed", p.template);
+        if let Some(a) = p.announce.filter(|a| a.others) {
+            self.announce_structure(w, now, &a, true);
         }
     }
 
     fn pending_structures_step(&mut self, w: &mut dyn World, now: u64) {
-        for p in std::mem::take(&mut self.rt.trade.structures) {
-            match w.event_structure_result(p.spot) {
-                None => self.rt.trade.structures.push(p),
+        for _ in 0..self.trade.events.structures.len() {
+            let mut p = self.trade.events.structures.remove(0);
+            let placed = if p.asked {
+                w.event_structure_result(p.spot)
+            } else if !super::event_structures::loaded(w, p.spot, p.size) {
+                None
+            } else if !w.event_volume_empty(p.spot, p.size) {
+                // Read back from a save, and it stands: only its quest was lost.
+                Some(true)
+            } else {
+                // Read back from a save with the ground still empty: the queue did not survive, so it is asked again.
+                p.asked = true;
+                w.event_place_structure(&p.template, p.spot)
+            };
+            match placed {
+                None => self.trade.events.structures.push(p),
                 Some(true) => {
-                    self.finish_structure(w, now, p.then, p.spot, p.size);
+                    self.structure_stands(w, now, p);
                 }
-                Some(false) => {}
+                Some(false) => self.structure_refused(w, now, p),
             }
         }
     }
