@@ -32,7 +32,7 @@ function Owner-Of([string] $tag) {
 }
 # The creature mod's own tamed state; empty while it has none.
 function Friend-Of([string] $tag) {
-    try { $answer = Text "data get entity @e[tag=$tag,limit=1] `"sunrise:attachments`".creature.friend.Friend" }
+    try { $answer = Text "data get entity @e[tag=$tag,limit=1] `"sunrise:attachments`".creature.friend.value.Friend" }
     catch { if ("$_" -match 'Found no elements') { return '' }; throw }
     if ($answer -notmatch '\[I;([-\d,\s]+)\]') { throw "No Friend uuid: $answer" }
     $Matches[1] -replace '\s'
@@ -170,13 +170,26 @@ if ($scorpions) { Run-Group 'scorpion' 130 {
     Say 'foundry roster' | Out-Null
     Evidence-Shot 'look-scorpion'
     Say "foundry priority $guard guard 0" | Out-Null
-    Cmd 'tp @s @e[tag=t_sco,limit=1]' | Out-Null
-    Say 'foundry animal down' | Out-Null
-    Ctl wait 20 | Out-Null
-    if ((Count-Of '@e[tag=t_sco,tag=foundry.downed]') -ne 1) { throw 'The scorpion is not downed' }
-    Say 'foundry animal mark tame' | Out-Null
-    Cmd 'tp @s 0 108 0' | Out-Null
-    $tamed = Wait-Until { (Count-Of '@e[tag=t_sco,tag=foundry.tamed]') -eq 1 } 1200 20
+    # One try per animal per 12,000 ticks at 27% (skill 10, wildness 0.6): a failed try is repeated on a fresh scorpion.
+    $tamed = $false
+    foreach ($try in 1..10) {
+        if ((Seconds-Left) -lt 100) { Note "scorpion: stopped before try $try to leave time for the butterflies"; break }
+        if ($try -gt 1) {
+            Try-Cmd 'kill @e[tag=t_sco]'
+            Cmd 'summon scorpions:scorpion 3 100 8 {Tags:["t_sco"],PersistenceRequired:1b}' | Out-Null
+            Ctl wait 10 | Out-Null
+        }
+        Cmd 'tp @s @e[tag=t_sco,limit=1]' | Out-Null
+        Say 'foundry animal down' | Out-Null
+        Ctl wait 20 | Out-Null
+        if ((Count-Of '@e[tag=t_sco,tag=foundry.downed]') -ne 1) { throw 'The scorpion is not downed' }
+        Say 'foundry animal mark tame' | Out-Null
+        Cmd 'tp @s 0 108 0' | Out-Null
+        $seen = Wait-Until { (Count-Of '@e[tag=t_sco,tag=foundry.tamed]') -eq 1 -or (Say 'foundry debug animal t_sco') -match '"next_tame":[1-9]' } 600 20
+        $tamed = (Count-Of '@e[tag=t_sco,tag=foundry.tamed]') -eq 1
+        if ($tamed) { Note "scorpion tamed on try $try"; break }
+        if (-not $seen) { Note "no taming try within 600 ticks: $(Say 'foundry roster')"; break }
+    }
     $checks['a downed scorpion is marked and tamed'] = $tamed -and (Owner-Of 't_sco') -eq 'Colony'
 } } else { foreach ($n in 'guard gets the fight job with a colonist walled in', 'a downed scorpion is marked and tamed') { Note "CREATURES157 $n NOT RUN (the scorpion mod is not built for this pin)" } }
 
@@ -186,8 +199,8 @@ Run-Group 'butterflies' 40 {
     foreach ($kind in 'elephant:elephant', 'vulture:vulture', 'scorpions:scorpion') { Try-Cmd "kill @e[type=$kind]" }
     Cmd 'tp @s 0 101 0' | Out-Null
     Cmd 'summon minecraft:cow -6 100 14 {Tags:["t_cow"],NoAI:1b}' | Out-Null
-    Cmd 'summon butterflies:butterfly 18 101 16 {NoAI:1b}' | Out-Null
-    Cmd 'summon butterflies:moth 18 101 17 {NoAI:1b}' | Out-Null
+    Cmd 'summon butterflies:butterfly 18 101 16 {NoAI:1b,PersistenceRequired:1b}' | Out-Null
+    Cmd 'summon butterflies:moth 18 101 17 {NoAI:1b,PersistenceRequired:1b}' | Out-Null
     Ctl wait 120 | Out-Null
     if ((Count-Of '@e[type=butterflies:butterfly]') -ne 1 -or (Count-Of '@e[type=butterflies:moth]') -ne 1) { throw 'The butterfly or the moth is gone' }
     Cmd 'tp @s 18 100 14' | Out-Null
