@@ -332,6 +332,20 @@ if ($part -eq '3') {
         Ctl wait 200 | Out-Null
         $checks['338 with stripping off nothing is taken'] = (Slot-Of 'minecraft:iron_chestplate') -lt 0
         Say 'foundry corpse stripping on' | Out-Null
+        Ctl wait 400 | Out-Null
+        $checks['338 a colonist body is left dressed while marked Don''t strip'] = (Slot-Of 'minecraft:iron_chestplate') -lt 0
+        # A colonist's own body starts marked "Don't strip"; the player unticks it in the body's window.
+        if ((Say 'foundry corpses') -notmatch "$victim \([^)]*\) at (-?\d+) (-?\d+) (-?\d+)") { throw "No body for $victim" }
+        $body = @([int] $Matches[1], [int] $Matches[2], [int] $Matches[3])
+        Cmd 'clear @s' | Out-Null
+        Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
+        Ctl interact $body[0] $body[1] $body[2] up | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '51-body-window-marked'
+        Ctl click-at 240 153 | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '52-body-window-unticked'
+        Close-Screen
         $done = Wait-Until { (Slot-Of 'minecraft:iron_chestplate') -ge 0 -and (Slot-Of 'minecraft:iron_sword') -ge 0 } 2400 40
         $checks['338 a colonist strips the body and stores the gear'] = $done
         Say "foundry priority $hauler haul 0" | Out-Null
