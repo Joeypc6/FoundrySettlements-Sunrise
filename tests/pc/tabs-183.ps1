@@ -349,9 +349,16 @@ if ($part -eq '3') {
         Ctl wait 10 | Out-Null
         Evidence-Shot '53-body-window-armour'
         Close-Screen
-        Ctl wait 100 | Out-Null
+        # Where the gear goes, second by second.
+        $last = ''
+        foreach ($i in 1..30) {
+            $now = "ground $((Ctl entities 32 minecraft:item) -join ' ') | chest $(Text "data get block $chest Items") | $(Pack-Line $hauler)"
+            if ($now -cne $last) { Note "t+$($i * 20): $now"; $last = $now }
+            Ctl wait 20 | Out-Null
+        }
+        Say 'foundry stock' | Out-Null
         Say 'foundry jobs' | Out-Null
-        Say 'foundry roster' | Out-Null
+        try { Note "player: $(Text 'data get entity @s Inventory')" } catch { Note "player: $_" }
         $done = Wait-Until { (Slot-Of 'minecraft:iron_chestplate') -ge 0 -and (Slot-Of 'minecraft:iron_sword') -ge 0 } 2400 40
         $checks['338 a colonist strips the body and stores the gear'] = $done
         # Where the gear is now, whatever the answer above.
