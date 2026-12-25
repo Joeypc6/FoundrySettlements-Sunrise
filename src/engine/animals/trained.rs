@@ -78,16 +78,20 @@ pub(crate) fn hurt_by(victim: u32, now: u64) -> Option<u32> {
     with_rt(|rt| rt.memory.recent_attacker(victim, now))
 }
 
-pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
+pub fn damaged(_level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     if event.entity <= 0 || event.source.causing <= 0 || event.entity == event.source.causing {
         return;
     }
     if event.container.new_damage() <= 0.0 {
         return;
     }
-    let now = level.game_time().unwrap_or(0).max(0) as u64;
     let melee = core::is_melee_damage(event.source.causing, event.source.direct, event.source.damage_type);
-    with_rt(|rt| rt.memory.record_hit(event.entity as u32, event.source.causing as u32, melee, now));
+    remember_hit(event.entity as u32, event.source.causing as u32, melee);
+}
+
+fn remember_hit(victim: u32, attacker: u32, melee: bool) {
+    let now = crate::engine::damage::now();
+    with_rt(|rt| rt.memory.record_hit(victim, attacker, melee, now));
 }
 
 pub(super) fn stand_down(animal: u32) {
