@@ -1554,7 +1554,7 @@ impl PowerGrid {
                 }
                 PowerNode::RfConverter(c) => {
                     if self.is_pos_loaded(pos) && rules.power_rf_converter && c.is_active(rules) {
-                        let avail = c.supply_eu(rules);
+                        let avail = c.sustained_eu(rules);
                         s.generation_eu = s.generation_eu.saturating_add(avail);
                         s.external_eu = s.external_eu.saturating_add(avail);
                         let made = &mut s.tiers[VoltageTier::Lv as usize][0];

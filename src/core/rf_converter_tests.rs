@@ -368,3 +368,86 @@ fn a_converter_below_a_packet_a_tick_does_not_brown_the_grid_out_between_packets
         }
     }
 }
+
+fn two_converters_and_workshops(workshops: i32) -> (PowerGrid, [Pos3; 2], Vec<Pos3>) {
+    let convs = [[0, 64, 0], [0, 64, 1]];
+    let cables = [[1, 64, 0], [1, 64, 1]];
+    let shops: Vec<Pos3> = [[2, 64, 0], [2, 64, 1], [1, 64, 2]][..workshops as usize].to_vec();
+    let all: Vec<Pos3> = convs.iter().chain(&cables).chain(&shops).copied().collect();
+    let mut grid = loaded_grid(&all);
+    for p in convs {
+        grid.set_node(p, PowerNode::RfConverter(RfConverterState::new(Face::East)));
+    }
+    for p in cables {
+        grid.set_node(p, PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
+    }
+    for &p in &shops {
+        grid.set_node(p, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricWorkshop)));
+    }
+    (grid, convs, shops)
+}
+
+type Pos3 = [i32; 3];
+
+fn feed_tick(grid: &mut PowerGrid, convs: &[Pos3], rf: &[u32], rules: &Rules) {
+    grid.begin_tick();
+    for (&p, &rf) in convs.iter().zip(rf) {
+        if let Some(PowerNode::RfConverter(c)) = grid.node_mut(p) {
+            let take = c.want_rf(rules).min(rf);
+            c.accept_rf(take, rules.power_rf_efficiency_percent);
+        }
+    }
+    grid.step_rf_converters(rules, &mut Vec::new());
+    grid.step_consumers(rules);
+}
+
+#[test]
+fn converters_taking_turns_do_not_hide_a_brownout() {
+    let rules = Rules { power_rf_efficiency_percent: 80, power_cable_loss: false, ..Rules::default() };
+    let (mut grid, convs, shops) = two_converters_and_workshops(3);
+    // 80 RF/t is 16 EU/t each, the second a tick later, so their packets alternate: 32 EU/t for a demand of 36.
+    feed_tick(&mut grid, &convs, &[80, 0], &rules);
+    let mut shed_ticks = 0;
+    for tick in 0..400 {
+        feed_tick(&mut grid, &convs, &[80, 80], &rules);
+        if tick >= 100 {
+            let shed = shops.iter().filter(|&&p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if c.shed)).count();
+            assert!(shed <= 1, "{shed} shed at tick {tick}");
+            shed_ticks += shed;
+            let shown = grid.colony_summary([0, 64, 0], 8, &rules).external_eu;
+            assert!((30..=32).contains(&shown), "{shown} EU/t shown at tick {tick}");
+        }
+    }
+    assert!(shed_ticks >= 200, "shed for {shed_ticks} of 300 ticks");
+}
+
+#[test]
+fn a_converter_whose_source_stops_soon_feeds_nothing() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let (mut grid, convs, shops) = two_converters_and_workshops(1);
+    for _ in 0..100 {
+        feed_tick(&mut grid, &convs, &[70, 0], &rules);
+    }
+    assert!(matches!(grid.node(shops[0]), Some(PowerNode::Consumer(c)) if c.powered && !c.shed));
+    for _ in 0..60 {
+        feed_tick(&mut grid, &convs, &[0, 0], &rules);
+    }
+    assert_eq!(grid.colony_summary([0, 64, 0], 8, &rules).external_eu, 0);
+    assert!(matches!(grid.node(shops[0]), Some(PowerNode::Consumer(c)) if !c.powered));
+}
+
+#[test]
+fn a_stronger_source_ends_the_brownout() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let (mut grid, convs, shops) = two_converters_and_workshops(3);
+    for _ in 0..200 {
+        feed_tick(&mut grid, &convs, &[70, 70], &rules);
+    }
+    for _ in 0..600 {
+        feed_tick(&mut grid, &convs, &[170, 170], &rules);
+    }
+    for _ in 0..200 {
+        feed_tick(&mut grid, &convs, &[170, 170], &rules);
+        assert!(shops.iter().all(|&p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if !c.shed)));
+    }
+}

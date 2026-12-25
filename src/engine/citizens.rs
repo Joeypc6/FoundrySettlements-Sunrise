@@ -1431,7 +1431,7 @@ pub(super) fn decode_limp(encoded: u8) -> (u8, f32, bool) {
 pub(super) const WALKING: f32 = 0.01;
 
 fn limp_walking(body_pose: u8, bent: bool, entity_pose: mod_api::Pose, speed: f32) -> bool {
-    body_pose == 0 && !bent && entity_pose == mod_api::Pose::Standing && speed.is_finite() && speed > WALKING
+    body_pose == 0 && !bent && entity_pose == mod_api::Pose::Standing && speed.is_finite() && speed > WALKING
 }
 
 /// Before any look arrived: an unemployed citizen chosen by the entity id.
