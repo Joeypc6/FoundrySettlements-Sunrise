@@ -24,9 +24,9 @@ $far = @{ 'elephant:elephant' = 5.0; 'minecraft:cow' = 3.0; 'vulture:vulture' = 
 $wide = @{ 'elephant:elephant' = 9.0; 'vulture:vulture' = 5.5; 'scorpions:scorpion' = 4.5; 'butterflies:butterfly' = 3.0; 'minecraft:horse' = 5.0 }
 $kindOf = @{}
 $at = @{}
-# A camera whose eyes stand at (cx, cy, cz), looking at (x, y, z).
+# A camera whose eyes stand at (cx, cy, cz), looking at (x, y, z); /tp turns from the feet, hence both offsets.
 function View([string] $label, $cx, $cy, $cz, $x, $y, $z) {
-    Cmd ("tp @s {0:0.00} {1:0.00} {2:0.00} facing {3:0.00} {4:0.00} {5:0.00}" -f $cx, ($cy - 1.62), $cz, $x, $y, $z) | Out-Null
+    Cmd ("tp @s {0:0.00} {1:0.00} {2:0.00} facing {3:0.00} {4:0.00} {5:0.00}" -f $cx, ($cy - 1.62), $cz, $x, ($y - 1.62), $z) | Out-Null
     Ctl wait 6 | Out-Null
     Evidence-Shot "look-$label"
 }
