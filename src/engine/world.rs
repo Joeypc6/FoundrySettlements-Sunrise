@@ -2052,12 +2052,16 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn can_drop(&self) -> bool {
+        self.host.borrow().transaction_matches(None)
+    }
+
     fn spill_gear(&mut self, key: u128, at: Pos, apparel: &mut Vec<crate::core::garments::Garment>, _gear: &[crate::core::corpses::Gear]) -> Result<crate::core::corpses::Spilled, Reason> {
         if self.block(at) == BlockView::Unloaded {
             return Err(Reason::Unloaded);
         }
         // Inside a transaction a mod keeping an item out is only known at the commit.
-        if !self.host.borrow().transaction_matches(None) {
+        if !self.can_drop() {
             return Err(Reason::Refused("inside a transaction".into()));
         }
         let level = self.level;

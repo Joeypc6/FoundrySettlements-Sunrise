@@ -469,7 +469,9 @@ impl Camp {
     /// Drops everything off corpse `k` at `at`, saving what does not land; `Err` (not loaded) leaves the body as it was.
     fn shed(&mut self, k: usize, at: Pos, w: &mut dyn World) -> Result<(), super::Reason> {
         let c = &self.corpses[k];
-        let mut things = PendingDrop { key: c.gear_key, at, apparel: c.apparel.clone(), gear: c.gear.clone(), next_try: w.time() + DROP_RETRY };
+        // Inside a transaction nothing was tried, so it is due again at once.
+        let next_try = w.time() + if w.can_drop() { DROP_RETRY } else { 0 };
+        let mut things = PendingDrop { key: c.gear_key, at, apparel: c.apparel.clone(), gear: c.gear.clone(), next_try };
         let landed = self.try_drop(w, &mut things)?;
         let c = &mut self.corpses[k];
         c.gear.clear();
@@ -514,7 +516,11 @@ impl Camp {
     }
 
     /// Tries the first [`DROPS_PER_TICK`] drops that are due; one that fails goes to the back and waits [`DROP_RETRY`] ticks.
-    fn retry_drops(&mut self, w: &mut dyn World) {
+    pub(crate) fn retry_drops(&mut self, w: &mut dyn World) {
+        // The camp step cannot drop: a try there would only push the drop past the server tick end that can.
+        if !w.can_drop() {
+            return;
+        }
         let now = w.time();
         for _ in 0..DROPS_PER_TICK {
             let Some(k) = self.pending_drops.iter().position(|d| d.next_try <= now) else { return };
