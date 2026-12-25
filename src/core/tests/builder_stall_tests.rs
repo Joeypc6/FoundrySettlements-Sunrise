@@ -1987,8 +1987,10 @@ fn a_builder_on_its_own_block_with_nowhere_to_step_gives_the_job_up_soon() {
     s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key), vec![stage], vec![], s.m.time));
     let others: Vec<Pos> = (-5..=1).flat_map(|x| (28..=34).map(move |z| [x, 100, z])).filter(|&p| p != [-2, 100, 31] && p != spot).collect();
     walls(&mut s, others);
-    let gave_up = given_up_after(&mut s, at, 60);
-    assert!(gave_up.is_some_and(|tick| tick <= 30), "{gave_up:?}");
+    let gave_up = given_up_after(&mut s, at, 100);
+    assert!(gave_up.is_some_and(|tick| tick <= 45), "{gave_up:?}");
+    let job = JobKey::Clear { order: s.order, pos: under };
+    assert!(s.camp.rt.backoff.contains_key(&job), "the job backs off, so it is not taken again at once");
     assert!(s.camp.rt.fails.last().is_some_and(|f| f.contains("Clear") && f.contains("step asides 0")), "{:?}", s.camp.rt.fails);
 }
 
@@ -2008,7 +2010,8 @@ fn a_builder_stopped_just_short_of_an_item_gives_it_up_soon() {
     let others = (4..=5).flat_map(|x| (21..=25).map(move |z| [x, 100, z])).chain([[3, 100, 22], [3, 100, 24]]);
     walls(&mut s, others.collect::<Vec<_>>());
     let gave_up = given_up_after(&mut s, at, 80);
-    assert!(gave_up.is_some_and(|tick| tick <= 45), "{gave_up:?}");
+    assert!(gave_up.is_some_and(|tick| tick <= 55), "{gave_up:?}");
+    assert!(s.camp.rt.backoff.contains_key(&JobKey::Collect { handle: 11 }));
 }
 
 #[test]
@@ -2026,4 +2029,18 @@ fn a_builder_on_the_block_it_breaks_is_off_it_within_five_ticks() {
     let (ticks, asides) = ticks_to_work(&mut s, at, 0.2);
     assert!(ticks <= 6, "{ticks}");
     assert_eq!(asides, 1);
+}
+
+#[test]
+fn a_builder_pushed_now_and_then_is_not_given_up() {
+    let (mut s, _, at) = builder_in_the_cell(-7.4);
+    let spot = s.camp.colonists[0].task.as_ref().unwrap().stages[0].at;
+    for tick in 1..=150 {
+        // A shove of a tenth of a block every thirty ticks, still in the cell.
+        let pos = [at[0] + if tick / 30 % 2 == 0 { 0.0 } else { 0.1 }, at[1], at[2]];
+        s.m.pos.insert(s.id, pos);
+        let now = s.m.time + tick;
+        s.camp.run_stage(0, &mut s.m, pos, now);
+        assert!(s.camp.colonists[0].task.is_some(), "given up at tick {tick}, spot {spot:?}");
+    }
 }

@@ -54,7 +54,8 @@ pub const STUCK_TICKS: u64 = 160;
 /// Still ticks before a builder in its own way steps aside, then before it tries a second spot.
 const STILL_ASIDE: [u16; 2] = [2, 8];
 /// Still ticks in its own way, or short of an item at its pickup spot, after which the job is given up (#680).
-const STILL_GIVE_UP: u16 = 20;
+/// Still is not having moved 0.05 blocks: one slowed, pushed or waiting on a door moves sooner than this.
+const STILL_GIVE_UP: u16 = 40;
 /// A failed job waits this long before anyone retries it.
 pub const BACKOFF_TICKS: u64 = 400;
 /// Tend quality lost when a downed patient is treated on the ground (no bed could be reached).
@@ -4742,7 +4743,7 @@ impl Camp {
                         }
                         reason = Reason::NoBenchRoom;
                     }
-                    self.note_no_way(i, pos, stage.at, now);
+                    self.note_no_way(i, pos, stage.at, now, false);
                     self.fail(i, reason, now);
                     w.stop(id);
                     return;
@@ -5033,8 +5034,8 @@ impl Camp {
         best.map(|(_, p)| p)
     }
 
-    /// Keeps and logs what colonist `i` was doing when no way led to its spot.
-    fn note_no_way(&mut self, i: usize, pos: Vec3, at: Pos, now: u64) {
+    /// Keeps and logs what colonist `i` was doing when no way led to its spot; a give-up is logged every time.
+    fn note_no_way(&mut self, i: usize, pos: Vec3, at: Pos, now: u64, gave_up: bool) {
         let id = self.colonists[i].id;
         let Some(task) = self.colonists[i].task.as_ref() else { return };
         let what = format!("for {:?}, step asides {}", task.kind, task.step_asides);
@@ -5043,7 +5044,9 @@ impl Camp {
             self.rt.fails.remove(0);
         }
         self.rt.fails.push(note);
-        if self.rt.stuck_logged.insert((id, at)) {
+        if gave_up {
+            log::warn!("foundry: {}: colonist c{} stood still and gave up {at:?} from {:?} {what}", self.name, id.0, block_of(pos));
+        } else if self.rt.stuck_logged.insert((id, at)) {
             log::warn!("foundry: {}: colonist c{} found no way to {at:?} from {:?} {what}", self.name, id.0, block_of(pos));
         }
     }
@@ -5051,7 +5054,7 @@ impl Camp {
     /// Ends a stage whose colonist stays in its own way or short of its item.
     fn give_up_stage(&mut self, i: usize, w: &mut dyn World, pos: Vec3, at: Pos, now: u64) {
         let id = self.colonists[i].id;
-        self.note_no_way(i, pos, at, now);
+        self.note_no_way(i, pos, at, now, true);
         self.fail(i, Reason::NoPath, now);
         w.stop(id);
     }
