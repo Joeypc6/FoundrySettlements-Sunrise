@@ -175,6 +175,11 @@ pub fn def(host: &dyn Host, kind: &str) -> Option<AnimalDef> {
     Some(d)
 }
 
+/// Whether a data map or tag names the kind, rather than the unlisted default.
+pub(crate) fn listed(host: &dyn Host, kind: &str) -> bool {
+    map_value::<AnimalDef>(host, "minecraft:entity_type", kind, ANIMAL_MAP).is_some()
+}
+
 /// The default for a mod's mob nobody listed, read from its spawn group and tags.
 fn unlisted(host: &dyn Host, kind: &str) -> Option<AnimalDef> {
     use crate::core::animals::data;
