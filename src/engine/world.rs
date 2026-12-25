@@ -2954,9 +2954,9 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn holds_lead(&self, c: ColonistId, handle: u64) -> bool {
-        let (Some(animal), Some(&holder)) = (self.creature(handle), self.uuids.get(&c)) else { return false };
+        let (Some(animal), Some(&holder)) = (self.creature(handle), self.entities.get(&c)) else { return false };
         let host = self.host.borrow();
-        matches!(animal.leash_holder(&**host), Some(LeashHolder::Entity(e)) if e.uuid(&**host) == Some(holder))
+        matches!(animal.leash_holder(&**host), Some(LeashHolder::Entity(e)) if e == holder)
     }
 
     fn creature_pos(&self, handle: u64) -> Option<Vec3> {
