@@ -4,7 +4,7 @@ Add-Type -AssemblyName System.Numerics
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
-function Clean-Shot([string] $label) { Ctl key f1 tap | Out-Null; try { Evidence-Shot $label } finally { Ctl key f1 tap | Out-Null } }
+function Clean-Shot([string] $label) { Ctl key f1 tap | Out-Null; Ctl wait 5 | Out-Null; try { Evidence-Shot $label } finally { Ctl key f1 tap | Out-Null } }
 function Is-Block([string] $pos, [string] $state) {
     try { ((Cmd "execute if block $pos $state").chat -join ' ') -match 'Test passed' } catch { $false }
 }
@@ -84,7 +84,8 @@ function Read-Camp {
         }
     }
 }
-function Json($value) { $w = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $w.MaxJsonLength = [int]::MaxValue; $w.Serialize($value) }
+# ConvertTo-Json takes both the save's dictionaries and the control command's objects.
+function Json($value) { ConvertTo-Json -InputObject $value -Compress -Depth 20 }
 function Person($camp, [string] $name) { @($camp.colonists) | Where-Object { $_.name -eq $name } | Select-Object -First 1 }
 function Uuid-Text([string] $number) {
     $h = [System.Numerics.BigInteger]::Parse($number).ToString('x').PadLeft(32, '0')

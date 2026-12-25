@@ -51,9 +51,11 @@ if ($part -eq '1') {
                     $x = [int] $at[0]; $y = [int] $at[1]; $z = [int] $at[2]
                     $flowers = @(($x - 4), $y, $z, ($x - 2), $y, ($z + 2))
                     $leaves = @(($x + 4), $y, $z, ($x + 6), $y, ($z + 2))
-                    Try-Cmd "fill $($flowers -join ' ') minecraft:dandelion"
+                    # The server's reply counts the plants; the client's copy can still be behind.
+                    $hadFlowers = [int] (Cmd "fill $($flowers -join ' ') minecraft:dandelion").result
                     Try-Cmd "fill $($leaves -join ' ') minecraft:oak_leaves[persistent=true]"
-                    $hadFlowers = [int] (Ctl blocks @flowers | ConvertFrom-Json).counts.'minecraft:dandelion'
+                    Ctl wait 20 | Out-Null
+                    Clean-Shot '1-war-machine-planted'
                     # The sweep passed this spot before the plants were there: run it one full round.
                     Sprint 5200
                     $hasFlowers = [int] (Ctl blocks @flowers | ConvertFrom-Json).counts.'minecraft:dandelion'
@@ -228,7 +230,7 @@ if ($part -eq '1') {
         Go 0.5 100 -6.5 0 25
         $cursed = @(@($camp.colonists) | Where-Object { @($_.thoughts.list | Where-Object { $_.key -eq 'cursed' }).Count }).Count
         $effect = switch ("$($curse.kind)") {
-            'weather' { Ctl wait 140 | Out-Null; try { ((Cmd 'execute if predicate {condition:"minecraft:weather_check",raining:true}').chat -join ' ') -match 'Test passed' } catch { $false } }
+            'weather' { Ctl wait 140 | Out-Null; try { ((Cmd 'execute if predicate {type:"minecraft:weather_check",raining:true}').chat -join ' ') -match 'Test passed' } catch { $false } }
             'sickness' { $ill = @(@($camp.colonists) | Where-Object { $_.body.disease }); Note "ill: $(($ill | ForEach-Object { $_.name }) -join ', ')"; $ill.Count -ge 1 }
             'sleeplessness' {
                 $one = @($camp.colonists | ForEach-Object { [double] $_.rest })
