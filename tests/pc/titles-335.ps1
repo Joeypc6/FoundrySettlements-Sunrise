@@ -41,11 +41,18 @@ function Biome-Reply {
     Note "biometitle: success $($reply.success), chat: $($lines -join ' | ')"
     [pscustomobject] @{ success = $reply.success -eq $true; hidden = @($lines | Where-Object { $_ -match 'Biome titles hidden by Foundry Settlements' }).Count -gt 0 }
 }
+# spreadplayers finds no ground in chunks that are not loaded on this engine, so go above the spot first.
+function Land([int] $x, [int] $z) {
+    Cmd "execute in minecraft:overworld run tp @s $x 200 $z" | Out-Null
+    Ctl wait-ready | Out-Null
+    Ctl wait 40 | Out-Null
+    Cmd "execute in minecraft:overworld run spreadplayers $x $z 0 2 false @s" | Out-Null
+    Ctl wait-ready | Out-Null
+}
 function Go-Biome([string] $biome) {
     $reply = (Cmd "execute in minecraft:overworld positioned 0 64 0 run locate biome minecraft:$biome").chat -join ' '
     if ($reply -notmatch '\[(-?\d+), [-~\d]+, (-?\d+)\]') { throw "No ${biome}: $reply" }
-    Cmd "execute in minecraft:overworld run spreadplayers $($Matches[1]) $($Matches[2]) 0 2 false @s" | Out-Null
-    Ctl wait-ready | Out-Null
+    Land ([int] $Matches[1]) ([int] $Matches[2])
 }
 # Leaves for another biome first and forgets the shown titles, so that the desert is new again.
 function Enter-Desert([string] $label) {
@@ -84,9 +91,9 @@ if ($want -eq 'without') {
         if ($at -notmatch '\[(-?[\d.E-]+)d, (-?[\d.E-]+)d, (-?[\d.E-]+)d\]') { throw "No position: $at" }
         $x = [int] [double] $Matches[1]
         $z = [int] [double] $Matches[3]
-        Cmd "spreadplayers $($x + 200) $z 0 2 false @s" | Out-Null
+        Land ($x + 200) $z
         Ctl wait 240 | Out-Null
-        Cmd "spreadplayers $x $z 0 2 false @s" | Out-Null
+        Land $x $z
         Watch-Shots 'entering-test'
         $checks['the claim is left and entered again'] = (Say 'foundry roster') -match 'Test'
     } catch { Note "group claim stopped: $_" }
