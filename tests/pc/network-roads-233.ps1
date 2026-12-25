@@ -34,38 +34,12 @@ function In-Chest([string] $item) {
     }
     $sum
 }
-# Sprints about `limit` server ticks, asking `done` once a second (the client does not sprint); false past that or the deadline.
-function Sprint-Until([scriptblock] $done, [int] $limit) {
-    Cmd "tick sprint $($limit + 400)" | Out-Null
-    $ok = $false
-    for ($spent = 0; $spent -lt $limit -and (Get-Date) -lt $deadline; $spent += 200) {
-        if (& $done) { $ok = $true; break }
-        Ctl wait 20 | Out-Null
-    }
-    Try-Cmd 'tick sprint stop'
-    Catch-Up
-    $ok
-}
 function Missing-Told([string] $mark) {
     $lines = @((Ctl messages 100 | ConvertFrom-Json).chat)
     for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $mark) { break } }
     if ($i -ge $lines.Count) { throw "The chat mark $mark is gone" }
     @(for ($k = 0; $k -lt $i; $k++) { if ($lines[$k].Contains($missingLine)) { $k } }).Count
 }
-function Find-Drive {
-    $found = @((Ctl blocks -12 99 -12 12 108 12 | ConvertFrom-Json).blocks | Where-Object { $_[3] -match '^ae2:drive(\[|$)' })[0]
-    if (-not $found) { throw 'No drive in the hub' }
-    , @([int] $found[0], [int] $found[1], [int] $found[2])
-}
-# The player puts a hotbar stack into the network through a terminal.
-function Put-In($terminalAt, [string] $item, [int] $count, [string] $label) {
-    Cmd "item replace entity @s hotbar.0 with $item $count" | Out-Null
-    if (-not (Open-Terminal $terminalAt $label)) { throw "The terminal for $label opens no screen" }
-    Ctl click-slot 0 shift | Out-Null
-    Ctl wait 20 | Out-Null
-    Ctl close | Out-Null
-}
-
 # Thick ground under the floor, so a cable one block down is buried; dirt, as under a superflat road.
 Cmd 'fill -40 95 -16 40 98 40 minecraft:dirt' | Out-Null
 

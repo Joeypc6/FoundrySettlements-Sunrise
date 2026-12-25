@@ -34,6 +34,32 @@ function Catch-Up {
     $now = Mark-Chat
     if (-not (Wait-Until { @((Ctl messages 100 | ConvertFrom-Json).chat) -match $now } 1200 20)) { throw 'The client did not catch up in a minute' }
 }
+# Sprints about `limit` server ticks, asking `done` once a second (the client does not sprint); false past that or the deadline.
+function Sprint-Until([scriptblock] $done, [int] $limit) {
+    Cmd "tick sprint $($limit + 400)" | Out-Null
+    $ok = $false
+    for ($spent = 0; $spent -lt $limit -and (Get-Date) -lt $deadline; $spent += 200) {
+        if (& $done) { $ok = $true; break }
+        Ctl wait 20 | Out-Null
+    }
+    Try-Cmd 'tick sprint stop'
+    Catch-Up
+    $ok
+}
+function Find-Drive {
+    $found = @((Ctl blocks -12 99 -12 12 108 12 | ConvertFrom-Json).blocks | Where-Object { $_[3] -match '^ae2:drive(\[|$)' })[0]
+    if (-not $found) { throw 'No drive in the hub' }
+    , @([int] $found[0], [int] $found[1], [int] $found[2])
+}
+# The player puts a hotbar stack into the network through a terminal.
+function Put-In($terminalAt, [string] $item, [int] $count, [string] $label) {
+    Cmd "item replace entity @s hotbar.0 with $item $count" | Out-Null
+    if (-not (Open-Terminal $terminalAt $label)) { throw "The terminal for $label opens no screen" }
+    Ctl click-slot 0 shift | Out-Null
+    Ctl wait 20 | Out-Null
+    Ctl close | Out-Null
+}
+
 function Terminal-In([int] $x, [int] $z) {
     $read = Ctl blocks ($x - 12) 99 ($z - 12) ($x + 12) 108 ($z + 12) | ConvertFrom-Json
     $found = @($read.blocks | Where-Object { $_[3] -match "^$terminal(\[|$)" })
@@ -160,11 +186,11 @@ Say 'foundry found NetTest' | Out-Null
 Say 'foundry grant networked_colony' | Out-Null
 
 $part = "$env:FOUNDRY_PART"
-if ($part -notin '', 'roads', 'work') { throw "FOUNDRY_PART is 'roads' or 'work', not '$part'" }
+if ($part -notin '', 'roads', 'work', 'order', 'older', 'upgrade') { throw "FOUNDRY_PART is 'roads', 'work', 'order', 'older' or 'upgrade', not '$part'" }
 
 if ($part) {
-    if ($want -ne 'on') { throw 'The road and work parts need AE2' }
-    . (Join-Path $PSScriptRoot 'network-roads-233.ps1')
+    if ($want -ne 'on') { throw 'These parts need AE2' }
+    . (Join-Path $PSScriptRoot $(if ($part -in 'order', 'older', 'upgrade') { 'net-order-488.ps1' } else { 'network-roads-233.ps1' }))
 } elseif ($want -eq 'off') {
     # Step 9: without AE2 the hub is refused and a placed terminal only says why.
     Expect '9 the hub needs AE2', '9 a terminal only says it needs AE2'

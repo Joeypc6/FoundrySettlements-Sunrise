@@ -48,3 +48,13 @@ terminals, uses 64 planks in step 6 and counts the step 5 line from the moment c
 8. While a builder walks to the terminal for an item, take that item out yourself. Expected: the builder waits for it; nothing appears from nowhere.
 9. Cut the hub's power. Expected: within a few seconds colonists use chests again and nothing is lost; restore power and items are still there.
 10. `/foundry guide network` in en_us and de_de: all 9 lines read.
+
+## Terminal in the build order
+
+Script: `tests/pc/network-490.ps1` with `$env:FOUNDRY_PART` set and `-ExtraSmods <ae2.smod>`, one run each.
+
+- `order`: under a hub a new hut's bill lists one terminal; a builder places everything else and waits for it; added, it is
+  placed, the order completes, and the terminal cabled by hand shows the hub's stock.
+- `older`: huts built before the hub get their terminal from the builder; a hut in a restricted zone says why on its page,
+  and gets it once the zone is removed.
+- `upgrade`: a builder upgrades a hut with a terminal; it keeps exactly one, and no terminal item is lost or doubled.
