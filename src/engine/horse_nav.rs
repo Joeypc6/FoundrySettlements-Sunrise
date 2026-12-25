@@ -472,19 +472,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     ));
 }
 
-/// Drops the saved ride; one the tick's reconcile has already dropped is done too.
-fn finish_record(host: &mut dyn ServerHost, level: LevelRef, rider: u128, horse: u128) -> bool {
-    horse_recovery::finish(host, level, rider, horse)
-        || record_absent(horse_recovery::read_for_arbitration(host, level).as_deref(), rider, horse)
-}
-
-fn record_absent(records: Option<&[RecoveryRecord]>, rider: u128, horse: u128) -> bool {
-    records.is_some_and(|records| records.iter().all(|r| r.rider_uuid != rider || r.horse_uuid != horse))
-}
-
 fn release_stale_pair(host: &mut dyn ServerHost, horses: &mut HorseTrips, trip: Trip) -> (ExitOutcome, bool) {
     let level = trip.level;
-    if trip.persisted && !finish_record(host, level, trip.rider, trip.horse) { return (ExitOutcome::Retry, false); }
+    if trip.persisted && !horse_recovery::finish(host, level, trip.rider, trip.horse) { return (ExitOutcome::Retry, false); }
     horses.abandon_expected(level, trip.rider, trip.horse);
     (ExitOutcome::Finished, false)
 }
@@ -502,7 +492,7 @@ fn run_safe_exit(host: &mut dyn ServerHost, horses: &mut HorseTrips, trip: Trip,
         horses.move_exit_toward(host, level, trip.rider, trip.horse, target);
     }
     let off = level.entity_by_uuid(&*host, EntityUuid(trip.rider)).is_some_and(|r| r.is_passenger(&*host) == Some(false));
-    outcome = finish_exit(outcome, off, trip.persisted, || finish_record(host, level, trip.rider, trip.horse));
+    outcome = finish_exit(outcome, off, trip.persisted, || super::animals::horse_recovery::finish(host, level, trip.rider, trip.horse));
     (outcome, off)
 }
 
@@ -771,17 +761,6 @@ fn dispatch(level: LevelRef, mut run: impl FnMut(&mut HorseTrips, Trip) -> (Exit
 mod tests {
     use super::*;
     use crate::engine::state;
-
-    #[test]
-    fn a_rider_off_its_horse_is_released_though_the_record_is_already_reconciled_away() {
-        use super::super::animals::horse_recovery::{arbitrate, Observation, RecoveryRecord};
-        let records = [RecoveryRecord { rider_uuid: 1, horse_uuid: 2, last_good: [0, 0, 0] }];
-        let kept = arbitrate(&records, &[Observation::Stale]).unwrap();
-        assert!(kept.is_empty());
-        assert_eq!(finish_exit(ExitOutcome::Finished, true, true, || record_absent(Some(&kept), 1, 2)), ExitOutcome::Finished);
-        assert!(!record_absent(Some(&records), 1, 2));
-        assert!(!record_absent(None, 1, 2));
-    }
 
     fn escape_approach(rider: u128, horse: u128) -> Approach {
         Approach {

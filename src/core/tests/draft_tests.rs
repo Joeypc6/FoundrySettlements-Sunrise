@@ -1014,4 +1014,20 @@ fn only_a_colonist_in_no_rush_and_not_building_may_crouch() {
     assert!(!with(TaskKind::Order, Action::Attack { target: 9 }));
     camp.colonists[0].task = None;
     assert!(may_crouch(&camp.colonists[0]));
+    let leave = |escape| Some(crate::core::jail::Leave { to: [0, 64, 0], escape, armed: false, since: 0 });
+    camp.colonists[0].leaving = leave(true);
+    assert!(!may_crouch(&camp.colonists[0]), "a prisoner running away");
+    camp.colonists[0].leaving = leave(false);
+    assert!(may_crouch(&camp.colonists[0]), "one released walks out");
+}
+
+#[test]
+fn the_camp_tells_the_world_who_may_crouch() {
+    let (mut camp, mut m) = camp(3);
+    let ids: Vec<_> = camp.colonists.iter().map(|c| c.id).collect();
+    draft(&mut camp, 0);
+    camp.rt.downed_seen = true;
+    camp.rt.downed.push(ids[1]);
+    step(&mut camp, &mut m, 1);
+    assert_eq!(ids.iter().map(|id| m.careful.get(id).copied()).collect::<Vec<_>>(), [Some(false), Some(false), Some(true)]);
 }

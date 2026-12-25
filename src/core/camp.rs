@@ -44,8 +44,11 @@ const BODY_HOUR: f32 = 1000.0;
 /// Most assignments one dispatch pass makes (keeps path requests per tick bounded).
 pub const ASSIGN_PER_PASS: usize = 3;
 
-/// Not while fleeing, fighting, drafted or fighting a fire, nor a builder at its building.
+/// Not while fleeing, fighting, drafted, escaping or fighting a fire, nor a builder at its building.
 pub(crate) fn may_crouch(c: &Colonist) -> bool {
+    if c.leaving.as_ref().is_some_and(|l| l.escape) {
+        return false;
+    }
     let Some(task) = &c.task else { return true };
     match &task.kind {
         TaskKind::Draft | TaskKind::Flee => false,
@@ -2622,7 +2625,8 @@ impl Camp {
         self.body_pass(w, now, dt);
         for colonist in &self.colonists {
             w.set_traversal(colonist.id, colonist.body.traversal());
-            w.set_careful(colonist.id, may_crouch(colonist));
+            // A downed crawler is in a hurry too.
+            w.set_careful(colonist.id, may_crouch(colonist) && !self.rt.downed.contains(&colonist.id));
         }
         // FIRE-F4
         self.fight_tick(w, now);

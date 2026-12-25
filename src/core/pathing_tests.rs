@@ -448,6 +448,17 @@ fn the_walker_opens_a_gate_ahead_and_shuts_it_behind() {
 }
 
 #[test]
+fn an_open_gate_passed_through_stays_open() {
+    let mut land = Land::flat();
+    for z in -12..=12 {
+        land.set([2, 1, z], "minecraft:oak_fence", false, &[FENCE]);
+    }
+    land.set([2, 1, 0], "minecraft:oak_fence_gate", true, &[]);
+    let (_, doors, _) = follow(&land, &mut Walker::default(), [-1.5, 1.0, 0.5], [6, 1, 0]);
+    assert!(doors.is_empty(), "a handler or player holds it open: {doors:?}");
+}
+
+#[test]
 fn a_gate_stood_in_at_a_stop_is_shut_once_it_is_left() {
     let mut land = Land::flat();
     for z in -12..=12 {

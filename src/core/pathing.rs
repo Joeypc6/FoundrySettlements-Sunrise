@@ -28,7 +28,7 @@ const RETRY_TICKS: u64 = 40;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Plain,
-    /// A door or fence gate a colonist opens by hand.
+    /// A door a colonist opens by hand.
     Door,
     /// A trapdoor it opens when it caps a ladder.
     Hatch,
@@ -39,6 +39,8 @@ pub enum Kind {
     Danger,
     /// A bare wire carrying power.
     Live,
+    /// A fence gate: unlike a door, a handler leads animals through it.
+    Gate,
 }
 
 /// One block as a walker meets it.
@@ -76,7 +78,8 @@ impl Cell {
             "iron_trapdoor" if open => cell(Kind::Hatch, solid, false),
             "iron_trapdoor" => cell(Kind::Plain, solid, false),
             n if n.ends_with("_trapdoor") => cell(Kind::Hatch, solid, !open),
-            n if n.ends_with("_door") || n.ends_with("_fence_gate") => cell(Kind::Door, None, !open),
+            n if n.ends_with("_fence_gate") => cell(Kind::Gate, None, !open),
+            n if n.ends_with("_door") => cell(Kind::Door, None, !open),
             _ => cell(Kind::Plain, solid, false),
         }
     }
@@ -257,7 +260,7 @@ impl<'a> Grid<'a> {
             }
             cost += match cell.kind {
                 Kind::Water => 8.0,
-                Kind::Door => 1.0,
+                Kind::Door | Kind::Gate => 1.0,
                 Kind::Iron => 4.0,
                 _ => 0.0,
             };
@@ -644,7 +647,7 @@ impl Walker {
 
     /// The doors and gates it opened and has not shut: the caller shuts them from now on.
     pub fn hand_over(&mut self, read: &dyn Fn(Pos) -> Cell) -> Vec<Pos> {
-        let (ways, kept) = std::mem::take(&mut self.opened).into_iter().partition(|&p| read(p).kind == Kind::Door);
+        let (ways, kept) = std::mem::take(&mut self.opened).into_iter().partition(|&p| matches!(read(p).kind, Kind::Door | Kind::Gate));
         self.opened = kept;
         ways
     }
@@ -769,7 +772,7 @@ impl Walker {
                 self.knocks.push(*p);
             }
             let wanted = match cell.kind {
-                Kind::Door => true,
+                Kind::Door | Kind::Gate => true,
                 Kind::Hatch => read(up(*p, -1)).kind == Kind::Climb,
                 _ => false,
             };
@@ -780,7 +783,7 @@ impl Walker {
                 }
             }
         }
-        // A door it passes through is its to shut too: the villager brain may have opened it first.
+        // A door it passes through is its to shut too (the villager brain may open it first), not a gate.
         let here = [at[0].floor() as i32, (at[1] + 0.01).floor() as i32, at[2].floor() as i32];
         if read(here).kind == Kind::Door && !self.opened.contains(&here) {
             self.opened.push(here);

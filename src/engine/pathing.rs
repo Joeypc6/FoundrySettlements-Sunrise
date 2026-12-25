@@ -17,6 +17,8 @@ struct Follow {
     sprint_managed: bool,
     swimming: bool,
     cautious: bool,
+    /// The tick `cautious` was last judged.
+    walked: u64,
     caution: Caution,
     recovery: Option<Pos>,
     /// The goal a swim was last planned to, so it is not searched again every tick.
@@ -46,9 +48,18 @@ struct Caution {
 }
 
 impl Caution {
-    /// Judged anew only when the walk takes a new cell; `next` is the cell it is walking to.
-    fn judge(&mut self, read: &dyn Fn(Pos) -> Cell, loaded: &dyn Fn(Pos) -> bool, at: Vec3, next: Option<Pos>, now: u64) -> bool {
+    /// Judged anew only when the walk takes a new cell. Never unless `allowed`, off its path or in water.
+    fn judge(&mut self, read: &dyn Fn(Pos) -> Cell, loaded: &dyn Fn(Pos) -> bool, at: Vec3, order: &Order, allowed: bool, now: u64) -> bool {
         let feet = [at[0].floor() as i32, (at[1] + 0.01).floor() as i32, at[2].floor() as i32];
+        let wet = [feet, [feet[0], feet[1] - 1, feet[2]]].into_iter().any(|p| read(p).kind == Kind::Water);
+        if !allowed || wet || matches!(order, Order::Climb(_) | Order::Blocked) {
+            *self = Caution::default();
+            return false;
+        }
+        let next = match order {
+            Order::Follow(nodes) => nodes.first().copied(),
+            _ => None,
+        };
         if self.cells != Some((feet, next)) {
             self.cells = Some((feet, next));
             let cells = [Some(feet), next];
@@ -100,6 +111,11 @@ pub fn reset() {
 
 pub fn following(entity: EntityRef) -> bool {
     follows(|m| m.get(&entity).is_some_and(|f| f.own))
+}
+
+/// A walk that was dropped since the last tick stands up.
+pub fn stand_abandoned(now: u64) {
+    follows(|m| m.values_mut().for_each(|f| f.cautious &= now.saturating_sub(f.walked) <= 1));
 }
 
 pub fn motion_mode(entity: EntityRef) -> (bool, bool) {
@@ -202,16 +218,9 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     let road = |p: Pos| super::roads::path_cost(&*host, level, settings, p);
     let road: Option<crate::core::pathing::RoadCost> = if settings.preference { Some(&road) } else { None };
     let (order, doors) = follow.walker.drive_on_roads(&|p| cell(&*host, level, p), road, at, target, now, recovery_traversal(traversal, recovering));
-    let next = match &order {
-        Order::Follow(nodes) => nodes.first().copied(),
-        _ => None,
-    };
-    if !careful || follow.swimming || !matches!(order, Order::Follow(_) | Order::Vanilla) {
-        follow.caution = Caution::default();
-    } else {
-        let loaded = |p: Pos| level.block_state(&*host, p).is_some();
-        follow.cautious = follow.caution.judge(&|p| cell(&*host, level, p), &loaded, at, next, now);
-    }
+    let loaded = |p: Pos| level.block_state(&*host, p).is_some();
+    follow.cautious = follow.caution.judge(&|p| cell(&*host, level, p), &loaded, at, &order, careful && !follow.swimming, now);
+    follow.walked = now;
     let speed = if follow.cautious { crouched(speed) } else { speed };
     // The brain's own walking takes the slower speed too.
     steer(entity, Some((goal, speed)));
@@ -473,6 +482,10 @@ mod movement_tests {
         true
     }
 
+    fn to(next: Pos) -> Order {
+        Order::Follow(vec![next])
+    }
+
     #[test]
     fn a_drop_past_a_safe_fall_is_beside_the_edge_only() {
         assert!(drop_beside(&cliff(0, 4), &all, [0, 0, 0]));
@@ -512,10 +525,10 @@ mod movement_tests {
     fn a_walk_crouches_along_a_cliff_and_stands_up_past_it() {
         let read = cliff(3, 6);
         let mut c = Caution::default();
-        assert!(!c.judge(&read, &all, [0.5, 0.0, 0.5], Some([1, 0, 0]), 0));
-        assert!(c.judge(&read, &all, [2.5, 0.0, 0.5], Some([3, 0, 0]), 10), "the next cell is at the edge");
-        assert!(c.judge(&read, &all, [3.5, 0.0, 0.5], Some([2, 0, 0]), 20), "standing at it");
-        assert!(!c.judge(&read, &all, [1.5, 0.0, 0.5], Some([0, 0, 0]), 30));
+        assert!(!c.judge(&read, &all, [0.5, 0.0, 0.5], &to([1, 0, 0]), true, 0));
+        assert!(c.judge(&read, &all, [2.5, 0.0, 0.5], &to([3, 0, 0]), true, 10), "the next cell is at the edge");
+        assert!(c.judge(&read, &all, [3.5, 0.0, 0.5], &to([2, 0, 0]), true, 20), "standing at it");
+        assert!(!c.judge(&read, &all, [1.5, 0.0, 0.5], &to([0, 0, 0]), true, 30));
     }
 
     #[test]
@@ -523,11 +536,11 @@ mod movement_tests {
         let read = cliff(0, 6);
         let mut c = Caution::default();
         let at = [0.5, 0.0, 0.5];
-        assert!(c.judge(&read, &all, at, Some([0, 0, 1]), 100));
-        assert!(c.judge(&read, &all, at, Some([0, 0, 1]), 139));
-        assert!(!c.judge(&read, &all, at, Some([0, 0, 1]), 140));
-        assert!(!c.judge(&read, &all, at, Some([0, 0, 1]), 200));
-        assert!(c.judge(&read, &all, [0.5, 0.0, 1.5], Some([0, 0, 2]), 201));
+        assert!(c.judge(&read, &all, at, &to([0, 0, 1]), true, 100));
+        assert!(c.judge(&read, &all, at, &to([0, 0, 1]), true, 139));
+        assert!(!c.judge(&read, &all, at, &to([0, 0, 1]), true, 140));
+        assert!(!c.judge(&read, &all, at, &to([0, 0, 1]), true, 200));
+        assert!(c.judge(&read, &all, [0.5, 0.0, 1.5], &to([0, 0, 2]), true, 201));
     }
 
     #[test]
@@ -540,7 +553,52 @@ mod movement_tests {
     fn a_climber_does_not_crouch() {
         let ladder = Cell::of("minecraft:ladder", false, &[]);
         let read = |p: Pos| if p == [0, 0, 0] { ladder } else { cliff(0, 6)(p) };
-        assert!(!Caution::default().judge(&read, &all, [0.5, 0.0, 0.5], Some([0, 1, 0]), 0));
+        assert!(!Caution::default().judge(&read, &all, [0.5, 0.0, 0.5], &to([0, 1, 0]), true, 0));
+    }
+
+    #[test]
+    fn a_swimmer_over_deep_water_does_not_crouch() {
+        let read = moat(3);
+        // Afloat, bobbing just above the surface, and then on the bank beside it.
+        for y in [0.0, 1.0] {
+            assert!(!Caution::default().judge(&read, &all, [2.5, y, 0.5], &to([3, 0, 0]), true, 0), "{y}");
+        }
+        assert!(Caution::default().judge(&read, &all, [0.5, 1.0, 0.5], &to([1, 0, 0]), true, 0), "the bank of deep water");
+    }
+
+    #[test]
+    fn a_walk_that_may_not_crouch_or_leaves_its_path_stands_up() {
+        let (read, at) = (cliff(0, 6), [0.5, 0.0, 0.5]);
+        let next = to([0, 0, 1]);
+        for (order, allowed) in [(next.clone(), false), (Order::Climb([0.0; 3]), true), (Order::Blocked, true)] {
+            let mut c = Caution::default();
+            assert!(c.judge(&read, &all, at, &next, true, 0));
+            assert!(!c.judge(&read, &all, at, &order, allowed, 1), "{order:?}");
+        }
+        assert!(Caution::default().judge(&read, &all, at, &Order::Vanilla, true, 0), "the brain's walking too");
+    }
+
+    #[test]
+    fn a_dropped_walk_stands_up_the_tick_after_next() {
+        let mut fake = mod_api::testing::FakeHost::new();
+        fake.join(0x337, 33_701);
+        let e = fake.entity(33_701).expect("joined");
+        follows(|m| m.insert(e, Follow { cautious: true, walked: 100, ..Follow::default() }));
+        stand_abandoned(101);
+        assert!(motion_mode(e).0, "walked a tick ago");
+        stand_abandoned(102);
+        assert!(!motion_mode(e).0);
+        follows(|m| m.remove(&e));
+    }
+
+    #[test]
+    fn a_powered_way_is_not_shut_by_hand() {
+        assert!(turns("true", Some("false"), false));
+        assert!(turns("true", None, false));
+        assert!(!turns("true", Some("true"), false));
+        assert!(turns("false", Some("true"), true));
+        assert!(!turns("false", Some("false"), false));
+        assert!(!turns("true", None, true));
     }
 
     #[test]
@@ -611,13 +669,19 @@ fn reachable_with(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal: Tr
         .is_some_and(|path| path.complete && path.nodes.last() == Some(&goal))
 }
 
+/// Whether a way whose state reads `open` and `powered` is turned: redstone holds a powered one open.
+fn turns(open: &str, powered: Option<&str>, want: bool) -> bool {
+    (open == "true") != want && (want || powered != Some("true"))
+}
+
 /// Opens or shuts the door, gate or trapdoor at `p`, both halves of a door.
 fn set_open(host: &mut dyn ServerHost, level: LevelRef, p: Pos, open: bool) {
     let want = if open { "true" } else { "false" };
     let half = |host: &dyn Host, p: Pos| {
         let state = level.block_state(host, p)?;
         let meta = host.block_states().metadata()?;
-        if state.property(&*meta, "open").ok().flatten()? == want {
+        let now = state.property(&*meta, "open").ok().flatten()?;
+        if !turns(now, state.property(&*meta, "powered").ok().flatten(), open) {
             return None;
         }
         Some((state.block(), meta.with(state, "open", want).ok()?))

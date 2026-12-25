@@ -64,6 +64,7 @@ struct Mock {
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
     traversal: HashMap<ColonistId, pathing::Traversal>,
+    careful: HashMap<ColonistId, bool>,
     totem_events: Vec<ColonistId>,
     /// What a test fixes for a colonist, whatever its body says.
     pinned_traversal: HashMap<ColonistId, pathing::Traversal>,
@@ -674,6 +675,9 @@ impl World for Mock {
     }
     fn set_traversal(&mut self, c: ColonistId, traversal: pathing::Traversal) {
         self.traversal.insert(c, traversal);
+    }
+    fn set_careful(&mut self, c: ColonistId, careful: bool) {
+        self.careful.insert(c, careful);
     }
     fn traversal(&self, c: ColonistId) -> pathing::Traversal {
         self.pinned_traversal.get(&c).or_else(|| self.traversal.get(&c)).copied().unwrap_or_default()
