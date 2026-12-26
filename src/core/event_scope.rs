@@ -5,6 +5,7 @@
 //! weapons may hit.
 
 use super::Pos;
+use super::animals::Owner;
 use super::camp::Camp;
 use super::claims::{chunk, within};
 use super::hydroponics::{Greenhouse, LAMP_C};
@@ -41,6 +42,13 @@ pub fn owner_of(grounds: &[Ground], at: [i32; 2]) -> Option<usize> {
     grounds.iter().enumerate().map(|(i, g)| (away(g), i)).filter(|(d, _)| d[0] <= REACH && d[1] <= REACH).min_by_key(|(d, i)| (d[0] + d[1], *i)).map(|(_, i)| i)
 }
 
+/// A settlement and its residents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Keepers {
+    pub colony: u32,
+    pub residents: Vec<u128>,
+}
+
 /// What a settlement's running events do to its land.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sky {
@@ -53,6 +61,8 @@ pub struct Sky {
     pub light_offset: i32,
     pub eclipse: bool,
     pub drought: bool,
+    /// Toxic ash falls, and whose animals without a roof it sickens.
+    pub ash: Option<Keepers>,
     /// Cold enough that nothing grows under the open sky.
     pub cold_snap: bool,
     pub power_outage: bool,
@@ -83,6 +93,7 @@ impl Sky {
             light_offset,
             eclipse: light_offset <= super::events::ECLIPSE_OFFSET,
             drought: camp.event_drought(now),
+            ash: camp.trade.events.ash.active(now).then(|| Keepers { colony: camp.colony_id, residents: camp.permissions.residents(camp.owner) }),
             cold_snap: camp.event_temp_offset(now) <= -10.0,
             power_outage: camp.event_power_outage(now),
             wildlife_percent: camp.event_wildlife_percent(now),
@@ -116,6 +127,11 @@ impl Sky {
         })
     }
 
+    /// Haze dims the sun without hiding it.
+    pub fn hazy(&self) -> bool {
+        self.light_offset < 0 && !self.eclipse
+    }
+
     pub fn growth_stopped(&self, pos: Pos) -> bool {
         self.growth_stops.iter().any(|&(c, r)| (pos[0] - c[0]).unsigned_abs() <= r && (pos[2] - c[2]).unsigned_abs() <= r)
     }
@@ -138,6 +154,12 @@ impl EventScope {
 
     pub fn sky_at(&self, pos: Pos) -> Option<&Sky> {
         self.skies.get(owner_of(&self.grounds, [pos[0], pos[2]])?)
+    }
+
+    /// Whether toxic ash at `pos` sickens an animal of `owner`: only the struck settlement's and its residents' own.
+    pub fn ash_sickens(&self, pos: Pos, owner: Option<Owner>) -> bool {
+        let keepers = self.sky_at(pos).and_then(|sky| sky.ash.as_ref());
+        keepers.zip(owner).is_some_and(|(k, owner)| owner.is_of(k.colony, &k.residents))
     }
 }
 

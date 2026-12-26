@@ -3312,21 +3312,31 @@ impl Camp {
                 self.rt.jail.notes.push(line!("message.foundry_settlements.heatstroke", "%s is suffering heatstroke.", &name));
             }
             if let Event::Died(cause) = event {
-                if !self.rt.body_dead.contains(&id) {
-                    self.rt.body_dead.push(id);
-                    self.note_positions(&*w);
-                    let msg = match cause {
-                        Cause::Hypothermia => line!("message.foundry_settlements.froze_to_death", "%s froze to death.", &name),
-                        Cause::Heatstroke => line!("message.foundry_settlements.died_heatstroke", "%s died of heatstroke.", &name),
-                    };
-                    self.rt.exposure_deaths.insert(id, cause.name());
-                    if w.kill(id, &msg).is_ok() {
-                        self.rt.jail.notes.push(msg);
-                    } else {
-                        self.rt.exposure_deaths.remove(&id);
-                    }
-                }
+                let msg = match cause {
+                    Cause::Hypothermia => line!("message.foundry_settlements.froze_to_death", "%s froze to death.", &name),
+                    Cause::Heatstroke => line!("message.foundry_settlements.died_heatstroke", "%s died of heatstroke.", &name),
+                };
+                self.die_of_exposure(w, id, msg, cause.name());
             }
+        }
+    }
+
+    /// Kills a colonist the weather was too much for, once.
+    pub(crate) fn die_of_exposure(&mut self, w: &mut dyn World, id: ColonistId, msg: Line, cause: &'static str) {
+        if self.rt.body_dead.contains(&id) {
+            return;
+        }
+        self.rt.body_dead.push(id);
+        self.note_positions(&*w);
+        self.rt.exposure_deaths.insert(id, cause);
+        // As in `kill_with`: the hooks cancel the death of a protected entity.
+        w.protect_from_death(id, false);
+        if w.kill(id, &msg).is_ok() {
+            self.rt.jail.notes.push(msg);
+        } else {
+            // Still alive, so the next pass tries again.
+            self.rt.exposure_deaths.remove(&id);
+            self.rt.body_dead.retain(|d| *d != id);
         }
     }
 

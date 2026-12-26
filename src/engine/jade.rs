@@ -182,6 +182,7 @@ fn block_lines(host: &mut dyn ServerHost, req: &jade::Request, lines: &mut Vec<j
         let mut found: Vec<Txt> = s.camps.iter().flat_map(|c| jade_view::block_card(c, req.pos, show)).collect();
         found.extend(super::part_block::jade_lines(s, req.pos).into_iter().map(Txt::from));
         found.extend(s.camps.iter().find_map(|c| jade_view::event_block_line(c, req.pos)));
+        found.extend(s.vaults.casket_line(req.pos).map(Txt::from));
         found.extend(s.camps.iter().find_map(|c| crate::core::infest::sites::jade_line(c, req.pos)).map(|l| Txt::from(&l)));
         found.extend(s.camps.iter().find_map(|c| crate::core::infest::ui::marked_line(c, req.pos)).map(|l| Txt::from(&l)));
         found.extend(jade_view::converter_line(&s.power, req.pos, &s.rules).map(Txt::from));

@@ -116,6 +116,8 @@ pub mod downed_fate;
 pub mod easy_events;
 pub mod bandit_camp;
 pub mod war_machine;
+pub mod hazards;
+pub mod ruin_vaults;
 pub mod siege_camp;
 pub mod curse_stone;
 pub mod sealed_crypt;
@@ -2076,8 +2078,24 @@ pub trait World {
     fn event_fluid_strays(&mut self, _max: usize) -> Vec<Pos> {
         Vec::new()
     }
-    /// Lightning on the surface of column (`x`, `z`); where it hit, None when unloaded or refused.
-    fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
+    /// Where lightning over column (`x`, `z`) would hit: a lightning rod, somebody under the open sky, else the
+    /// surface; None when unloaded.
+    fn event_lightning_target(&mut self, x: i32, z: i32) -> Option<Pos> {
+        let _ = (x, z);
+        None
+    }
+    /// Lightning at `at`; whether it struck.
+    fn event_lightning(&mut self, at: Pos) -> bool {
+        let _ = at;
+        false
+    }
+    /// Whose players, colonists and tamed animals are within `radius` blocks of `at` on every axis.
+    fn owners_near(&self, at: Pos, radius: i32) -> Vec<animals::Owner> {
+        let _ = (at, radius);
+        Vec::new()
+    }
+    /// The highest solid or fluid block of a column, leaves aside; None when unloaded.
+    fn surface_y(&self, x: i32, z: i32) -> Option<i32> {
         let _ = (x, z);
         None
     }
@@ -2400,8 +2418,13 @@ pub trait World {
     fn world_seed(&self) -> u64 {
         0
     }
-    /// K7a: whether any non-spectator overworld player is within `radius` blocks of `pos`.
+    /// K7a: whether any non-spectator overworld player is within `radius` blocks of `pos`, at any height.
     fn player_within(&self, pos: Pos, radius: f64) -> bool {
+        let _ = (pos, radius);
+        false
+    }
+    /// Like [`World::player_within`], with the height counted.
+    fn player_near(&self, pos: Pos, radius: f64) -> bool {
         let _ = (pos, radius);
         false
     }

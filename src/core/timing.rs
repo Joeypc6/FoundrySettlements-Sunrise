@@ -330,6 +330,14 @@ impl Camp {
         if let Some(planned) = &mut self.trade.events.planned {
             nearer(&mut planned.at);
         }
+        // The hazards that hang over the land pass while people sleep; nobody sickens for those hours.
+        let e = &mut self.trade.events;
+        nearer(&mut e.ash.until);
+        e.hums.iter_mut().for_each(|x| nearer(&mut x.until));
+        e.storms.iter_mut().for_each(|x| nearer(&mut x.until));
+        e.temp_offsets.iter_mut().for_each(|x| nearer(&mut x.until));
+        e.light_offsets.iter_mut().for_each(|x| nearer(&mut x.until));
+        e.wildlife.iter_mut().for_each(|x| nearer(&mut x.until));
         self.story.slept(skipped, now);
     }
 }
@@ -386,11 +394,12 @@ fn shift_events(e: &mut EventState, s: &Shift) {
     s.all(e.markers.iter_mut().map(|x| &mut x.expires_at));
     s.all(e.storms.iter_mut().flat_map(|x| [&mut x.until, &mut x.next]));
     s.all(e.bandit.iter_mut().map(|x| &mut x.until));
-    s.all(e.war_machine.iter_mut().map(|x| &mut x.guards_retry_at));
+    s.all(e.war_machine.iter_mut().flat_map(|x| [&mut x.landed, &mut x.guards_retry_at]));
     s.all(e.siege.iter_mut().map(|x| &mut x.next_shell));
     s.all(e.curse.iter_mut().flat_map(|x| [&mut x.next_effect, &mut x.last]));
     s.all(e.fortress.iter_mut().flat_map(|x| [&mut x.next_shot, &mut x.next_wave]));
     s.all([&mut e.ash.until, &mut e.ash.last, &mut e.ash.next_wither, &mut e.ash.next_sweep]);
+    s.all(e.hums.iter_mut().map(|x| &mut x.until));
     s.all(e.blight.iter_mut().map(|x| &mut x.next));
     s.all(e.falling.iter_mut().map(|x| &mut x.due));
     s.all(e.mad.iter_mut().map(|x| &mut x.since));

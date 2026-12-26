@@ -532,12 +532,14 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     pull_fluids_for_generators(host, level, state);
     let day_time = level.day_time(&*host).unwrap_or(0).rem_euclid(24_000);
     let is_day = !(13_000..23_000).contains(&day_time);
-    let eclipse = scope.skies.iter().any(|s| s.eclipse);
-    let eclipsed = |pos: Pos| eclipse && scope.sky_at(pos).is_some_and(|s| s.eclipse);
+    let dimmed = scope.skies.iter().any(|s| s.eclipse || s.hazy());
     let raining = level.is_raining(&*host).unwrap_or(false);
     let mut events = Vec::new();
     state.power.step_generators(
-        |pos| (is_day && !eclipsed(pos) && level.can_see_sky(&*host, [pos[0], pos[1] + 1, pos[2]]) == Some(true), raining),
+        |pos| {
+            let open = is_day && level.can_see_sky(&*host, [pos[0], pos[1] + 1, pos[2]]) == Some(true);
+            crate::core::hazards::solar_light(open, raining, scope.sky_at(pos).filter(|_| dimmed))
+        },
         &state.rules,
         &mut events,
     );

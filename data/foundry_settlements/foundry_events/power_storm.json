@@ -7,7 +7,7 @@
   "duration": { "ticks": [3600, 12000] },
   "letter": {
     "key": "message.foundry_settlements.event_power_storm",
-    "fallback": "A magnetic power storm has knocked out the electric grid!",
+    "fallback": "A grid surge has knocked out the settlement's electric grid!",
     "kind": "bad"
   },
   "effects": [

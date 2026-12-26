@@ -6,7 +6,7 @@
   "dimensions": ["minecraft:overworld"],
   "letter": {
     "key": "message.foundry_settlements.event_war_machine",
-    "fallback": "An ancient war machine has crashed nearby. It lies dormant until someone damages it.",
+    "fallback": "An ancient relic has crashed nearby. Its guards sleep until someone damages it or comes too close.",
     "kind": "bad"
   },
   "effects": [

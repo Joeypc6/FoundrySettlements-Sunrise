@@ -165,6 +165,10 @@ fn full() -> Camp {
     c.raid_ai.frenzied.push(Frenzy { uuid: 3, until: NOW + 64 });
     c.raid_ai.rockets = Rocketeers { raid: Some(NOW - 200), list: vec![Rocketeer { uuid: 4, gear: Gear::SiegeLauncher, aim: Some(RocketAim { to: [0.0; 3], fire_at: NOW + 65 }) }] };
     c.trade.events.next_at = NOW + 1_000;
+    c.trade.events.ash = super::ash_fall::AshState { until: NOW + 1_400, last: NOW - 28, next_wither: NOW + 1_500, row: 0, next_sweep: NOW + 1_600 };
+    c.trade.events.hums.push(super::hazards::Hum { kind: super::hazards::HumKind::Dread, tier: super::hazards::HumTier::Low, until: NOW + 1_700 });
+    c.trade.events.storms.push(super::weather_events::StormEffect { id: "storm".into(), pos: [0; 3], radius: 9, until: NOW + 1_800, next: NOW + 1_900, seed: 1 });
+    c.trade.events.war_machine = Some(of(serde_json::json!({"at": [20, 64, 0], "phase": "awake", "intact": [0], "landed": NOW - 29, "guards_retry_at": NOW + 2_000})));
     c.story = StoryState {
         since: NOW - 2_000,
         planned_from: NOW - 1_500,
@@ -334,6 +338,13 @@ fn every_saved_stamp_waits_or_is_history() {
         "comms.flights[].lands",
         "quest_board.next_offer_at",
         "quest_board.list[].until",
+        "trade.events.ash.until",
+        "trade.events.ash.last",
+        "trade.events.hums[].until",
+        "trade.events.storms[].until",
+        "trade.events.storms[].next",
+        "trade.events.war_machine.landed",
+        "trade.events.war_machine.guards_retry_at",
     ] {
         assert!(moved.contains(path), "{path} is not in {moved:#?}");
     }

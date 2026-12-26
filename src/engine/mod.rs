@@ -149,6 +149,7 @@ pub mod pod_launcher;
 pub mod roads;
 pub mod roof_collapse;
 pub mod rooms;
+pub mod ruin_vaults;
 /// SCALE2 (#865): `/foundry perf` and `/foundry cap`.
 pub mod scheduler;
 pub mod screens;
@@ -500,6 +501,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             laps.lap(Part::Power);
             battery::recover_shipments(host, level, state, time);
             lights::level_tick(state, time);
+        }
+        if state.loaded {
+            ruin_vaults::level_tick(host, level, state, time, night);
         }
         // Event fluids end on their own, even while the camps can't be read.
         river_flood::level_tick(host, level, state, time);

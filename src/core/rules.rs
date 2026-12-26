@@ -362,6 +362,8 @@ pub struct Rules {
     pub events_good: bool,
     pub events_neutral: bool,
     pub events_weather: bool,
+    /// HAZARDS3 (#925): new sealed ruin vaults are buried in the wild.
+    pub ruin_vaults: bool,
     // ORES (#232)
     pub ore_worldgen: bool,
     // PASS1 (#508)
@@ -427,6 +429,7 @@ fn note(key: &str, value: &str) -> Option<Line> {
         "events_good" => line!("message.foundry_settlements.config_events_good", "%s = %s. Controls scheduled good events.", key, value),
         "events_neutral" => line!("message.foundry_settlements.config_events_neutral", "%s = %s. Controls scheduled neutral events.", key, value),
         "events_weather" => line!("message.foundry_settlements.config_events_weather", "%s = %s. Controls scheduled weather events.", key, value),
+        "ruin_vaults" => line!("message.foundry_settlements.config_ruin_vaults", "%s = %s. Controls whether new sealed ruin vaults are buried in the wild; those already there stay.", key, value),
         "carry.any_mob" if value == "true" => line!("message.foundry_settlements.config_carry_any_mob", "%s = %s. Any mob may be carried, as Carry On does.", key, value),
         "carry.any_mob" => line!("message.foundry_settlements.config_carry_any_mob_off", "%s = %s. Only downed creatures, corpses and tamed animals can be carried.", key, value),
         _ => return None,
@@ -700,6 +703,7 @@ impl Default for Rules {
             events_good: true,
             events_neutral: true,
             events_weather: true,
+            ruin_vaults: true,
             // ORES (#232)
             ore_worldgen: true,
             // PASS1 (#508)
@@ -731,7 +735,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 268] = [
+const KEYS: [(&str, Kind); 269] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -1008,6 +1012,7 @@ const KEYS: [(&str, Kind); 268] = [
     ("events_good", Kind::Bool),
     ("events_neutral", Kind::Bool),
     ("events_weather", Kind::Bool),
+    ("ruin_vaults", Kind::Bool),
     // ORES (#232)
     ("ore_worldgen", Kind::Bool),
     // PASS1 (#508)
@@ -1327,6 +1332,7 @@ impl Rules {
             "events_good" => &mut self.events_good,
             "events_neutral" => &mut self.events_neutral,
             "events_weather" => &mut self.events_weather,
+            "ruin_vaults" => &mut self.ruin_vaults,
             // ORES (#232)
             "ore_worldgen" => &mut self.ore_worldgen,
             _ => return None,
