@@ -3545,7 +3545,7 @@ fn stand_spot_avoids_others_and_stays_in_reach() {
         since: 0,
         worked: 0,
         last_at: None,
-        rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, step_asides: 0,
+        rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, stood_at: [0.0; 3], stood: 0, step_asides: 0,
     });
     let other = camp.stand_spot(&m, target, planned, 0);
     assert_ne!(other, planned);

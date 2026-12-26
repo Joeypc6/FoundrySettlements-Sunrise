@@ -30,7 +30,7 @@ script puts the clock back. A hungry or tired stretch that crosses a part bounda
 |---|---|---|
 | Hungry with food in reach | never over 600 ticks (30 s) | hungry total/longest |
 | Tired at night with a free bed | asleep within 1200 ticks (1 min) | tired total/longest |
-| Stuck over 400 ticks (20 s) | 0 | stuck |
+| Stuck: walking over 400 ticks (20 s), or unable to work at its spot over 40 ticks or until the job is given up | 0 | stuck |
 | Pause between two blocks in reach | 0 on average, 5 at most | pause avg/max |
 | Idle with open work | under 5 % of the working day | idle % |
 
@@ -48,9 +48,9 @@ A colonist without a bed is not counted as tired: check the roster for "No Bed" 
 |---|---|---|---|---|---|---|---|---|---|---|
 | wave26 `e794198a`, 26165 ticks sampled | 2.0 / 3.7 (first day 3.3 / 5.6) | 15.5 | 0 | 0 | 0 | 0.0 / 8 | 73 | 68 | 1 | pauses over limit |
 | main `18c94693`, 25243 ticks, one part | 74.4 / 77.7 | not shown | 0 | 0 | 0 | 0.0 / 1 | 59 | not measured | 11 | idle over limit |
-| wave23-lane-q `c089931e`, 26189 ticks | 0.8 / 1.3 (first day 1.0 / 1.5) | 13.0 | 1 | 1 | 0 | 0.0 / 5 | 326 | 217 | 20 | measured limits met; one builder stood still about 160 ticks until its job ended in "no way", which the counters miss |
+| wave23-lane-q `1b820c98`, 26140 ticks | 0.8 / 1.0 (first day 0.9 / 1.3) | 28.7 | 0 | 1 | 0 | 0.0 / 1 | 228 | 54 | 0 | all limits met (stricter counters) |
 
-The two rows are not fully comparable. The older table counted held up work as idle, and that run's colony had
+The rows are not fully comparable. The older table counted held up work as idle, and that run's colony had
 vanilla beds, which are never homes inside the claim, so nobody's bedtime was measured. One run of each: results
 differ between runs (with the same mod code, an earlier try of the first two parts had a longest pause of 1 tick).
 
@@ -62,9 +62,12 @@ Breaches of the wave26 run:
 | 6977 | Greta, Jory | idle 200 ticks | resting task (`Loiter`) while a wool jacket waited to be sewn |
 | 7354 | Dov | paused 8 ticks | placing a timber frame in the cell next to them |
 
-The `c089931e` row is one run of all three parts on a patched engine, with every bed checked at night. "Lost
-fights" (no limit) counts attacks given up for want of a way, here at the monsters in the sealed cave, mostly by one
-colonist. One colonist has the Night Owl trait and sleeps by day.
+The `1b820c98` row is one run of all three parts on a patched engine, with every bed checked at night. Its counters
+are stricter than the ones behind the older rows (standing in its own way is a pause even when the job is dropped, and
+standing unable to work over 40 ticks or giving a job up counts as stuck), so stuck and pause figures do not compare.
+No job was given up in this run. The one rescue moved a walker stuck on its way to a block (the older 160-tick rule).
 
-Its first try, `b65a9682` (part 1 only), paused up to 26 ticks: a builder standing on the block to break kept its old
-path for up to a second after being sent aside. It now replans at once and hops off (`c089931e`).
+"Lost fights" (no limit) counts attacks given up for want of a way: 0 here, 20 on `c089931e` (16 of them one
+colonist), at the monsters in the sealed cave. No monster a colonist could reach appeared, so the run does not show
+that fights still start. Held up work (no limit) is higher than on `c089931e` (28.7 against 13.0); the cause was not
+looked into.

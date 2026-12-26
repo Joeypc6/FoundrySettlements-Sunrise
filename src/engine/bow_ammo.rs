@@ -8,6 +8,11 @@ enum Source {
     Inventory(usize),
 }
 
+/// What the off hand holds. The engine reads an empty slot as no view at all, which is no failure.
+pub(super) fn off_hand(host: &dyn Host, living: LivingRef) -> Option<ItemStack> {
+    living.with_equipment(host, EquipmentSlot::OffHand, |v| v.project()).flatten()
+}
+
 pub struct AmmoPlan {
     source: Source,
     ammo: ItemResource,
@@ -81,6 +86,21 @@ mod tests {
         assert!(arrow.matches(&shot));
         assert_eq!(cargo.stacks[14].count(), 1);
         assert_eq!(cargo.stacks[15].count(), 2);
+    }
+
+    #[test]
+    fn an_empty_off_hand_is_no_reason_to_hold_fire() {
+        let mut host = FakeHost::new();
+        let ids: Vec<_> = ["minecraft:bow", "minecraft:crossbow", "minecraft:arrow"].into_iter().map(|s| Identifier::parse(s).unwrap()).collect();
+        host.registries.resolve_items(ids.clone()).unwrap();
+        let of = |i: usize| ItemStack::of(host.item_key(&ids[i]).unwrap());
+        let cargo = Cargo { stacks: vec![of(2)], ..Default::default() };
+        assert!(AmmoPlan::new(&host, &cargo, None, &of(0)).is_some() && AmmoPlan::new(&host, &cargo, None, &of(1)).is_some());
+        // The fake engine models no equipment, so pin that every ammunition read goes through `off_hand`.
+        for (source, reads) in [(include_str!("world.rs"), 3), (include_str!("crossbow.rs"), 1)] {
+            assert_eq!(source.matches("bow_ammo::off_hand(").count(), reads);
+            assert!(!source.contains("offhand unavailable"));
+        }
     }
 
     #[test]

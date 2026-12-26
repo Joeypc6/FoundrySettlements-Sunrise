@@ -53,6 +53,11 @@ pub const MAX_CAP: usize = 500;
 pub const MAX_SITES: usize = 3;
 /// A walk that gets no closer for this long fails with "No Path".
 pub const STUCK_TICKS: u64 = 160;
+/// Still ticks before a builder in its own way steps aside, then before it tries a second spot.
+const STILL_ASIDE: [u16; 2] = [2, 8];
+/// Still ticks in its own way, or short of an item at its pickup spot, after which the job is given up (#680).
+/// Still is not having moved 0.05 blocks: one slowed, pushed or waiting on a door moves sooner than this.
+const STILL_GIVE_UP: u16 = 40;
 /// A failed job waits this long before anyone retries it.
 pub const BACKOFF_TICKS: u64 = 400;
 /// Tend quality lost when a downed patient is treated on the ground (no bed could be reached).
@@ -652,13 +657,16 @@ pub struct Task {
     pub dig_rate: Option<Option<f32>>,
     /// Dig progress so far on the current stage; the block breaks at 1.0.
     pub dug: f32,
+    /// Where it last moved to while in the way of its own work, and the ticks it has not moved since (runtime only).
+    pub stood_at: Vec3,
+    pub stood: u16,
     /// Times the current in-the-way stage moved its spot aside (runtime only).
     pub step_asides: u8,
 }
 
 impl Task {
     pub(crate) fn new(kind: TaskKind, stages: Vec<Stage>, reserved: Vec<(Pos, String, u32)>, now: u64) -> Task {
-        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, step_asides: 0 }
+        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, stood_at: [f64::MAX; 3], stood: 0, step_asides: 0 }
     }
 }
 
@@ -4772,6 +4780,7 @@ impl Camp {
             task.best = f64::INFINITY;
             task.repathed = false;
             task.step_asides = 0;
+            task.stood = 0;
             w.stop(id);
             if let Action::Sleep { bed } = stage.action {
                 if let Err(reason) = w.sleep(id, Some(bed)) {
@@ -4851,8 +4860,17 @@ impl Camp {
             if own && closer {
                 task.since = now;
             }
-            let stalled = gained.is_none() && !(own && closer) && now >= since + if own { 2 } else { 8 };
-            if self.rt.rules.task_queue && in_way && asides < 2 && (stalled || (asides == 0 && left > QUICK_EXIT)) {
+            // Its own movement tells: near its spot, neither the walker nor the distance shows a small step.
+            if !in_way {
+                task.stood = 0;
+            } else if (0..3).any(|k| (pos[k] - task.stood_at[k]).abs() > 0.05) {
+                task.stood_at = pos;
+                task.stood = 0;
+            } else {
+                task.stood = task.stood.saturating_add(1);
+            }
+            let stalled = if own { task.stood >= STILL_ASIDE[usize::from(asides.min(1))] } else { gained.is_none() && now >= since + 8 };
+            if self.rt.rules.task_queue && in_way && asides < 2 && (stalled || (own && asides == 0 && left > QUICK_EXIT)) {
                 let step = self.step_aside_for_in_way(i, &*w, pos, stage.at, &stage.action, floor, pickup_at)
                     .filter(|&s| stalled || exit_walk(&*w, pos, s, &stage.action, ARRIVES).is_some_and(|d| d < left));
                 if let Some(step) = step {
@@ -4860,6 +4878,7 @@ impl Camp {
                     task.stages.front_mut().expect("stage checked above").at = step;
                     stage.at = step;
                     task.step_asides += 1;
+                    task.stood = 0;
                     task.since = now;
                     task.best = f64::INFINITY;
                     task.repathed = false;
@@ -4868,6 +4887,12 @@ impl Camp {
                 }
             }
             let task = self.colonists[i].task.as_mut().expect("task checked above");
+            // No spot got it clear: another colonist or a later try does better than standing until the timeout.
+            let short = in_way && matches!(stage.action, Action::PickUp { .. }) && block_of(pos) == stage.at;
+            if self.rt.rules.task_queue && (own || short) && task.stood >= STILL_GIVE_UP {
+                self.give_up_stage(i, w, pos, stage.at, now);
+                return;
+            }
             let timed_out = gained.is_none() && now > task.since + STUCK_TICKS;
             if let Action::Attack { target } = stage.action {
                 if gained.is_none() && now > task.since + super::reach::GIVE_UP_TICKS {
@@ -4914,14 +4939,7 @@ impl Camp {
                         }
                         reason = Reason::NoBenchRoom;
                     }
-                    let note = format!("t={now} c{} no path to {:?} for {kind:?} from {:?}", id.0, stage.at, block_of(pos));
-                    if self.rt.fails.len() >= 12 {
-                        self.rt.fails.remove(0);
-                    }
-                    self.rt.fails.push(note);
-                    if self.rt.stuck_logged.insert((id, stage.at)) {
-                        log::warn!("foundry: {}: colonist c{} found no way to {:?} from {:?}", self.name, id.0, stage.at, block_of(pos));
-                    }
+                    self.note_no_way(i, pos, stage.at, now, false);
                     self.fail(i, reason, now);
                     w.stop(id);
                     return;
@@ -5091,6 +5109,7 @@ impl Camp {
                 task.rescued = false;
                 task.repathed = false;
                 task.step_asides = 0;
+                task.stood = 0;
                 if task.stages.is_empty() {
                     self.finish(i, now);
                     if let Some(order) = block {
@@ -5209,6 +5228,32 @@ impl Camp {
             _ => return None,
         }
         best.map(|(_, p)| p)
+    }
+
+    /// Keeps and logs what colonist `i` was doing when no way led to its spot; a give-up is logged every time.
+    fn note_no_way(&mut self, i: usize, pos: Vec3, at: Pos, now: u64, gave_up: bool) {
+        let id = self.colonists[i].id;
+        let Some(task) = self.colonists[i].task.as_ref() else { return };
+        let what = format!("for {:?}, step asides {}", task.kind, task.step_asides);
+        let note = format!("t={now} c{} no path to {at:?} {what} from {:?}", id.0, block_of(pos));
+        if self.rt.fails.len() >= 12 {
+            self.rt.fails.remove(0);
+        }
+        self.rt.fails.push(note);
+        if gave_up {
+            log::warn!("foundry: {}: colonist c{} stood still and gave up {at:?} from {:?} {what}", self.name, id.0, block_of(pos));
+        } else if self.rt.stuck_logged.insert((id, at)) {
+            log::warn!("foundry: {}: colonist c{} found no way to {at:?} from {:?} {what}", self.name, id.0, block_of(pos));
+        }
+    }
+
+    /// Ends a stage whose colonist stays in its own way or short of its item.
+    fn give_up_stage(&mut self, i: usize, w: &mut dyn World, pos: Vec3, at: Pos, now: u64) {
+        let id = self.colonists[i].id;
+        self.note_no_way(i, pos, at, now, true);
+        self.count_stall(i, w, now);
+        self.fail(i, Reason::NoPath, now);
+        w.stop(id);
     }
 
     /// A spot by `at` for a stuck colonist two or more levels off it or on a building site, else `None`.
@@ -6771,7 +6816,7 @@ impl Camp {
             // Fighting is for guards or the willing (priority set); patrols only for hired guards.
             JobKey::Plant { .. } => !matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds" && c.skill(Work::Farm) < 4),
             JobKey::Patrol { .. } => c.hired == Some(Work::Guard),
-            JobKey::Defend { target } => self.response_of(c) == Response::Attack && !self.chase_ignored(c.id, *target),
+            JobKey::Defend { target } => self.response_of(c) == Response::Attack && !self.chase_ignored(c.id, *target) && !self.no_way_to(c.id, *target),
             JobKey::Breed { .. } => self.research.has("Husbandry"),
             JobKey::Craft { .. } => self.research.has("Metallurgy"),
             // BN1: the recipe's research, and a smith skilled enough.

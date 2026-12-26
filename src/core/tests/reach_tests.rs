@@ -404,3 +404,148 @@ fn a_block_no_builder_can_reach_does_not_hold_back_the_later_stages() {
     camp.plan(&m);
     assert_eq!(placed_parts(&camp, order), [1]);
 }
+
+/// #668: three monsters sealed in one cave under four colonists, more checks than one tick pays for.
+#[test]
+fn several_sealed_monsters_below_are_never_walked_at() {
+    let mut m = world();
+    let mut camp = camp_with(4, &mut m);
+    camp.rt.rules.task_queue = true;
+    camp.colonists[0].priorities.set(Work::Guard, 1);
+    for id in camp.colonists.iter().map(|c| c.id) {
+        m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:iron_sword".into());
+    }
+    for x in 2..=10 {
+        for z in 2..=10 {
+            cave(&mut m, [x, 59, z], 2);
+        }
+    }
+    for (handle, at) in [(9, [3.5, 59.0, 3.5]), (10, [6.5, 59.0, 8.5]), (11, [9.5, 59.0, 4.5])] {
+        m.creatures.push(creature(handle, "minecraft:zombie", at, true));
+    }
+    let fought = run(&mut camp, &mut m, 600, |c, _| fighting_any(c));
+    assert!(!fought, "nobody walks at what is sealed in: t={}", m.time);
+    assert!([9, 10, 11].iter().all(|h| camp.rt.reach.harmless.contains(h)), "{:?}", camp.rt.reach.harmless);
+    // One that can be walked to is still fought, the budget spent on the others or not.
+    m.creatures.push(creature(12, "minecraft:zombie", [14.5, 64.0, 14.5], true));
+    assert!(run(&mut camp, &mut m, 60, |c, _| fighting_any(c)), "the one above ground");
+    m.creatures.retain(|c| c.handle != 12);
+    assert!(run(&mut camp, &mut m, 200, |c, _| !fighting_any(c)));
+    // And one let out is found again.
+    stair(&mut m, [-4, 64, 6], 5);
+    for x in 1..=2 {
+        cave(&mut m, [x, 59, 6], 2);
+    }
+    assert!(run(&mut camp, &mut m, 400, |c, _| fighting_any(c)), "a way down means a fight");
+}
+
+#[test]
+fn a_given_up_monster_that_wanders_off_is_left_alone_until_it_comes_near() {
+    let mut m = Mock::default();
+    let mut camp = guard_camp(&mut m);
+    m.creatures.push(creature(9, "minecraft:zombie", [3.5, 64.0, 3.5], true));
+    camp.tick(&mut m);
+    assert!(fighting_any(&camp), "the guard sets out");
+    m.frozen.extend(camp.colonists.iter().map(|c| c.id));
+    assert!(run(&mut camp, &mut m, 200, |c, _| !fighting_any(c)), "the chase ends");
+    m.creatures[0].pos = [12.5, 64.0, 3.5];
+    assert!(!run(&mut camp, &mut m, 200, |c, _| fighting_any(c)), "moving about does not start the chase again");
+    let guard = m.pos.get(&camp.colonists[0].id).copied().unwrap_or([0.5, 64.0, 0.5]);
+    m.creatures[0].pos = [guard[0] + 2.0, guard[1], guard[2]];
+    assert!(run(&mut camp, &mut m, 60, |c, _| fighting_any(c)), "it defends itself when the monster comes near");
+}
+
+/// A colonist sealed in a cell of one block at `at`, a scorpion three blocks away on open ground.
+fn sealed_beside_a_scorpion(m: &mut Mock, camp: &Camp, i: usize) {
+    let at = [0, 64, 10];
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            for dy in 0..2 {
+                if (dx, dz) != (0, 0) {
+                    stone(m, [at[0] + dx, at[1] + dy, at[2] + dz]);
+                }
+            }
+        }
+    }
+    stone(m, [at[0], at[1] + 2, at[2]]);
+    let id = camp.colonists[i].id;
+    m.pos.insert(id, [0.5, 64.0, 10.5]);
+    m.frozen.push(id);
+    m.creatures.push(creature(9, "scorpions:scorpion", [3.5, 64.0, 10.5], true));
+}
+
+fn defends(camp: &Camp, i: usize) -> bool {
+    matches!(camp.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Defend { .. })))
+}
+
+fn armed(n: usize, m: &mut Mock) -> Camp {
+    let mut camp = camp_with(n, m);
+    camp.rt.rules.task_queue = true;
+    for id in camp.colonists.iter().map(|c| c.id) {
+        m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:iron_sword".into());
+    }
+    camp
+}
+
+#[test]
+fn a_walled_in_colonist_does_not_hold_the_fight_from_the_guard() {
+    let mut m = world();
+    let mut camp = armed(2, &mut m);
+    camp.colonists[0].priorities.set(Work::Guard, 1);
+    m.pos.insert(camp.colonists[0].id, [20.5, 64.0, -12.5]);
+    sealed_beside_a_scorpion(&mut m, &camp, 1);
+    let held = std::cell::Cell::new(false);
+    let guarded = run(&mut camp, &mut m, 200, |c, _| {
+        held.set(held.get() || defends(c, 1));
+        defends(c, 0)
+    });
+    let held = held.get();
+    assert!(guarded && !held, "guard {guarded}, walled {held}: {:?}", camp.colonists.iter().map(|c| c.status.to_english()).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_walled_in_colonist_alone_takes_no_fight_from_the_board() {
+    let mut m = world();
+    let mut camp = armed(1, &mut m);
+    sealed_beside_a_scorpion(&mut m, &camp, 0);
+    // The escape rule moves a trapped colonist out after 40 ticks.
+    let fought = run(&mut camp, &mut m, 40, |c, _| defends(c, 0));
+    assert!(!fought, "t={} {}", m.time, camp.colonists[0].status.to_english());
+    assert_eq!(m.pos[&camp.colonists[0].id], [0.5, 64.0, 10.5]);
+}
+
+#[test]
+fn a_colonist_in_the_open_still_defends_itself() {
+    let mut m = world();
+    let mut camp = armed(1, &mut m);
+    m.creatures.push(creature(9, "scorpions:scorpion", [3.5, 64.0, 0.5], true));
+    assert!(run(&mut camp, &mut m, 40, |c, _| defends(c, 0)));
+}
+
+#[test]
+fn a_walled_in_archer_still_shoots() {
+    let mut m = world();
+    let mut camp = armed(1, &mut m);
+    sealed_beside_a_scorpion(&mut m, &camp, 0);
+    let id = camp.colonists[0].id;
+    m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:bow".into());
+    m.cargo.entry(id).or_default().insert("minecraft:arrow".into(), 8);
+    assert!(run(&mut camp, &mut m, 40, |_, m| !m.shots.is_empty()), "{}", camp.colonists[0].status.to_english());
+}
+
+#[test]
+fn a_given_up_monster_that_hurts_someone_is_fought_again() {
+    let mut m = Mock::default();
+    let mut camp = guard_camp(&mut m);
+    m.creatures.push(creature(9, "minecraft:zombie", [3.5, 64.0, 3.5], true));
+    camp.tick(&mut m);
+    assert!(fighting_any(&camp), "the guard sets out");
+    m.frozen.extend(camp.colonists.iter().map(|c| c.id));
+    assert!(run(&mut camp, &mut m, 200, |c, _| !fighting_any(c)), "the chase ends");
+    m.creatures[0].pos = [12.5, 64.0, 3.5];
+    assert!(!run(&mut camp, &mut m, 40, |c, _| fighting_any(c)));
+    let victim = ColonistId(999);
+    m.pos.insert(victim, [13.5, 64.0, 3.5]);
+    camp.note_hit(victim, "minecraft:zombie", m.time);
+    assert!(run(&mut camp, &mut m, 40, |c, _| fighting_any(c)), "{}", camp.colonists[0].status.to_english());
+}

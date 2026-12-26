@@ -1681,7 +1681,7 @@ impl SunriseWorld<'_, '_> {
             let host: &dyn Host = &**host;
             let held = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().ok_or_else(|| Reason::NoTool(weapon.to_owned()))?;
             if held.count() != 1 || super::state::logical_item_id(host, &ItemResource::of(&held)).as_deref() != Some(weapon) { return Err(Reason::NoTool(weapon.to_owned())); }
-            let offhand = living.with_equipment(host, EquipmentSlot::OffHand, |v| v.project()).ok_or_else(|| Reason::Refused("offhand unavailable".into()))?;
+            let offhand = super::bow_ammo::off_hand(host, living);
             let empty = Cargo::default();
             let plan = super::bow_ammo::AmmoPlan::new(host, self.cargo.get(&uuid).unwrap_or(&empty), offhand.as_ref(), &held)
                 .ok_or_else(|| Reason::WaitingFor(arrow.to_owned()))?;
@@ -1724,8 +1724,8 @@ impl SunriseWorld<'_, '_> {
         let spawned = level.summon(host, entity_kind, from, nbt);
         if !matches!(spawned, Ok(Some(_))) {
             if from_offhand {
-                let offhand_after_spawn = living.with_equipment(&**self.host.borrow(), EquipmentSlot::OffHand, |v| v.project());
-                if !matches!(offhand_after_spawn, Some(current) if current == offhand)
+                let offhand_after_spawn = super::bow_ammo::off_hand(&**self.host.borrow(), living);
+                if offhand_after_spawn != offhand
                     || !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, original_offhand), Ok(true))
                 {
                     let _ = self.retain_output(c, taken, false);
@@ -3445,7 +3445,7 @@ impl World for SunriseWorld<'_, '_> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
         let weapon = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten()?;
-        let offhand = living.with_equipment(host, EquipmentSlot::OffHand, |v| v.project())?;
+        let offhand = super::bow_ammo::off_hand(host, living);
         let empty = Cargo::default();
         let plan = super::bow_ammo::AmmoPlan::new(host, self.cargo.get(&uuid).unwrap_or(&empty), offhand.as_ref(), &weapon)?;
         plan.item_id(host).map(str::to_owned)
