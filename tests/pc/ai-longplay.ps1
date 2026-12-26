@@ -24,9 +24,9 @@ $partEnds = @(10500, 22000, 26000)
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 # Every place below is written for the flat site (grass at y 99 around 0 0); `$cx`, `$cz` and `$g` move it.
 $cx = 0; $cz = 0; $g = 99
-function At($x, $y, $z) { "$($x + $script:cx) $($y - 99 + $script:g) $($z + $script:cz)" }
+function At([int] $x, [int] $y, [int] $z) { "$($x + $script:cx) $($y - 99 + $script:g) $($z + $script:cz)" }
 function Fill-Box($a, $b, [string] $block) { Cmd "fill $(At $a[0] $a[1] $a[2]) $(At $b[0] $b[1] $b[2]) minecraft:$block" | Out-Null }
-function Stand($x, $y, $z, $yaw, $pitch) { Go ($x + $script:cx) ($y - 99 + $script:g) ($z + $script:cz) $yaw $pitch }
+function Stand([double] $x, [double] $y, [double] $z, [double] $yaw, [double] $pitch) { Go ($x + $script:cx) ($y - 99 + $script:g) ($z + $script:cz) $yaw $pitch }
 function Chest-At([int] $x, [int] $z, [object[]] $items) {
     Cmd "setblock $(At $x 100 $z) minecraft:chest" | Out-Null
     for ($slot = 0; $slot -lt $items.Count; $slot++) {
@@ -96,7 +96,7 @@ function Find-Site {
 }
 # Only what is built on is levelled: the hut, the stores, the beds, the fields and the house.
 function Level-Plots {
-    foreach ($plot in @(@(-26, -24, -16, -14, 14), @(-6, -10, 6, 3, 8), @(-13, 5, 7, 10, 8), @(7, -19, 17, -13, 8), @(7, -2, 22, 14, 19))) {
+    foreach ($plot in @(@(-26, -24, -16, -14, 16), @(-6, -10, 6, 3, 16), @(-13, 5, 7, 10, 16), @(7, -19, 17, -13, 16), @(7, -2, 22, 14, 19))) {
         $x0, $z0, $x1, $z1, $up = $plot
         Fill-Box @($x0, 96, $z0) @($x1, 98, $z1) 'dirt'
         Fill-Box @($x0, 99, $z0) @($x1, 99, $z1) 'grass_block'
