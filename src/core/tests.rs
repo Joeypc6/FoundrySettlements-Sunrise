@@ -5927,3 +5927,117 @@ fn the_survey_passes_over_plain_ground_and_finds_every_new_station() {
     camp.scan(&m);
     assert_eq!(camp.rt.tables.len(), tables + 1);
 }
+
+// --- A farmer gathers what is near in one go, then stores it ----------------------------------------
+
+/// `n` ripe `crop` blocks in a farm row, one farmer, `meals` bread in stock.
+fn ripe_row(n: i32, crop: &str, meals: u32) -> (Camp, Mock, ColonistId) {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    for x in 2..2 + n {
+        m.blocks.insert([x, 63, 2], BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+        m.blocks.insert([x, 64, 2], BlockView::Block { id: crop.into(), mature: true });
+    }
+    camp.add_zone(ZoneKind::Farm, [2, 63, 2], [1 + n, 63, 2]).unwrap();
+    if meals > 0 {
+        stock(&mut m, "minecraft:bread", meals);
+    }
+    let id = camp.colonists[0].id;
+    (camp, m, id)
+}
+
+fn held(m: &Mock, id: ColonistId, item: &str) -> u32 {
+    m.cargo.get(&id).and_then(|c| c.get(item)).copied().unwrap_or(0)
+}
+
+fn stored(m: &Mock, item: &str) -> u32 {
+    m.containers[&STOCK].get(item).copied().unwrap_or(0)
+}
+
+/// Runs until `want` wheat is stored; what each delivery brought.
+fn deliveries(camp: &mut Camp, m: &mut Mock, want: u32) -> Vec<u32> {
+    let mut brought = Vec::new();
+    let mut before = stored(m, "minecraft:wheat");
+    for _ in 0..4000 {
+        camp.tick(m);
+        let now = stored(m, "minecraft:wheat");
+        if now > before {
+            brought.push(now - before);
+        }
+        before = now;
+        if now >= want {
+            break;
+        }
+        m.advance();
+    }
+    brought
+}
+
+#[test]
+fn a_fed_colonys_farmer_brings_a_whole_row_in_one_trip() {
+    let (mut camp, mut m, id) = ripe_row(6, "minecraft:wheat", 64);
+    assert_eq!(deliveries(&mut camp, &mut m, 12), vec![12]);
+    assert_eq!(held(&m, id, "minecraft:wheat"), 0);
+}
+
+#[test]
+fn a_hungry_colonys_farmer_stores_each_harvest_at_once() {
+    let (mut camp, mut m, _) = ripe_row(6, "minecraft:wheat", 0);
+    assert_eq!(deliveries(&mut camp, &mut m, 12).first(), Some(&2));
+}
+
+#[test]
+fn a_harvest_still_reaches_the_stockpile_after_a_night_or_a_draft() {
+    for night in [true, false] {
+        let (mut camp, mut m, id) = ripe_row(6, "minecraft:wheat", 64);
+        ordinary_bed(&mut m, [3, 64, 4]);
+        assert!(run(&mut camp, &mut m, 1000, |_, m| held(m, id, "minecraft:wheat") > 0));
+        if night {
+            m.night = true;
+        } else {
+            camp.draft(1, id, true, true).unwrap();
+        }
+        run(&mut camp, &mut m, 400, |_, _| false);
+        if night {
+            m.night = false;
+        } else {
+            camp.draft(1, id, false, true).unwrap();
+        }
+        assert!(run(&mut camp, &mut m, 4000, |_, m| stored(m, "minecraft:wheat") == 12), "night {night}: {} stored", stored(&m, "minecraft:wheat"));
+        assert_eq!(held(&m, id, "minecraft:wheat"), 0);
+    }
+}
+
+#[test]
+fn a_gatherer_keeps_its_load_only_while_more_is_near_and_nobody_waits_for_it() {
+    let (mut camp, mut m, id) = ripe_row(1, "minecraft:wheat", 64);
+    add(m.cargo.entry(id).or_default(), "minecraft:wheat", 4);
+    add(m.cargo.entry(id).or_default(), "minecraft:wheat_seeds", 3);
+    let harvest = |at: Pos| jobs::Job { key: JobKey::Harvest { pos: at }, at, urgent: false, detail: jobs::Detail::Harvest };
+    assert!(camp.cargo_for(0, &m, &harvest([2, 64, 2])).1);
+    // The next ripe crop is out of reach.
+    m.blocks.insert([60, 64, 2], BlockView::Block { id: "minecraft:wheat".into(), mature: true });
+    assert!(!camp.cargo_for(0, &m, &harvest([60, 64, 2])).1);
+    // A batch the stockpile lacks goes in, and the seeds stay to be sown.
+    add(m.cargo.entry(id).or_default(), "minecraft:wheat", camp::UNLOAD_BATCH);
+    let (load, uses) = camp.cargo_for(0, &m, &harvest([2, 64, 2]));
+    assert!(!uses);
+    assert_eq!(load.keys().collect::<Vec<_>>(), ["minecraft:wheat"]);
+    m.cargo.get_mut(&id).unwrap().remove("minecraft:wheat");
+    assert!(camp.cargo_for(0, &m, &harvest([60, 64, 2])).1, "seeds alone are not worth a trip");
+    // A shearer goes on while another sheep waits near.
+    add(m.cargo.entry(id).or_default(), "minecraft:white_wool", 2);
+    let shear = |at: Pos| jobs::Job { key: JobKey::Harvest { pos: at }, at, urgent: false, detail: jobs::Detail::Shear };
+    camp.rt.board.clear();
+    assert!(camp.cargo_for(0, &m, &shear([3, 64, 3])).1);
+    assert!(!camp.cargo_for(0, &m, &shear([60, 64, 3])).1);
+}
+
+#[test]
+fn food_picked_into_a_pack_starts_to_rot_there() {
+    let (mut camp, mut m, id) = ripe_row(2, "foundry_settlements:strawberry", 64);
+    assert!(run(&mut camp, &mut m, 1000, |_, m| held(m, id, "foundry_settlements:strawberry") > 0));
+    let lots = &camp.rt.carry[&id]["foundry_settlements:strawberry"];
+    assert_eq!(lots.iter().map(|l| l.n).sum::<u32>(), held(&m, id, "foundry_settlements:strawberry"));
+}

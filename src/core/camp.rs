@@ -62,6 +62,13 @@ pub const STORE_RETRY: u64 = 2400;
 pub const BUILDER_LOAD: u32 = 64;
 /// A miner or feller takes this much of something the stockpile lacks before its pack is full.
 pub const UNLOAD_BATCH: u32 = 16;
+/// How far off the next ripe crop or sheep may be for a load to be kept.
+pub const GATHER_REACH: i32 = 16;
+
+/// A seed that is only sown, never the produce itself.
+fn is_sown_seed(item: &str) -> bool {
+    CROPS.iter().any(|(seed, _)| *seed == item) && !super::crops::CROP_DEFS.iter().any(|d| d.produce == item)
+}
 /// How many pending blueprint parts are open for placement at once, in blueprint order.
 pub const PLACE_WINDOW: usize = 6;
 /// How far a builder places and breaks from: across the ground, and above and below its feet.
@@ -2557,12 +2564,26 @@ impl Camp {
         self.stock(w, item) + self.colonists.iter().map(|c| w.cargo(c.id).get(item).copied().unwrap_or(0)).sum::<u32>()
     }
 
-    /// Whether `cargo` holds a batch of something the stockpile is short of: under a batch, or under its keep minimum.
-    fn owes_stock(&self, w: &dyn World, cargo: &Counts) -> bool {
-        cargo.iter().any(|(item, n)| {
-            *n >= UNLOAD_BATCH && !super::mine_site::is_supply(item)
-                && self.stock(w, item) < self.wants.get(item).copied().unwrap_or(0).max(UNLOAD_BATCH)
-        })
+    /// Whether these hold a batch of something the stockpile is short of: under a batch, or under its keep minimum.
+    fn owes_stock<'a>(&self, w: &dyn World, mut load: impl Iterator<Item = (&'a String, &'a u32)>) -> bool {
+        load.any(|(item, n)| *n >= UNLOAD_BATCH && self.stock(w, item) < self.wants.get(item).copied().unwrap_or(0).max(UNLOAD_BATCH))
+    }
+
+    /// Whether colonist `i`, on a farm or shearing job, goes on with its load: it has a free slot, more to gather
+    /// is near, nobody waits for what it holds, and a colony short of food is not kept waiting for a harvest.
+    fn keeps_gathering(&self, i: usize, w: &dyn World, job: &Job, cargo: &Counts) -> bool {
+        let id = self.colonists[i].id;
+        if w.cargo_free_slots(id) == 0 || self.owes_stock(w, cargo.iter().filter(|(item, _)| !is_sown_seed(item))) {
+            return false;
+        }
+        let from = w.colonist_pos(id).map(block_of).unwrap_or(job.at);
+        let near = |p: Pos| (0..3).all(|k| (p[k] - from[k]).abs() <= GATHER_REACH);
+        let shearing = job.detail == Detail::Shear;
+        let more = |j: &Job| if shearing { j.detail == Detail::Shear } else { j.detail == Detail::Harvest && still_open(j, w) };
+        if !(more(job) && near(job.at)) && !self.rt.board.iter().any(|j| more(j) && near(j.at)) {
+            return false;
+        }
+        !(cargo.keys().any(|item| super::crops::CROP_DEFS.iter().any(|d| d.produce == item)) && super::ui::build::food_short(self, w))
     }
 
     pub(crate) fn stock_for_order(&self, w: &dyn World, item: &str, order: Option<u32>) -> u32 {
@@ -5273,7 +5294,9 @@ impl Camp {
                 Ok(true)
             }
             Action::Harvest { pos } => {
+                let before = w.cargo(id);
                 w.harvest(id, *pos)?;
+                self.picked_lots(id, &before, &w.cargo(id), now);
                 self.blight_harvested(*pos);
                 self.colonists[i].record_harvest(now);
                 Ok(true)
@@ -6140,15 +6163,24 @@ impl Camp {
                     (JobKey::Collect { handle }, Some(held)) => w.items(job.at, 1).iter().any(|l| l.handle == *handle && l.item == *item && held + l.count <= BUILDER_LOAD && (w.cargo_free_slots(self.colonists[i].id) > 0 || held + l.count <= w.max_stack(item))),
                     _ => false,
                 },
-            Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
+            Detail::Replant { sapling: item } => cargo.contains_key(item),
+            // Farmers and shearers gather what is near in one go before they store it.
+            Detail::Harvest | Detail::Till | Detail::Plant { .. } | Detail::Shear => self.keeps_gathering(i, w, job, &cargo),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
             // Miners and fellers unload once every slot is taken, or sooner with a batch the stockpile is short of.
-            Detail::Chop { .. } | Detail::Dig { .. } | Detail::MineSet { .. } => w.cargo_free_slots(self.colonists[i].id) > 0 && !self.owes_stock(w, &cargo),
+            Detail::Chop { .. } | Detail::Dig { .. } | Detail::MineSet { .. } => w.cargo_free_slots(self.colonists[i].id) > 0
+                && !self.owes_stock(w, cargo.iter().filter(|(item, _)| !super::mine_site::is_supply(item))),
             // FILTH-FL4: scrubbing needs no free hands.
             Detail::Tidy { .. } => true,
             Detail::RepairPower { block, .. } => cargo.contains_key(block),
             _ => false,
         };
+        // Storing a harvest keeps what is about to be sown: the seeds, or the job's own potato or carrot.
+        if !uses && matches!(job.detail, Detail::Harvest | Detail::Till | Detail::Plant { .. }) {
+            let sown = if let Detail::Plant { seed } = &job.detail { Some(seed) } else { None };
+            cargo.retain(|item, _| !is_sown_seed(item) && sown != Some(item));
+        }
+        let uses = uses || cargo.is_empty();
         (cargo, uses)
     }
 
