@@ -88,6 +88,10 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         }
         // LIGHT2: metal/glass lamps and raid alarm lights do not burn.
         "colored_lamp" | "raid_alarm_light" => NEVER,
+        // DEF (#851)
+        "timber_barricade" | "wood_spike_trap" => FURNITURE,
+        "sandbag_barricade" | "siege_mortar" | "sentry_turret" | "longshot_turret" | "heavy_autocannon" | "quench_popper" => NEVER,
+        p if p.ends_with("_spike_trap") || p.ends_with("_mine_trap") => NEVER,
         // The events' own fluids.
         "flood_water" | "event_lava" => NEVER,
         // Metal and jade walls, floors, fences and furniture; a data pack's material row decides first ([`built`]).

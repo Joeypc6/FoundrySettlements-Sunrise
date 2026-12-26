@@ -54,6 +54,9 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
+    /// DEF: what stands about, and the cells no sight passes through.
+    bodies: Vec<defences::Body>,
+    opaque: Vec<Pos>,
     /// How often a block was read, and what was put one item to a slot.
     block_reads: std::cell::Cell<u64>,
     clock_reads: std::cell::Cell<u64>,
@@ -1241,6 +1244,13 @@ impl World for Mock {
         let h = self.health.get_mut(&patient).ok_or(Reason::Unloaded)?;
         h.0 = (h.0 + amount).min(h.1);
         Ok(())
+    }
+    fn bodies_in(&self, min: Pos, max: Pos) -> Vec<defences::Body> {
+        let inside = |b: &&defences::Body| (0..3).all(|k| (f64::from(min[k])..=f64::from(max[k]) + 1.0).contains(&b.feet[k]));
+        self.bodies.iter().filter(inside).cloned().collect()
+    }
+    fn clear_between(&self, from: Vec3, to: Vec3) -> bool {
+        (0..=200).all(|s| !self.opaque.contains(&[0, 1, 2].map(|k| (from[k] + (to[k] - from[k]) * f64::from(s) / 200.0).floor() as i32)))
     }
     fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
         let r = radius as f64 + 0.5;
@@ -5342,6 +5352,7 @@ mod friend_visit_tests;
 mod mob_parity_tests;
 mod tool_tests;
 mod bills_tests;
+mod defences_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {

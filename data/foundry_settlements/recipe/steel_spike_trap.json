@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "S S",
+    "PPP"
+  ],
+  "key": {
+    "S": "foundry_settlements:steel",
+    "P": "minecraft:iron_ingot"
+  },
+  "result": {
+    "id": "foundry_settlements:steel_spike_trap",
+    "count": 1
+  }
+}

@@ -1493,7 +1493,12 @@ impl PowerGrid {
                         light_changes.push((pos, now));
                     }
                 }
-                ConsumerKind::ElectricFreezer | ConsumerKind::ElectricWorkshop | ConsumerKind::RadioTelegraph => {
+                ConsumerKind::ElectricFreezer
+                | ConsumerKind::ElectricWorkshop
+                | ConsumerKind::RadioTelegraph
+                | ConsumerKind::SentryTurret
+                | ConsumerKind::HeavyAutocannon
+                | ConsumerKind::LongshotTurret => {
                     c.tick_consume(true);
                 }
                 ConsumerKind::HydroponicBasin => {
@@ -1741,6 +1746,11 @@ impl PowerGrid {
             s.brownout = true;
         }
         s
+    }
+
+    /// Whether the machine at `pos` runs on the grid now.
+    pub fn is_powered(&self, pos: Pos) -> bool {
+        matches!(self.node(pos), Some(PowerNode::Consumer(c)) if c.powered) && self.is_pos_loaded(pos)
     }
 
     pub fn powered_consumers(&self, kind: ConsumerKind) -> Vec<Pos> {

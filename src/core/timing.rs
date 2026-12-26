@@ -238,6 +238,7 @@ impl Camp {
         // Fire, animals, insects.
         s.all(self.fires.fires.iter_mut().map(|f| &mut f.next));
         s.all(self.fires.foamed.iter_mut().map(|f| &mut f.1).chain(&mut self.fires.rained));
+        s.all(self.defences.stamps());
         // The herd's rows go along; an animal in the world catches up by its own checkpoint.
         for a in &mut self.herd {
             a.data.shift(&s);

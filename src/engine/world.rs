@@ -3245,6 +3245,16 @@ impl World for SunriseWorld<'_, '_> {
         Ok(())
     }
 
+    fn bodies_in(&self, min: Pos, max: Pos) -> Vec<crate::core::defences::Body> {
+        let mut host = self.host.borrow_mut();
+        super::defences::bodies(&mut **host, self.level, min, max)
+    }
+
+    fn clear_between(&self, from: crate::core::Vec3, to: crate::core::Vec3) -> bool {
+        let host = self.host.borrow();
+        self.level.line_of_sight(&**host, from, to) == Some(true)
+    }
+
     fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
         let r = radius as f64;
         let min = [around[0] as f64 - r, around[1] as f64 - 8.0, around[2] as f64 - r];

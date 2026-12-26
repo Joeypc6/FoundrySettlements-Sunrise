@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "armed=false": {
+      "model": "foundry_settlements:block/steel_spike_trap"
+    },
+    "armed=true": {
+      "model": "foundry_settlements:block/steel_spike_trap_armed"
+    }
+  }
+}

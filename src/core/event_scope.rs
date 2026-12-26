@@ -161,10 +161,10 @@ pub enum Target {
 }
 
 /// Whether settlement `shooter`'s `weapon` may hit `target` at `at`: foes always, other settlements only during
-/// a PvP raid between the two, players only when hostile or raiding. Own people, allies and guests never.
+/// a PvP raid between the two, players only as [`player_is_fair_game`] says. Own people, allies and guests never.
 pub fn may_target(camps: &[Camp], shooter: usize, weapon: Weapon, target: Target, at: Pos) -> bool {
     let Some(me) = camps.get(shooter).filter(|c| !c.clock.paused()) else { return false };
-    let enemy = |other: &Camp| !other.clock.paused() && super::pvp::at_war(me, other);
+    let enemy = |other: &Camp| at_war_now(me, other);
     if matches!(weapon, Weapon::Mortar | Weapon::DropPod) {
         let there = camps.iter().position(|c| super::claims::Claim::of(c).holds(at));
         if there.is_some_and(|i| i != shooter && !enemy(&camps[i])) {
@@ -174,10 +174,27 @@ pub fn may_target(camps: &[Camp], shooter: usize, weapon: Weapon, target: Target
     match target {
         Target::Foe => true,
         Target::Settlement(id) => id != me.colony_id && camps.iter().any(|c| c.colony_id == id && enemy(c)),
-        Target::Player(who) => match me.permissions.rank_of(who, me.owner) {
-            Rank::Owner | Rank::Officer | Rank::Member | Rank::Friend | Rank::Visitor => false,
-            Rank::Hostile => true,
-            Rank::Neutral => camps.iter().any(|c| c.permissions.residents(c.owner).contains(&who) && enemy(c)),
-        },
+        Target::Player(who) => player_is_fair_game(camps, me, who, at),
     }
+}
+
+fn at_war_now(me: &Camp, other: &Camp) -> bool {
+    me.rt.rules.pvp_raids_enabled && !other.clock.paused() && super::pvp::at_war(me, other)
+}
+
+/// Whether `me`'s weapons may hit player `who`: never while the server's PvP raids are off. An enemy in a raid
+/// always; one ranked hostile only when both settlements opted in to PvP, and not on the land of any
+/// settlement of theirs.
+fn player_is_fair_game(camps: &[Camp], me: &Camp, who: u128, at: Pos) -> bool {
+    let rank = me.permissions.rank_of(who, me.owner);
+    if !matches!(rank, Rank::Hostile | Rank::Neutral) {
+        return false;
+    }
+    let consents = |c: &Camp| {
+        let agreed = me.pvp.pvp_opt_in && c.pvp.pvp_opt_in && !super::pvp::allied(me, c);
+        rank == Rank::Hostile && me.rt.rules.pvp_raids_enabled && agreed && !c.clock.paused()
+    };
+    let theirs: Vec<&Camp> = camps.iter().filter(|c| c.colony_id != me.colony_id && c.permissions.residents(c.owner).contains(&who)).collect();
+    let at_home = theirs.iter().any(|c| super::claims::Claim::of(c).holds(at));
+    theirs.iter().any(|c| at_war_now(me, c)) || (!at_home && theirs.iter().any(|c| consents(c)))
 }

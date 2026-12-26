@@ -347,6 +347,7 @@ pub fn listed(item: &str) -> Option<u32> {
         i if RELIC_PARTS.contains(&i) => RELIC_VALUE,
         // Revival serum: ~1400 silver to buy, rarer and pricier than relic parts.
         i if i == super::revival::SERUM_ITEM => REVIVAL_SERUM_VALUE,
+        STARFALL_SHELL => STARFALL_VALUE,
         _ => return super::ores::trade_value(item),
     })
 }
@@ -361,6 +362,11 @@ pub const RELIC_ONE_IN: u64 = 8;
 const REVIVAL_SERUM_VALUE: u32 = 1000;
 /// One exotic caravan in this many brings a revival serum (rarer than relic parts).
 pub const REVIVAL_SERUM_ONE_IN: u64 = 12;
+/// DEF3: a mortar shell nobody can make; only an exotic merchant ever has one.
+pub const STARFALL_SHELL: &str = "foundry_settlements:starfall_shell";
+const STARFALL_VALUE: u32 = 900;
+/// One exotic caravan in this many brings a starfall shell.
+pub const STARFALL_ONE_IN: u64 = 10;
 pub const ENCHANTED_BOOK: &str = "minecraft:enchanted_book";
 pub const GLOBE_PATTERN: &str = "minecraft:globe_banner_pattern";
 
@@ -1716,6 +1722,9 @@ pub fn make_offers(kind: Kind, r: u64) -> Vec<Offer> {
         let serum = roll(r ^ 0x5E20);
         if serum % REVIVAL_SERUM_ONE_IN == 0 {
             offers.push(Offer { item: super::revival::SERUM_ITEM.to_owned(), lot: 1, left: 1 });
+        }
+        if roll(r ^ 0x57A2) % STARFALL_ONE_IN == 0 {
+            offers.push(Offer { item: STARFALL_SHELL.to_owned(), lot: 1, left: 1 });
         }
     }
     offers

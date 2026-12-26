@@ -179,6 +179,11 @@ fn full() -> Camp {
         next_brawl: NOW + 40,
         ..Default::default()
     };
+    c.defences.track([1, 64, 2], super::defences::Device::Trap(super::traps::TrapKind::BlastMine));
+    c.defences.track([1, 64, 3], super::defences::Device::Turret(super::turrets::TurretKind::Sentry));
+    c.defences.track([1, 64, 4], super::defences::Device::Mortar);
+    (c.defences.traps[0].cool_until, c.defences.turrets[0].next_shot, c.defences.mortars[0].next_shot) = (NOW + 28, NOW + 29, NOW + 30);
+    c.defences.flights.push(super::mortars::Flight { at: [60, 64, 0], shell: super::mortars::Shell::Blast, lands_at: NOW + 31 });
     c.chronicle_add(super::chronicle::What::Built, "a hut", NOW - 26);
     c
 }
@@ -282,6 +287,10 @@ fn every_saved_stamp_waits_or_is_history() {
         "social.brawl.until",
         "social.brawl.swing[]",
         "social.next_brawl",
+        "defences.traps[].cool_until",
+        "defences.turrets[].next_shot",
+        "defences.mortars[].next_shot",
+        "defences.flights[].lands_at",
     ] {
         assert!(moved.contains(path), "{path} is not in {moved:#?}");
     }

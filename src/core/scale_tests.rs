@@ -360,14 +360,59 @@ fn weapons_spare_allies_guests_and_strangers() {
         assert!(!hits(&camps, Target::Player(GUEST)), "{rank:?}");
     }
     camps[0].permissions.set_rank(GUEST, Rank::Hostile);
-    assert!(hits(&camps, Target::Player(GUEST)));
+    assert!(!hits(&camps, Target::Player(GUEST)), "a mark alone is no war");
     assert!(!may_target(&camps, 7, Weapon::Trap, Target::Foe, here), "no such settlement");
+}
+
+fn allow_pvp(camps: &mut [Camp], on: bool) {
+    camps.iter_mut().for_each(|c| c.rt.rules.pvp_raids_enabled = on);
+}
+
+#[test]
+fn a_player_marked_hostile_is_a_target_only_where_pvp_is_on_and_both_opted_in() {
+    let mut camps = neighbours();
+    camps[0].permissions.set_rank(B, Rank::Hostile);
+    let (home, theirs) = ([5, 64, 5], [160, 64, 0]);
+    let hits = |camps: &[Camp], at| [Weapon::Turret, Weapon::Trap].map(|w| may_target(camps, 0, w, Target::Player(B), at));
+    let opt = |camps: &mut [Camp], a, b| (camps[0].pvp.pvp_opt_in, camps[1].pvp.pvp_opt_in) = (a, b);
+    opt(&mut camps, true, true);
+    assert_eq!(hits(&camps, home), [false; 2], "PvP is off on the server");
+    allow_pvp(&mut camps, true);
+    for (a, b) in [(false, false), (true, false), (false, true)] {
+        opt(&mut camps, a, b);
+        assert_eq!(hits(&camps, home), [false; 2], "{a} {b}");
+    }
+    opt(&mut camps, true, true);
+    assert_eq!(hits(&camps, home), [true; 2]);
+    assert_eq!(hits(&camps, theirs), [false; 2], "not on their own land in peace");
+    let target = reload(&camps[1]);
+    raid(&mut camps[0], &target, PvpPhase::default());
+    assert_eq!(hits(&camps, theirs), [true; 2]);
+    allow_pvp(&mut camps, false);
+    assert_eq!(hits(&camps, home), [false; 2], "switched off during the raid");
+}
+
+#[test]
+fn a_hostile_player_is_safe_in_a_second_settlement_that_did_not_opt_in() {
+    let mut camps = neighbours();
+    let homestead = [5_000, 64, 0];
+    camps.push(camp(GUEST, "Ash", 3, homestead[0]));
+    camps[2].permissions.set_rank(B, Rank::Officer);
+    camps[0].permissions.set_rank(B, Rank::Hostile);
+    allow_pvp(&mut camps, true);
+    (camps[0].pvp.pvp_opt_in, camps[1].pvp.pvp_opt_in) = (true, true);
+    assert!(crate::core::claims::Claim::of(&camps[2]).holds(homestead));
+    for weapon in [Weapon::Turret, Weapon::Trap] {
+        assert!(!may_target(&camps, 0, weapon, Target::Player(B), homestead));
+        assert!(may_target(&camps, 0, weapon, Target::Player(B), [2_500, 64, 0]), "out in the wild");
+    }
 }
 
 #[test]
 fn a_pvp_raid_makes_the_two_sides_targets_and_nobody_else() {
     let mut camps = neighbours();
     camps.push(camp(GUEST, "Ash", 3, 5_000));
+    allow_pvp(&mut camps, true);
     let target = reload(&camps[0]);
     raid(&mut camps[1], &target, PvpPhase::default());
     let at = [5, 64, 5];
@@ -391,6 +436,7 @@ fn a_mortar_never_lands_on_a_neighbour_at_peace() {
         assert!(may_target(&camps, 0, area, Target::Foe, [4_000, 64, 0]), "open country");
     }
     assert!(may_target(&camps, 0, Weapon::Turret, Target::Foe, there), "a raider just over the border");
+    allow_pvp(&mut camps, true);
     let target = reload(&camps[1]);
     raid(&mut camps[0], &target, PvpPhase::default());
     assert!(may_target(&camps, 0, Weapon::Mortar, Target::Settlement(2), there));

@@ -826,6 +826,7 @@ pub struct Runtime {
     pub revival_bursts: Vec<Pos>,
     pub powered_telegraphs: Vec<Pos>,
     pub greenhouse: std::sync::Arc<super::hydroponics::Greenhouse>,
+    pub defences: super::defences::DefenceRuntime,
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
     pub worn_converters: Vec<Pos>,
@@ -1455,6 +1456,9 @@ pub struct Camp {
     pub infest_sites: Vec<super::infest::Site>,
     #[serde(default, skip_serializing_if = "super::infest::InfestState::is_empty")]
     pub infest: super::infest::InfestState,
+    /// DEF (#851): traps, turrets, mortars and poppers.
+    #[serde(default, skip_serializing_if = "super::defences::Defences::is_empty")]
+    pub defences: super::defences::Defences,
     // W1-abandoned
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub owner_name: String,
@@ -1655,6 +1659,7 @@ impl Camp {
             last_birth_day: 0,
             social: Default::default(),
             // KIDNAP (end)
+            defences: Default::default(),
             fires: Default::default(),
             // REPAIR-RP1
             damage: Default::default(),
@@ -3430,6 +3435,7 @@ impl Camp {
         self.plan_net(w);
         self.plan_road_cable(w, &mut board, now);
         self.plan_battery_swaps(w, &mut board);
+        super::defences::plan(self, w, &mut board);
         self.plan_revivals(w, &mut board);
         super::caravan::plan(self, w, &mut board);
         self.rt.board = board;
@@ -5638,6 +5644,7 @@ impl Camp {
                 w.service_converter(*pos)?;
                 Ok(true)
             }
+            Action::RearmDefence { .. } | Action::FireMortar { .. } => super::defences::act(self, i, w, action, now),
             Action::BatterySwapReturn { swap } => {
                 w.battery_swap_return(self.colonists[i].uuid, swap)?;
                 Ok(true)
@@ -6049,6 +6056,9 @@ impl Camp {
         self.rt.powered_workshops = grid.powered_consumers(ConsumerKind::ElectricWorkshop);
         self.rt.powered_furnaces = grid.powered_consumers(ConsumerKind::ElectricFurnace);
         self.rt.powered_telegraphs = grid.powered_consumers(ConsumerKind::RadioTelegraph);
+        // Without a grid nothing feeds a turret.
+        let fed = |t: &&super::turrets::Turret| rules.power_enabled && grid.is_powered(t.pos);
+        self.rt.defences.powered = self.defences.turrets.iter().filter(fed).map(|t| t.pos).collect();
         let (center, radius) = (self.center, self.radius);
         self.rt.powered_telegraphs.retain(|p| (p[0] - center[0]).abs() <= radius && (p[2] - center[2]).abs() <= radius);
         self.rt.power = grid.colony_summary(self.center, self.radius, rules);
@@ -7833,6 +7843,7 @@ pub fn describe(job: &Job) -> Line {
         | Detail::BuildGolem { .. } => super::mobs::describe(job),
         Detail::PackCaravan { .. } => super::caravan::describe(job),
         Detail::RepairPower { block, .. } => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(block), at(job.at)),
+        Detail::RearmDefence { .. } | Detail::FireMortar { .. } => super::defences::describe(job),
         Detail::ServiceConverter => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(super::rf_converter::RF_CONVERTER_BLOCK), at(job.at)),
         Detail::Cable { block, .. } if block == super::net_cable::CABLE_BLOCK => line!("job.foundry_settlements.lay_cable", "Lay cable at %s", at(job.at)),
         Detail::Cable { block, .. } => line!("job.foundry_settlements.restore_floor", "Put %s back at %s", Arg::item(block), at(job.at)),

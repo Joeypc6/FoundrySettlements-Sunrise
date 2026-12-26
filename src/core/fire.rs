@@ -40,7 +40,7 @@ pub const WORLD_CAP: usize = 256;
 pub const PASSES_PER_TICK: usize = 8;
 /// Block writes (visuals, burnt blocks, outward sparks) per tick per world; the rest wait.
 pub const WRITES_PER_TICK: u32 = 8;
-/// Reach of a firefoam popper and how long its ground won't light (F7). [chosen]
+/// Reach of a Quench Popper and how long its ground won't light (F7). [chosen]
 pub const FOAM_RADIUS: i32 = 6;
 pub const FOAM_TICKS: u64 = 24_000;
 /// How often the camp looks at the sky, so it knows the ground is still damp.
