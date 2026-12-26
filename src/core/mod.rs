@@ -763,8 +763,12 @@ impl Slot {
     }
 
     /// Records the armour slot of an item named otherwise (a mod's armour, by its `equippable`
-    /// component, as the adapter reads it), so colonists wear it too.
+    /// component, as the adapter reads it), so colonists wear it too. The game's own armour is all
+    /// known by name; its other wearables (pumpkins, heads, the elytra) stay goods in stock.
     pub fn learn_armour(item: &str, slot: Slot) {
+        if item.starts_with("minecraft:") || !item.contains(':') {
+            return;
+        }
         if let Ok(mut m) = ARMOUR_SLOTS.lock() {
             m.insert(item.to_owned(), slot);
         }

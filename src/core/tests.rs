@@ -4007,6 +4007,8 @@ fn colonists_show_their_trade_and_sex() {
 fn mod_armour_named_otherwise_is_worn_once_learnt() {
     assert_eq!(Slot::of_armour("minecraft:iron_helmet"), Some(Slot::Head));
     assert_eq!(Slot::of_armour("othermod:reactor_plating"), None);
+    Slot::learn_armour("minecraft:carved_pumpkin", Slot::Head);
+    assert_eq!(Slot::of_armour("minecraft:carved_pumpkin"), None);
     Slot::learn_armour("othermod:reactor_plating", Slot::Chest);
     assert_eq!(Slot::of_armour("othermod:reactor_plating"), Some(Slot::Chest));
     assert_eq!(Slot::of_armour("othermod:reactor_core"), None);
