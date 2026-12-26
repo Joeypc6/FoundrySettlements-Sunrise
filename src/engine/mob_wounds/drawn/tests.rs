@@ -2562,6 +2562,35 @@ fn tiny(_: f32) -> Vec<Solid> {
     scaled(&scorpion(of), 0.2)
 }
 
+fn bleeding(part: &str) -> MobWound {
+    let mark = Mark {
+        part: part_code(part).unwrap(),
+        kind: WireKind::Bleeding,
+        severe: false,
+        tended: false,
+        seed: 3,
+    };
+    MobWound {
+        marks: vec![mark.encode()],
+        bleed: 255,
+        ..MobWound::default()
+    }
+}
+
+/// The drops noted since the last call for mobs that stand this far out, from where they stand.
+fn drops(out: f64) -> Vec<[f64; 3]> {
+    let all = crate::engine::wound_render::take_drips(true);
+    let near = all.into_iter().filter(|p| (p[0] - out).abs() < 2.0);
+    near.map(|[x, y, z]| [x - out, y, z]).collect()
+}
+
+/// Two fifths up a mob of [`state`].
+const MIDDLE: [f64; 3] = [0.0, 1.5 * 0.4_f32 as f64, 0.0];
+
+fn is_middle(drops: &[[f64; 3]]) -> bool {
+    matches!(drops, [p] if (0..3).all(|k| (p[k] - MIDDLE[k]).abs() < 1e-3))
+}
+
 fn legless(_: f32) -> Vec<Solid> {
     vec![solid([-4.0, 0.0, -4.0], [8.0, 8.0, 8.0])]
 }
@@ -2586,6 +2615,71 @@ fn a_mark_of_a_leg_is_drawn_on_that_leg_or_not_at_all() {
             }
             let canvas = drawn("testmod:legless", &Restless(legless), &state, &effects);
             assert!(canvas.marks.is_empty(), "{part} {tended}: on the body");
+        }
+    }
+}
+
+#[test]
+fn a_wound_without_a_place_still_drips() {
+    let _alone = alone();
+    const OUT: f64 = 40_000.0;
+    let mut id = 4_100;
+    for part in ["leg_1", "leg_6"] {
+        let mut next = || {
+            id += 1;
+            let mut state = state(id, 0.0, 1.0, [0.0; 2]);
+            state.position = [OUT, 0.0, 0.0];
+            state
+        };
+        for (kind, boxes) in [("legless", legless as fn(f32) -> _), ("tiny", tiny)] {
+            let effects = Effects {
+                wounds: Some(bleeding(part)),
+                ..Effects::default()
+            };
+            let canvas = drawn(
+                &format!("testmod:{kind}"),
+                &Restless(boxes),
+                &next(),
+                &effects,
+            );
+            let (drops, lost) = (drops(OUT), kind == "legless");
+            assert_eq!(canvas.marks.is_empty(), lost, "{kind} {part}");
+            assert_eq!(drops.len(), 1, "{kind} {part}");
+            assert_eq!(is_middle(&drops), lost, "{kind} {part}: {drops:?}");
+        }
+        // On a model: legs thinner than a texel, and legs it does not show.
+        for (thin, boxes) in [(true, scaled(&crawler(), 0.2)), (false, crawler())] {
+            let root = tree(&boxes, |_| 0.0, |i| format!("odd_{i}"));
+            let (mut baked, mut frame) = (Baked::new(&root), Frame::new(&root));
+            assert!(baked.view(ALL).parts[part].found, "{part} {thin}");
+            if !thin {
+                let legs = [
+                    "odd_3", "odd_4", "odd_5", "odd_6", "odd_7", "odd_8", "odd_9", "odd_10",
+                ];
+                frame.1 = legs.to_vec();
+            }
+            for tended in [false, true] {
+                let seen = if tended {
+                    wound(part, true, 3)
+                } else {
+                    bleeding(part)
+                };
+                let (state, mut canvas) = (next(), Canvas::new());
+                let mob = Marked {
+                    entity: &state,
+                    living: state.living.as_ref().unwrap(),
+                    seen: &seen,
+                    scale: 1.0,
+                };
+                baked.draw(&mob, &frame, &mut canvas);
+                assert!(
+                    canvas.marks.is_empty(),
+                    "{part} {thin} {tended}: on the body"
+                );
+                let drops = drops(OUT);
+                assert_eq!(is_middle(&drops), !tended, "{part} {thin}: {drops:?}");
+                assert_eq!(drops.is_empty(), tended, "{part} {thin}: {drops:?}");
+            }
         }
     }
 }

@@ -833,6 +833,30 @@ fn draw_fixed<'a>(
             })
         });
     }
+    let marks = mob.seen.marks.iter().filter_map(|&raw| Mark::decode(raw));
+    let placed = marks
+        .filter(bleeds)
+        .any(|m| find(m).is_some_and(|f| !f.is_empty()));
+    if !placed && !matches!(mob.living.pose, Pose::Sleeping) {
+        drip_from_middle(mob.entity, mob.seen);
+    }
+}
+
+fn bleeds(mark: &Mark) -> bool {
+    mark.kind == WireKind::Bleeding && !mark.tended
+}
+
+/// The blood of a mob none of whose bleeding wounds has a place on it.
+fn drip_from_middle(entity: &EntityRenderState, seen: &MobWound) {
+    let mut marks = seen.marks.iter().filter_map(|&raw| Mark::decode(raw));
+    if marks.any(|m| bleeds(&m)) && GORE_ON.load(Ordering::Relaxed) {
+        let [x, y, z] = entity.position;
+        crate::engine::wound_render::note_mob_drip(
+            entity.id,
+            [x, y + f64::from(entity.size[1]) * 0.4, z],
+            seen.bleed,
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1096,14 +1120,16 @@ impl Baked {
             parts,
             places,
         } = self.view(shown);
-        // What the frame hides or the model lacks is marked on the body.
+        // What the frame hides or the model lacks is marked on the body, but for a leg of many.
         let shown = |fixed: &[Fixed]| {
             fixed
                 .first()
                 .is_some_and(|f| chain(model, &f.cube.part).is_some())
         };
         for mark in mob.seen.marks.iter().filter_map(|&raw| Mark::decode(raw)) {
-            for (part, own) in [(PARTS[mark.part].0, true), ("torso", false)] {
+            let part = PARTS[mark.part].0;
+            let turns = if part.starts_with("leg_") { 1 } else { 2 };
+            for (part, own) in [(part, true), ("torso", false)].into_iter().take(turns) {
                 let Some(&host) = parts.get(part) else {
                     continue;
                 };
@@ -2242,20 +2268,7 @@ fn submit_with(
     });
     draw.pop();
     if marked.is_none() && !effects.lying {
-        // Nothing to mark: it bleeds from its middle.
-        let bleeds = seen
-            .marks
-            .iter()
-            .filter_map(|&raw| Mark::decode(raw))
-            .any(|m| m.kind == WireKind::Bleeding && !m.tended);
-        if bleeds && GORE_ON.load(Ordering::Relaxed) {
-            let [x, y, z] = entity.position;
-            crate::engine::wound_render::note_mob_drip(
-                entity.id,
-                [x, y + f64::from(entity.size[1]) * 0.4, z],
-                seen.bleed,
-            );
-        }
+        drip_from_middle(entity, seen);
     }
     Ok(())
 }
