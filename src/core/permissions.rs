@@ -239,6 +239,7 @@ impl Action {
                 | Action::OpenContainer
                 | Action::ManageSchedules
                 | Action::ManageBills
+                | Action::ManageDrugs
                 | Action::UseComms
         )
     }

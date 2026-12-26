@@ -60,6 +60,9 @@ impl Category {
         {
             return Category::BodyParts;
         }
+        if super::tonics::Tonic::of_item(item).is_some() {
+            return Category::Medicine;
+        }
         if Medicine::of_item(item) != Medicine::None {
             return Category::Medicine;
         }
@@ -140,6 +143,9 @@ fn is_material(s: &str) -> bool {
         || matches!(
             s,
             "cobblestone"
+                | "hearth_mash"
+                | "brimleaf"
+                | "calming_herb"
                 | "cobbled_deepslate"
                 | "stone"
                 | "deepslate"

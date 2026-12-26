@@ -1074,6 +1074,15 @@ impl World for Mock {
             None => 0,
         }
     }
+    fn stock_exchange(&mut self, take: &[(Pos, String, u32)], give: &[(Pos, String, u32)]) -> bool {
+        let held = |(p, item, n): &(Pos, String, u32)| self.containers.get(p).and_then(|c| c.get(item)).is_some_and(|have| have >= n);
+        if !take.iter().all(held) || !give.iter().all(|(p, ..)| self.containers.contains_key(p)) {
+            return false;
+        }
+        take.iter().for_each(|(p, item, n)| { self.stock_take(*p, item, *n); });
+        give.iter().for_each(|(p, item, n)| { self.stock_give(*p, item, *n); });
+        true
+    }
     fn break_with(&mut self, c: ColonistId, pos: Pos, tool: Option<&str>) -> Result<(), Reason> {
         if let Some(t) = tool {
             let held = self.equipment.get(&c).and_then(|e| e.get(&Slot::MainHand)).map(String::as_str) == Some(t);
@@ -5416,6 +5425,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
 mod task_queue_tests;
 mod inspiration_tests;
 mod social_events_tests;
+mod tonic_tests;
 mod caravan_field_tests;
 mod caravan_rescue_tests;
 mod caravan_tests;

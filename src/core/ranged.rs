@@ -291,7 +291,7 @@ impl Camp {
                 self.rt.crossbow_loads.remove(&uuid);
                 let c = &self.colonists[i];
                 let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
-                let steady = f64::from(c.frenzy(super::inspirations::Kind::ShootFrenzy, now));
+                let steady = f64::from(c.frenzy(super::inspirations::Kind::ShootFrenzy, now) * c.tonics.effects(now).aim);
                 let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale / steady, now ^ u64::from(id.0) << 32);
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
@@ -318,7 +318,7 @@ impl Camp {
                 let c = &self.colonists[i];
                 let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
                 let curve = profile.as_ref().map_or(&[][..], |p| &p.accuracy);
-                let steady = f64::from(c.frenzy(super::inspirations::Kind::ShootFrenzy, now));
+                let steady = f64::from(c.frenzy(super::inspirations::Kind::ShootFrenzy, now) * c.tonics.effects(now).aim);
                 let velocity = loose(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale / steady, curve, steady, now ^ u64::from(id.0) << 32);
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));

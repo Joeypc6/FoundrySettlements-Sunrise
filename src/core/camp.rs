@@ -460,6 +460,9 @@ pub struct Colonist {
     /// #872: what it is inspired to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inspiration: Option<super::inspirations::Inspiration>,
+    /// DRUGS (#855): doses, tolerance, dependence and its policy.
+    #[serde(default, skip_serializing_if = "super::tonics::TonicState::is_clear")]
+    pub tonics: super::tonics::TonicState,
     /// B-1: timed mood thoughts.
     #[serde(default)]
     pub thoughts: super::thoughts::ThoughtBook,
@@ -701,6 +704,8 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    /// The kinds of tonic in the stores, as of the last social pass.
+    pub tonic_stock: Vec<super::tonics::Tonic>,
     pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
     pub(crate) freed: std::collections::BTreeMap<ColonistId, super::benefits::Handoff>,
     pub(crate) totem_spent: bool,
@@ -1150,6 +1155,12 @@ pub struct Camp {
     /// Everyone healthy gets medicine from the stockpile against illnesses (`dose_pass`).
     #[serde(default)]
     pub preventive_doses: bool,
+    /// DRUGS3: who takes which tonic.
+    #[serde(default, skip_serializing_if = "super::tonic_policy::PolicyBook::is_stock")]
+    pub tonic_policies: super::tonic_policy::PolicyBook,
+    /// DRUGS1: mash turning into ale.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub casks: Vec<super::tonic_casks::Cask>,
     pub next_id: u32,
     #[serde(default)]
     pub workplaces: Vec<Workplace>,
@@ -1539,6 +1550,8 @@ impl Camp {
             default_guest_med: super::medical_policy::MedicinePolicy::Smart,
             default_animal_med: super::medical_policy::default_animal_policy(),
             preventive_doses: false,
+            tonic_policies: Default::default(),
+            casks: Vec::new(),
             chronicle: Vec::new(),
             recent: Default::default(),
             workstation_notice: false,
@@ -1853,6 +1866,7 @@ impl Camp {
             duty: None,
             mind: Default::default(),
             inspiration: None,
+            tonics: Default::default(),
             thoughts: Default::default(),
             room_mood: Default::default(),
             body: Default::default(),
@@ -2721,6 +2735,7 @@ impl Camp {
             self.social(w, now);
             self.inspiration_pass(w, now);
             self.social_events_pass(w, now);
+            self.tonic_pass(w, now);
             self.body_speeds(w);
         }
         self.lap(Part::Social);
@@ -2820,6 +2835,9 @@ impl Camp {
             };
             let (before, blood, had_sick) = (c.body.health_fraction(), c.body.blood, c.body.revival_sickness.is_some());
             let had_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
+            if c.guarded_from_illness(now) {
+                c.body.ward_wounds();
+            }
             let was_ill = c.body.disease;
             c.body.heal(&mut c.body_rng, hours * regen, rest);
             if observed {
@@ -3165,7 +3183,7 @@ impl Camp {
         } else {
             let worn = w.equipment(c.id);
             let armour = worn.iter().filter(|(slot, _)| super::Slot::ARMOUR.contains(slot)).map(|(_, item)| item.as_str());
-            c.capacities().move_speed() * sick.moving * sick.consciousness * super::goods::worn_speed(armour) * c.frenzy(super::inspirations::Kind::GoFrenzy, now)
+            c.capacities().move_speed() * sick.moving * sick.consciousness * super::goods::worn_speed(armour) * c.frenzy(super::inspirations::Kind::GoFrenzy, now) * c.tonics.effects(now).step
         };
         let _ = w.set_move_speed(c.id, factor);
     }
@@ -5122,9 +5140,9 @@ impl Camp {
         };
         let light_mult = w.colonist_pos(self.colonists[i].id).and_then(|p| self.effective_light_level(w, block_of(p))).map_or(1.0, super::lights::work_speed_factor);
         let fighting = matches!(stage.action, Action::Attack { .. });
-        let frenzy = if fighting { 1.0 } else { self.colonists[i].frenzy(super::inspirations::Kind::WorkFrenzy, now) };
+        let drive = if fighting { 1.0 } else { self.colonists[i].frenzy(super::inspirations::Kind::WorkFrenzy, now) * self.colonists[i].tonics.effects(now).work };
         match stage.action {
-            Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i) * frenzy,
+            Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i) * drive,
             _ => work.map_or(1.0, |wk| {
                 self.colonists[i].speed(wk)
                     * self.colonists[i].capacities().work_speed(super::body::work_class(wk))
@@ -5132,7 +5150,7 @@ impl Camp {
                     * light_mult
                     * self.workshop_power_bonus(stage.at, wk)
                     * super::colonist_requests::direction::work_speed(self, wk)
-                    * frenzy
+                    * drive
             }),
         }
     }
@@ -6114,7 +6132,7 @@ impl Camp {
                 now,
                 memory: &c.memory,
             };
-            c.mood = (people::mood(c.hunger, c.rest, frac, bonds, owner) + traits::mood_offset(&c.traits, &cx) + c.room_mood.mood + super::recreation::mood_input(&c.recreation) + guilt + c.mind.mood_effect(now) + c.thoughts.total(now, &c.traits) + super::garments::mood_offset(c.apparel.worn(), w.tainted_worn(c.id).len()) + research_mood).clamp(-100, 100);
+            c.mood = (people::mood(c.hunger, c.rest, frac, bonds, owner) + traits::mood_offset(&c.traits, &cx) + c.room_mood.mood + super::recreation::mood_input(&c.recreation) + guilt + c.mind.mood_effect(now) + c.thoughts.total(now, &c.traits) + super::garments::mood_offset(c.apparel.worn(), w.tainted_worn(c.id).len()) + research_mood + c.tonics.effects(now).mood).clamp(-100, 100);
         }
     }
 
@@ -6125,7 +6143,7 @@ impl Camp {
     pub(crate) fn cargo_for(&self, i: usize, w: &dyn World, job: &Job) -> (Counts, bool) {
         let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
         cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, self.colonists[i].hired, self.colonists[i].guards()));
-        self.keep_loadout(i, &mut cargo);
+        self.keep_loadout(i, w, &mut cargo);
         self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
         let held = cargo.clone();
         // A cable job with no cable to fetch uses no load: it would otherwise stay in the colonist's pack.
@@ -6321,7 +6339,7 @@ impl Camp {
                 let guard = self.colonists[i].guards();
                 let mut cargo = keepable(&w.cargo(id), hired, guard);
                 cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, hired, guard));
-                self.keep_loadout(i, &mut cargo);
+                self.keep_loadout(i, w, &mut cargo);
                 self.keep_ordered_sculptures(w, id, &mut cargo);
                 if self.orders.iter().any(|o| !o.done && o.claimed_by == Some(id)) {
                     cargo = self.surplus(cargo);
@@ -6462,6 +6480,11 @@ impl Camp {
         if let Some(task) = self.plan_outfit(i, w, now) {
             self.colonists[i].task = Some(task);
             self.colonists[i].status = line!("status.foundry_settlements.dressing", "Changing clothes");
+            return true;
+        }
+        if let Some(task) = self.plan_tonic(i, w, now) {
+            self.colonists[i].task = Some(task);
+            self.colonists[i].status = line!("status.foundry_settlements.fetching_tonic", "Fetching a tonic");
             return true;
         }
         // Low on recreation (or broken down): play first; a colonist that refuses work waits.

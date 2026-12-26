@@ -185,6 +185,9 @@ pub enum Trait {
     QuickSleeper,
     TorturedArtist,
     GreatMemory,
+    Abstainer,
+    TonicCurious,
+    TonicCraver,
 }
 
 

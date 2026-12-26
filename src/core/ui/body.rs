@@ -333,6 +333,7 @@ fn overview(b: &mut Rows, c: &Colonist, live: &Live) {
 
 fn body(b: &mut Rows, c: &Colonist) {
     super::medicine::colonist_rows(b, c);
+    super::tonics::colonist_rows(b, c);
     let caps = c.body.capacities();
     b.push(Row::Header(Txt::key("ui.foundry_settlements.body_capacities")));
     for (key, v) in [

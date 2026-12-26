@@ -67,7 +67,7 @@ fn crop_growth_stops_below_min_temp_and_scales_with_fertility_and_light() {
 
 #[test]
 fn retuned_vanilla_crop_yields_respect_bounds_and_config_percent() {
-    assert_eq!(CROP_DEFS.len(), 9);
+    assert_eq!(CROP_DEFS.len(), 11);
     let potato = crops::def("minecraft:potatoes").unwrap();
     let wheat = crops::def("minecraft:wheat").unwrap();
 

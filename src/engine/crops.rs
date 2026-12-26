@@ -104,7 +104,7 @@ pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEve
     });
     let drought = weather_events::drought_growth_factor(dry, moisture);
     let def = level.state_block(event.state).and_then(core::def);
-    let Some(def) = def.filter(|d| cfg.rebalance || d.id == "foundry_settlements:healing_herb") else {
+    let Some(def) = def.filter(|d| cfg.rebalance || matches!(d.id, "foundry_settlements:healing_herb" | "foundry_settlements:brimleaf" | "foundry_settlements:calming_herb")) else {
         if drought < 1.0 && core::roll_at(pos, level.game_time().unwrap_or(0).max(0) as u64) >= drought {
             *event.result = TriState::False;
         }

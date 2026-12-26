@@ -100,7 +100,7 @@ impl Bench {
     }
 }
 
-const COOK: [&str; 7] = ["minecraft:bread", "minecraft:cooked_rabbit", "minecraft:dried_kelp", "minecraft:mushroom_stew", "minecraft:pumpkin_pie", "minecraft:cookie", "minecraft:sugar"];
+const COOK: [&str; 10] = ["foundry_settlements:hearth_mash", "foundry_settlements:brimleaf_tea", "foundry_settlements:haze_roll", "minecraft:bread", "minecraft:cooked_rabbit", "minecraft:dried_kelp", "minecraft:mushroom_stew", "minecraft:pumpkin_pie", "minecraft:cookie", "minecraft:sugar"];
 const SMITH: [&str; 20] = [
     "minecraft:iron_ingot", "minecraft:gold_ingot", "minecraft:copper_ingot", "minecraft:charcoal", "minecraft:glass", "minecraft:brick", "minecraft:smooth_stone",
     "minecraft:iron_pickaxe", "minecraft:iron_axe", "minecraft:iron_shovel", "minecraft:iron_hoe", "minecraft:iron_sword", "minecraft:shears", "minecraft:bucket",
@@ -771,6 +771,7 @@ impl Camp {
     fn bill_stockpile(&self, w: &dyn World, item: &str, at: Pos) -> Option<Pos> {
         let mut all = self.rt.stockpiles.clone();
         all.retain(|p| self.accepts(*p, item) && self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)) && !self.rt.no_room.contains_key(&(*p, item.to_owned())));
+        self.mash_to_barrels(w, item, &mut all);
         all.sort_by_key(|p| manhattan(*p, at));
         all.into_iter().find(|p| w.has_room(*p, item))
     }
