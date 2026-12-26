@@ -8,6 +8,7 @@ use super::view::{Body, Txt};
 use crate::core::bionics;
 use crate::core::body::Medicine;
 use crate::core::fabrication::{self, Product};
+use crate::core::line::Arg;
 use crate::core::revival::SERUM_ITEM;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::short;
@@ -16,6 +17,10 @@ use crate::line;
 /// The item's own name.
 pub(crate) fn item_txt(item: &str) -> Txt {
     Txt::key(&format!("item.foundry_settlements.{}", short(item)))
+}
+
+pub(super) fn title(def: &Product) -> Txt {
+    if def.dismantles() { Txt::from(line!("fabrication.foundry_settlements.dismantle", "Dismantle %s", Arg::item(def.id))) } else { item_txt(def.item()) }
 }
 
 /// "4x Iron, 2x Leather".
@@ -53,7 +58,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             RowButton { label: Txt::lit("+"), tip: None, right: false, enabled: more, marked: false },
             RowButton { label: Txt::lit("-"), tip: None, right: true, enabled: may, marked: false },
         ];
-        let row = Row::Goods { icon: def.item().to_owned(), title: item_txt(def.item()), sub, value: Txt::lit(format!("x{}", bill.left)), tone, buttons, tip: None };
+        let row = Row::Goods { icon: def.shown().to_owned(), title: title(&def), sub, value: Txt::lit(format!("x{}", bill.left)), tone, buttons, tip: None };
         b.act(row, click);
     }
     if camp.fabrication.is_empty() {
@@ -71,7 +76,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             None => (Txt::Template { en: "%s | %s".into(), args: vec![materials(&def), skill] }, Tone::Muted, Some(Txt::Template { en: "%s. %s".into(), args: vec![materials(&def), secs] })),
         };
         let order = RowButton { label: Txt::key("ui.foundry_settlements.bench_order"), tip, right: false, enabled: may && locked.is_none(), marked: camp.fabrication.queued(def.id) > 0 };
-        let row = Row::Goods { icon: def.item().to_owned(), title: item_txt(def.item()), sub, value: percent(&def), tone, buttons: vec![order], tip: None };
+        let row = Row::Goods { icon: def.shown().to_owned(), title: title(&def), sub, value: percent(&def), tone, buttons: vec![order], tip: None };
         b.act(row, click);
     }
     super::bills::open_button(&mut b, Some(crate::core::bills::Bench::Fabrication));

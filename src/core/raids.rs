@@ -11,7 +11,7 @@ use super::body::Rng;
 use super::camp::{Camp, MAX_COLONISTS};
 use super::factions::FactionBook;
 use super::line::Line;
-use super::mobs::illagers;
+use super::mobs::{constructs, illagers};
 use super::raid_tactics::{self, Tactic};
 use super::{BlockView, ColonistId, Pos, Vec3, Work, World, manhattan};
 use crate::line;
@@ -113,10 +113,11 @@ pub enum Culture {
     Norsemen,
     Amazon,
     Illager,
+    Construct,
 }
 
 impl Culture {
-    pub const ALL: [Culture; 6] = [Culture::Barbarian, Culture::Pirate, Culture::Egyptian, Culture::Norsemen, Culture::Amazon, Culture::Illager];
+    pub const ALL: [Culture; 7] = [Culture::Barbarian, Culture::Pirate, Culture::Egyptian, Culture::Norsemen, Culture::Amazon, Culture::Illager, Culture::Construct];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -126,6 +127,7 @@ impl Culture {
             Culture::Norsemen => "norsemen",
             Culture::Amazon => "amazon",
             Culture::Illager => "illager",
+            Culture::Construct => "construct",
         }
     }
 
@@ -141,6 +143,7 @@ impl Culture {
             Culture::Norsemen => line!("raid.foundry_settlements.norsemen", "Norsemen"),
             Culture::Amazon => line!("raid.foundry_settlements.amazon", "Amazons"),
             Culture::Illager => line!("raid.foundry_settlements.illager", "Illagers"),
+            Culture::Construct => line!("raid.foundry_settlements.construct", "Clockwork Remnant"),
         }
     }
 
@@ -157,8 +160,8 @@ pub enum Role {
     Chief,
 }
 
-/// The 15 raider entity types (MineColonies' ids in this mod's namespace; R1 adds them).
-pub const RAIDERS: [(&str, Culture, Role); 15] = [
+/// The raider entity types: MineColonies' 15 in this mod's namespace, then the constructs.
+pub const RAIDERS: [(&str, Culture, Role); 19] = [
     ("foundry_settlements:barbarian", Culture::Barbarian, Role::Melee),
     ("foundry_settlements:archerbarbarian", Culture::Barbarian, Role::Archer),
     ("foundry_settlements:chiefbarbarian", Culture::Barbarian, Role::Chief),
@@ -174,6 +177,10 @@ pub const RAIDERS: [(&str, Culture, Role); 15] = [
     ("foundry_settlements:amazonspearman", Culture::Amazon, Role::Melee),
     ("foundry_settlements:amazon", Culture::Amazon, Role::Archer),
     ("foundry_settlements:amazonchief", Culture::Amazon, Role::Chief),
+    (constructs::BLADE_STALKER, Culture::Construct, Role::Melee),
+    (constructs::ARC_MARKSMAN, Culture::Construct, Role::Archer),
+    (constructs::SIEGE_BOMBARD, Culture::Construct, Role::Archer),
+    (constructs::DREADNOUGHT_GOLEM, Culture::Construct, Role::Chief),
 ];
 
 /// The culture and role of a raider entity type; None for anything else.
@@ -195,6 +202,7 @@ pub fn culture_of_faction(id: u8) -> Option<Culture> {
         7 => Culture::Egyptian,
         8 => Culture::Norsemen,
         10 => Culture::Illager,
+        11 => Culture::Construct,
         _ => return None,
     })
 }
@@ -212,6 +220,7 @@ pub fn raid_faction(picked: Option<u8>, culture: Culture) -> Option<u8> {
     picked.or_else(|| match culture {
         Culture::Pirate => Some(FactionKind::Pirates.slot()),
         Culture::Illager => Some(FactionKind::Illagers.slot()),
+        Culture::Construct => Some(FactionKind::Clockwork.slot()),
         _ => None,
     })
 }
@@ -321,6 +330,11 @@ impl Horde {
         let archers = (f64::from(n) * 0.3) as u32;
         let (chiefs, archers) = (chiefs.max(1), archers.max(1));
         Horde { melee: n.saturating_sub(chiefs + archers), archers, chiefs }
+    }
+
+    /// The make-up of `n` raiders of `culture`: the Remnant's squads have their own.
+    pub fn of_culture(culture: Culture, n: u32) -> Horde {
+        if culture == Culture::Construct { constructs::squad(n) } else { Horde::of(n) }
     }
 
     /// At least one chief and one archer: a horde of one is two.
@@ -910,6 +924,9 @@ pub fn plan_sized(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Cult
     let told = camp.rt.rules.storyteller;
     // The storyteller adapts through its points, so the old adaptive step stays out of the raiders' stats.
     let difficulty = if told { START_DIFFICULTY } else { camp.raids.difficulty };
+    let remnant = culture == Some(Culture::Construct) || culture.is_none() && constructs::picks(camp, now, seed(camp, now));
+    // What pays for `raiders` common raiders pays for fewer constructs.
+    let paid_for = |raiders: u32| if remnant { constructs::squad_size(raiders * super::storyteller::POINTS_PER_RAIDER) } else { raiders };
     let (total, adjust, strength) = match size {
         Size::Count(n) => (n.max(1), 1.0, 0),
         Size::Own | Size::Share(_) => {
@@ -924,17 +941,18 @@ pub fn plan_sized(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Cult
                     return Err(Start::TooSmall);
                 }
                 let max = rules.max_raiders.max(1) as u32;
-                let paid = amount_for_points(points, players, mods.size_mult);
+                let paid = paid_for(amount_for_points(points, players, mods.size_mult));
                 // What the cap keeps out makes the others up to twice as strong.
                 (paid.min(max), spawn_adjust(paid.min(max * 2), rules.max_raiders), points)
             } else {
                 let previous = diff_mod(difficulty, rules.difficulty, world, camp.raids.spawn_adjust);
                 let share = if let Size::Share(share) = size { f64::from(share) } else { 1.0 };
-                let n = amount(level, previous, players, f64::from(rng.f32()), rules.max_raiders, mods.size_mult * share);
+                let raiders = amount(level, previous, players, f64::from(rng.f32()), rules.max_raiders, mods.size_mult * share);
+                let n = paid_for(raiders);
                 if !forced && level < MIN_RAID_LEVEL {
                     return Err(Start::TooSmall);
                 }
-                (n, spawn_adjust(n, rules.max_raiders), n * super::storyteller::POINTS_PER_RAIDER)
+                (n, spawn_adjust(n, rules.max_raiders), raiders * super::storyteller::POINTS_PER_RAIDER)
             }
         }
     };
@@ -977,6 +995,7 @@ pub fn plan_sized(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Cult
     }
     let picked = match culture {
         Some(_) => None,
+        None if remnant => Some(constructs::faction()),
         None => illagers::pick(camp, now, rng.next_u64()).or_else(|| pick_faction(&camp.factions, rng.next_u64())),
     };
     let want = culture.or_else(|| picked.and_then(culture_of_faction));
@@ -993,7 +1012,7 @@ pub fn plan_sized(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Cult
         .iter()
         .map(|&spawn| {
             let ship = way == Tactic::Assault && chosen.sails() && super::raid_ships::fits(w, spawn, chosen, each);
-            Point { spawn, horde: Horde::of(each), ship, ship_amount: if ship { each } else { 0 }, ..Point::default() }
+            Point { spawn, horde: Horde::of_culture(chosen, each), ship, ship_amount: if ship { each } else { 0 }, ..Point::default() }
         })
         .collect();
     let nights_left = if points.iter().any(|p| p.ship) { super::raid_ships::SHIP_NIGHTS_LEFT } else { NIGHTS_LEFT };
@@ -1214,6 +1233,12 @@ pub enum Note {
     Captured { uuid: u128 },
     /// R4: a hard hit comes back at the player who dealt it.
     Thorns { attacker: u32, amount: f32 },
+    /// MECHS: a shock charge burst here.
+    ShockBurst { at: Vec3, by: u32 },
+    /// MECHS: lightning struck a construct.
+    Shocked { entity: u32 },
+    /// MECHS: a bombard's shell came down.
+    Shell { projectile: u32, owner: u32, at: Vec3 },
 }
 
 /// The static id of a raider type (hooks carry a borrowed one).

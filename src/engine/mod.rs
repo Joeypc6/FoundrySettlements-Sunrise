@@ -306,6 +306,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     part_player::register(r);
     raiders::register(r);
     raider_goals::register(r);
+    mobs::constructs::register(r);
     filth::register(r);
     roads::register(r);
     // FIRE-F2
@@ -902,6 +903,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             end_day(host, state, &days);
         }
         raid_world::sweep_bars(host, &state.camps);
+        mobs::constructs::sync(host, level, &state.camps, time);
         // RAIDS-R4B
         raid_fire::sync(state.rules.arson, &state.camps);
         // REPAIR-RP2
@@ -1555,6 +1557,10 @@ mod tests {
             let stem = path.file_stem().unwrap().to_str().unwrap();
             let id = format!("foundry_settlements:{stem}");
             let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            // A thrown item is no living entity, so it has no attributes.
+            if file.get("item").is_some() {
+                continue;
+            }
             let expected = file["template"].as_str().unwrap();
             assert_eq!(declared.get(&id).map(String::as_str), Some(expected), "{id}: missing or mismatched declare_entity_attributes");
             assert!(file.get("attributes").is_none(), "{id}: declared row replaces inline attributes");

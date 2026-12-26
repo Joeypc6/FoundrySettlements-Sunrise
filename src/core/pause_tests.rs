@@ -157,6 +157,7 @@ fn full() -> Camp {
     c.cures.push(mobs::cure::Treatment { zombie: 1, bed: [0; 3], started: NOW - 23, progress: 5 });
     c.illagers.quiet_until = NOW + 600;
     c.illagers.patrol.insert(6, NOW - 24);
+    c.shocked.push(mobs::constructs::Shocked { uuid: 9, until: NOW + 40, adapted_until: NOW + 640 });
     c.mob_events.next_at = NOW + 800;
     c.infest.last_outbreak = NOW - 900;
     c.raids.active = Some(raids::Active { started: NOW - 200, updated: NOW - 25, charge_at: NOW + 28, siege: Some(super::raid_siege::Works { next: NOW + 29, ..Default::default() }), landing: Some(super::raid_pods::Landing { at: NOW + 31, ..Default::default() }), ..Default::default() });
@@ -352,6 +353,8 @@ fn every_saved_stamp_waits_or_is_history() {
         "endgame.startup.ready",
         "endgame.startup.next_wave",
         "endgame.startup.seen",
+        "shocked[].until",
+        "shocked[].adapted_until",
     ] {
         assert!(moved.contains(path), "{path} is not in {moved:#?}");
     }

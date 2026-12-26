@@ -1467,6 +1467,9 @@ pub struct Camp {
     pub dangers: Vec<super::mobs::Danger>,
     #[serde(default, skip_serializing_if = "super::mobs::illagers::IllagerState::is_empty")]
     pub illagers: super::mobs::illagers::IllagerState,
+    /// MECHS: constructs stunned by a shock, or still adapted to the last one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shocked: Vec<super::mobs::constructs::Shocked>,
     /// #371: known bats and when each last left guano.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roosts: Vec<(u128, u64)>,
@@ -1681,6 +1684,7 @@ impl Camp {
             ruins: Vec::new(),
             outpost_sites: Vec::new(),
             illagers: Default::default(),
+            shocked: Vec::new(),
             rumour_carriers: Vec::new(),
             quests: Vec::new(),
             quest_state: Default::default(),
@@ -2821,6 +2825,7 @@ impl Camp {
         super::endgame::tick(self, w, now);
         super::raid_move::tick(self, w);
         super::raid_fate::tick(self, w);
+        super::mobs::constructs::tick(self, w);
         super::raid_fire::tick(self, w);
         self.gear_tick(w, now);
         super::pvp::camp_tick(self, w);
@@ -7885,6 +7890,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Chill { item, .. } => line!("job.foundry_settlements.chill", "Move %s to a freezer", Arg::item(item)),
         Detail::ChillPart { item, .. } => line!("job.foundry_settlements.chill_part", "Carry %s to a freezer", Arg::item(item)),
         Detail::Bill { work } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&work.recipe.output)),
+        Detail::Fabricate { item, .. } if super::fabrication::product(item).is_some_and(|d| d.dismantles()) => line!("job.foundry_settlements.dismantle", "Dismantle a %s at the fabrication bench", Arg::item(item)),
         Detail::Fabricate { item, .. } => line!("job.foundry_settlements.fabricate", "Make a %s at the fabrication bench", Arg::item(super::fabrication::product(item).map_or(item.as_str(), |d| d.item()))),
         Detail::Tame { .. }
         | Detail::Train { .. }

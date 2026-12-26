@@ -247,6 +247,7 @@ impl Camp {
         s.all(self.leads.iter_mut().flat_map(|l| l.stamps()));
         s.all([&mut self.pets.stray_rolled, &mut self.pets.parrot_warned].into_iter().flatten());
         s.all(self.illagers.patrol.values_mut());
+        s.all(self.shocked.iter_mut().flat_map(|x| [&mut x.until, &mut x.adapted_until]));
         s.all(self.cures.iter_mut().map(|c| &mut c.started));
         s.all([&mut self.infest.last_outbreak, &mut self.infest.last_mining, &mut self.illagers.quiet_until, &mut self.mob_events.next_at]);
         s.all(self.mob_events.last.values_mut());

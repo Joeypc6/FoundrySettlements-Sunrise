@@ -2,6 +2,7 @@ use super::body::Rng;
 use super::camp::Camp;
 use super::claims::Claim;
 use super::fire::{self, Cause};
+use super::mobs::constructs::is_construct;
 use super::raid_fate;
 use super::raids::{self, Phase, Role};
 use super::{Pos, Vec3, World};
@@ -142,6 +143,7 @@ fn sync(camp: &mut Camp) {
         .points
         .iter()
         .flat_map(|p| &p.members)
+        .filter(|m| !is_construct(&m.kind))
         .filter_map(|m| raids::member(&m.kind).map(|(_, role)| (m.uuid, role)))
         .collect();
     if camp.raid_ai.fire.raid != Some(started) {

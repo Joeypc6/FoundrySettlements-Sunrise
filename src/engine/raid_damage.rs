@@ -144,6 +144,16 @@ pub fn is_raider(kind: &str) -> bool {
     raids::raider(kind).is_some() || kind == crate::core::turned::ENTITY
 }
 
+/// Raiders of flesh, whose wounds are kept part by part; a construct has none.
+pub fn is_flesh(kind: &str) -> bool {
+    is_raider(kind) && !crate::core::mobs::constructs::is_construct(kind)
+}
+
+/// The name behind an entity type key a hook only lends.
+pub(super) fn kind_name(key: EntityTypeKey) -> Option<String> {
+    KINDS.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned()
+}
+
 /// `entity_join_level`: remembers the name behind the entity's type key.
 pub fn note_kind(host: &dyn Host, entity: EntityRef, kind: &str) {
     if let Some(key) = entity.kind(host) {
@@ -217,7 +227,7 @@ pub fn armour_roll(level: &mut dyn HitHost, event: &mut LivingDamagePreEvent<'_>
     let attacker = if player {
         Some("minecraft:player".to_owned())
     } else {
-        causing.and_then(|c| c.kind()).and_then(|k| KINDS.lock().unwrap_or_else(|e| e.into_inner()).get(&k).cloned())
+        causing.and_then(|c| c.kind()).and_then(kind_name)
     };
     let weapon = causing
         .and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten())
@@ -285,13 +295,16 @@ pub fn damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
     let victim = event.entity as u32;
     if let Some(attacker) = by {
         if !raid_unit(attacker) {
+            if crate::core::mobs::constructs::is_construct(event.kind) {
+                super::mobs::constructs::provoke(victim, attacker);
+            }
             let hit = capture(level, event, amount);
-            if is_raider(event.kind) {
+            if is_flesh(event.kind) {
                 queue(victim, attacker, super::hand_of(level), ray, hit.clone());
             }
             push_hit(victim, hit);
         }
-    } else if is_raider(event.kind) {
+    } else if is_flesh(event.kind) {
         queue(victim, 0, None, ray, capture(level, event, amount));
     }
     super::raid_world::note(Note::Hurt { entity: event.entity as u32, amount, by });
@@ -451,6 +464,7 @@ pub fn apply(host: &mut dyn ServerHost, note: Note) {
             super::raider_body::hurt(host, entity);
         }
         Note::Joined { .. } => {}
+        Note::ShockBurst { .. } | Note::Shocked { .. } | Note::Shell { .. } => super::mobs::constructs::apply(host, &note),
         Note::Thorns { attacker, amount } => {
             if let Some(attacker) = host.entity(attacker) {
                 let _ = attacker.hurt(host, "minecraft:thorns", amount, None, None);

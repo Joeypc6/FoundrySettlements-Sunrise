@@ -115,6 +115,7 @@ impl Hooks for Mod {
     }
 
     fn explosion_detonate(&self, host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_>) {
+        engine::mobs::constructs::detonate(&*host, event);
         engine::animals::explosion_detonate(host, event);
         engine::gear::detonate(host, event);
         // FILTH-FL2: queued only; the tick lays the rubble once the blocks are gone.
@@ -269,6 +270,7 @@ impl Hooks for Mod {
             engine::power::sync_converter_recipe(host);
             engine::recipes::refresh(host);
             engine::shots::fire_queued(host);
+            engine::mobs::constructs::fire_queued(host);
             engine::drops::drop_pending(host);
             engine::caravan_commands::open_windows(host);
             engine::potion_execution::tick(host);
@@ -444,6 +446,10 @@ impl Hooks for Mod {
             return Flow::Cancel;
         }
         engine::mobs::golems::snowball(event);
+        if matches!(engine::mobs::constructs::incoming(event.kind, event.source.damage_type, event.entity), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        engine::mobs::constructs::bolt(&*level, event);
         if crate::core::raids::raider(event.kind).is_some() || event.kind == crate::core::turned::ENTITY {
             return engine::raid_damage::incoming(level, event);
         }
@@ -896,6 +902,11 @@ impl Hooks for Mod {
     }
     // FIRE-F4 (end)
 
+    /// MECHS: poison and its like do nothing to a construct.
+    fn mob_effect_applicable(&self, host: &mut dyn ServerHost, event: &mut MobEffectApplicableEvent) -> Option<EffectApplicable> {
+        engine::mobs::constructs::effect_applicable(&*host, event)
+    }
+
     // RAIDS-R4B + Hit-scan (#93): burning arrows ignite blocks; arrows hitting colonists resolve struck body part.
     fn projectile_impact(&self, host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) -> Flow {
         // DEF4: cover beside the victim.
@@ -904,6 +915,7 @@ impl Hooks for Mod {
         }
         engine::hitscan::projectile_impact(host, event);
         engine::raid_fire::projectile_impact(host, event);
+        engine::mobs::constructs::projectile_impact(&*host, event);
         Flow::Continue
     }
 

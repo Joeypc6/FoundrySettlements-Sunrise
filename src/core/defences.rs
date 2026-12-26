@@ -194,7 +194,7 @@ impl Body {
 
 /// Whether an entity of this kind is built rather than born.
 pub fn is_construct(kind: &str) -> bool {
-    super::short(kind).ends_with("golem")
+    super::short(kind).ends_with("golem") || super::mobs::constructs::is_construct(kind)
 }
 
 /// Monsters that leave people alone until somebody provokes them.

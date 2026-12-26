@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:skeleton",
+  "allowed_in_peaceful": false,
+  "sounds": {
+    "ambient": "minecraft:block.beacon.ambient",
+    "hurt": "minecraft:entity.iron_golem.damage",
+    "death": "minecraft:block.beacon.deactivate",
+    "step": "minecraft:block.copper.step"
+  }
+}

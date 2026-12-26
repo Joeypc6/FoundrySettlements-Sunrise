@@ -155,8 +155,8 @@ pub fn apply(host: &mut dyn ServerHost, note: &Note) {
         return self::note(note.clone());
     }
     match *note {
-        // R4 (`raid_damage::apply`) counts the dead and lays the body; its thorns are no roster matter either.
-        Note::Died { .. } | Note::Thorns { .. } => {}
+        // R4 (`raid_damage::apply`) counts the dead and lays the body; its thorns and the constructs' notes are no roster matter either.
+        Note::Died { .. } | Note::Thorns { .. } | Note::ShockBurst { .. } | Note::Shocked { .. } | Note::Shell { .. } => {}
         Note::Captured { uuid } => each_camp(|camp| raid_run::captured(camp, uuid)),
         // Only a hit by somebody ends the waiting: not the camp fire, not another raider.
         Note::Hurt { entity, by, .. } => {

@@ -257,7 +257,7 @@ fn a_pulse_stuns_constructs_and_pops_shields_and_a_flame_mine_burns() {
     let out = steps(&mut camps, &mut m, 8);
     assert!(out.contains(&Effect::Pulse { body: 50, construct: true }) && out.contains(&Effect::Pulse { body: 51, construct: false }));
     assert!(struck(&out, 50).is_empty(), "a pulse wounds nobody");
-    assert!(defences::is_construct("minecraft:iron_golem") && !defences::is_construct("minecraft:zombie"));
+    assert!(defences::is_construct("minecraft:iron_golem") && defences::is_construct("foundry_settlements:blade_stalker") && !defences::is_construct("minecraft:zombie"));
 
     camps[0].defences = Defences::default();
     ready(&mut camps[0], &mut m, AT, Device::Trap(TrapKind::FlameMine));

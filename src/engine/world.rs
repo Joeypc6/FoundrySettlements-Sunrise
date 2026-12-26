@@ -4876,6 +4876,11 @@ impl World for SunriseWorld<'_, '_> {
         super::raid_damage::down(&mut **self.host.get_mut(), level, uuid, down);
     }
 
+    fn construct_halt(&mut self, uuid: u128, halt: bool) {
+        let level = self.level;
+        super::mobs::constructs::halt_uuid(&mut **self.host.get_mut(), level, uuid, halt);
+    }
+
     fn raider_kill(&mut self, uuid: u128) {
         let level = self.level;
         super::raid_damage::kill(&mut **self.host.get_mut(), level, uuid);

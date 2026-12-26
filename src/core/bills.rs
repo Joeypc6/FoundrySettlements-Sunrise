@@ -1036,6 +1036,9 @@ impl Camp {
                 }
             }
         }
+        if let Some(def) = self.bills.get(id).filter(|b| b.bench == Bench::Fabrication).and_then(|b| super::fabrication::product(&b.item)) {
+            super::fabrication::hand_parts(w, who, &def, made);
+        }
         self.note_made(i, w, &recipe.output);
         for _ in 0..recipe.count * made {
             self.garment_crafted(i, w, &recipe.output, now);

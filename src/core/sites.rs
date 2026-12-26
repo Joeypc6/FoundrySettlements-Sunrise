@@ -325,6 +325,7 @@ pub fn default_style(kind: FactionKind, roll: u64) -> &'static str {
         // Never generated or founded (`settles_overworld`); the structures they belong to.
         FactionKind::Piglins => "bastion_remnant",
         FactionKind::Illagers => "pillager_outpost",
+        FactionKind::Clockwork => "abandoned",
     }
 }
 

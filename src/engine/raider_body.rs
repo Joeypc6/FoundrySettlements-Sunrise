@@ -237,7 +237,7 @@ fn aim_of(host: &mut dyn ServerHost, by: u32, hand: Option<u128>) -> Option<u32>
 
 /// Whether entities of `kind` with this id carry such a body.
 fn has_body(kind: &str, id: u32) -> bool {
-    raid_damage::is_raider(kind) || kind == super::COLONIST && super::faction_npcs::colony_npc(id)
+    raid_damage::is_flesh(kind) || kind == super::COLONIST && super::faction_npcs::colony_npc(id)
 }
 
 /// Faction colony NPCs with wounds that show.
@@ -365,7 +365,7 @@ pub(super) fn burn_brain(host: &mut dyn ServerHost, entity: EntityRef) {
 pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
     let HostSide::Server(host) = host else { return };
     let host: &mut dyn ServerHost = *host;
-    if !raid_damage::is_raider(event.kind) && event.kind != super::COLONIST {
+    if !raid_damage::is_flesh(event.kind) && event.kind != super::COLONIST {
         return;
     }
     let id = event.entity;

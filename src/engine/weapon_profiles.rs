@@ -325,6 +325,9 @@ fn penetration_of(hit: &crate::core::Hit, profiles: &Registry, bindings: &Bindin
     if !crate::core::body_armour::weapon_strikes(&hit.source) {
         return 0.0;
     }
+    if hit.attacker.as_deref() == Some(crate::core::mobs::constructs::ARC_MARKSMAN) {
+        return crate::core::mobs::constructs::BOLT_PENETRATION;
+    }
     let force = hit.ray.map_or(1.0, |r| r.force);
     let id = match (&hit.weapon, &hit.attacker) {
         (Some(item), _) => match bindings.profile_for_item(item) {
