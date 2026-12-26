@@ -328,7 +328,7 @@ pub(super) fn is_target(camp: &Camp, raid: &PvpRaid) -> bool {
     camp.owner == raid.target_owner && camp.name == raid.target_name
 }
 
-fn allied(a: &Camp, b: &Camp) -> bool {
+pub(super) fn allied(a: &Camp, b: &Camp) -> bool {
     let friendly = |camp: &Camp, other: u128| camp.permissions.is_member(other, camp.owner);
     friendly(a, b.owner) || friendly(b, a.owner)
 }

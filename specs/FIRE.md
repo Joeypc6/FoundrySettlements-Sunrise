@@ -230,7 +230,7 @@ Foundry never picks a burning cell as a stand or wander spot; routes between spo
 | `foundry/fire_watch` | - | beating 25% faster; hearth accidents halved; cooking accidents halved |
 | `foundry/firebreaks` | fire_watch | a **Firebreak** zone: cleaners remove plants and leaves in it, builders lay gravel or cobble paths from stock. 2 wide stops jumps [wiki] |
 | `foundry/fire_barrels` | fire_watch | `fire_barrel` block: 8 bucketfuls, filled by rain or haulers; counts as water for firefighting (a water tower in one block) |
-| `foundry/firefoam` | fire_barrels, requires `foundry/metallurgy` | `firefoam_popper` (the colony sim's [wiki], radius 10 there, **6** here): one use, puts out every fire in reach and stops ignition there for 24000 ticks; a builder refills it from 2 clay balls |
+| `foundry/quench_foam` | fire_barrels, requires `foundry/metallurgy` | `quench_popper` (the colony sim's [wiki], radius 10 there, **6** here): one use, puts out every fire in reach and stops ignition there for 24000 ticks; a builder refills it from 2 clay balls |
 | `foundry/fireproofing` | firebreaks, requires `foundry/masonry` | a hut page order "Fireproof": that building's flammability x0.2, costs 1 clay ball per 8 flammable blocks; lost with an upgrade |
 
 Fireproof materials without research: build in a stone style.
@@ -381,7 +381,7 @@ F6 and F7 get their own short runs (a campfire beside planks with the hearth cha
 | NEW-FIRE-3 | Body | Burning colonists panic, roll, take burns (no bleeding, can infect); fire thoughts; gore-aware burn looks | Todo |
 | NEW-FIRE-4 | Work | Firefighting: alarm bell and chat, priorities, beating, water buckets, inferno retreat | Todo |
 | NEW-FIRE-5 | Events | Ignition: hearths, cooking accidents, lightning/lava, burning arrows, raider torches, pyromaniac arson | Todo |
-| NEW-FIRE-6 | Research | Fire safety: fire watch, firebreak zone, fire barrels, firefoam popper, fireproofing | Todo |
+| NEW-FIRE-6 | Research | Fire safety: fire watch, firebreak zone, fire barrels, Quench Popper, fireproofing | Todo |
 | NEW-FIRE-7 | Config | `fire_spread`, `fire_spread_percent`, `arson` | Todo |
 
 ## 15. API check (SDK at the pin)

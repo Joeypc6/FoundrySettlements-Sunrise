@@ -255,6 +255,9 @@ enum Hook {
     // BAT1/BAT2
     BatteryRightClick,
     BatteryBreakBlock,
+    // DEF (#851)
+    DefenceBlockChanged,
+    DefenceRightClick,
     // DRAFT (#192)
     DraftRightClick,
     DraftUseItemOn,
@@ -264,7 +267,7 @@ enum Hook {
     CaravanLoad,
 }
 
-const ALL_HOOKS: [Hook; 106] = [
+const ALL_HOOKS: [Hook; 108] = [
     Hook::DraftRightClick,
     Hook::DraftUseItemOn,
     Hook::DraftEntityInteract,
@@ -369,6 +372,8 @@ const ALL_HOOKS: [Hook; 106] = [
     Hook::PowerRightClick,
     Hook::BatteryRightClick,
     Hook::BatteryBreakBlock,
+    Hook::DefenceBlockChanged,
+    Hook::DefenceRightClick,
     Hook::VaultState,
     Hook::CaravanLoad,
 ];
@@ -635,6 +640,15 @@ impl Hook {
             Hook::BatteryBreakBlock => {
                 assert!(super::battery::try_take_buffer_on_break(POS, 0).is_none() || !held());
             }
+            // DEF: block changes only queue; a click fails closed when held.
+            Hook::DefenceBlockChanged => {
+                super::defences::note_change("minecraft:air", crate::core::mortars::BLOCK, POS);
+                assert_eq!(super::defences::take_notes().len(), 1);
+            }
+            Hook::DefenceRightClick => {
+                let read = super::defences::click(PLAYER, POS, crate::core::defences::Device::Mortar, false, 0);
+                assert_eq!(read.is_none(), held());
+            }
         }
     }
 }
@@ -815,11 +829,11 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::SetHealth => &[],
         Op::SetBlock => &[Hook::BlockChanged, Hook::PowerBlockChanged],
         // `right_click_block`, then the `use_item_on_block` phase, then `entity_place` and `set_placed_by`.
-        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy, Hook::TerminalSetPlacedBy],
+        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::DefenceBlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy, Hook::TerminalSetPlacedBy],
         // `player_break_block` (a player's, the crew's fake player's, a carrier's).
-        Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BatteryBreakBlock, Hook::BlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
+        Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BatteryBreakBlock, Hook::BlockChanged, Hook::DefenceBlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
         // The crew's click: `right_click_block`, `use_item_on_block`, `block_use_without_item`.
-        Op::CrewUse => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::PowerRightClick, Hook::BatteryRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem, Hook::ButcherUseWithoutItem, Hook::VaultState, Hook::TerminalUseWithoutItem],
+        Op::CrewUse => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::PowerRightClick, Hook::BatteryRightClick, Hook::DefenceRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem, Hook::ButcherUseWithoutItem, Hook::VaultState, Hook::TerminalUseWithoutItem],
         // Every player, the integrated host included; never a menu this mod opens.
         Op::GuestOpenMenu => &[Hook::ContainerOpened],
         Op::GuestCloseMenu => &[Hook::PlayerContainerClose],

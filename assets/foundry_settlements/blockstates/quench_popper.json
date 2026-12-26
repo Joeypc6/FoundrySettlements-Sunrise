@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "armed=false": {
+      "model": "foundry_settlements:block/quench_popper"
+    },
+    "armed=true": {
+      "model": "foundry_settlements:block/quench_popper_armed"
+    }
+  }
+}

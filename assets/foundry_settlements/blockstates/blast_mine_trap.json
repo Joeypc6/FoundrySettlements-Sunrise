@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "armed=false": {
+      "model": "foundry_settlements:block/blast_mine_trap"
+    },
+    "armed=true": {
+      "model": "foundry_settlements:block/blast_mine_trap_armed"
+    }
+  }
+}

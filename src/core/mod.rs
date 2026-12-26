@@ -219,6 +219,12 @@ pub mod tonic_policy;
 pub mod tonics;
 pub mod scheduler;
 pub mod event_scope;
+// DEF (#851)
+pub mod cover;
+pub mod defences;
+pub mod mortars;
+pub mod traps;
+pub mod turrets;
 #[cfg(test)]
 mod scale_tests;
 #[cfg(test)]
@@ -1481,6 +1487,14 @@ pub trait World {
     fn treat(&mut self, healer: ColonistId, patient: ColonistId, item: &str, amount: f32) -> Result<(), Reason> {
         let _ = (healer, patient, item, amount);
         Err(Reason::Refused("treatment unsupported".into()))
+    }
+    /// DEF: the living things whose bodies touch the cells from `min` to `max`.
+    fn bodies_in(&self, _min: Pos, _max: Pos) -> Vec<defences::Body> {
+        Vec::new()
+    }
+    /// Whether no block's shape lies between two points.
+    fn clear_between(&self, _from: Vec3, _to: Vec3) -> bool {
+        true
     }
     /// Creatures within `radius` blocks of `around`.
     fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {

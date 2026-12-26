@@ -55,6 +55,8 @@ pub mod corpse_render;
 pub mod crops;
 // REPAIR-RP2
 pub mod damage;
+pub mod defence_commands;
+pub mod defences;
 pub mod deconstruct;
 // FACTIONS-EVO WS
 pub mod events;
@@ -304,6 +306,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     // FIRE-F2
     fire::register(r);
     event_marks::register(r);
+    defences::register(r);
     burns::register(r);
     power::register(r);
     lights::register(r);
@@ -431,6 +434,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     let day = level.day_time(&*host).unwrap_or(0).rem_euclid(24000);
     let night = (13000..23000).contains(&day);
     let mut village_writes = Vec::new();
+    let mut defence_effects = Vec::new();
     with_state(|state| {
         let mut laps = Laps::start();
         if !state.loaded {
@@ -590,6 +594,25 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             if crate::core::strays::adopt(&mut state.strays, &mut camps, &mut w, time) > 0 {
                 state.dirty = true;
             }
+        }
+        // DEF: its hits land once the state is free.
+        let defence_notes = defences::take_notes();
+        {
+            let mut w = world::SunriseWorld { traversal: Default::default(),
+                host: RefCell::new(&mut *host),
+                level,
+                entities: HashMap::new(),
+                cargo: &mut state.cargo,
+                known: RefCell::new(&mut state.creatures),
+                uuids: HashMap::new(),
+                hands,
+                time,
+                night,
+                power: None,
+            };
+            state.dirty |= !defence_notes.is_empty();
+            defence_effects = crate::core::defences::step(&mut camps, &mut w, defence_notes, time);
+            state.dirty |= defence_effects.iter().any(crate::core::defences::Effect::is_lasting);
         }
         // Each site sees what its sister sites (same leader) are short of, for couriers.
         let exports: Vec<(u128, std::sync::Arc<crate::core::camp::Sister>)> = camps.iter().filter_map(|c| c.export().map(|s| (c.owner, s.into()))).collect();
@@ -860,6 +883,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     });
     // #148: outside the state lock, since hurting fires hooks
     power::shock_tick(host, level, time);
+    defences::apply(host, level, defence_effects);
     horse_nav::tick(host, level, time);
     build_contribution::publish(host, time);
     mobs::cure::drain(host, level, time);

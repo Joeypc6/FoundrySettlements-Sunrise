@@ -323,6 +323,11 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         let lock = station_lock(camp, block);
         push(block_entry(Category::Defence, block, props::prop_cost(block), lock));
     }
+    let traps = super::traps::TrapKind::ALL.map(|k| k.block_id());
+    let turrets = super::turrets::TurretKind::ALL.map(|k| k.block_id());
+    for block in traps.into_iter().chain(turrets).chain([super::mortars::BLOCK, super::cover::SANDBAGS, super::cover::TIMBER]) {
+        push(block_entry(Category::Defence, block, props::prop_cost(block), None));
+    }
 
     // Decor: derived from decor::Kind and sculpture::Size.
     for kind in decor::Kind::ALL {
@@ -534,6 +539,21 @@ mod tests {
             (power_machines::SUN_LAMP, Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/sun_lamp.json"), include_str!("../../data/foundry_settlements/recipe/sun_lamp.json")),
             (super::super::fertility::RICH_LOAM, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/rich_loam.json"), include_str!("../../data/foundry_settlements/recipe/rich_loam.json")),
             (super::super::airship_trader::RADIO_TELEGRAPH, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/radio_telegraph.json"), include_str!("../../data/foundry_settlements/recipe/radio_telegraph.json")),
+            ("foundry_settlements:wood_spike_trap", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/wood_spike_trap.json"), include_str!("../../data/foundry_settlements/recipe/wood_spike_trap.json")),
+            ("foundry_settlements:stone_spike_trap", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/stone_spike_trap.json"), include_str!("../../data/foundry_settlements/recipe/stone_spike_trap.json")),
+            ("foundry_settlements:steel_spike_trap", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/steel_spike_trap.json"), include_str!("../../data/foundry_settlements/recipe/steel_spike_trap.json")),
+            ("foundry_settlements:plasteel_spike_trap", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/plasteel_spike_trap.json"), include_str!("../../data/foundry_settlements/recipe/plasteel_spike_trap.json")),
+            ("foundry_settlements:blast_mine_trap", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/blast_mine_trap.json"), include_str!("../../data/foundry_settlements/recipe/blast_mine_trap.json")),
+            ("foundry_settlements:flame_mine_trap", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/flame_mine_trap.json"), include_str!("../../data/foundry_settlements/recipe/flame_mine_trap.json")),
+            ("foundry_settlements:pulse_mine_trap", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/pulse_mine_trap.json"), include_str!("../../data/foundry_settlements/recipe/pulse_mine_trap.json")),
+            ("foundry_settlements:foam_mine_trap", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/foam_mine_trap.json"), include_str!("../../data/foundry_settlements/recipe/foam_mine_trap.json")),
+            ("foundry_settlements:quench_popper", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/quench_popper.json"), include_str!("../../data/foundry_settlements/recipe/quench_popper.json")),
+            ("foundry_settlements:sentry_turret", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/sentry_turret.json"), include_str!("../../data/foundry_settlements/recipe/sentry_turret.json")),
+            ("foundry_settlements:heavy_autocannon", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/heavy_autocannon.json"), include_str!("../../data/foundry_settlements/recipe/heavy_autocannon.json")),
+            ("foundry_settlements:longshot_turret", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/longshot_turret.json"), include_str!("../../data/foundry_settlements/recipe/longshot_turret.json")),
+            ("foundry_settlements:siege_mortar", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/siege_mortar.json"), include_str!("../../data/foundry_settlements/recipe/siege_mortar.json")),
+            ("foundry_settlements:sandbag_barricade", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/sandbag_barricade.json"), include_str!("../../data/foundry_settlements/recipe/sandbag_barricade.json")),
+            ("foundry_settlements:timber_barricade", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/timber_barricade.json"), include_str!("../../data/foundry_settlements/recipe/timber_barricade.json")),
             (recreation::Venue::Billiards.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/billiards_table.json"), include_str!("../../data/foundry_settlements/recipe/billiards_table.json")),
             (recreation::Venue::Chess.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/chess_table.json"), include_str!("../../data/foundry_settlements/recipe/chess_table.json")),
             (recreation::Venue::Poker.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/poker_table.json"), include_str!("../../data/foundry_settlements/recipe/poker_table.json")),

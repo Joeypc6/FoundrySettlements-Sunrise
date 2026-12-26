@@ -13,9 +13,11 @@ pub const ELECTRIC_WORKSHOP: &str = "foundry_settlements:electric_workshop";
 pub const HYDROPONIC_BASIN: &str = "foundry_settlements:hydroponic_basin";
 pub const SUN_LAMP: &str = "foundry_settlements:sun_lamp";
 use super::airship_trader::RADIO_TELEGRAPH;
+use super::turrets::{AUTOCANNON, LONGSHOT, SENTRY};
 
 pub const ALL_GENERATOR_IDS: [&str; 4] = [STEAM_TURBINE_LV, COMBUSTION_GEN_LV, COMBUSTION_GEN_MV, SOLAR_PANEL_ULV];
-pub const ALL_CONSUMER_IDS: [&str; 7] = [ELECTRIC_LIGHT, ELECTRIC_FREEZER, ELECTRIC_FURNACE, ELECTRIC_WORKSHOP, RADIO_TELEGRAPH, HYDROPONIC_BASIN, SUN_LAMP];
+pub const ALL_CONSUMER_IDS: [&str; 10] =
+    [ELECTRIC_LIGHT, ELECTRIC_FREEZER, ELECTRIC_FURNACE, ELECTRIC_WORKSHOP, RADIO_TELEGRAPH, HYDROPONIC_BASIN, SUN_LAMP, SENTRY, AUTOCANNON, LONGSHOT];
 
 /// What a sun lamp's glow takes at night: enough light that the crops around it stay rooted.
 pub const SUN_LAMP_NIGHT_EU: u32 = 2;
@@ -296,11 +298,18 @@ pub enum ConsumerKind {
     RadioTelegraph,
     HydroponicBasin,
     SunLamp,
+    SentryTurret,
+    HeavyAutocannon,
+    LongshotTurret,
 }
 
 impl ConsumerKind {
     pub const fn max_tier(self) -> VoltageTier {
-        VoltageTier::Lv
+        match self {
+            ConsumerKind::HeavyAutocannon => VoltageTier::Mv,
+            ConsumerKind::LongshotTurret => VoltageTier::Hv,
+            _ => VoltageTier::Lv,
+        }
     }
 
     pub const fn max_voltage(self) -> u32 {
@@ -319,6 +328,9 @@ impl ConsumerKind {
             ConsumerKind::RadioTelegraph | ConsumerKind::HydroponicBasin => 4,
             ConsumerKind::SunLamp => 24,
             ConsumerKind::ElectricFurnace => 16,
+            ConsumerKind::SentryTurret => 8,
+            ConsumerKind::HeavyAutocannon => 32,
+            ConsumerKind::LongshotTurret => 128,
         }
     }
 
@@ -337,6 +349,7 @@ impl ConsumerKind {
             ConsumerKind::RadioTelegraph => 3,
             ConsumerKind::ElectricFurnace => 3,
             ConsumerKind::ElectricFreezer | ConsumerKind::HydroponicBasin => 4,
+            ConsumerKind::SentryTurret | ConsumerKind::HeavyAutocannon | ConsumerKind::LongshotTurret => 4,
         }
     }
 
@@ -346,6 +359,9 @@ impl ConsumerKind {
             ConsumerKind::ElectricFreezer => 640,
             ConsumerKind::ElectricWorkshop | ConsumerKind::SunLamp => 1024,
             ConsumerKind::RadioTelegraph => 256,
+            ConsumerKind::SentryTurret => 512,
+            ConsumerKind::HeavyAutocannon => 2048,
+            ConsumerKind::LongshotTurret => 8192,
             ConsumerKind::ElectricFurnace => 1024,
         }
     }
@@ -359,6 +375,9 @@ impl ConsumerKind {
             ConsumerKind::RadioTelegraph => RADIO_TELEGRAPH,
             ConsumerKind::HydroponicBasin => HYDROPONIC_BASIN,
             ConsumerKind::SunLamp => SUN_LAMP,
+            ConsumerKind::SentryTurret => SENTRY,
+            ConsumerKind::HeavyAutocannon => AUTOCANNON,
+            ConsumerKind::LongshotTurret => LONGSHOT,
         }
     }
 
@@ -371,6 +390,9 @@ impl ConsumerKind {
             RADIO_TELEGRAPH => ConsumerKind::RadioTelegraph,
             HYDROPONIC_BASIN => ConsumerKind::HydroponicBasin,
             SUN_LAMP => ConsumerKind::SunLamp,
+            SENTRY => ConsumerKind::SentryTurret,
+            AUTOCANNON => ConsumerKind::HeavyAutocannon,
+            LONGSHOT => ConsumerKind::LongshotTurret,
             _ => return None,
         })
     }

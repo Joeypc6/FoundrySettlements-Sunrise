@@ -1309,6 +1309,7 @@ impl Camp {
                 }
                 stages.push(Stage::timed(stand, Action::Place { pos: job.at, item: block.clone(), block: block.clone(), yaw: None, props: props.clone() }, 15));
             }
+            Detail::RearmDefence { .. } | Detail::FireMortar { .. } => super::defences::stage(self, i, job, w, cargo, stages, reserved)?,
             Detail::ServiceConverter => {
                 let stand = self.stand_spot(w, job.at, job.at, i);
                 stages.push(Stage::timed(stand, Action::ServiceConverter { pos: job.at }, 60));

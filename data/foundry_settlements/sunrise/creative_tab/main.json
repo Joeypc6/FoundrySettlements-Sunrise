@@ -253,6 +253,25 @@
     "foundry_settlements:uranium_chair",
     "foundry_settlements:uranium_dining_table",
     "foundry_settlements:silver_chair",
-    "foundry_settlements:silver_dining_table"
+    "foundry_settlements:silver_dining_table",
+    "foundry_settlements:wood_spike_trap",
+    "foundry_settlements:stone_spike_trap",
+    "foundry_settlements:steel_spike_trap",
+    "foundry_settlements:plasteel_spike_trap",
+    "foundry_settlements:blast_mine_trap",
+    "foundry_settlements:flame_mine_trap",
+    "foundry_settlements:pulse_mine_trap",
+    "foundry_settlements:foam_mine_trap",
+    "foundry_settlements:quench_popper",
+    "foundry_settlements:sentry_turret",
+    "foundry_settlements:heavy_autocannon",
+    "foundry_settlements:longshot_turret",
+    "foundry_settlements:siege_mortar",
+    "foundry_settlements:sandbag_barricade",
+    "foundry_settlements:timber_barricade",
+    "foundry_settlements:blast_shell",
+    "foundry_settlements:flame_shell",
+    "foundry_settlements:pulse_shell",
+    "foundry_settlements:starfall_shell"
   ]
 }

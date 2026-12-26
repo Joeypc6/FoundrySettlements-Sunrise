@@ -739,6 +739,7 @@ impl Hooks for Mod {
     fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
         engine::damage::block_changed(level, event);
         engine::power::block_changed(level, event);
+        engine::defences::block_changed(level, event);
         engine::lights::block_changed(level, event);
     }
 
@@ -778,6 +779,7 @@ impl Hooks for Mod {
             engine::infest::break_block(host, event);
             engine::battery::break_block(host, event);
             engine::power::break_block(host, event);
+            engine::defences::break_block(host, event);
         }
         flow
     }
@@ -894,6 +896,10 @@ impl Hooks for Mod {
 
     // RAIDS-R4B + Hit-scan (#93): burning arrows ignite blocks; arrows hitting colonists resolve struck body part.
     fn projectile_impact(&self, host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) -> Flow {
+        // DEF4: cover beside the victim.
+        if engine::defences::cover_stops(host, event) {
+            return Flow::Cancel;
+        }
         engine::hitscan::projectile_impact(host, event);
         engine::raid_fire::projectile_impact(host, event);
         Flow::Continue
@@ -943,6 +949,11 @@ impl Hooks for Mod {
                     if !matches!(bat, Flow::Continue) {
                         return bat;
                     }
+                    // DEF: a device's readout and switch.
+                    let device = engine::defences::right_click_block(host, event);
+                    if !matches!(device, Flow::Continue) {
+                        return device;
+                    }
                     // FIRE-F2
                     engine::fire::right_click(host, event);
                     engine::graves::read_epitaph(host, event.click.player, event.click.pos);
@@ -990,6 +1001,7 @@ impl Hooks for Mod {
         engine::zone_tool::reset();
         engine::damage::reset();
         engine::power::reset();
+        engine::defences::reset();
         engine::townhall::refresh(&[]);
         engine::map::reset();
         engine::markers::reset();

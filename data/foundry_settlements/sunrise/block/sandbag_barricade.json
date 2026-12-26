@@ -1,0 +1,33 @@
+{
+  "template": "minecraft:white_wool",
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 6.0,
+    "sounds": "minecraft:sand",
+    "occludes": false
+  },
+  "shapes": {
+    "default": [
+      [
+        0,
+        0,
+        0.0625,
+        1,
+        0.75,
+        0.9375
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0,
+        0,
+        0.0625,
+        1,
+        0.75,
+        0.9375
+      ]
+    ]
+  }
+}

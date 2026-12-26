@@ -54,6 +54,8 @@ const SEND_PER_PASS: usize = 4;
 
 pub const BELL: &str = "minecraft:bell";
 pub const BUCKET: &str = "minecraft:bucket";
+/// DEF4: how near a fire sets a popper off: well inside the foam's reach.
+const POPPER_REACH: f64 = 5.0;
 pub const WATER_BUCKET: &str = "minecraft:water_bucket";
 
 /// Something to put out.
@@ -375,6 +377,25 @@ impl Camp {
             return 4.0;
         }
         if natural(w, f.at, &f.block) { 1.0 } else { 2.0 }
+    }
+
+    /// DEF4: every loaded popper with a fire in reach bursts and smothers it.
+    pub(crate) fn pop_foam(&mut self, w: &mut dyn World, now: u64, out: &mut Vec<super::defences::Effect>) {
+        use super::defences::{Charge, Effect, centre, distance};
+        use super::traps::TrapKind;
+        if self.fires.fires.is_empty() {
+            return;
+        }
+        let armed = self.defences.traps.iter().filter(|t| t.armed && matches!(t.kind, TrapKind::QuenchPopper | TrapKind::FoamMine));
+        for pos in armed.map(|t| t.pos).collect::<Vec<_>>() {
+            // An earlier one may have put the same fire out.
+            if !w.chunk_ticking(pos) || !self.fires.fires.iter().any(|f| distance(centre(pos), centre(f.at)) <= POPPER_REACH) {
+                continue;
+            }
+            self.spring(pos, now, out);
+            self.spread_foam(w, pos, now);
+            out.push(Effect::Boom { at: centre(pos), charge: Charge::Foam, radius: f64::from(super::fire::FOAM_RADIUS) });
+        }
     }
 
     /// Works out the targets: burning colonists, and the fires of the home area (of an inferno only its edge).

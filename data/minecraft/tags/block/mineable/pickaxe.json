@@ -1,6 +1,18 @@
 {
   "replace": false,
   "values": [
+    "foundry_settlements:stone_spike_trap",
+    "foundry_settlements:steel_spike_trap",
+    "foundry_settlements:plasteel_spike_trap",
+    "foundry_settlements:blast_mine_trap",
+    "foundry_settlements:flame_mine_trap",
+    "foundry_settlements:pulse_mine_trap",
+    "foundry_settlements:foam_mine_trap",
+    "foundry_settlements:quench_popper",
+    "foundry_settlements:sentry_turret",
+    "foundry_settlements:heavy_autocannon",
+    "foundry_settlements:longshot_turret",
+    "foundry_settlements:siege_mortar",
     "foundry_settlements:hoopstone_ring",
     "foundry_settlements:horseshoe_pin",
     "foundry_settlements:sculpture_small",

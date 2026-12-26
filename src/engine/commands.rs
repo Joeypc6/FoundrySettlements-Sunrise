@@ -6,6 +6,7 @@ use crate::{tr, trx};
 use super::state::{State, with_state};
 use super::{area_commands, bill_commands};
 use super::tonic_commands;
+use super::defence_commands;
 use super::{COLONIST, DIMENSION, camp_of, named, world};
 use crate::core::blueprint::Blueprint;
 use crate::core::permissions::{Action, Rank};
@@ -119,6 +120,11 @@ fn cancel_corpse_cut(camp: &mut Camp, player: u128, corpse: u32, bill: u32) -> R
 
 /// Blocks (taxicab) a player reaches a corpse from with `/foundry corpse strip`.
 const STRIP_REACH: u32 = 8;
+
+fn mortar_fire(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation) -> Answer {
+    let order = defence_commands::Order::Fire { at: pos(cmd, "at").unwrap_or_default(), rounds: number(cmd, "rounds"), shell: word(cmd, "shell") };
+    defence_commands::run(host, source, order)
+}
 
 fn say(host: &mut dyn ServerHost, line: Text) {
     let _ = host.commands().feedback(line, false);
@@ -3668,6 +3674,11 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry tonic take <colonist:word> <item:word>").executes(|host, source, cmd| {
             tonic_commands::run(host, source, tonic_commands::Order::Take { colonist: word(cmd, "colonist").unwrap_or_default(), item: word(cmd, "item").unwrap_or_default() })
         }),
+        Command::new("foundry defence").executes(|host, source, _| defence_commands::run(host, source, defence_commands::Order::List)),
+        Command::new("foundry mortar auto").executes(|host, source, _| defence_commands::run(host, source, defence_commands::Order::Auto)),
+        Command::new("foundry mortar hold").executes(|host, source, _| defence_commands::run(host, source, defence_commands::Order::Hold)),
+        Command::new("foundry mortar fire <at:block_pos> <rounds:integer(1,64)>").executes(mortar_fire),
+        Command::new("foundry mortar fire <at:block_pos> <rounds:integer(1,64)> <shell:word>").executes(mortar_fire),
         Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
         Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::op("foundry machine run <recipe:id> <runs:integer(1,64)>", 2).executes(|host, source, cmd| {

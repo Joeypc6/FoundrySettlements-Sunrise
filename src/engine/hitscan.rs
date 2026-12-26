@@ -20,7 +20,7 @@ static REFUSED: AtomicU32 = AtomicU32::new(0);
 
 static PENDING_PARTS: Mutex<Option<HashMap<u32, (HitRay, Struck)>>> = Mutex::new(None);
 
-fn is_arrow(kind: &str) -> bool {
+pub(super) fn is_arrow(kind: &str) -> bool {
     matches!(kind, "minecraft:arrow" | "minecraft:spectral_arrow")
 }
 

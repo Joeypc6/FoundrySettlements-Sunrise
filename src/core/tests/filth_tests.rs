@@ -22,7 +22,7 @@ fn count(m: &Mock) -> usize {
 #[test]
 fn every_kinds_table_row() {
     // key, beauty indoor / outdoor, cleanliness, work, max, rain.
-    let want: [(&str, f32, f32, f32, u32, u8, bool); 13] = [
+    let want: [(&str, f32, f32, f32, u32, u8, bool); 14] = [
         ("dirt", -15.0, -5.0, -5.0, 35, 5, true),
         ("sand", -15.0, -5.0, -5.0, 35, 5, false),
         ("blood", -30.0, -9.0, -10.0, 70, 5, true),
@@ -36,6 +36,7 @@ fn every_kinds_table_row() {
         ("bile", -50.0, -15.0, -20.0, 80, 5, true),
         ("fuel", -10.0, -3.0, -15.0, 70, 1, true),
         ("trash", -15.0, -5.0, -5.0, 35, 5, false),
+        ("foam", -4.0, -1.0, -2.0, 35, 1, true),
     ];
     for (kind, row) in Kind::ALL.into_iter().zip(want) {
         let d = kind.def();
@@ -50,7 +51,7 @@ fn every_kinds_table_row() {
         assert_eq!(crate::core::wealth::value(d.id, None), 0.0);
     }
     let days: Vec<f32> = Kind::ALL.iter().map(|k| k.def().days).collect();
-    assert_eq!(days, vec![47.5, 47.5, 37.5, 37.5, 37.5, 12.5, 47.5, 47.5, 37.5, 47.5, 37.5, 37.5, 47.5]);
+    assert_eq!(days, vec![47.5, 47.5, 37.5, 37.5, 37.5, 12.5, 47.5, 47.5, 37.5, 47.5, 37.5, 37.5, 47.5, 1.0]);
 }
 
 #[test]
@@ -310,7 +311,7 @@ fn the_block_declares_every_kind_and_level_with_art_and_names() {
     assert_eq!(block["state_properties"]["level"]["values"], serde_json::json!(["1", "2", "3", "4", "5"]));
     assert_eq!(block["default_state"], serde_json::json!({"kind": "dirt", "level": "1"}));
     let variants = json("assets/foundry_settlements/blockstates/filth.json");
-    assert_eq!(variants["variants"].as_object().unwrap().len(), 65);
+    assert_eq!(variants["variants"].as_object().unwrap().len(), 70);
     let langs = [json("assets/foundry_settlements/lang/en_us.json"), json("assets/foundry_settlements/lang/de_de.json")];
     for kind in Kind::ALL {
         for level in 1..=5 {

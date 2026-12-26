@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
+    "foundry_settlements:wood_spike_trap",
+    "foundry_settlements:timber_barricade",
     "foundry_settlements:radio_telegraph",
     "foundry_settlements:town_hall",
     "foundry_settlements:hut_art",
