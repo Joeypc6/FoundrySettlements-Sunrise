@@ -765,7 +765,7 @@ impl Build {
             let line: Vec<usize> = all().filter(|&i| centred(&solids[i], wide)).collect();
             let stood_on = hang
                 .iter()
-                .filter(|h| h.out <= half && h.low < under)
+                .filter(|h| h.out <= half && h.low < trunk.low(1))
                 .map(|h| h.low)
                 .fold(f32::MAX, f32::min);
             let row = [Solid::is_rod as fn(&Solid) -> bool, Solid::is_strip]
@@ -1820,6 +1820,22 @@ pub(super) mod tests {
             }
         }
         assert!(wrong.is_empty(), "{} {:?}", wrong.len(), wrong.first());
+    }
+
+    #[test]
+    fn spikes_on_the_sides_of_a_mob_on_short_legs_are_no_legs() {
+        for high in [0.5, 1.0, 2.0, 3.0] {
+            let mut all = vec![
+                solid([-4.0, high, -8.0], [8.0, 8.0, 16.0]),
+                solid([-3.0, high + 3.0, 8.0], [6.0, 6.0, 6.0]),
+            ];
+            all.extend(pair([1.5, 0.0, 4.0], [2.0, high, 2.0]));
+            all.extend(pair([1.5, 0.0, -7.0], [2.0, high, 2.0]));
+            for z in [3.0, -1.0, -5.0] {
+                all.extend(pair([4.0, high + 1.0, z], [4.0, 1.0, 1.0]));
+            }
+            assert_eq!(boxes(&all), [[2], [3], [4], [5]], "{high}");
+        }
     }
 
     #[test]
