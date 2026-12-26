@@ -1,10 +1,11 @@
 # The drawing lane's sixth round of mod-mob marks, shot (#157). $env:MOBR6_PART = 1 (elephant's back and head pads
 # beside the cow, vulture's head pad beside a cat) or 2 (scorpion and spider with a wound on every leg, then the
-# elephant's and vulture's leg marks standing and moving). Elephant, Vulture and Scorpions installed.
+# elephant's and vulture's leg marks standing and moving). 3 (the two fixed mark faults: scorpion legs, the elephant's
+# light head band) with the controls beside them. Elephant, Vulture and Scorpions installed.
 # Every `look-*` picture must be looked at: a pass here only says the steps ran and the log is clean.
 
 $part = [int] $env:MOBR6_PART
-if ($part -notin 1, 2) { throw 'MOBR6_PART must be 1 or 2' }
+if ($part -notin 1, 2, 3) { throw 'MOBR6_PART must be 1, 2 or 3' }
 $failed = [Collections.Generic.List[string]]::new()
 
 function Text([string] $c) { (Cmd $c).chat -join ' ' }
@@ -168,6 +169,57 @@ if ($part -eq 2) {
         View 'ehead-around-right' 1.8 102.2 5.0 1.6 101.8 0
         View 'ehead-around-front-left-high' 5.4 105.0 -3.6 1.4 101.8 0
         View 'ehead-around-above' 3.0 108.0 -1.5 1.4 101.8 0
+    }
+}
+
+if ($part -eq 3) {
+    Run-Group 'scorpion-spider-legs' 90 {
+        foreach ($wound in 'bleed', 'bandage') {
+            Pair 'scorpions:scorpion' 'minecraft:spider' -2.4 1.6
+            if ($wound -eq 'bandage') { Give @(1..6 | ForEach-Object { "bleed leg_$_" }) }
+            Give @(1..6 | ForEach-Object { "$wound leg_$_" })
+            View "sc-$wound-top" 0.05 101.0 0.01 0 100.1 0
+            View "sc-$wound-left" 0.15 100.45 -0.75 0 100.12 0
+            View "sc-$wound-right" 0.15 100.45 0.75 0 100.12 0
+            View "sp-$wound-top" -2.35 102.6 1.61 -2.4 100.3 1.6
+            View "sp-$wound-left" -2.0 101.2 -0.4 -2.4 100.3 1.6
+        }
+    }
+    Run-Group 'elephant-head' 40 {
+        Pair 'elephant:elephant' 'minecraft:cow'
+        Give 'cut head', 'bandage head'
+        View 'ehead-front' 5.5 102.0 0.01 1.6 101.8 0
+        View 'ehead-front-left' 4.8 102.6 -2.4 1.6 101.8 0
+        View 'ehead-left' 1.8 102.2 -5.0 1.6 101.8 0
+        View 'ehead-right' 1.8 102.2 5.0 1.6 101.8 0
+        View 'ehead-cow-front' -2.4 101.5 -3.0 -4.2 101.2 -3
+        View 'ehead-cow-front-left' -2.9 101.9 -4.5 -4.3 101.2 -3
+    }
+    Run-Group 'elephant-leg-back' 60 {
+        Pair 'elephant:elephant' 'minecraft:cow'
+        Give 'bleed front_left_leg', 'bandage front_left_leg'
+        Elephant-Leg 'eleg'
+        Elephant-Walk 'eleg'
+        Pair 'elephant:elephant' 'minecraft:cow'
+        Give 'cut torso', 'bandage torso'
+        View 'eback-top' 0.05 106.5 0.01 0 101.5 0
+        View 'eback-top-left' 0.5 104.5 -4.0 0 101.8 0
+        View 'eback-cow-top' -4.95 103.6 -2.99 -5 100.8 -3
+    }
+    Run-Group 'vulture' 70 {
+        foreach ($limb in 'left_leg', 'left_foot') {
+            Pair 'vulture:vulture' 'minecraft:chicken'
+            Give "bleed $limb"
+            Bird-Legs "v-$limb-bleed"
+            Give "bandage $limb"
+            Bird-Legs "v-$limb-bandage"
+        }
+        Pair 'vulture:vulture' 'minecraft:cat' 0 -1.8
+        Give 'deep_cut head', 'bandage head'
+        View 'vhead-both-front' 3.0 101.4 -0.9 0.3 100.7 -0.9
+        View 'vhead-left' 0.45 101.2 -0.9 0.35 101.0 0
+        View 'vhead-front' 1.4 101.3 0.01 0.35 101.0 0
+        View 'vhead-cat-front' 1.4 100.8 -1.79 0.35 100.45 -1.8
     }
 }
 
