@@ -581,7 +581,9 @@ impl Camp {
 
     /// Cooldown and requirements of `def`, without the category switches.
     pub(crate) fn event_conditions_ok(&self, def: &EventDef, now: u64) -> bool {
-        if def.category.threat_cost() > 0.0 && !self.has_free_colonist() {
+        // A bandit camp costs no threat points, but its spawners are one.
+        let hostile = def.category.threat_cost() > 0.0 || def.effects.iter().any(|step| matches!(step, EffectStep::BanditCamp {}));
+        if hostile && !self.has_free_colonist() {
             return false;
         }
         let threat = matches!(def.category, EventCategory::ThreatBig | EventCategory::ThreatSmall);
@@ -935,6 +937,10 @@ impl Camp {
         if def.short_id() != def.id {
             self.trade.events.last.insert(def.id.clone(), now);
         }
+        // The storyteller's threat has come, even while its structure is still being placed.
+        if def.category.is_big_threat() {
+            self.story_struck(now);
+        }
         let partial = done != def.effects.len();
         let queued = self.trade.events.structures.len() - waiting;
         // A queued structure is told about once it stands.
@@ -960,7 +966,6 @@ impl Camp {
         }
         if def.category.is_big_threat() {
             self.trade.events.last_big_threat_at = Some(now);
-            self.story_struck(now);
         }
     }
 

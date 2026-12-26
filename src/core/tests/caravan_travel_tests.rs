@@ -169,6 +169,28 @@ fn goods_the_world_refuses_to_drop_stay_with_the_party_and_are_tried_again() {
 }
 
 #[test]
+fn goods_wait_for_a_network_that_has_no_power_and_the_report_says_so() {
+    let (mut camp, mut m, ..) = super::net_hub_tests::colony();
+    camp.rt.stockpiles.clear();
+    camp.rt.stores_seen = true;
+    let at = [camp.center[0] + 3, camp.center[1], camp.center[2]];
+    camp.net.huts.push(crate::core::net_hub::HutTerminal { hut: at, at, standing: true });
+    assert!(camp.net_access().is_none(), "the network is off");
+    let members = vec![camp.colonists[0].id];
+    let id = set_out(&mut camp, members, ExpeditionKind::Scout, 256);
+    camp.caravans[0].cargo.insert("minecraft:stick".into(), 3);
+
+    come_home(&mut camp, &mut m, id);
+    caravan_travel::lead(&mut camp, &mut m, 1_000_000);
+    assert!(m.raid.spilled.is_empty(), "{:?}", m.raid.spilled);
+    assert_eq!(camp.caravan(id).unwrap().cargo.get("minecraft:stick"), Some(&3));
+    let owner = camp.owner;
+    camp.caravan_report.insert(owner, id);
+    let (window, _) = view(&camp, owner, &Live::default(), 0).unwrap();
+    assert!(format!("{window:?}").contains("caravan_goods_wait"));
+}
+
+#[test]
 fn goods_wait_while_a_store_of_the_colony_is_not_loaded() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);

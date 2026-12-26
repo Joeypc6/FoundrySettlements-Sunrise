@@ -1264,6 +1264,27 @@ fn queued_bandit_camp() -> (Camp, EventMockWorld, [i32; 3]) {
 }
 
 #[test]
+fn a_queued_big_threat_counts_as_struck_when_it_is_fired() {
+    let mut camp = test_camp(5);
+    let mut world = EventMockWorld { structure_size: Some([13, 7, 13]), queue_structures: true, ..Default::default() };
+    camp.fire_event_by_id(&mut world, 100, "field_fortress", None).unwrap();
+    assert!(camp.trade.events.log.is_empty(), "not told yet");
+    assert_eq!(camp.story.last, Some(100));
+}
+
+#[test]
+fn no_bandit_camp_is_raised_against_a_colony_with_nobody_free() {
+    let mut camp = test_camp(3);
+    let def = camp.event_registry().get("bandit_camp").unwrap().clone();
+    assert!(camp.event_def_ok(&def, 100 * DAY));
+    let ids: Vec<_> = camp.colonists.iter().map(|c| c.id).collect();
+    for (i, id) in ids.into_iter().enumerate() {
+        assert!(camp.imprison(id, [0, 64, 4 + i as i32], 120));
+    }
+    assert!(!camp.event_def_ok(&def, 100 * DAY));
+}
+
+#[test]
 fn a_queued_event_structure_is_told_only_once_it_stands() {
     let (mut camp, mut world, at) = queued_bandit_camp();
     assert!(camp.rt.jail.notes.is_empty() && camp.trade.events.log.is_empty());

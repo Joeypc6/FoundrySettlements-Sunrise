@@ -186,7 +186,8 @@ fn raid(camp: &mut Camp, w: &mut dyn World, d: &Demand) -> bool {
     if w.peaceful() || !camp.rt.raid_settings.enabled || !camp.raids.enabled {
         return true;
     }
-    if !raids::server_has_room(camp) {
+    // A colony with nobody free is left alone until someone is.
+    if !camp.has_free_colonist() || !raids::server_has_room(camp) {
         return false;
     }
     // The demand itself was the major threat; its raid is not another.

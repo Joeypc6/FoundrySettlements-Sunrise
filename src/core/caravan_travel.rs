@@ -520,9 +520,10 @@ fn bring_home(camp: &Camp, c: &mut Caravan, w: &mut dyn World, now: u64) -> Vec<
 /// with the caravan; with no store at all it is dropped at the town hall.
 fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
     let hall = camp.hall.unwrap_or(camp.center);
-    // A store is a stockpile container or the network, loaded or not. Without one the goods go on the ground,
-    // once everywhere a store could be has been looked at.
-    let store = camp.net_access().is_some() || !camp.rt.stockpiles.is_empty();
+    // A store is a stockpile container or the network, loaded, powered or not. Without one the goods go on the
+    // ground, once everywhere a store could be has been looked at.
+    let network = camp.hubbed() && camp.net.huts.iter().any(|t| t.standing);
+    let store = network || camp.net_access().is_some() || !camp.rt.stockpiles.is_empty();
     if store && !home_open(camp, w) || !store && (!camp.rt.stores_seen || w.block(hall) == BlockView::Unloaded) {
         return;
     }

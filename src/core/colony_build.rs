@@ -355,6 +355,8 @@ const COLD: &[&str] = &[
 const MUSHROOMY: &[&str] = &["mushroom_fields", "dark_forest"];
 const MANGROVE: &[&str] = &["mangrove_swamp"];
 const SWAMPS: &[&str] = &["swamp", "mangrove_swamp"];
+const TAIGA: &[&str] = &["taiga", "snowy_taiga", "old_growth_pine_taiga", "old_growth_spruce_taiga"];
+const PALE: &[&str] = &["pale_garden"];
 
 /// The biomes a block is natural in; None for one that is not natural anywhere but where `wild` says.
 fn home_biomes(name: &str) -> Option<&'static [&'static str]> {
@@ -366,6 +368,8 @@ fn home_biomes(name: &str) -> Option<&'static [&'static str]> {
         "mycelium" | "mushroom_stem" | "brown_mushroom_block" | "red_mushroom_block" => MUSHROOMY,
         "mangrove_roots" | "muddy_mangrove_roots" => MANGROVE,
         "lily_pad" => SWAMPS,
+        "sweet_berry_bush" => TAIGA,
+        "pale_moss_block" => PALE,
         _ => return None,
     })
 }

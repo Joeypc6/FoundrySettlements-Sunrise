@@ -70,6 +70,9 @@ fn terracotta_and_ice_count_as_land_only_in_their_own_biomes() {
         ("ice", "minecraft:badlands", Footprint::Taken),
         ("orange_terracotta", "minecraft:snowy_plains", Footprint::Taken),
         ("cyan_terracotta", "minecraft:badlands", Footprint::Taken),
+        ("sweet_berry_bush", "minecraft:taiga", Footprint::Clear),
+        ("pale_moss_block", "minecraft:pale_garden", Footprint::Clear),
+        ("sweet_berry_bush", "minecraft:plains", Footprint::Taken),
     ] {
         let mut m = Mock { biome: Some(biome), ..Mock::default() };
         put(&mut m, [501, 64, 501], &format!("minecraft:{block}"));
