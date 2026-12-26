@@ -238,6 +238,24 @@ fn a_construct_shell_reaches_only_residents_colonists_and_attackers() {
 }
 
 #[test]
+fn a_construct_hunts_the_nearest_fair_foe_past_a_closer_bystander() {
+    use crate::core::permissions::Rank;
+    let mut camp = colony(1, 0.0);
+    camp.permissions.set_rank(2, Rank::Member);
+    camp.permissions.set_rank(3, Rank::Friend);
+    let quarry = cx::Quarry::of(&camp, vec![50]);
+    let player = |id, uuid, x| (cx::Target { id, living: true, player: Some(uuid) }, [x, 64.0, 0.0]);
+    let colonist = (cx::Target { id: 50, living: true, player: None }, [12.0, 64.0, 0.0]);
+    // A neutral player at 2 blocks, an ally at 4, the colonist at 12, a member at 20, the owner out of range.
+    let seen = [player(1, OWNER, raiders::FOLLOW_RANGE + 1.0), player(2, 2, 20.0), colonist, player(3, 3, 4.0), player(4, 4, 2.0)];
+    let hunted = |seen: &[(cx::Target, Vec3)], angry: &[u32]| quarry.foes([0.0, 64.0, 0.0], seen, |id| angry.contains(&id)).iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(hunted(&seen, &[]), [50, 2], "the bystanders are passed over");
+    assert_eq!(hunted(&[seen[1], seen[3], seen[4]], &[]), [2], "with the colonist gone, the member behind them");
+    assert_eq!(hunted(&seen, &[4]), [4, 50, 2], "the neutral one attacked");
+    assert!(hunted(&seen[3..], &[]).is_empty(), "bystanders alone are no foes");
+}
+
+#[test]
 fn the_clockwork_remnant_takes_no_gift_call_or_peace() {
     use crate::core::peace_talks;
     let id = FactionKind::Clockwork.slot();

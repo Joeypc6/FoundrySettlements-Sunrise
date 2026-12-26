@@ -177,7 +177,9 @@ pub fn living_drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>)
 }
 
 pub fn living_change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
-    constructs::change_target(host, event);
+    if matches!(constructs::change_target(host, event), Flow::Cancel) {
+        return Flow::Cancel;
+    }
     if matches!(piglins::change_target(host, event), Flow::Cancel) {
         return Flow::Cancel;
     }

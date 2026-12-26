@@ -115,9 +115,9 @@ impl Hooks for Mod {
     }
 
     fn explosion_detonate(&self, host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_>) {
+        engine::mobs::constructs::detonate(&*host, event);
         engine::animals::explosion_detonate(host, event);
         engine::gear::detonate(host, event);
-        engine::mobs::constructs::detonate(&*host, event);
         // FILTH-FL2: queued only; the tick lays the rubble once the blocks are gone.
         engine::filth::explosion(event.dimension, event.blocks);
     }

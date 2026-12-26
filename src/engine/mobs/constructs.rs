@@ -51,9 +51,12 @@ pub fn provoke(construct: u32, attacker: u32) {
     lock(&PROVOKED).get_or_insert_with(HashMap::new).insert((colony, attacker), NOW.load(Ordering::Relaxed) + constructs::GRUDGE);
 }
 
+fn provoked(colony: Option<u32>, id: u32) -> bool {
+    lock(&PROVOKED).as_ref().and_then(|p| p.get(&(colony, id)).copied()).is_some_and(|until| NOW.load(Ordering::Relaxed) < until)
+}
+
 fn holds(quarry: &Quarry, target: &Target) -> bool {
-    let provoked = lock(&PROVOKED).as_ref().and_then(|p| p.get(&(quarry.colony, target.id)).copied()).is_some_and(|until| NOW.load(Ordering::Relaxed) < until);
-    quarry.holds(target, provoked)
+    quarry.holds(target, provoked(quarry.colony, target.id))
 }
 
 fn target(host: &dyn Host, entity: EntityRef) -> Target {
@@ -61,7 +64,19 @@ fn target(host: &dyn Host, entity: EntityRef) -> Target {
     Target { id: entity.id().get(), living: living.is_some(), player: living.and_then(|l| l.player(host)).map(|p| p.uuid()) }
 }
 
-/// Each tick: who may be fought by whom, and foes that no longer count are let go.
+/// Everybody a construct of `quarry` could notice: the players at large, its colonists and who provoked it.
+fn seen(host: &dyn ServerHost, level: LevelRef, quarry: &Quarry) -> Vec<(Target, Vec3)> {
+    let players = host.players().server_players().into_iter().filter(|p| matches!(p.game_mode(host), Some(GameMode::Survival | GameMode::Adventure))).filter_map(|p| p.body(host)).map(|b| b.entity());
+    let attackers: Vec<u32> = lock(&PROVOKED).as_ref().map(|p| p.keys().filter(|(colony, _)| *colony == quarry.colony).map(|(_, id)| *id).collect()).unwrap_or_default();
+    let others = quarry.colonists.iter().copied().chain(attackers).filter_map(|id| host.entity(id)).filter(|e| host.living(*e).is_some_and(|l| l.player(host).is_none()));
+    players
+        .chain(others)
+        .filter(|e| e.level(host) == Some(level) && e.is_alive(host) == Some(true))
+        .filter_map(|e| Some((target(host, e), e.position(host)?)))
+        .collect()
+}
+
+/// Each tick: whom each construct may fight, and a foe for those without a fair one.
 pub fn sync(host: &mut dyn ServerHost, level: LevelRef, camps: &[Camp], now: u64) {
     NOW.store(now, Ordering::Relaxed);
     if now % QUARRY_EVERY != 0 {
@@ -70,39 +85,54 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, camps: &[Camp], now: u64
     if let Some(p) = lock(&PROVOKED).as_mut() {
         p.retain(|_, until| now < *until);
     }
-    let mut hunted: HashMap<usize, Arc<Quarry>> = HashMap::new();
-    let mut all = HashMap::new();
+    let mut hunted: HashMap<Option<usize>, (Arc<Quarry>, Vec<(Target, Vec3)>)> = HashMap::new();
+    let mut hunters = Vec::new();
     for id in crate::engine::raiders::loaded() {
         let Some(entity) = host.entity(id).filter(|e| e.level(&*host) == Some(level)) else { continue };
         if !is_construct(&crate::engine::kind_of(&*host, entity)) {
             continue;
         }
         let (Some(uuid), Some(at)) = (entity.uuid(host), entity.position(&*host)) else { continue };
-        let Some(i) = constructs::camp_of(camps, uuid, at) else { continue };
-        let quarry = hunted.entry(i).or_insert_with(|| {
-            let ids = camps[i].colonists.iter().filter_map(|c| level.entity_by_uuid(&*host, EntityUuid(c.uuid))).map(|e| e.id().get()).collect();
-            Arc::new(Quarry::of(&camps[i], ids))
+        let camp = constructs::camp_of(camps, uuid, at);
+        hunted.entry(camp).or_insert_with(|| {
+            let quarry = camp.map_or_else(Quarry::default, |i| {
+                let ids = camps[i].colonists.iter().filter_map(|c| level.entity_by_uuid(&*host, EntityUuid(c.uuid))).map(|e| e.id().get()).collect();
+                Quarry::of(&camps[i], ids)
+            });
+            let seen = seen(&*host, level, &quarry);
+            (Arc::new(quarry), seen)
         });
-        all.insert(id, quarry.clone());
+        hunters.push((id, camp, at));
     }
-    let ids: Vec<u32> = all.keys().copied().collect();
-    *lock(&QUARRY) = Some(all);
-    for id in ids {
+    *lock(&QUARRY) = Some(hunters.iter().map(|(id, camp, _)| (*id, hunted[camp].0.clone())).collect());
+    for (id, camp, at) in hunters {
+        let (quarry, seen) = &hunted[&camp];
         let Some(mob) = host.entity(id).and_then(|e| host.mob(e)) else { continue };
-        let Some(foe) = mob.target(&*host).map(|t| target(&*host, t.entity())) else { continue };
-        if !holds(&quarry_of(id), &foe) {
+        let foes = quarry.foes(at, seen, |foe| provoked(quarry.colony, foe));
+        let held = |host: &dyn Host| mob.target(host).map(|t| t.entity().id().get());
+        let current = held(&*host);
+        if current.is_some_and(|c| foes.iter().any(|f| f.id == c)) {
+            continue;
+        }
+        // Another hook may refuse one, such as a captive being carried: then the next nearest.
+        let hunts = foes.iter().any(|f| {
+            let Some(foe) = host.entity(f.id).and_then(|e| host.living(e)) else { return false };
+            mob.set_target(host, Some(foe)) && held(&*host) == Some(f.id)
+        });
+        if !hunts && current.is_some() {
             let _ = mob.set_target(host, None);
         }
     }
 }
 
-/// `living_change_target`: a construct leaves everybody alone but its raid's settlement and who attacks it.
-pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) {
-    let Some(foe) = event.new_target.map(|t| t.entity()) else { return };
+/// `living_change_target`: a construct keeps its foe rather than turn to somebody outside the fight.
+pub fn change_target(host: &dyn Host, event: &LivingChangeTargetEvent<'_>) -> Flow {
+    let Some(foe) = event.new_target.map(|t| t.entity()) else { return Flow::Continue };
     let me = event.mob.entity();
     if is_construct(&crate::engine::kind_of(host, me)) && !holds(&quarry_of(me.id().get()), &target(host, foe)) {
-        *event.new_target = None;
+        return Flow::Cancel;
     }
+    Flow::Continue
 }
 
 /// `explosion_detonate`: a bombard's shell reaches only whom the raid fights.

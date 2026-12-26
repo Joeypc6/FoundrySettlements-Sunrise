@@ -204,7 +204,7 @@ fn quality(q: beauty::Quality) -> garments::Quality {
     garments::Quality::ALL[(q as usize).min(garments::Quality::ALL.len() - 1)]
 }
 
-/// Raiders hunt players and colonists (never mind the sun, wolves or the template's other prey).
+/// Raiders hunt players and colonists, a construct only whom `constructs::sync` picks (never mind the sun, wolves or the template's other prey).
 /// Goals are not saved, so this runs at every join and may run twice.
 pub(super) fn behave(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     if raids::raider(kind).is_none() && kind != crate::core::turned::ENTITY {
@@ -213,9 +213,11 @@ pub(super) fn behave(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     let Some(mob) = host.mob(entity) else { return };
     super::raider_goals::door_paths(host, mob);
     let _ = mob.remove_target_goal(host, "nearest_target");
-    let hunt = |prey| GoalSpec::NearestTarget { prey, must_see: false, must_reach: false, interval: 10 };
-    let _ = mob.add_target_goal(host, 2, &hunt(MobFilter::Player));
-    let _ = mob.add_target_goal(host, 3, &hunt(MobFilter::Species(vec![super::COLONIST.to_owned()])));
+    if !crate::core::mobs::constructs::is_construct(kind) {
+        let hunt = |prey| GoalSpec::NearestTarget { prey, must_see: false, must_reach: false, interval: 10 };
+        let _ = mob.add_target_goal(host, 2, &hunt(MobFilter::Player));
+        let _ = mob.add_target_goal(host, 3, &hunt(MobFilter::Species(vec![super::COLONIST.to_owned()])));
+    }
     for goal in ["flee_sun", "restrict_sun", "avoid_entity"] {
         let _ = mob.remove_goal(host, goal);
     }

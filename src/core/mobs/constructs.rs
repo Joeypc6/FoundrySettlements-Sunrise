@@ -154,6 +154,14 @@ impl Quarry {
     pub fn holds(&self, target: &Target, provoked: bool) -> bool {
         target.living && (provoked || target.player.map_or_else(|| self.colonists.contains(&target.id), |p| self.players.contains(&p)))
     }
+
+    /// Those of `seen` a construct at `from` may hunt, the nearest first; whoever is not fair game is passed over.
+    pub fn foes(&self, from: Vec3, seen: &[(Target, Vec3)], provoked: impl Fn(u32) -> bool) -> Vec<Target> {
+        let away = |at: &Vec3| at.iter().zip(from).map(|(a, b)| (a - b).powi(2)).sum::<f64>();
+        let mut near: Vec<(f64, Target)> = seen.iter().map(|(t, at)| (away(at), *t)).filter(|(d, t)| *d <= FOLLOW_RANGE * FOLLOW_RANGE && self.holds(t, provoked(t.id))).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.into_iter().map(|(_, t)| t).collect()
+    }
 }
 
 /// Holds the stunned still and lets them go again.
