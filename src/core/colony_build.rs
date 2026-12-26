@@ -7,7 +7,7 @@ use super::factions::FactionKind;
 use super::fishing::mix;
 use super::prison_camp::is_replaceable_natural;
 use super::sites::{COLONY_STYLES, REGION_BLOCKS, Site, SiteKey, SiteState};
-use super::{BlockView, Pos, World, mine_site};
+use super::{BlockView, Pos, World};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Minimum distance in blocks from any player before a piece may be placed (spec 5.5).
@@ -339,21 +339,57 @@ pub fn footprint(w: &dyn World, claims: &[Claim], cells: &[Pos]) -> Footprint {
     Footprint::Clear
 }
 
-/// Whether the block at `p` is one the world grows by itself.
+/// Ground that lies anywhere the world makes it.
+const GROUND: [&str; 19] = [
+    "stone", "granite", "diorite", "andesite", "tuff", "deepslate", "dirt", "coarse_dirt", "rooted_dirt", "grass_block",
+    "podzol", "gravel", "sand", "clay", "mud", "calcite", "dripstone_block", "pointed_dripstone", "moss_block",
+];
+/// Plants of the water, which reads as air around them.
+const WATER_PLANTS: [&str; 4] = ["seagrass", "tall_seagrass", "kelp", "kelp_plant"];
+const BADLANDS: &[&str] = &["badlands", "eroded_badlands", "wooded_badlands"];
+const SANDY: &[&str] = &["desert", "beach", "snowy_beach", "badlands", "eroded_badlands", "wooded_badlands"];
+const COLD: &[&str] = &[
+    "snowy_plains", "ice_spikes", "snowy_taiga", "snowy_beach", "frozen_river", "frozen_ocean", "deep_frozen_ocean", "grove",
+    "snowy_slopes", "frozen_peaks", "jagged_peaks",
+];
+const MUSHROOMY: &[&str] = &["mushroom_fields", "dark_forest"];
+const MANGROVE: &[&str] = &["mangrove_swamp"];
+const SWAMPS: &[&str] = &["swamp", "mangrove_swamp"];
+
+/// The biomes a block is natural in; None for one that is not natural anywhere but where `wild` says.
+fn home_biomes(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
+        "terracotta" | "white_terracotta" | "orange_terracotta" | "yellow_terracotta" | "brown_terracotta" | "red_terracotta"
+        | "light_gray_terracotta" | "red_sand" | "red_sandstone" => BADLANDS,
+        "sandstone" => SANDY,
+        "ice" | "snow_block" | "powder_snow" => COLD,
+        "mycelium" | "mushroom_stem" | "brown_mushroom_block" | "red_mushroom_block" => MUSHROOMY,
+        "mangrove_roots" | "muddy_mangrove_roots" => MANGROVE,
+        "lily_pad" => SWAMPS,
+        _ => return None,
+    })
+}
+
+/// Whether the block at `p` is one the world itself puts on that ground. What is not listed, or listed for
+/// another biome, counts as someone's: a spot passed over is better than a build written over.
 fn wild(w: &dyn World, p: Pos, id: &str) -> bool {
-    const OTHER: [&str; 20] = [
-        "lava", "magma_block", "ice", "packed_ice", "blue_ice", "powder_snow", "cactus", "sweet_berry_bush", "bamboo", "pumpkin",
-        "melon", "mushroom_stem", "brown_mushroom_block", "red_mushroom_block", "bee_nest", "mangrove_roots", "muddy_mangrove_roots",
-        "azalea", "flowering_azalea", "lily_pad",
-    ];
-    let name = id.strip_prefix("minecraft:").unwrap_or("");
-    is_replaceable_natural(id)
-        || mine_site::natural(w, id)
-        || id.ends_with("_leaves")
-        || OTHER.contains(&name)
-        || name.ends_with("_sapling")
-        || (name.ends_with("_terracotta") && !name.ends_with("glazed_terracotta"))
+    if super::ores::is_ore_block(id) || (id.starts_with("minecraft:") && id.ends_with("_ore")) {
+        return true;
+    }
+    let Some(name) = id.strip_prefix("minecraft:") else { return false };
+    if let Some(biomes) = home_biomes(name) {
+        return biomes.iter().any(|b| w.biome_is(p, &format!("minecraft:{b}")) == Some(true));
+    }
+    GROUND.contains(&name)
+        || WATER_PLANTS.contains(&name)
+        || (is_replaceable_natural(id) && name != "sugar_cane")
+        || (name.ends_with("_leaves") && grown(w, p))
         || (is_trunk(id) && tree(w, p))
+}
+
+/// Leaves a tree grew: ones a player places stay (`persistent`).
+fn grown(w: &dyn World, p: Pos) -> bool {
+    w.full_state(p).is_some_and(|(_, props)| !props.iter().any(|(k, v)| k == "persistent" && v == "true"))
 }
 
 fn is_trunk(id: &str) -> bool {
@@ -370,7 +406,7 @@ fn tree(w: &dyn World, p: Pos) -> bool {
                 for dz in -1..=1 {
                     let q = [x + dx, y + dy, z + dz];
                     let BlockView::Block { id, .. } = w.block(q) else { continue };
-                    if id.ends_with("_leaves") {
+                    if id.ends_with("_leaves") && grown(w, q) {
                         return true;
                     }
                     if is_trunk(&id) && seen.len() < 48 && seen.insert(q) {

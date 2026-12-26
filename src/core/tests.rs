@@ -184,6 +184,8 @@ struct Mock {
     pickup_full: bool,
     /// The world takes no item entity.
     spill_refused: bool,
+    /// The biome of every block; None leaves it unknown.
+    biome: Option<&'static str>,
     /// Items that stack below 64.
     stack_sizes: HashMap<String, u32>,
     installed: Vec<String>,
@@ -639,6 +641,9 @@ impl World for Mock {
     }
     fn is_night(&self) -> bool {
         self.night
+    }
+    fn biome_is(&self, _p: Pos, selector: &str) -> Option<bool> {
+        self.biome.map(|b| b == selector)
     }
     fn climate_at(&self, _p: Pos) -> Option<temperature::Climate> {
         self.climate

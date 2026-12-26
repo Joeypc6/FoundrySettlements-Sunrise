@@ -22,6 +22,7 @@ fn put(m: &mut Mock, p: Pos, id: &str) {
 #[test]
 fn a_faction_piece_covers_wild_ground_and_trees() {
     let mut m = Mock::default();
+    m.raid.on = true; // the mock reads block states only then
     assert_eq!(footprint(&m, &[], &cells(64)), Footprint::Clear);
     for y in 64..67 {
         put(&mut m, [501, y, 501], "minecraft:oak_log");
@@ -29,6 +30,50 @@ fn a_faction_piece_covers_wild_ground_and_trees() {
     put(&mut m, [501, 67, 501], "minecraft:oak_leaves");
     put(&mut m, [500, 64, 500], "minecraft:poppy");
     assert_eq!(footprint(&m, &[], &cells(64)), Footprint::Clear);
+}
+
+#[test]
+fn a_players_blocks_that_look_natural_are_not_covered() {
+    for block in [
+        "terracotta", "orange_terracotta", "cyan_terracotta", "ice", "packed_ice", "blue_ice", "oak_sapling", "pumpkin",
+        "melon", "sugar_cane", "cactus", "bamboo", "sandstone", "red_sand", "netherrack",
+    ] {
+        for biome in [None, Some("minecraft:plains")] {
+            let mut m = Mock { biome, ..Mock::default() };
+            put(&mut m, [501, 64, 501], &format!("minecraft:{block}"));
+            assert_eq!(footprint(&m, &[], &cells(64)), Footprint::Taken, "{block} in {biome:?}");
+        }
+    }
+}
+
+#[test]
+fn terracotta_and_ice_count_as_land_only_in_their_own_biomes() {
+    for (block, biome, expected) in [
+        ("orange_terracotta", "minecraft:badlands", Footprint::Clear),
+        ("ice", "minecraft:snowy_plains", Footprint::Clear),
+        ("sandstone", "minecraft:desert", Footprint::Clear),
+        ("ice", "minecraft:badlands", Footprint::Taken),
+        ("orange_terracotta", "minecraft:snowy_plains", Footprint::Taken),
+        ("cyan_terracotta", "minecraft:badlands", Footprint::Taken),
+    ] {
+        let mut m = Mock { biome: Some(biome), ..Mock::default() };
+        put(&mut m, [501, 64, 501], &format!("minecraft:{block}"));
+        assert_eq!(footprint(&m, &[], &cells(64)), expected, "{block} in {biome}");
+    }
+}
+
+#[test]
+fn leaves_a_player_placed_are_not_covered_and_make_no_tree() {
+    let mut m = Mock::default();
+    m.raid.on = true;
+    put(&mut m, [501, 64, 501], "minecraft:oak_leaves");
+    assert_eq!(footprint(&m, &[], &cells(64)), Footprint::Clear);
+    m.props.insert(([501, 64, 501], "persistent".to_owned()), "true".to_owned());
+    assert_eq!(footprint(&m, &[], &cells(64)), Footprint::Taken);
+    put(&mut m, [501, 64, 501], "minecraft:oak_log");
+    put(&mut m, [501, 65, 501], "minecraft:oak_leaves");
+    m.props.insert(([501, 65, 501], "persistent".to_owned()), "true".to_owned());
+    assert_eq!(footprint(&m, &[], &cells(64)), Footprint::Taken, "a log under placed leaves is someone's");
 }
 
 #[test]
