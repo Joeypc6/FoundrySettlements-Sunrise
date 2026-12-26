@@ -2688,7 +2688,7 @@ impl Camp {
     /// Whether what colonist `i` carries can still come in: it is here, up and takes its own orders.
     fn can_bring(&self, i: usize) -> bool {
         let c = &self.colonists[i];
-        !c.drafted && !self.rt.downed.contains(&c.id) && !self.colonist_away_on_caravan(i)
+        c.prisoner.is_none() && !c.drafted && !self.rt.downed.contains(&c.id) && !self.colonist_away_on_caravan(i)
     }
 
     /// Whether a stockpile chest takes `item` and has room for it.

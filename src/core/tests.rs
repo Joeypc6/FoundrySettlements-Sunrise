@@ -3621,6 +3621,9 @@ fn stone_nobody_can_bring_in_does_not_count_toward_the_target() {
     camp.rt.downed.push(id);
     assert_eq!(camp.stock_and_packs(&m, STONE), 0, "downed");
     camp.rt.downed.clear();
+    camp.colonists[1].prisoner = Some(prison::Prisoner { id: 1, kind: prison::Kind::Raider, resistance: 1.0, order: prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 1.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false });
+    assert_eq!(camp.stock_and_packs(&m, STONE), 0, "jailed");
+    camp.colonists[1].prisoner = None;
     camp.colonists[1].task = Some(Task::new(TaskKind::Job(JobKey::Place { order: 1, part: 0 }), vec![jobs::Stage::new([0, 64, 8], jobs::Action::Hold)], vec![], 0));
     assert_eq!(camp.stock_and_packs(&m, STONE), 0, "held for a build");
 }
