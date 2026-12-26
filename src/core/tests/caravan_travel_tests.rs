@@ -160,7 +160,7 @@ fn goods_the_world_refuses_to_drop_stay_with_the_party_and_are_tried_again() {
     let loot: u32 = car.trip.loot.values().sum();
 
     m.spill_refused = false;
-    caravan_travel::lead(&mut camp, &mut m, 1_000_000);
+    caravan_travel::lead(&mut camp, &mut m, 1_000_200); // the next try
     let hall = camp.hall.unwrap_or(camp.center);
     assert!(m.raid.spilled.contains(&(hall, "minecraft:iron_sword".into(), 4)), "{:?}", m.raid.spilled);
     assert_eq!(m.raid.spilled.iter().filter(|(_, i, _)| i != "minecraft:iron_sword").map(|s| s.2).sum::<u32>(), loot, "the loot once");
@@ -193,6 +193,60 @@ fn goods_wait_while_a_store_of_the_colony_is_not_loaded() {
     caravan_travel::lead(&mut camp, &mut m, 1_000_000);
     assert!(!camp.caravan(id).unwrap().trip.unload);
     assert!(m.raid.spilled.iter().any(|s| s.1 == "minecraft:stick" && s.2 == 3), "{:?}", m.raid.spilled);
+}
+
+#[test]
+fn goods_wait_for_a_store_without_permitted_room_and_go_in_once_there_is() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.colony_chests.kept_out.insert(STOCK);
+    let members = vec![camp.colonists[0].id];
+    let id = set_out(&mut camp, members, ExpeditionKind::Scout, 256);
+    camp.caravans[0].cargo.insert("minecraft:stick".into(), 3);
+
+    come_home(&mut camp, &mut m, id);
+    caravan_travel::lead(&mut camp, &mut m, 1_000_000);
+    let car = camp.caravan(id).unwrap();
+    assert_eq!(car.state, CaravanState::Returned, "the people are home");
+    assert!(car.trip.unload && car.trip.waiting);
+    assert_eq!(car.cargo.get("minecraft:stick"), Some(&3));
+    assert!(m.raid.spilled.is_empty(), "nothing waiting is dropped");
+
+    let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    camp.rt.stockpiles = vec![STOCK];
+    camp.colony_chests.kept_out.clear();
+    caravan_travel::lead(&mut camp, &mut m, 1_000_200);
+    let car = camp.caravan(id).unwrap();
+    assert!(!car.trip.unload && !car.trip.waiting && car.cargo.is_empty());
+    assert_eq!(m.containers[&STOCK].get("minecraft:stick"), Some(&3));
+    assert!(m.raid.spilled.is_empty());
+}
+
+#[test]
+fn waiting_goods_come_out_at_the_hall_once_the_last_store_is_gone() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.colony_chests.kept_out.insert(STOCK);
+    let members = vec![camp.colonists[0].id];
+    let id = set_out(&mut camp, members, ExpeditionKind::Scout, 256);
+    camp.caravans[0].cargo.insert("minecraft:stick".into(), 3);
+    come_home(&mut camp, &mut m, id);
+    caravan_travel::lead(&mut camp, &mut m, 1_000_000);
+    assert!(camp.caravan(id).unwrap().trip.waiting);
+
+    m.containers.remove(&STOCK);
+    camp.scan(&m);
+    assert!(camp.rt.stockpiles.is_empty() && camp.rt.stores_seen);
+    for now in [1_000_200, 1_000_400] {
+        caravan_travel::lead(&mut camp, &mut m, now);
+    }
+    let car = camp.caravan(id).unwrap();
+    assert!(!car.trip.unload && !car.trip.waiting && car.cargo.is_empty());
+    let hall = camp.hall.unwrap_or(camp.center);
+    let sticks: Vec<_> = m.raid.spilled.iter().filter(|s| s.1 == "minecraft:stick").collect();
+    assert_eq!(sticks, [&(hall, "minecraft:stick".to_owned(), 3)], "once");
 }
 
 #[test]

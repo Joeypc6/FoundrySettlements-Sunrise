@@ -268,7 +268,7 @@ fn a_threat_counts_until_it_is_over() {
     assert!(!c.has_room(Cap::Threats, c.active_threats()));
     c.raids.active = None;
     for (then, threats) in [(Then::Nothing, 0), (Then::SiegeCamp(3), 1)] {
-        c.trade.events.structures = vec![Pending { then, spot: [0; 3], size: [1; 3] }];
+        c.trade.events.structures = vec![Pending { then, template: String::new(), spot: [0; 3], size: [1; 3], center: [0; 3], ring: [0, 0], seed: 0, tries: 0, announce: None, asked: false }];
         assert_eq!(c.active_threats(), threats, "{then:?} waits to be placed");
     }
 }
