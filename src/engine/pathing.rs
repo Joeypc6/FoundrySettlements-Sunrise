@@ -590,6 +590,7 @@ mod movement_tests {
         stand_abandoned(102);
         assert!(!motion_mode(e).0);
         follows(|m| m.remove(&e));
+        assert!(include_str!("mod.rs").contains("pathing::stand_abandoned(time);"), "the level tick stands walkers up");
     }
 
     #[test]

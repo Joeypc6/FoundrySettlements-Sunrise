@@ -832,6 +832,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     // VILLAGES-V1 / V2
     villages::run(host, level, village_writes);
     village_extras::tick(host);
+    pathing::stand_abandoned(time);
     citizens::sync(host, level, time);
     corpse_render::sync(host, level, time);
     lights::sync(host, level, time);

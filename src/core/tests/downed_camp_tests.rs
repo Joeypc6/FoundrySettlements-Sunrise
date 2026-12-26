@@ -67,7 +67,7 @@ fn a_hit_on_a_downed_colonist_rolls_and_can_kill() {
 /// The engine's side of one blow on an unhurt or hurt colonist: unless its death is held, the entity dies
 /// of it and the body is never asked.
 fn entity_blow(camp: &mut Camp, m: &mut Mock, id: ColonistId) {
-    assert!(m.protected.contains(&id), "vanilla death: the body was never asked");
+    assert!(m.held.contains(&id), "vanilla death: the body was never asked");
     let i = camp.index(id).unwrap();
     camp.apply_hits(i, m, vec![blow(200.0)], 2);
 }
@@ -106,13 +106,13 @@ fn every_living_colonist_is_held_from_its_first_tick_and_again_after_a_reload() 
     let [a, b] = [camp.colonists[0].id, camp.colonists[1].id];
     camp.rt.body_dead.push(b);
     camp.tick(&mut m);
-    assert!(m.protected.contains(&a) && !m.protected.contains(&b));
+    assert!(m.held.contains(&a) && !m.held.contains(&b));
     assert!(camp.protects(camp.colonists[0].uuid) && !camp.protects(camp.colonists[1].uuid));
     // The world is loaded again: nothing is held until the camp ticks.
     let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
-    m.protected.clear();
+    m.held.clear();
     camp.tick(&mut m);
-    assert!(m.protected.contains(&a));
+    assert!(m.held.contains(&a));
 }
 
 #[test]
