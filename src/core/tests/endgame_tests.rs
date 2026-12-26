@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::core::camp::Workplace;
-use crate::core::caravan::{CaravanDraft, CaravanError, CaravanEventKind, CaravanState, Purpose, distance_2d};
+use crate::core::caravan::{CaravanDraft, CaravanError, CaravanEventKind, CaravanId, CaravanState, Purpose, TravelMode, distance_2d};
 use crate::core::caravan_travel;
 use crate::core::chronicle::Means;
 use crate::core::endgame::{self, Ask, PLAQUE, Part, Startup, wave_gap, wave_strength};
@@ -258,6 +258,56 @@ fn no_other_threat_keeps_the_waves_away_and_a_full_server_holds_the_reactor() {
 }
 
 #[test]
+fn a_wave_that_cannot_come_holds_the_reactor_until_it_does() {
+    let (mut camp, mut m, s) = started();
+    m.raid.on = false;
+    for now in (NOW + 20..=s.ready + 2 * MC_DAY).step_by(20) {
+        step(&mut camp, &mut m, now);
+    }
+    let held = camp.endgame.startup.unwrap();
+    assert_eq!((held.wave, held.ready - m.time), (0, s.ready - s.next_wave), "no free siege");
+    assert_eq!((told(&camp, "ark_wave_held"), told(&camp, "ark_stable")), (1, 0));
+
+    m.raid.on = true;
+    let from = m.time;
+    while camp.endgame.startup.unwrap().wave == 0 {
+        let now = m.time + 20;
+        assert!(now <= from + 200, "it is tried again soon");
+        step(&mut camp, &mut m, now);
+    }
+    assert!(camp.raids.active.is_some());
+}
+
+#[test]
+fn forty_settlements_look_at_their_arks_on_different_ticks_after_a_load() {
+    let mut turns = std::collections::BTreeSet::new();
+    for id in 0..40 {
+        let (mut camp, mut m) = yard();
+        camp.rt.stagger = Some(id);
+        let first = (NOW..NOW + 101).find(|&now| {
+            step(&mut camp, &mut m, now);
+            camp.endgame.founded != 0
+        });
+        turns.insert(first.expect("each has its turn"));
+    }
+    assert_eq!(turns.len(), 40);
+}
+
+#[test]
+fn a_passenger_who_becomes_a_prisoner_does_not_keep_the_ark_down() {
+    let (mut camp, mut m, now) = stable();
+    let ids: Vec<ColonistId> = camp.colonists[..2].iter().map(|c| c.id).collect();
+    for id in &ids {
+        endgame::toggle_passenger(&mut camp, OWNER, *id).unwrap();
+    }
+    let cell = crate::core::prison::capture(7, 1, crate::core::prison::Kind::Raider, true, false, Some([0, 0, 0])).unwrap();
+    camp.colonists[0].prisoner = Some(cell.prisoner);
+    endgame::act(&mut camp, &mut m, OWNER, Ask::Launch, now).unwrap();
+    assert_eq!(m.dismissed, [ids[1]]);
+    assert!(camp.index(ids[0]).is_some());
+}
+
+#[test]
 fn a_peaceful_server_has_a_startup_without_raids() {
     let (mut camp, mut m, s) = started();
     m.peaceful = true;
@@ -321,7 +371,8 @@ fn a_broken_ark_holds_the_reactor_and_a_lost_reactor_ends_the_startup() {
     assert_eq!(told(&camp, "ark_reactor_lost"), 1);
     lay(&mut m, Part::Reactor, REACTOR);
     step(&mut camp, &mut m, s.ready + 40);
-    assert!(endgame::act(&mut camp, &mut m, OWNER, Ask::Launch, s.ready + 40).is_err(), "it must start anew");
+    let refused = endgame::act(&mut camp, &mut m, OWNER, Ask::Launch, s.ready + 40).unwrap_err();
+    assert!(refused.key.ends_with("ark_not_running"), "it must start anew: {}", refused.key);
 }
 
 #[test]
@@ -354,6 +405,7 @@ fn the_launch_takes_its_passengers_and_leaves_the_settlement_playing() {
     assert_eq!((v.means, v.days, v.launched.as_slice()), (Means::Ark, 50, ["C0".to_owned(), "C1".to_owned()].as_slice()));
     assert!(v.peak_wealth >= 90_000 && v.settlement == "Test");
     assert_eq!(camp.rt.endgame.news.len(), 1, "every player on the server hears of it");
+    assert_eq!(m.persisted, 1, "the launch is saved at once");
 
     step(&mut camp, &mut m, now + 200);
     build_ark(&mut m);
@@ -455,14 +507,7 @@ fn the_owners_caravan_wins_by_boarding_the_dormant_ark() {
     assert_eq!(camp.dispatch_caravan_by(OWNER, elsewhere, NOW), Err(CaravanError::NoTarget));
     let id = camp.dispatch_caravan_by(OWNER, draft.clone(), NOW).unwrap();
     camp.depart_caravan(id, None, NOW).unwrap();
-    for day in 1..=60 {
-        let now = NOW + day * MC_DAY;
-        caravan_travel::tick(&mut camp, &mut m, now);
-        caravan_travel::lead(&mut camp, &mut m, now);
-        if camp.caravan(id).unwrap().state == CaravanState::Returned {
-            break;
-        }
-    }
+    travel(&mut camp, &mut m, id);
     let c = camp.caravan(id).unwrap();
     assert_eq!(c.state, CaravanState::Returned);
     assert!(c.log.iter().any(|e| e.kind == CaravanEventKind::Boarded));
@@ -474,7 +519,79 @@ fn the_owners_caravan_wins_by_boarding_the_dormant_ark() {
     let now = NOW + 61 * MC_DAY;
     step(&mut camp, &mut m, now);
     assert!(draft.members.iter().all(|id| m.dismissed.contains(id)));
+    assert!(m.stowed_entities.is_empty(), "their kept bodies are gone too");
+    assert_eq!(m.persisted, 1, "the boarding is saved at once");
     assert_eq!(m.containers[&STOCK].get(PLAQUE), Some(&1));
+}
+
+/// Hours on the road until the party's trip is over.
+fn travel(camp: &mut Camp, m: &mut Mock, id: CaravanId) {
+    for hour in 0..=60 * 24 {
+        let now = m.time.max(NOW) + if hour == 0 { 0 } else { 1_000 };
+        m.time = now;
+        caravan_travel::tick(camp, m, now);
+        caravan_travel::lead(camp, m, now);
+        if camp.caravan(id).unwrap().state == CaravanState::Returned {
+            return;
+        }
+    }
+    panic!("still away: {:?}", camp.caravan(id).unwrap().state);
+}
+
+#[test]
+fn a_second_caravan_finds_no_dormant_ark_and_comes_home() {
+    let (mut camp, mut m) = yard();
+    camp.rt.rules.caravan_ambush_chance_percent = 0;
+    step(&mut camp, &mut m, NOW);
+    let first = boarding(&camp);
+    let second = CaravanDraft { members: camp.colonists[2..4].iter().map(|c| c.id).collect(), ..first.clone() };
+    let ids: Vec<CaravanId> = [first, second].into_iter().map(|d| camp.dispatch_caravan_by(OWNER, d, NOW).unwrap()).collect();
+    for id in &ids {
+        camp.depart_caravan(*id, None, NOW).unwrap();
+    }
+    travel(&mut camp, &mut m, ids[0]);
+    travel(&mut camp, &mut m, ids[1]);
+    assert_eq!(camp.endgame.victories.len(), 1);
+    assert_eq!((camp.endgame.plaques, camp.colonists.len()), (1, 3));
+    let c = camp.caravan(ids[1]).unwrap();
+    assert!(c.log.iter().any(|e| e.kind == CaravanEventKind::Visited) && !c.log.iter().any(|e| e.kind == CaravanEventKind::Boarded));
+    assert_eq!(told(&camp, "expedition_returned"), 1);
+}
+
+#[test]
+fn a_downed_member_left_far_behind_stays_a_colonist_and_is_brought_home() {
+    let (mut camp, mut m) = yard();
+    camp.rt.rules.caravan_ambush_chance_percent = 0;
+    step(&mut camp, &mut m, NOW);
+    let draft = CaravanDraft { mode: TravelMode::PlayerLed { player_uuid: OWNER }, ..boarding(&camp) };
+    let (well, downed) = (draft.members[0], draft.members[1]);
+    let site = draft.destination.map(f64::from);
+    let id = camp.dispatch_caravan_by(OWNER, draft, NOW).unwrap();
+    camp.depart_caravan(id, None, NOW).unwrap();
+    m.player = Some([0.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, NOW + 20);
+    let lies = [300.0, 64.0, 0.0];
+    m.pos.insert(downed, lies);
+    caravan_travel::lead(&mut camp, &mut m, NOW + 40);
+    camp.rt.downed.push(downed);
+    m.pos.remove(&downed);
+    m.pos.insert(well, site);
+    m.player = Some(site);
+    step(&mut camp, &mut m, NOW + 60);
+    caravan_travel::lead(&mut camp, &mut m, NOW + 60);
+    step(&mut camp, &mut m, NOW + 61);
+
+    assert_eq!(camp.endgame.victories[0].launched, ["C0"]);
+    assert!(camp.index(well).is_none() && camp.index(downed).is_some(), "only who was there has left");
+    assert_eq!(m.dismissed, [well]);
+    assert!(camp.caravan(id).unwrap().trip.stranded.iter().any(|s| s.colonist == Some(downed)), "somebody fetches them");
+    assert!(m.held_chunks.contains(&crate::core::claims::chunk([300, 64, 0])));
+
+    m.pos.insert(downed, lies);
+    travel(&mut camp, &mut m, id);
+    travel(&mut camp, &mut m, id);
+    assert!(m.pos[&downed][0] < 100.0, "home again: {:?}", m.pos[&downed]);
+    assert!(camp.colonists[camp.index(downed).unwrap()].on_caravan.is_none());
 }
 
 #[test]

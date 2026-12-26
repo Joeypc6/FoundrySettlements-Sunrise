@@ -6144,6 +6144,7 @@
   "message.foundry_settlements.ark_reactor_lost": "Eter Reaktörü yok edildi. Başlatma boşa gitti.",
   "message.foundry_settlements.ark_stable": "Eter Reaktörü kararlı. Sahibi gemiyi kaldırabilir.",
   "message.foundry_settlements.ark_wave": "Yağmacılar reaktörün ışığını izliyor: %s. dalga.",
+  "message.foundry_settlements.ark_wave_held": "Eter Reaktörü bekliyor: Işığının çektiği yağmacılar henüz buraya bir yol bulamadı.",
   "message.foundry_settlements.ark_silent": "Sessiz kalıyor: yerleşiminiz bu zanaatı bilmiyor.",
   "message.foundry_settlements.ark_hidden": "Bu yerleşimin gemisini göremezsiniz.",
   "message.foundry_settlements.ark_will_board": "%s gemiye binecek.",

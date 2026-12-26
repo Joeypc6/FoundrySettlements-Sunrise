@@ -1199,10 +1199,12 @@ pub(crate) fn click_allowed() -> bool {
     !super::state::held()
 }
 
-/// The queued redraws; a research window waits until the camp's tick has answered its clicks.
+/// The queued redraws; a research or ark window waits until the camp's tick has answered its clicks.
 pub(crate) fn take_redraws(s: &mut State) -> Vec<(u128, CampKey, Screen, u16)> {
     let (wait, ready): (Vec<_>, Vec<_>) = std::mem::take(&mut s.redraw).into_iter().partition(|(_, camp_id, screen, _)| {
-        *screen == Screen::Research && s.camps.iter().any(|c| c.owner == camp_id.0 && c.name == camp_id.1 && !c.research.requests.is_empty())
+        let ark = Some(*screen) == crate::core::ui::ark::screen();
+        (ark || *screen == Screen::Research)
+            && s.camps.iter().any(|c| c.owner == camp_id.0 && c.name == camp_id.1 && if ark { !c.rt.endgame.asks.is_empty() } else { !c.research.requests.is_empty() })
     });
     s.redraw = wait;
     ready

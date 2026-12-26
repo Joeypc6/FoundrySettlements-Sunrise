@@ -6144,6 +6144,7 @@
   "message.foundry_settlements.ark_reactor_lost": "The Aether Reactor was destroyed. The startup is lost.",
   "message.foundry_settlements.ark_stable": "The Aether Reactor is stable. The owner may launch the ark.",
   "message.foundry_settlements.ark_wave": "Raiders follow the reactor's light: wave %s.",
+  "message.foundry_settlements.ark_wave_held": "The Aether Reactor waits: the raiders its light drew have found no way here yet.",
   "message.foundry_settlements.ark_silent": "It stays silent: your settlement does not know this craft.",
   "message.foundry_settlements.ark_hidden": "You cannot see this settlement's ark.",
   "message.foundry_settlements.ark_will_board": "%s will board the ark.",

@@ -6144,6 +6144,7 @@
   "message.foundry_settlements.ark_reactor_lost": "دُمر مفاعل الأثير وضاع التشغيل.",
   "message.foundry_settlements.ark_stable": "استقر مفاعل الأثير. يمكن للمالك إطلاق السفينة.",
   "message.foundry_settlements.ark_wave": "المغيرون يتبعون ضوء المفاعل: الموجة %s.",
+  "message.foundry_settlements.ark_wave_held": "مفاعل الأثير ينتظر: الغزاة الذين جذبهم ضوؤه لم يجدوا طريقا إلى هنا بعد.",
   "message.foundry_settlements.ark_silent": "يبقى صامتا: مستوطنتك لا تعرف هذه الصنعة.",
   "message.foundry_settlements.ark_hidden": "لا يمكنك رؤية سفينة هذه المستوطنة.",
   "message.foundry_settlements.ark_will_board": "سيصعد %s إلى السفينة.",

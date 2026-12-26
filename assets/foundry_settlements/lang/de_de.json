@@ -6144,6 +6144,7 @@
   "message.foundry_settlements.ark_reactor_lost": "Der Ätherreaktor wurde zerstört. Der Start ist verloren.",
   "message.foundry_settlements.ark_stable": "Der Ätherreaktor ist stabil. Der Besitzer kann die Arche starten.",
   "message.foundry_settlements.ark_wave": "Räuber folgen dem Licht des Reaktors: Welle %s.",
+  "message.foundry_settlements.ark_wave_held": "Der Ätherreaktor wartet: Die von seinem Licht angelockten Plünderer haben noch keinen Weg hierher gefunden.",
   "message.foundry_settlements.ark_silent": "Es bleibt still: Deine Siedlung kennt dieses Handwerk nicht.",
   "message.foundry_settlements.ark_hidden": "Du kannst die Arche dieser Siedlung nicht sehen.",
   "message.foundry_settlements.ark_will_board": "%s geht an Bord der Arche.",

@@ -1934,6 +1934,10 @@ pub trait World {
     fn dismiss(&mut self, c: ColonistId) {
         let _ = c;
     }
+    /// Removes a colonist who left for good: the body, in the world or kept out of it, and what it carried.
+    fn see_off(&mut self, c: ColonistId, _uuid: u128) {
+        self.dismiss(c);
+    }
     /// Opens (or closes) the door at `pos`, both halves.
     fn set_door(&mut self, pos: Pos, open: bool) {
         let _ = (pos, open);
