@@ -73,12 +73,12 @@ fn growth_threshold_and_cap() {
     assert_eq!(site.built, 1);
     assert_eq!(site.y, Some(64));
 
-    // Population 7.9 < 4 + 4*1 = 8.0 -> no growth yet.
-    site.population = 7.9;
+    // Population 6.9 < 4 + 3*1 = 7.0 -> no growth yet.
+    site.population = 6.9;
     assert!(!needs_build(&site));
 
-    // Population 8.0 -> ready for piece 1.
-    site.population = 8.0;
+    // Population 7.0 -> ready for piece 1.
+    site.population = 7.0;
     assert!(needs_build(&site));
 
     // At MAX_COLONY_PIECES (10), never grows further.
@@ -264,7 +264,7 @@ fn an_older_saves_skipped_growth_slots_are_tried_once_more_before_new_ones() {
 fn a_tier_zero_colony_grows_to_a_third_piece_in_sixty_days() {
     // A resettled colony starts at a quarter of its cap of 12.
     let mut site = founded_colony(1, 0, [500, 500], "medieval_oak");
-    (site.state, site.built) = (SiteState::Inhabited, 2);
+    (site.state, site.built, site.rechecked) = (SiteState::Inhabited, 2, 2);
     assert!(!needs_build(&site));
     crate::core::sites::advance(&mut site, 60 * crate::core::traders::DAY, 0.0);
     assert_eq!(site.tier, 0);

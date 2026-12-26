@@ -369,7 +369,7 @@ mod tests {
     #[test]
     fn colony_grows_one_piece_per_tick_and_resumes_after_restart() {
         let mut s = planned(0, [300, 0]);
-        s.population = 16.0; // enough for pieces 0, 1 (8), 2 (12), 3 (16)
+        s.population = 15.0; // enough for pieces 0, 1 (7), 2 (10), 3 (13)
         let mut sites = vec![([0, 0], s)];
         let players = vec![[0, 64, 0]];
 
@@ -378,7 +378,7 @@ mod tests {
             assert_eq!(res, Some(([0, 0], SiteKey::Founded { epoch: 1, n: 0 }, expected_piece)));
             assert_eq!(sites[0].1.built, expected_piece + 1);
         }
-        // Now built == 4, threshold = 4 + 4*4 = 20 > 16 -> no more pieces.
+        // Now built == 4, threshold = 4 + 3*4 = 16 > 15 -> no more pieces.
         let none = run_one_tick_with(&mut sites, &players, |_| TerrainVerdict::Ok { base_y: 68 }, |_, _| Ok(()));
         assert_eq!(none, None);
     }

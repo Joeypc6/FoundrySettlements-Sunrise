@@ -153,7 +153,7 @@ fn goods_the_world_refuses_to_drop_stay_with_the_party_and_are_tried_again() {
 fn goods_wait_while_a_store_of_the_colony_is_not_loaded() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
-    camp.rt.stockpiles.clear();
+    m.containers.remove(&STOCK); // the only store is the far one
     let far = [camp.center[0] + 200, camp.center[1], camp.center[2]];
     camp.zones.push(crate::core::camp::Zone::new(9, crate::core::camp::ZoneKind::Stockpile, far, far));
     m.blocks.insert(far, BlockView::Unloaded);
