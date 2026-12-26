@@ -15,12 +15,16 @@ const UP: [f32; 3] = [0.0, 1.0, 0.0];
 static MODELS: Mutex<Option<HashMap<u32, Model>>> = Mutex::new(None);
 static BAKED: Mutex<Option<HashMap<String, Option<Baked>>>> = Mutex::new(None);
 static WANTED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// The most that is kept of what learning did not show.
+const MISSES: usize = 4096;
 /// The kinds whose renderer is a mod's.
 static DRAWN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// The kinds whose effects panicked, which are drawn without them until the next resource load.
 static FAILED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// By kind, young or old, and the number of its boxes.
 static KNOWN: Mutex<Option<HashMap<(String, bool, usize), Known>>> = Mutex::new(None);
+/// What learning did not show, though it was drawn; it is not looked for again until the next resource load.
+static MISSED: Mutex<Option<HashMap<(String, bool, usize), ()>>> = Mutex::new(None);
 static RESTS: Mutex<Option<HashMap<(String, bool), Rest>>> = Mutex::new(None);
 
 fn insert<K: std::hash::Hash + Eq, V>(
@@ -104,7 +108,7 @@ fn spot_on(code: usize, found: bool, foot: bool, cube: &Cube) -> (Spot, Option<L
 /// The most texels of a face that are looked at each way, and how far off a box still covers one.
 const CELLS: usize = 128;
 const SIGHT: f32 = 3.0;
-/// The most looks past turned boxes for one part; after that all a box may cover counts as covered.
+/// The most looks past turned boxes for one part, of up to five rays each; after that all a box may cover counts as covered.
 const LOOKS: usize = 200_000;
 
 /// Where a mark sits on a kind, chosen once.
@@ -133,6 +137,8 @@ struct Side {
 impl Side {
     /// The share of a rectangle that is open, as far as it lies on the face.
     fn share(&self, [x, y, w, h]: [f32; 4]) -> f32 {
+        #[cfg(test)]
+        mob_shapes::work::note();
         let span = |from: f32, long: f32, size: f32| {
             let (from, to) = (from.max(0.0) + 0.01, (from + long).min(size) - 0.01);
             (to > from).then(|| [from as usize, to as usize + 1])
@@ -758,8 +764,8 @@ pub(super) fn note_model(id: u32, layer: &str) {
 /// Which boxes of a model a frame shows, one bit for each.
 type Showing = [u64; MAX_BOXES / 64];
 
-/// The most sets of shown boxes that are learnt of one model.
-const VIEWS: usize = 16;
+/// The most sets of shown boxes that are kept of one model.
+const VIEWS: usize = 32;
 
 /// A model of a mod's own.
 #[derive(Clone, Debug, Default)]
@@ -767,9 +773,8 @@ struct Baked {
     nodes: Vec<Node>,
     /// The box each body plan part has on the whole model.
     homes: HashMap<&'static str, Home>,
-    views: HashMap<Showing, View>,
-    /// For a model that shows ever new sets: each part on its own box alone.
-    plain: Option<Box<View>>,
+    /// The one used last is at the end.
+    views: Vec<(Showing, View)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -920,8 +925,7 @@ impl Baked {
         Baked {
             nodes: all,
             homes,
-            views: HashMap::new(),
-            plain: None,
+            views: Vec::new(),
         }
     }
 
@@ -942,25 +946,23 @@ impl Baked {
         shown
     }
 
-    /// What is known of the model while it shows these boxes; learnt when that is new.
+    /// What is known of the model while it shows these boxes, learnt when that is new; the same set gives the same view.
     fn view(&mut self, shown: Showing) -> &mut View {
-        let full = self.views.len() >= VIEWS && !self.views.contains_key(&shown);
         let Baked {
             nodes,
             homes,
             views,
-            plain,
         } = self;
-        if full {
-            return plain.get_or_insert_with(|| {
-                let mut view = View::new(nodes, homes, [u64::MAX; MAX_BOXES / 64]);
-                view.frames.build = None;
-                Box::new(view)
-            });
+        if let Some(at) = views.iter().rposition(|(set, _)| *set == shown) {
+            views[at..].rotate_left(1);
+        } else {
+            if views.len() >= VIEWS {
+                views.remove(0);
+            }
+            views.push((shown, View::new(nodes, homes, shown)));
         }
-        views
-            .entry(shown)
-            .or_insert_with(|| View::new(nodes, homes, shown))
+        let last = views.len() - 1;
+        &mut views[last].1
     }
 
     fn draw(
@@ -1138,6 +1140,7 @@ pub(super) fn register_layers(layers: &mut dyn EntityLayers) {
     forget(&BAKED);
     forget(&WANTED);
     forget(&KNOWN);
+    forget(&MISSED);
     forget(&RESTS);
     forget(&FAILED);
     // What a mod's renderer draws is marked as it is drawn: a layer is given no model there.
@@ -1862,6 +1865,14 @@ impl Subject<'_> {
             Some((nth, build)) => (poses.swap_remove(nth), Some(build)),
             None => (Vec::new(), None),
         };
+        if let Some(build) = build
+            .as_ref()
+            .filter(|_| log::log_enabled!(log::Level::Debug))
+        {
+            // For a picture that shows a mark in the wrong place.
+            let boxes: Vec<_> = solids.iter().map(|s| (s.at, s.half)).collect();
+            log::debug!("foundry: {} is read as {build:?} from {boxes:?}", self.kind);
+        }
         let known = build.and_then(|b| Known::of(b, &solids, self.scale));
         let rest = Rest {
             size: known.as_ref().map(|k| k.build.size(&solids)),
@@ -1920,12 +1931,20 @@ impl Subject<'_> {
             return None;
         }
         if new(&key) {
+            let missed = MISSED.lock();
+            if missed.is_ok_and(|g| g.as_ref().is_some_and(|m| m.contains_key(&key))) {
+                return None;
+            }
             self.learn_rest(draw);
         }
         // It draws another number of boxes than at rest.
         if new(&key) {
             let ages = AGES.iter().map(|&age| aged(state, age));
             self.learn(std::iter::once(state.clone()).chain(ages), draw);
+            if new(&key) {
+                insert(&MISSED, MISSES, key, ());
+                return None;
+            }
         }
         let mut guard = KNOWN.lock().ok()?;
         Some(f(guard.as_mut()?.get_mut(&key)?, draw))

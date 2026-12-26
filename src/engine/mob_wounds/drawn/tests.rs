@@ -1,6 +1,9 @@
 use super::*;
 use crate::core::health::{CreatureBody, HealthData, Observed, Stage};
-use crate::engine::mob_shapes::tests::{beast, biped, bird, crawler, flapper, heavy, solid};
+use crate::engine::mob_shapes::tests::{
+    beast, biped, bird, clawed, crawler, flapper, heavy, solid,
+};
+use crate::engine::mob_shapes::work;
 use mod_api::__private::{built, frame_model_part};
 
 type V3 = [f32; 3];
@@ -2009,7 +2012,119 @@ fn a_model_that_shows_ever_new_boxes_is_not_learnt_without_end() {
     };
     assert_eq!(count(&mut baked, 200), VIEWS);
     assert_eq!(count(&mut baked, 200), VIEWS);
-    assert!(baked.plain.is_some());
+}
+
+#[test]
+fn a_mark_stays_where_it_is_however_many_sets_of_boxes_a_model_shows() {
+    const TUFTS: [&str; 6] = ["tuft_0", "tuft_1", "tuft_2", "tuft_3", "tuft_4", "tuft_5"];
+    let mut boxes = beast();
+    for n in 0..6 {
+        let z = -8.0 + 2.5 * n as f32;
+        boxes.push(solid([-6.5, 13.0, z], [13.0, 9.5, 2.0]));
+    }
+    let name = |i: usize| match i.checked_sub(8) {
+        Some(n) => TUFTS[n].to_owned(),
+        None => format!("odd_{i}"),
+    };
+    let mut baked = Baked::new(&tree(&boxes, |_| 0.0, name));
+    let mut frame = Frame::new(&tree(&boxes, |_| 0.0, name));
+    let (state, mut seen) = (state(14, 0.0, 1.0, [0.0; 2]), HashMap::new());
+    for set in (0..64_u32).chain(0..64).chain((0..64).rev()) {
+        let hidden = TUFTS.iter().enumerate().filter(|(n, _)| set >> n & 1 == 0);
+        frame.1 = hidden.map(|(_, name)| *name).collect();
+        for part in ["torso", "head", "front_left_leg"] {
+            let wound = wound(part, false, 3);
+            let mut canvas = Canvas::new();
+            let mob = Marked {
+                entity: &state,
+                living: state.living.as_ref().unwrap(),
+                seen: &wound,
+                scale: 1.0,
+            };
+            baked.draw(&mob, &frame, &mut canvas);
+            assert!(!canvas.marks.is_empty(), "{set} {part}: it is gone");
+            let first = seen
+                .entry((set, part))
+                .or_insert_with(|| canvas.marks.clone());
+            assert_eq!(*first, canvas.marks, "{set} {part}: it jumped");
+        }
+    }
+    assert_eq!(baked.views.len(), VIEWS);
+}
+
+/// Draws one box more on the screen than when it is only looked at.
+struct Shy(Beast, std::sync::atomic::AtomicUsize);
+
+impl EntityRenderer for Shy {
+    fn submit(
+        &self,
+        entity: &EntityRenderState,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Result<(), String> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        draw.set_light(7);
+        if draw.light() == 7 {
+            draw.cube([-1.0; 3], [1.0; 3], [Some(CubeFace::new(SKIN)); 6], 0);
+        }
+        self.0.submit(entity, draw)
+    }
+}
+
+#[test]
+fn a_mob_that_is_drawn_unlike_it_is_learnt_is_not_learnt_every_frame() {
+    let _alone = alone();
+    let beast = Beast {
+        boxes: beast(),
+        legs: Vec::new(),
+        how: How::Cubes,
+    };
+    let shy = Shy(beast, std::sync::atomic::AtomicUsize::new(0));
+    let state = state(15, 0.0, 1.0, [0.0; 2]);
+    let effects = Effects {
+        wounds: Some(wound("torso", false, 1)),
+        ..Effects::default()
+    };
+    let frame = || {
+        let from = shy.1.load(Ordering::Relaxed);
+        let canvas = drawn("testmod:shy", &shy, &state, &effects);
+        assert_eq!(canvas.boxes.len(), 9);
+        shy.1.load(Ordering::Relaxed) - from
+    };
+    assert!(frame() > 1);
+    assert_eq!([frame(), frame(), frame()], [1; 3]);
+    super::super::register_layers(&mut Layers::default());
+    assert!(frame() > 1, "a resource load gives it another try");
+}
+
+#[test]
+fn a_bird_with_toes_walks_on_two_legs() {
+    let _alone = alone();
+    let boxes = clawed();
+    assert!(!Known::new(&boxes, 1.0).unwrap().four_legged());
+    let renderer = Beast {
+        boxes: boxes.clone(),
+        legs: Vec::new(),
+        how: How::Cubes,
+    };
+    let kind = "testmod:clawed";
+    let state = state(16, 0.0, 1.0, [0.0, 0.5]);
+    let draw = |effects: Effects| drawn(kind, &renderer, &state, &effects);
+    let sound = draw(Effects {
+        lunge: 0.1,
+        ..Effects::default()
+    });
+    let limps = draw(Effects {
+        lunge: 0.1,
+        limp: 3,
+        ..Effects::default()
+    });
+    assert_eq!(limps.boxes, sound.boxes);
+    draw(Effects {
+        bones: true,
+        ..Effects::default()
+    });
+    let rest = RESTS.lock().unwrap().as_ref().unwrap()[&(kind.to_owned(), false)];
+    assert!(rest.biped);
 }
 
 /// Boxes heaped on each other, each turned another way.
@@ -2035,27 +2150,70 @@ fn heap(count: usize, size: f32, turned: bool) -> Vec<Solid> {
         .collect()
 }
 
+/// A trunk and a head with as many flat boxes beside them as there can be, down to the ground; `knit` ones touch.
+fn swarm(knit: bool) -> Vec<Solid> {
+    let mut all = beast();
+    all.truncate(2);
+    let step = if knit { 1.5 } else { 3.0 };
+    for i in 0..MAX_BOXES - 2 {
+        let [row, column, layer] = [i / 2 % 4, i / 8 % 8, i / 64].map(|n| n as f32 * step);
+        let (x, z) = (6.0 + row, -9.0 + column);
+        let x = if i % 2 == 0 { x } else { -x - 2.0 };
+        all.push(solid([x, layer, z], [2.0, 1.0, 2.0]));
+    }
+    all
+}
+
+/// A trunk under a pile of as many sheets as there can be.
+fn pile() -> Vec<Solid> {
+    let mut all = beast();
+    all.truncate(2);
+    all.extend((0..MAX_BOXES - 2).map(|i| {
+        let up = 22.0 + 0.01 * i as f32;
+        solid([-4.0, up, -8.0], [8.0, 0.0, 14.0])
+    }));
+    all
+}
+
 #[test]
-fn the_most_boxes_there_can_be_are_learnt_in_bounded_time() {
-    for (size, turned) in [(8.0, false), (8.0, true), (60.0, false), (60.0, true)] {
-        let boxes = heap(MAX_BOXES, size, turned);
-        let from = std::time::Instant::now();
+fn the_most_boxes_there_can_be_are_learnt_with_bounded_work() {
+    // About half as much again as was counted: to learn it, for the first mark on a part, for one more.
+    let mobs = [
+        (heap(MAX_BOXES, 8.0, false), [250_000, 110_000, 30_000]),
+        (heap(MAX_BOXES, 8.0, true), [250_000, 450_000, 90_000]),
+        (
+            heap(MAX_BOXES, 60.0, false),
+            [250_000, 1_700_000, 1_600_000],
+        ),
+        (heap(MAX_BOXES, 60.0, true), [250_000, 1_500_000, 300_000]),
+        (swarm(false), [700_000, 3_000, 100]),
+        (swarm(true), [600_000, 3_000, 100]),
+        (pile(), [110_000, 21_000, 2_500]),
+    ];
+    let mut over = Vec::new();
+    for (nth, (boxes, most)) in mobs.into_iter().enumerate() {
         let poses = vec![boxes.clone(); AGES.len()];
-        let mut known = Known::of(Build::agreed(&poses).unwrap().1, &boxes, 1.0).unwrap();
-        let learnt = from.elapsed();
-        let mut worst = std::time::Duration::ZERO;
-        for (code, _) in PARTS.iter().enumerate().take(4) {
+        let (mut known, learnt) = work::of(|| {
+            let (_, build) = Build::agreed(&poses).unwrap();
+            Known::of(build, &boxes, 1.0).unwrap()
+        });
+        let mut done = [learnt, 0, 0];
+        for part in ["torso", "head", "left_eye", "front_left_leg", "left_foot"] {
+            let code = part_code(part).unwrap();
             for seed in 0..2 {
-                let from = std::time::Instant::now();
-                let host = known.build.host(&boxes, PARTS[code].0);
-                known.frames.fix(code, host, false, seed);
-                worst = worst.max(from.elapsed());
+                let host = known.build.host(&boxes, part);
+                let before = known.frames.looks.len();
+                let (_, by) = work::of(|| known.frames.fix(code, host, false, seed));
+                let again = usize::from(known.frames.looks.len() == before);
+                done[1 + again] = by.max(done[1 + again]);
             }
         }
-        println!("{size} {turned}: learnt in {learnt:?}, worst mark {worst:?}");
-        // An unoptimised build takes many times as long as the released one.
-        assert!((learnt + worst).as_secs() < 20, "{size} {turned}");
+        println!("{nth}: {done:?} of {most:?}");
+        if done.iter().zip(&most).any(|(done, most)| done > most) {
+            over.push((nth, done, most));
+        }
     }
+    assert!(over.is_empty(), "{over:?}");
 }
 
 /// A mob whose boxes stand another way at every age.
@@ -2149,12 +2307,30 @@ fn a_leg_is_the_same_whenever_a_mob_is_first_seen() {
     }
 }
 
+/// A trunk of over a thousand times the texels of the thin slab on its back, on four legs.
+fn vast(_: f32) -> Vec<Solid> {
+    let mut all = vec![
+        solid([-16.0, 20.0, -24.0], [32.0, 32.0, 48.0]),
+        solid([-8.0, 34.0, 24.0], [16.0, 16.0, 12.0]),
+        solid([-7.0, 52.0, -12.0], [14.0, 0.5, 20.0]),
+    ];
+    for (x, z) in [(-16.0, 14.0), (8.0, 14.0), (-16.0, -22.0), (8.0, -22.0)] {
+        all.push(solid([x, 0.0, z], [8.0, 20.0, 8.0]));
+    }
+    all
+}
+
 #[test]
 fn frost_and_a_bandage_cross_a_slab_on_the_back() {
     let _alone = alone();
-    let renderer = Restless(|_| heavy(0.0, 0.0));
-    let boxes = heavy(0.0, 0.0);
-    let slab = &boxes[10];
+    crosses_the_slab("testmod:slab", |_| heavy(0.0, 0.0), 10);
+    crosses_the_slab("testmod:vast", vast, 2);
+}
+
+fn crosses_the_slab(name: &str, boxes: fn(f32) -> Vec<Solid>, slab: usize) {
+    let renderer = Restless(boxes);
+    let boxes = boxes(0.0);
+    let slab = &boxes[slab];
     for (kind, tended) in [(WireKind::Frostbite, false), (WireKind::Cut, true)] {
         for seed in 0..16 {
             let mark = Mark {
@@ -2172,7 +2348,7 @@ fn frost_and_a_bandage_cross_a_slab_on_the_back() {
                 ..Effects::default()
             };
             let state = state(22, 0.0, 1.0, [0.0; 2]);
-            let canvas = drawn("testmod:slab", &renderer, &state, &effects);
+            let canvas = drawn(name, &renderer, &state, &effects);
             // Over the middle of the slab, right on its upper side.
             let over = |p: &V3| {
                 let lift = p[1] * 16.0 - slab.high(1) * 16.0;
@@ -2187,4 +2363,157 @@ fn frost_and_a_bandage_cross_a_slab_on_the_back() {
             assert!(crossed || beside, "{kind:?} {seed}");
         }
     }
+}
+
+/// How far the points of `quad` lie over the nearest of the quads `on` that face the same way, in texels.
+fn over(quad: &[V3], on: &[&[V3]]) -> Option<f32> {
+    let (points, normal) = spread(quad);
+    let mut most = 0.0_f32;
+    for p in points {
+        let above = on.iter().filter_map(|cloth| {
+            let (_, facing) = spread(cloth);
+            let dot = |a: V3, b: V3| (0..3).map(|i| a[i] * b[i]).sum::<f32>();
+            let less = |a: V3, b: V3| -> V3 { std::array::from_fn(|i| a[i] - b[i]) };
+            let (u, v) = (less(cloth[1], cloth[0]), less(cloth[3], cloth[0]));
+            let at = less(p, cloth[0]);
+            let within = |side: V3| {
+                let share = dot(at, side) / dot(side, side);
+                (-0.01..=1.01).contains(&share)
+            };
+            let lift = dot(at, normal) * 16.0;
+            (dot(facing, normal) > 0.99 && within(u) && within(v) && lift > 0.0).then_some(lift)
+        });
+        most = most.max(above.min_by(f32::total_cmp)?);
+    }
+    Some(most)
+}
+
+#[test]
+fn the_blood_of_a_deep_cut_on_a_head_lies_on_the_cloth_over_it() {
+    let _alone = alone();
+    let vast: fn(f32) -> Vec<Solid> = vast;
+    let mobs: [(&str, fn(f32) -> Vec<Solid>); 5] = [
+        ("beast", |_| beast()),
+        ("nested", |_| nested()),
+        ("heavy", |_| heavy(0.0, 0.0)),
+        ("vast", vast),
+        ("clawed", |_| clawed()),
+    ];
+    for (name, boxes) in mobs {
+        for severe in [false, true] {
+            for seed in 0..16 {
+                let mark = Mark {
+                    part: part_code("head").unwrap(),
+                    kind: WireKind::Cut,
+                    severe,
+                    tended: true,
+                    seed,
+                };
+                let effects = Effects {
+                    wounds: Some(MobWound {
+                        marks: vec![mark.encode()],
+                        ..MobWound::default()
+                    }),
+                    ..Effects::default()
+                };
+                let state = state(23, 0.0, 1.0, [0.0; 2]);
+                let kind = format!("testmod:stained_{name}");
+                let canvas = drawn(&kind, &Restless(boxes), &state, &effects);
+                let of = |sprite: &str| -> Vec<&[V3]> {
+                    let own = canvas
+                        .marks
+                        .iter()
+                        .filter(|(name, _)| name.contains(sprite));
+                    own.flat_map(|(_, p)| p.chunks(4)).collect()
+                };
+                let (cloth, blood) = (of("bandage"), of("stain"));
+                assert!(!cloth.is_empty(), "{name} {seed}");
+                assert_eq!(blood.is_empty(), !severe, "{name} {seed}");
+                assert!(of("cut").is_empty(), "{name} {seed}: the cut itself shows");
+                for quad in blood {
+                    let lift = over(quad, &cloth);
+                    assert!(lift.is_some_and(|l| l < STEP), "{name} {seed}: {lift:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_small_head_is_dressed_as_a_small_one_of_the_games() {
+    let _alone = alone();
+    let code = part_code("head").unwrap();
+    let text = include_str!("../../../../tests/fixtures/mob_boxes.json");
+    let samples: HashMap<String, serde_json::Value> = serde_json::from_str(text).unwrap();
+    let side =
+        |v: &serde_json::Value| -> V3 { std::array::from_fn(|k| v[k].as_f64().unwrap() as f32) };
+    let mut sizes: Vec<(String, V3, V3)> = Vec::new();
+    for (kind, sample) in samples {
+        let Some(nth) = sample["names"]["head"].as_u64() else {
+            continue;
+        };
+        let head = &sample["boxes"][nth as usize];
+        sizes.push((kind, side(&head[3]), side(&head[4])));
+    }
+    let (mut small, mut large) = (0, 0);
+    for (kind, min, max) in sizes {
+        let size: V3 = std::array::from_fn(|k| max[k] - min[k]);
+        if size.iter().any(|s| (s - s.round()).abs() > 1e-3) {
+            continue;
+        }
+        // The game's box as it hangs in the model, and a mod's of the same size on a body of ours.
+        let cube = Cube {
+            part: "of a mod".to_owned(),
+            nth: 0,
+            skin: &mob_face::PERSON,
+            min,
+            max,
+            rest: vec![[0.0; 3]],
+            planes: Vec::new(),
+        };
+        let boxes = [
+            solid([-16.0, 4.0, -30.0], [32.0, 32.0, 40.0]),
+            solid([-size[0] / 2.0, 14.0, 10.0], size),
+        ];
+        let mut known = Known::new(&boxes, 1.0).unwrap();
+        assert_eq!(known.build.head, Some(1), "{kind}");
+        for seed in 0..16 {
+            let at = place(&cube, code, Spot::Any, None, false, seed).unwrap();
+            let site = |cube, at| Site {
+                cube,
+                code,
+                spot: Spot::Any,
+                limb: None,
+                at,
+                over: None,
+                skin: 0.0,
+            };
+            let host = known.build.host(&boxes, "head");
+            let ours = known.frames.fix(code, host, false, seed).remove(0);
+            for (severe, tended) in [(true, true), (false, true), (true, false)] {
+                let mark = Mark {
+                    part: code,
+                    kind: WireKind::Cut,
+                    severe,
+                    tended,
+                    seed,
+                };
+                let layers = |site: &Site<'_>| -> Vec<String> {
+                    let all = laid(site, mark, true, 0);
+                    all.into_iter().map(|(sprite, _)| sprite).collect()
+                };
+                let own = ours.round.as_ref().unwrap_or(&ours.cube);
+                let (game, own) = (site(&cube, at), site(own, ours.at));
+                assert_eq!(layers(&own), layers(&game), "{kind} {seed}");
+                let cloths = [&game, &own].map(|site| dressing(site, 0.0).len());
+                if tended {
+                    // A band is four pieces, the pad over the wound one.
+                    let band = size[1] >= 6.0;
+                    assert_eq!(cloths, [if band { 5 } else { 1 }; 2], "{kind} {size:?}");
+                    *(if band { &mut large } else { &mut small }) += 1;
+                }
+            }
+        }
+    }
+    assert!(small > 0 && large > 0, "{small} {large}");
 }
