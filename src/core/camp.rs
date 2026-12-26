@@ -1147,6 +1147,9 @@ pub struct Camp {
     /// MED: default medicine policy for tamed animals.
     #[serde(default = "super::medical_policy::default_animal_policy")]
     pub default_animal_med: super::medical_policy::MedicinePolicy,
+    /// Everyone healthy gets medicine from the stockpile against illnesses (`dose_pass`).
+    #[serde(default)]
+    pub preventive_doses: bool,
     pub next_id: u32,
     #[serde(default)]
     pub workplaces: Vec<Workplace>,
@@ -1535,6 +1538,7 @@ impl Camp {
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
             default_guest_med: super::medical_policy::MedicinePolicy::Smart,
             default_animal_med: super::medical_policy::default_animal_policy(),
+            preventive_doses: false,
             chronicle: Vec::new(),
             recent: Default::default(),
             workstation_notice: false,
@@ -1778,6 +1782,7 @@ impl Camp {
             c.passions = v.passions;
         }
         c.memory.record(now, EventKind::Welcomed);
+        self.bring_conditions(i);
         Some(id)
     }
 
@@ -1876,6 +1881,7 @@ impl Camp {
         if let Some(c) = self.colonists.last_mut() {
             c.begin_with(super::backstories::Backstory::of(uuid, None));
         }
+        self.bring_conditions(self.colonists.len() - 1);
         id
     }
 
@@ -2801,6 +2807,7 @@ impl Camp {
         for i in 0..self.colonists.len() {
             let on_barred = super::bed_convert::sleep_bed(&self.colonists[i]).is_some_and(|b| self.barred_bed(w, b));
             let away = self.colonist_away_on_caravan(i);
+            let observed = self.is_observed(i, &*w);
             let c = &mut self.colonists[i];
             let rest = if !c.asleep {
                 super::body::Rest::Active
@@ -2813,7 +2820,11 @@ impl Camp {
             };
             let (before, blood, had_sick) = (c.body.health_fraction(), c.body.blood, c.body.revival_sickness.is_some());
             let had_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
-            c.body.tick(&mut c.body_rng, hours * regen, rest);
+            let was_ill = c.body.disease;
+            c.body.heal(&mut c.body_rng, hours * regen, rest);
+            if observed {
+                c.body.sicken(hours, rest);
+            }
             let vomit = c.body.revival_sickness.is_some_and(|s| c.body_rng.chance(s.vomit_chance(hours)));
             let psych_break = c.prisoner.is_none()
                 && !away
@@ -2823,6 +2834,7 @@ impl Camp {
             let now_sick = c.body.revival_sickness.is_some();
             let now_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
             let cid = c.id;
+            self.note_illness(i, was_ill);
             if vomit {
                 if let Some(pos) = w.colonist_pos(cid).map(block_of) {
                     self.rt.vomits.push(pos);
@@ -2840,6 +2852,8 @@ impl Camp {
                 self.sync_body(i, w, now);
             }
         }
+        self.dose_pass(w);
+        self.chronic_pass(w, now, hours);
         self.part_aging(w, hours);
     }
 
@@ -4322,12 +4336,12 @@ impl Camp {
         {
             let base_hunger = super::food::hunger_per_tick(&self.rt.rules);
             let c = &mut self.colonists[i];
-            let hunger = base_hunger * traits::hunger_mult(&c.traits);
+            let hunger = base_hunger * c.hunger_mult();
             c.drain_hunger(hunger * dt);
             c.tick_hunger_effect(dt as u32);
             let bed_rate = c.sickbed.or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits) * bed_rate;
-            c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
+            c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * c.tire_mult() * dt).max(0.0) };
         }
         // RC1: prisoners, wardens on a round and carriers are driven by the prison (`jail_tick`).
         if self.jail_busy(i) {
@@ -5448,15 +5462,19 @@ impl Camp {
                 let mut ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
                 ctx.bed_bonus += self.tend_light(w, p) + super::surgery::tend_room_quality(self.tend_room_cleanliness(w, p).flatten());
                 let min_skill = self.rt.rules.self_tend_min_skill.max(0) as u32;
+                let own = if p == i { self.own_care(i, now).first().copied() } else { None };
                 let c = &mut self.colonists[p];
                 if p != i {
                     if let Some(worst) = c.body.needing_tend().first().copied() {
                         c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
                     }
-                } else if skill < min_skill {
-                    c.body.bandage();
-                } else if let Some(worst) = super::self_tend::own_wounds(&c.body).first().copied() {
-                    c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
+                } else {
+                    if skill < min_skill {
+                        c.body.bandage();
+                    }
+                    if let Some(worst) = own {
+                        c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
+                    }
                 }
                 self.sync_body(p, w, now);
                 let healer = self.colonists[i].name.clone();

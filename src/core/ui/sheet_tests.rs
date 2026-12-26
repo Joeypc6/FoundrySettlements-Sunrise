@@ -482,6 +482,7 @@ fn orders_and_zones_open_the_work_orders_and_every_hut() {
     want.push(Click::Open(Screen::Bills(None)));
     want.push(Click::Open(Screen::CraftPermissions));
     want.extend(crate::core::medical_policy::MedGroup::ALL.map(|group| Click::MedicineDefault { group }));
+    want.push(Click::PreventiveDoses);
     assert_eq!(clicks(&t), want);
     assert_eq!(p.tab, sheet::tab_of(Screen::Orders));
     let shown = texts(&p);

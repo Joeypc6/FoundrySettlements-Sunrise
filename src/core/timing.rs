@@ -300,10 +300,10 @@ impl Camp {
             let bored = (work + idle + if traits::night_owl(&c.traits) { anything } else { 0 }) as f32;
             let awake = play + bored;
             let (food, fun, rest) = (c.hunger, c.recreation.level, c.rest);
-            c.drain_hunger(hunger * traits::hunger_mult(&c.traits) * ticks);
+            c.drain_hunger(hunger * c.hunger_mult() * ticks);
             c.hunger = c.hunger.max(food.min(NIGHT_FLOOR));
             c.recreation.level = (fun - recreation::DECAY_PER_TICK * bored + recreation::GAIN_PER_TICK * play).clamp(fun.min(NIGHT_FLOOR), recreation::FULL);
-            let rested = rest + REST_PER_TICK * traits::rest_mult(&c.traits) * (ticks - awake) - TIRE_PER_TICK * awake;
+            let rested = rest + REST_PER_TICK * traits::rest_mult(&c.traits) * (ticks - awake) - TIRE_PER_TICK * c.tire_mult() * awake;
             c.rest = rested.clamp(rest.min(NIGHT_FLOOR), super::camp::FULL);
         }
         self.tender_nights(now, skipped);

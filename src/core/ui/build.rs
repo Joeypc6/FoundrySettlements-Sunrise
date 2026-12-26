@@ -447,7 +447,7 @@ fn larder(camp: &Camp, stock: &Counts) -> Larder {
     }
     points *= crate::core::research_effects::saturation_mult(camp);
     let per_tick = crate::core::food::hunger_per_tick(&camp.rt.rules);
-    let daily: f32 = camp.colonists.iter().filter(|c| c.prisoner.is_none()).map(|c| per_tick * 24_000.0 * crate::core::traits::hunger_mult(&c.traits)).sum();
+    let daily: f32 = camp.colonists.iter().filter(|c| c.prisoner.is_none()).map(|c| per_tick * 24_000.0 * c.hunger_mult()).sum();
     let percent = if camp.meal_target == 0 { 100 } else { (u64::from(meals) * 100 / u64::from(camp.meal_target)).min(100) as u8 };
     // The small addition keeps a whole number of days from rounding down to one less.
     let days = (daily > 0.0).then(|| (points / daily + 0.001).floor().min(999.0) as u16);

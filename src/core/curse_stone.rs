@@ -193,7 +193,7 @@ impl Camp {
         match kind {
             CurseKind::Sleeplessness => {
                 for c in &mut self.colonists {
-                    c.rest = (c.rest - TIRE_PER_TICK * ticks as f32).max(0.0);
+                    c.rest = (c.rest - TIRE_PER_TICK * c.tire_mult() * ticks as f32).max(0.0);
                 }
             }
             CurseKind::Weather if due => {

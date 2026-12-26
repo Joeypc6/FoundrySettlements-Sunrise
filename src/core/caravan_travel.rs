@@ -810,7 +810,7 @@ fn eat(camp: &mut Camp, c: &mut Caravan, at: u64) {
         0.0
     };
     for i in living(camp, c) {
-        let drain = per_hour * traits::hunger_mult(&camp.colonists[i].traits);
+        let drain = per_hour * camp.colonists[i].hunger_mult();
         camp.colonists[i].hunger = (camp.colonists[i].hunger - drain).max(0.0);
         let next = c
             .cargo

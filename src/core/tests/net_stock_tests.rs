@@ -62,6 +62,21 @@ fn hut(id: u32, station: Pos) -> Workplace {
     }
 }
 
+#[test]
+fn preventive_doses_come_from_the_network_too() {
+    use crate::core::body::HERBAL_MEDICINE;
+    use crate::core::disease_outbreak::DOSE_RESERVE;
+    let (mut camp, mut m, _) = networked(&[(HERBAL_MEDICINE, DOSE_RESERVE + 1)]);
+    camp.tick(&mut m);
+    camp.preventive_doses = true;
+    camp.dose_pass(&mut m);
+    assert!(camp.colonists[0].body.dosed_left > 0.0);
+    assert_eq!(m.net_items[HERBAL_MEDICINE], DOSE_RESERVE);
+    camp.colonists[0].body.dosed_left = 0.0;
+    camp.dose_pass(&mut m);
+    assert_eq!(m.net_items[HERBAL_MEDICINE], DOSE_RESERVE, "the reserve stays");
+}
+
 /// One builder hired in a networked hut, an empty stockpile, and `items` in the network.
 fn networked(items: &[(&str, u32)]) -> (Camp, Mock, ColonistId) {
     let mut m = Mock::default();

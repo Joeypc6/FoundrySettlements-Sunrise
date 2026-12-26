@@ -445,6 +445,7 @@ impl Camp {
         };
         if let Some(i) = self.index(id) {
             self.colonists[i].begin_as_guest(guest.uuid, guest.role.offers());
+            self.bring_conditions(i);
         }
         id
     }

@@ -3655,6 +3655,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug wound infect <colonist:word> <percent:integer(0,100)>", 2).executes(|host, source, cmd| super::wound_debug::colonist(host, source, cmd, "infect")),
         Command::op("foundry debug wound tend <colonist:word>", 2).executes(|host, source, cmd| super::wound_debug::colonist(host, source, cmd, "tend")),
         Command::op("foundry debug wound scar <colonist:word>", 2).executes(|host, source, cmd| super::wound_debug::colonist(host, source, cmd, "scar")),
+        Command::op("foundry debug illness <colonist:word> <kind:word>", 2).executes(|host, source, cmd| super::wound_debug::illness(host, source, cmd)),
         Command::op("foundry debug hitboxes", 2).executes(|host, source, _| debug_hitboxes(host, source, None)),
         Command::op("foundry debug hitboxes on", 2).executes(|host, source, _| debug_hitboxes(host, source, Some(true))),
         Command::op("foundry debug hitboxes off", 2).executes(|host, source, _| debug_hitboxes(host, source, Some(false))),

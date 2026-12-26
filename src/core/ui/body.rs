@@ -317,13 +317,14 @@ fn overview(b: &mut Rows, c: &Colonist, live: &Live) {
     b.push(Row::text(Txt::from(crate::core::recreation::need_line(c)), Tone::Muted));
     for l in crate::core::body_sheet::lines(camp, c).into_iter().chain(crate::core::exposure::lines(c)) {
         // The temperature (or comfort range) and "no untended wounds" are facts, not alarms.
-        let calm = matches!(l.key, "screen.foundry_settlements.temp_line" | "screen.foundry_settlements.comfort_line") || (l.key == "screen.foundry_settlements.untended_line" && c.body.needing_tend().is_empty());
+        let calm = matches!(l.key, "screen.foundry_settlements.temp_line" | "screen.foundry_settlements.comfort_line") || (l.key == "screen.foundry_settlements.untended_line" && c.body.untended_wounds() == 0);
         b.push(Row::text(Txt::from(l), if calm { Tone::Muted } else { Tone::Bad }));
     }
     if let Some(stage) = c.poison.as_ref().and_then(|p| crate::core::poison::stage(p, camp.rt.last_tick.unwrap_or(0))) {
         b.push(Row::text(Txt::from(line!("screen.foundry_settlements.food_poisoning", "Food poisoning (%s)", stage.line())), Tone::Bad));
     }
     push_titles(b, c);
+    b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.person_age"), right: lit(c.age(camp.rt.last_tick.unwrap_or(0)).to_string()), tone: Tone::Muted });
     super::person::push_past(b, &c.backstory);
     push_traits(b, c);
     b.button(None, Txt::key("screen.foundry_settlements.operations_button"), Some(Txt::from(line!("screen.foundry_settlements.operations_lore", "Order surgery: remove, install or replace parts"))), Click::Open(Screen::Operations(c.id)), true, false);
@@ -354,9 +355,19 @@ fn body(b: &mut Rows, c: &Colonist) {
     b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_bleeding"), right: Txt::from(body_sheet::bleeding_line(&c.body)), tone });
     let tone = if c.body.pain() > 0.0 { Tone::Bad } else { Tone::Muted };
     b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_pain"), right: Txt::from(body_sheet::pain_level_line(&c.body)), tone });
+    if c.body.dosed_left > 0.0 {
+        let left = line!("ui.foundry_settlements.dose_hours", "%s h left", format!("{:.0}", c.body.dosed_left.ceil()));
+        b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.dose_protected"), right: Txt::from(left), tone: Tone::Muted });
+    }
     let illnesses = body_sheet::illnesses(b.camp, c);
     if !illnesses.is_empty() {
         b.push(Row::Header(Txt::key("ui.foundry_settlements.body_illnesses")));
+        if let Some(d) = c.body.disease {
+            let (severity, immunity) = (pct(d.severity), pct(d.immunity));
+            let losing = d.severity > d.immunity;
+            b.push(Row::Meter { label: Txt::key("ui.foundry_settlements.disease_severity"), value: lit(format!("{severity}%")), pct: severity, tone: if losing { Tone::Bad } else { Tone::Ink } });
+            b.push(Row::Meter { label: Txt::key("ui.foundry_settlements.disease_immunity"), value: lit(format!("{immunity}%")), pct: immunity, tone: if losing { Tone::Ink } else { Tone::Good } });
+        }
         for (name, affects) in illnesses {
             b.push(Row::Pair { left: Txt::from(name), right: Txt::from(affects), tone: Tone::Bad });
         }
@@ -443,7 +454,7 @@ fn issues(b: &mut Rows, c: &Colonist) {
     if let Some(stage) = c.body.blood_loss() {
         b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.body_blood_loss"), right: Txt::from(body_sheet::stage_line(Some(stage))), tone: Tone::Bad });
     }
-    let untended = c.body.needing_tend().len();
+    let untended = c.body.untended_wounds();
     if untended > 0 {
         b.push(Row::text(Txt::from(line!("screen.foundry_settlements.untended_line", "Untended wounds: %s", untended.to_string())), Tone::Bad));
     } else if !c.body.is_unhurt() {
