@@ -2022,7 +2022,7 @@ fn at_the_edge_over_a_ditch(loose: Vec3) -> (Site, Vec3) {
 fn an_item_in_reach_of_the_cells_middle_is_taken_once_the_step_asides_fail() {
     let (mut s, at) = at_the_edge_over_a_ditch([6.4, 100., 23.5]);
     for tick in 1..=10 {
-        s.camp.run_stage(0, &mut s.m, at, s.m.time + tick);
+        s.camp.run_stage(0, &mut s.m, at, 1_000_000 + tick);
     }
     assert_eq!(s.m.loose.len(), 1, "not while a step aside may still do");
     let done = given_up_after(&mut s, at, 80);
@@ -2036,7 +2036,7 @@ fn another_colonists_item_is_not_taken_from_the_edge() {
     let (mut s, at) = at_the_edge_over_a_ditch([6.4, 100., 23.5]);
     s.camp.rt.claims.insert(JobKey::Collect { handle: 11 }, ColonistId(999));
     for tick in 1..=80 {
-        s.camp.run_stage(0, &mut s.m, at, s.m.time + tick);
+        s.camp.run_stage(0, &mut s.m, at, 1_000_000 + tick);
     }
     assert_eq!(s.m.loose.len(), 1);
 }
@@ -2045,7 +2045,7 @@ fn another_colonists_item_is_not_taken_from_the_edge() {
 fn an_item_out_of_reach_of_the_middle_too_is_not_taken() {
     let (mut s, at) = at_the_edge_over_a_ditch([6.7, 100., 23.5]);
     for tick in 1..=80 {
-        s.camp.run_stage(0, &mut s.m, at, s.m.time + tick);
+        s.camp.run_stage(0, &mut s.m, at, 1_000_000 + tick);
     }
     assert_eq!(s.m.loose.len(), 1);
 }

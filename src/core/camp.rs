@@ -4765,6 +4765,10 @@ impl Camp {
         if super::animals::leading::before_stage(self, i, w, pos, now) {
             return;
         }
+        let edge = match self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| &s.action) {
+            Some(Action::PickUp { handle }) => self.edge_reach(i, &*w, *handle).is_some(),
+            _ => false,
+        };
         let Some(task) = self.colonists[i].task.as_mut() else { return };
         let Some(mut stage) = task.stages.front().cloned() else {
             self.finish(i, now);
@@ -4800,7 +4804,6 @@ impl Camp {
                     w.stop(id);
                     return;
                 }
-                let edge = self.edge_reach(i, &*w, *handle).is_some();
                 (at.map(|p| edge || (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0), at)
             }
             _ => (None, None),
