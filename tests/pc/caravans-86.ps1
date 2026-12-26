@@ -177,16 +177,26 @@ if ($part -eq '1') {
 } elseif ($part -eq '4') {
     Event-Block 'no_stockpile' @('the party comes home and counts as home', 'its goods lie at the hall and the colony is told', 'the report page is closed when the window is opened again') {
         foreach ($n in $names[0..1]) { Say "foundry skill set $n guard 12" | Out-Null }
+        # Swords and a pickaxe do not stack. A few to spare, in case a colonist takes one.
+        Put-Stock '3 100 3' (@('minecraft:iron_sword') * 6 + @('minecraft:iron_pickaxe') * 2)
+        Ctl wait 100 | Out-Null
+        $zone = @(@((Read-Camp).zones) | Where-Object { "$($_.kind)" -eq 'Stockpile' })[0].id
         $before = Ours
         Say 'foundry expedition kind resource' | Out-Null
+        Say 'foundry expedition sell minecraft:iron_sword 3' | Out-Null
+        Say 'foundry expedition sell minecraft:iron_pickaxe 1' | Out-Null
         Say "foundry expedition form 400 0 $($names[0]) $($names[1])" | Out-Null
-        $gone = Wait-Until { (Ours) -le $before - 2 } 1200 40
-        Note "colonists in the world $before -> $(Ours); $(Trip-Text (Last-Trip (Read-Camp)))"
+        $gone = Wait-Until { (Ours) -le $before - 2 } 2400 40
+        $car = Last-Trip (Read-Camp)
+        Note "colonists in the world $before -> $(Ours); $(Trip-Text $car); cargo $(Json $car.cargo)"
         if (-not $gone) { throw 'the party did not leave' }
+        # The store goes while the party is out: emptied first, so nothing falls out of the chest itself.
+        foreach ($slot in 0..7) { Try-Cmd "item replace block 3 100 3 container.$slot with minecraft:air" }
+        Try-Cmd 'setblock 3 100 3 minecraft:air'
+        Say "foundry unzone $zone" | Out-Null
         $mark = Mark-Chat
         $back = Run-Trip '4-no-stockpile'
-        $told = Told-Since $mark 'could not be stored and lie at the town hall'
-        $line = @([regex]::Matches((Chat-Text), 'Expedition #\d+: \d+ items could not be stored and lie at the town hall\.') | ForEach-Object { $_.Value })
+        $told = Wait-Until { Told-Since $mark 'could not be stored and lie at the town hall' } 600 40
         Ctl wait 100 | Out-Null
         $camp = Read-Camp
         $car = (Last-Trip $camp)
@@ -196,9 +206,13 @@ if ($part -eq '1') {
         $checks['no_stockpile the party comes home and counts as home'] = $back -and $stock -eq 0 -and $away -eq 0 -and (Ours) -ge $before -and "$($car.state)" -eq 'Returned'
         $hall = @($camp.hall)
         if ($hall.Count -ne 3) { $hall = @($camp.center) }
-        $items = Count-Entity "@e[type=item,x=$($hall[0]),y=$($hall[1]),z=$($hall[2]),distance=..6]"
-        Note "hall $($hall -join ' '); item entities within 6 blocks: $items; message: $($line -join ' | ')"
-        $checks['no_stockpile its goods lie at the hall and the colony is told'] = $told -and $items -ge 1 -and $line.Count -ge 1
+        $near = "x=$($hall[0]),y=$($hall[1]),z=$($hall[2]),distance=..6"
+        $items = Count-Entity "@e[type=item,$near]"
+        $swords = Count-Entity "@e[type=item,nbt={Item:{id:'minecraft:iron_sword'}},$near]"
+        $picks = Count-Entity "@e[type=item,nbt={Item:{id:'minecraft:iron_pickaxe'}},$near]"
+        $line = @([regex]::Matches((Chat-Text), 'Expedition #\d+: \d+ items could not be stored and lie at the town hall\.') | ForEach-Object { $_.Value })
+        Note "hall $($hall -join ' '); item entities within 6 blocks: $items, iron swords $swords, iron pickaxes $picks; message: $($line -join ' | ')"
+        $checks['no_stockpile its goods lie at the hall and the colony is told'] = $told -and $swords -eq 3 -and $picks -eq 1 -and $line.Count -ge 1
         Camera ($hall[0] + 0.5) ($hall[1] + 3) ($hall[2] - 4.5) 0 35
         Evidence-Shot '4-goods-at-hall'
         Go 0.5 100 -6.5 0 25
