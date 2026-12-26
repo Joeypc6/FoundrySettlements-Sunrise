@@ -229,6 +229,7 @@ fn oil_and_animal_blocks_are_complete() {
         "feed_trough",
         "feeding_spot",
         "animal_sleeping_spot",
+        "wedding_spot",
     ] {
         block(name);
     }

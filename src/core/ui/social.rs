@@ -80,6 +80,15 @@ fn relation_txt(r: Relation) -> Txt {
     })
 }
 
+/// How `other` is tied to `c`; a partner by how far the two have come.
+fn tie_txt(camp: &crate::core::camp::Camp, c: ColonistId, other: ColonistId, tie: Relation) -> Txt {
+    match tie {
+        Relation::Lover if camp.social.married(c, other) => Txt::key("ui.foundry_settlements.social_tie_spouse"),
+        Relation::Lover if camp.social.engaged(c, other) => Txt::key("ui.foundry_settlements.social_tie_betrothed"),
+        _ => relation_txt(tie),
+    }
+}
+
 fn opinion_of(c: &Colonist, other: ColonistId) -> i32 {
     c.bonds.colonists.get(&other.0).copied().unwrap_or(0)
 }
@@ -318,7 +327,7 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
     family.sort_by_key(|(rel, score, other)| (relation_rank(*rel), Reverse(*score), other.id.0));
     if !family.is_empty() && push_header(b, "ui.foundry_settlements.social_family") {
         for (rel, score, other) in family {
-            let row = person_row(c, other, score, relation_txt(rel));
+            let row = person_row(c, other, score, tie_txt(camp, c.id, other.id, rel));
             if !act_row(b, row, Click::Open(screen(other.id))) {
                 return;
             }

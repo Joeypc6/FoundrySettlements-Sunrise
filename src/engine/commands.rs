@@ -32,7 +32,7 @@ fn fail(text: Text) -> Answer {
 
 #[cfg(test)]
 mod corpse_command_permission_tests {
-    use super::{cancel_corpse_cut, order_corpse_cut, Camp};
+    use super::{cancel_corpse_cut, order_corpse_cut, party_answer, Camp};
     use crate::core::{body::Body, legacy_bodies, part_items};
 
     fn camp_with_body() -> (Camp, u32) {
@@ -48,6 +48,15 @@ mod corpse_command_permission_tests {
         let (mut camp, corpse) = camp_with_body();
         assert!(order_corpse_cut(&mut camp, 2, corpse, "kidney", 1).is_err());
         assert!(camp.corpses[0].ops.is_empty());
+    }
+
+    #[test]
+    fn a_party_is_refused_without_manage_huts() {
+        let mut camp = Camp::new(1, "test", [0, 64, 0]);
+        assert_eq!(party_answer(&mut camp, 2, |_| panic!("a stranger calls no party")).len(), 1);
+        let mut called = false;
+        assert!(party_answer(&mut camp, 1, |_| { called = true; Ok(()) }).is_empty());
+        assert!(called);
     }
 
     #[test]
@@ -1051,6 +1060,40 @@ fn debug_days(host: &mut dyn ServerHost, source: &CommandSource, days: i32) -> A
         }
         vec![tr!("message.foundry_settlements.debug_days", "Ran %s social days.", days)]
     })
+}
+
+fn party_answer(camp: &mut Camp, player: u128, call: impl FnOnce(&mut Camp) -> Result<(), Line>) -> Vec<Text> {
+    match check_manage_rights(camp, player) {
+        Err(refusal) => vec![*refusal],
+        Ok(()) => call(camp).err().iter().map(text).collect(),
+    }
+}
+
+/// `foundry party`: the settlement's people throw a party now, when enough of them have time.
+fn party(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    let player = player_of(source)?.uuid();
+    let answer = with_view(host, source, |camp, w| {
+        let now = crate::core::World::time(w);
+        party_answer(camp, player, |camp| camp.call_party(w, now))
+    });
+    with_state(|state| state.dirty = true);
+    answer
+}
+
+/// `foundry wed <a> <b>` and `foundry brawl <a> <b>` (test aids): it happens now, not when its time comes.
+fn social_pair(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation, fight: bool) -> Answer {
+    let (a, b) = (word(cmd, "a").unwrap_or_default().to_owned(), word(cmd, "b").unwrap_or_default().to_owned());
+    let answer = with_view(host, source, move |camp, w| {
+        let (a, b) = match (colonist(camp, &a), colonist(camp, &b)) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(unknown), _) | (_, Err(unknown)) => return vec![*unknown],
+        };
+        let now = crate::core::World::time(w);
+        let done = if fight { camp.brawl_now(a, b, w, now) } else { camp.wed_now(a, b, w, now) };
+        done.err().iter().map(text).collect()
+    });
+    with_state(|state| state.dirty = true);
+    answer
 }
 
 /// `foundry debug event due` (test aid): the scheduled event is due at once, so its wait can be read after.
@@ -4345,6 +4388,9 @@ pub fn all() -> Vec<CommandRegistration> {
             with_state(|state| state.dirty = true);
             answer
         }),
+        Command::new("foundry party").executes(|host, source, _| party(host, source)),
+        Command::op("foundry wed <a:word> <b:word>", 2).executes(|host, source, cmd| social_pair(host, source, cmd, false)),
+        Command::op("foundry brawl <a:word> <b:word>", 2).executes(|host, source, cmd| social_pair(host, source, cmd, true)),
         Command::op("foundry kin <a:word> <b:word> <tie:word>", 2).executes(|host, source, cmd| {
             let a = word(cmd, "a").unwrap_or_default().to_owned();
             let b = word(cmd, "b").unwrap_or_default().to_owned();

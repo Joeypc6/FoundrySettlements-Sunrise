@@ -5414,6 +5414,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
 }
 mod task_queue_tests;
 mod inspiration_tests;
+mod social_events_tests;
 mod caravan_field_tests;
 mod caravan_rescue_tests;
 mod caravan_tests;
