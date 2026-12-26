@@ -4,6 +4,7 @@
 //! `crop_grow_pre`, `block_drops`, and Jade crop inspection.
 
 use super::camp::{Camp, ZoneKind};
+use super::fertility::Bed;
 use super::{Line, World};
 use crate::line;
 
@@ -315,18 +316,20 @@ pub fn grass_seed_drop(block_id: &str, roll: f32, kind_roll: f32) -> Option<&'st
 }
 
 /// Jade inspection line for a crop block: growth percentage and limiting condition (if any).
-pub fn jade_status(def: &CropDef, age: u8, temp_c: f32, light: u8, soil_fertility: f32) -> Line {
+pub fn jade_status(def: &CropDef, age: u8, temp_c: f32, light: u8, bed: &Bed) -> Line {
     if age >= def.max_age {
         return line!("message.foundry_settlements.jade_crop_mature", "Mature (100%)");
     }
     let pct = ((f32::from(age) / f32::from(def.max_age.max(1))) * 100.0).round() as u32;
-    if temp_c <= def.min_temp_c {
+    if matches!(bed, Bed::Basin { speed } if *speed <= 0.0) {
+        line!("message.foundry_settlements.jade_crop_unpowered", "Growth %s%% - Basin has no power", pct)
+    } else if temp_c <= def.min_temp_c {
         line!("message.foundry_settlements.jade_crop_cold", "Growth %s%% - Too cold", pct)
     } else if temp_c >= def.max_temp_c {
         line!("message.foundry_settlements.jade_crop_hot", "Growth %s%% - Too hot", pct)
     } else if light < def.min_light {
         line!("message.foundry_settlements.jade_crop_dark", "Growth %s%% - Low light", pct)
-    } else if soil_fertility < FERTILITY_HYDRATED {
+    } else if matches!(bed, Bed::Soil { dry: true, .. }) {
         line!("message.foundry_settlements.jade_crop_dry", "Growth %s%% - Dry soil", pct)
     } else {
         line!("message.foundry_settlements.jade_crop_growing", "Growth %s%%", pct)

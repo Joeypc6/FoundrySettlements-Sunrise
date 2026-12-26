@@ -12,7 +12,7 @@ pub const PAGES: [(&str, usize); 59] = [
     ("professions", 4),
     ("hiring", 3),
     ("people", 6),
-    ("food", 5),
+    ("food", 7),
     ("gear", 3),
     ("bionics", 5),
     ("medicine", 6),

@@ -1324,10 +1324,25 @@ fn food_and_crop_hooks_never_reenter_state() {
         assert_eq!(snap, (true, 150, 75));
         assert!(crate::core::crops::grass_seed_drop("minecraft:short_grass", 0.01, 0.25).is_some());
         let rice = crate::core::crops::def("foundry_settlements:rice").unwrap();
-        let _ = crate::core::crops::jade_status(rice, 3, 20.0, 15, crate::core::crops::FERTILITY_HYDRATED);
+        let _ = crate::core::crops::jade_status(rice, 3, 20.0, 15, &crate::core::fertility::Bed::Basin { speed: 1.0 });
     });
     super::crops::reset();
     super::food::reset();
+}
+
+/// SEASONS3: the power tick hands basins and lamps to the crop hook while it holds `STATE`.
+#[test]
+fn the_crop_hook_reads_the_greenhouse_without_the_state() {
+    use crate::core::hydroponics::{BASIN_SPEED, Greenhouse, LAMP_C};
+    let _q = queues();
+    let (basin, crop) = ([0, 64, 0], [0, 65, 0]);
+    with_state(|_| {
+        super::crops::publish_greenhouse(Greenhouse { basins: [basin].into(), lamps: vec![[0, 68, 0]], night: false });
+        assert_eq!(super::crops::greenhouse().basin_speed(basin, false), BASIN_SPEED);
+        assert_eq!(super::crops::test_air(crop, 0), (20.0_f32.max(LAMP_C), 15));
+    });
+    super::crops::reset();
+    assert_eq!(super::crops::greenhouse().basin_speed(basin, true), 0.0);
 }
 
 /// Hit-scan (#93): `attack_entity` and `projectile_impact` part staging and `living_damage_post` hurt

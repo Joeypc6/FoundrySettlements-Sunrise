@@ -12,6 +12,7 @@ use crate::core::power::{
 };
 use crate::core::power_machines::{self, ConsumerKind, GeneratorKind};
 use crate::core::rf_converter::{self, RF_CONVERTER_BLOCK};
+use crate::core::hydroponics::Greenhouse;
 use crate::core::live_wires::LiveWires;
 use crate::core::{Pos, fire::Cause};
 use crate::tr;
@@ -151,7 +152,7 @@ pub(crate) fn apply_notes(state: &mut State, notes: Vec<PowerNote>, on_claim: im
                     state.power.set_node(pos, node);
                 } else if let (Some(PowerNode::Consumer(c)), Some(lit)) = (state.power.node_mut(pos), lit) {
                     // A lamp switched by a command: the next tick sees the difference and sets the block right.
-                    if c.kind == ConsumerKind::ElectricLight {
+                    if c.kind.is_lamp() {
                         c.powered = lit;
                     }
                 }
@@ -461,6 +462,16 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
                     "Radio Telegraph (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
                     tier, status, stored_eu, capacity_eu, draw_eu, voltage, amps
                 ),
+                ConsumerKind::HydroponicBasin => tr!(
+                    "message.foundry_settlements.power_meter_hydroponic_basin",
+                    "Hydroponic Basin (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
+                    tier, status, stored_eu, capacity_eu, draw_eu, voltage, amps
+                ),
+                ConsumerKind::SunLamp => tr!(
+                    "message.foundry_settlements.power_meter_sun_lamp",
+                    "Sun Lamp (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
+                    tier, status, stored_eu, capacity_eu, draw_eu, voltage, amps
+                ),
                 ConsumerKind::ElectricWorkshop => tr!(
                     "message.foundry_settlements.power_meter_electric_workshop",
                     "Electric Workshop (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
@@ -488,6 +499,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         for camp in &mut state.camps {
             camp.sync_power_with_rules(&state.power, &state.rules);
         }
+        super::crops::publish_greenhouse(Greenhouse::default());
         return;
     }
 
@@ -522,6 +534,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     state.power.step_rf_converters(&state.rules, &mut events);
     state.power.step_transformers(&state.rules, &mut events);
     state.power.step_battery_buffers(&state.rules, &mut events);
+    state.power.set_night(!is_day);
     let light_changes = state.power.step_consumers(&state.rules);
     step_electric_furnaces(host, level, state);
 
@@ -532,12 +545,36 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         apply_event(host, level, state, ev);
     }
     super::battery::spawn_scattered(host, level, state);
+    super::crops::publish_greenhouse(Greenhouse::of(&state.power));
+    if time % 20 == 0 {
+        wilt_dry_basins(host, level, state);
+    }
 
     for camp in &mut state.camps {
         camp.sync_power_with_rules(&state.power, &state.rules);
     }
 
     note_live_change(live_wires().update(&state.power, &state.rules, time));
+}
+
+/// Crops wilt in basins that stood without power too long; an empty basin starts afresh.
+fn wilt_dry_basins(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) {
+    for (pos, wilts) in state.power.dry_basins() {
+        let above = [pos[0], pos[1] + 1, pos[2]];
+        let Some(over) = level.block_state(&*host, above) else { continue };
+        if over.block().id(&*host).is_none_or(|id| crate::core::crops::def(id).is_none()) {
+            state.power.refresh_basin(pos);
+        } else if wilts {
+            // Without neighbour updates: they would uproot the crops around it if the lamps are dark too.
+            if let Some(air) = state_of(&*host, "minecraft:air") {
+                let _ = level.set_block(host, above, air, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE);
+            }
+            state.power.refresh_basin(pos);
+        } else {
+            continue;
+        }
+        state.dirty = true;
+    }
 }
 
 fn state_of(host: &dyn ServerHost, id: &str) -> Option<BlockState> {

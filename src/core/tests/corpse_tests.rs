@@ -17,7 +17,7 @@ fn solid(id: &str) -> BlockView {
 }
 
 fn warm() -> Climate {
-    Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 6000, dim: Dim::Overworld, y: 64 }
+    Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 6000, dim: Dim::Overworld, y: 64, season_c: 0.0 }
 }
 
 fn thought(camp: &Camp, i: usize, key: &str, now: u64) -> usize {

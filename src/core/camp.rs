@@ -15,6 +15,8 @@
 //! meant to do (its intent), its memory, bonds and levels are saved.
 
 use super::blueprint::{self, Blueprint};
+use super::event_scope::Sky;
+use super::fertility::BedKind;
 use super::hostility::{self, React, Response};
 use super::jobs::{Action, BED2, Detail, Job, JobKey, MELEE2, REACH2, Stage};
 use super::scheduler::Part;
@@ -820,6 +822,7 @@ pub struct Runtime {
     /// Revived bodies still to get their burst and chime.
     pub revival_bursts: Vec<Pos>,
     pub powered_telegraphs: Vec<Pos>,
+    pub greenhouse: super::hydroponics::Greenhouse,
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
     pub worn_converters: Vec<Pos>,
@@ -852,6 +855,8 @@ pub struct Runtime {
     /// Wild (unpenned, harmless) animals near the camp hunters may take.
     pub wild: Vec<Creature>,
     pub last_tick: Option<u64>,
+    /// How far the world's day clock is ahead of the game time.
+    pub day_ahead: i64,
     /// SCALE2: the id its passes are spread by (`scheduler::mark`); the world sets it.
     pub stagger: Option<u32>,
     /// SCALE2: what this tick costs, while the world times it.
@@ -2619,6 +2624,7 @@ impl Camp {
         let observed_tick = self.rt.last_tick.is_some_and(|t| t.checked_add(1) == Some(now));
         let dt = self.rt.last_tick.map_or(1, |t| now.saturating_sub(t).clamp(0, 200)) as f32;
         self.rt.last_tick = Some(now);
+        self.rt.day_ahead = w.day_clock() as i64 - now as i64;
         self.refresh_network(w, now);
         // W1-abandoned
         if let Some(in_range) = self.rt.managers_in_range {
@@ -3549,7 +3555,7 @@ impl Camp {
         self.rt.dull = dull;
         // Filth in the camp's rooms is seen however far they stand from the centre.
         for room in &self.rt.rooms.rooms {
-            for &p in &room.cells {
+            for &p in room.cells.iter() {
                 let seen = (p[1] - c[1]).abs() <= 4 && (p[0] - c[0]).abs() <= r && (p[2] - c[2]).abs() <= r;
                 if let (false, BlockView::Block { id, .. }) = (seen, w.block(p)) {
                     if super::chores::is_litter(&id, w.block([p[0], p[1] - 1, p[2]]).id()) {
@@ -4216,23 +4222,33 @@ impl Camp {
     }
 
     fn plan_farms(&mut self, w: &dyn World, board: &mut Vec<Job>) {
-        let seed = CROPS
+        let mut seeds: Vec<&'static str> = CROPS
             .iter()
             .map(|(s, _)| *s)
-            .find(|s| self.stock(w, s) > 0 || self.colonists.iter().any(|c| w.cargo(c.id).contains_key(*s)))
-            .unwrap_or(CROPS[0].0);
+            .filter(|s| self.stock(w, s) > 0 || self.colonists.iter().any(|c| w.cargo(c.id).contains_key(*s)))
+            .collect();
+        if seeds.is_empty() {
+            seeds.push(CROPS[0].0);
+        }
         for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Farm) {
+            let sky = w.climate_at(z.min).map(|c| (Sky::of(self, w.time(), Some(c)), c.day_time));
             for p in z.cells() {
                 match w.block(p) {
-                    BlockView::Block { id, .. } if id == "minecraft:farmland" => {
+                    BlockView::Block { id, .. } if id == "minecraft:farmland" || BedKind::of(&id) != BedKind::Ground => {
                         let above = [p[0], p[1] + 1, p[2]];
+                        let bed = BedKind::of(&id);
                         match w.block(above) {
-                            BlockView::Air => board.push(Job {
-                                key: JobKey::Plant { pos: p },
-                                at: p,
-                                urgent: false,
-                                detail: Detail::Plant { seed: seed.to_owned() },
-                            }),
+                            BlockView::Air if bed == BedKind::Basin && !self.rt.greenhouse.basins.contains(&p) => {}
+                            BlockView::Air => {
+                                if let Some(seed) = self.seed_at(w, above, bed, &seeds, sky.as_ref()) {
+                                    board.push(Job {
+                                        key: JobKey::Plant { pos: p },
+                                        at: p,
+                                        urgent: false,
+                                        detail: Detail::Plant { seed: seed.to_owned() },
+                                    });
+                                }
+                            }
                             // The zone wand marks the soil only: the crop on it belongs to the zone too.
                             BlockView::Block { id, mature: true } if above[1] > z.max[1] && CROPS.iter().any(|(_, c)| *c == id) => {
                                 board.push(Job { key: JobKey::Harvest { pos: above }, at: above, urgent: false, detail: Detail::Harvest });
@@ -5999,6 +6015,8 @@ impl Camp {
     pub fn sync_power_with_rules(&mut self, grid: &super::power::PowerGrid, rules: &super::rules::Rules) {
         use super::power_machines::ConsumerKind;
         self.rt.powered_lights = grid.powered_consumers(ConsumerKind::ElectricLight);
+        self.rt.powered_lights.extend(grid.powered_consumers(ConsumerKind::SunLamp));
+        self.rt.greenhouse = super::hydroponics::Greenhouse::of(grid);
         self.rt.powered_freezers = grid.powered_consumers(ConsumerKind::ElectricFreezer);
         self.rt.powered_workshops = grid.powered_consumers(ConsumerKind::ElectricWorkshop);
         self.rt.powered_furnaces = grid.powered_consumers(ConsumerKind::ElectricFurnace);

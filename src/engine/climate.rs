@@ -21,8 +21,9 @@ pub fn read(host: &dyn Host, level: LevelRef, p: Pos) -> Option<Climate> {
     let biome = level.biome_at(host, p)?;
     let props = level.biome_properties(host, &biome)?;
     let raining = level.is_raining_at(host, p).unwrap_or(false);
-    let day_time = level.day_time(host)?.rem_euclid(24_000) as u64;
-    Some(Climate { biome_t: props.temperature, frozen: props.frozen, raining, day_time, dim: Dim::Overworld, y: p[1] })
+    let clock = level.day_time(host)?.max(0) as u64;
+    let season_c = crate::core::seasons::season_c(clock, super::crops::season_days(), props.temperature);
+    Some(Climate { biome_t: props.temperature, frozen: props.frozen, raining, day_time: clock % 24_000, dim: Dim::Overworld, y: p[1], season_c })
 }
 
 /// The biome's id at `p` (`minecraft:plains`), for reports.

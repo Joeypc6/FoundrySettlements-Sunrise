@@ -3,7 +3,6 @@ use crate::core::easy_events::{CRATE_FALL, MadState};
 use crate::core::war_machine::{self, Affliction, Phase};
 use crate::core::jade_view;
 use crate::core::camp::Workplace;
-use crate::core::seasons;
 use crate::core::siege_camp;
 use crate::core::factions::Status as FactionStatus;
 use crate::core::sealed_crypt;
@@ -736,7 +735,7 @@ fn all_six_effect_steps_execute_and_expire_cleanly() {
     camp.rt.trade.event_registry = Some(Arc::new(reg));
     let mut w = EventMockWorld {
         time: 5 * DAY,
-        climate: Some(Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 8000, dim: Dim::Overworld, y: 64 }),
+        climate: Some(Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 8000, dim: Dim::Overworld, y: 64, season_c: 0.0 }),
         ..Default::default()
     };
     let base_temp = outdoor_c(&w.climate.unwrap());
@@ -1688,7 +1687,7 @@ fn wintered_camp() -> Camp {
 #[test]
 fn the_reported_outdoor_temperature_includes_event_offsets() {
     let camp = wintered_camp();
-    let climate = Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 6000, dim: Dim::Overworld, y: 64 };
+    let climate = Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 6000, dim: Dim::Overworld, y: 64, season_c: 0.0 };
     let w = EventMockWorld { time: WINTER_AT, climate: Some(climate), ..Default::default() };
     let plain = crate::core::temperature::outdoor_c(&climate);
     assert!((camp.outdoor_at(&w, [0, 64, 0]).unwrap() - (plain - 7.0)).abs() < 1e-3);
@@ -2828,9 +2827,9 @@ fn data_event(camp: &mut Camp, body: &str) -> EventDef {
 fn a_data_pack_event_waits_for_its_season() {
     let mut camp = test_camp(2);
     let def = data_event(&mut camp, &format!(r#""seasons":["winter","summer"],{MOOD}"#));
-    assert_eq!([0, 15, 30, 45, 60, 75].map(|d| camp.event_def_ok(&def, d * DAY)), [false, true, false, true, false, true]);
-    assert_eq!([14, 29].map(|d| camp.event_def_ok(&def, d * DAY + DAY - 1)), [false, true]);
-    assert_eq!(seasons::report(47 * DAY).to_english(), "Season: Winter, day 3 of 15.");
+    assert_eq!([0, 5, 10, 15, 20, 25].map(|d| camp.event_def_ok(&def, d * DAY)), [false, true, false, true, false, true]);
+    assert_eq!([4, 9].map(|d| camp.event_def_ok(&def, d * DAY + DAY - 1)), [false, true]);
+    assert_eq!(camp.calendar(17 * DAY).report().to_english(), "Season: Winter, day 3 of 5.");
     let bad = format!(r#"{{"category":"good","seasons":["monsoon"],{MOOD}}}"#);
     assert!(parse_event("test:bad", &bad).unwrap_err().to_string().contains("unknown season 'monsoon'"));
 }

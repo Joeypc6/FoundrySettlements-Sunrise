@@ -20,7 +20,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 261);
+    assert_eq!(r.list().len(), 263);
     assert!(r.offline_pause);
     assert_eq!((r.cap_turrets, r.cap_sieges, r.cap_threats, r.cap_quests), (40, 1, 5, 2));
     assert_eq!((r.storyteller, r.threat_min_percent, r.threat_max_percent, r.cap_raids_server), (true, 25, 250, 4));

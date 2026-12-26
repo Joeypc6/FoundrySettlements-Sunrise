@@ -315,6 +315,10 @@ pub struct Rules {
     pub crop_yield_percent: i32,
     /// Scales retuned crop growth speed in percent (25..=300).
     pub crop_growth_percent: i32,
+    /// Days in one season (1..=30).
+    pub season_days: i32,
+    /// Whether the cold of winter stops crops outdoors.
+    pub winter_crop_freeze: bool,
     // PWR1: GregTech-style electricity rules.
     /// Off disables power packet routing, transformers and cable shocks.
     pub power_enabled: bool,
@@ -656,6 +660,8 @@ impl Default for Rules {
             food_rebalance_affects_player: true,
             crop_yield_percent: 100,
             crop_growth_percent: 100,
+            season_days: super::seasons::SEASON_DAYS as i32,
+            winter_crop_freeze: true,
             // PWR1
             power_enabled: true,
             power_overvolt_explodes: true,
@@ -711,7 +717,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 261] = [
+const KEYS: [(&str, Kind); 263] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -956,6 +962,8 @@ const KEYS: [(&str, Kind); 261] = [
     ("food_rebalance_affects_player", Kind::Bool),
     ("crop_yield_percent", Kind::Int(25, 300)),
     ("crop_growth_percent", Kind::Int(25, 300)),
+    ("season_days", Kind::Int(1, 30)),
+    ("winter_crop_freeze", Kind::Bool),
     // PWR1
     ("power_enabled", Kind::Bool),
     ("power_overvolt_explodes", Kind::Bool),
@@ -1142,6 +1150,7 @@ impl Rules {
             // FOOD1 / FOOD2
             "crop_yield_percent" => &mut self.crop_yield_percent,
             "crop_growth_percent" => &mut self.crop_growth_percent,
+            "season_days" => &mut self.season_days,
             // BAT1/BAT2
             "battery_capacity_percent" => &mut self.battery_capacity_percent,
             // PWR4
@@ -1167,6 +1176,7 @@ impl Rules {
     fn bool_mut(&mut self, key: &str) -> Option<&mut bool> {
         Some(match key {
             "ghost_contribute" => &mut self.ghost_contribute,
+            "winter_crop_freeze" => &mut self.winter_crop_freeze,
             "abandon_clear_officers" => &mut self.abandon_clear_officers,
             "creative_research_completion" => &mut self.creative_research_completion,
             "heldspoil" => &mut self.held_spoilage,

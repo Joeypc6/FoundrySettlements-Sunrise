@@ -8,6 +8,9 @@ use super::Pos;
 use super::camp::Camp;
 use super::claims::{chunk, within};
 use super::permissions::Rank;
+use super::temperature::{Climate, outdoor_c};
+use std::collections::HashSet;
+use std::sync::Arc;
 
 /// How far from its centre a settlement's events reach over land nobody claimed.
 pub const REACH: i32 = 128;
@@ -42,6 +45,10 @@ pub fn owner_of(grounds: &[Ground], at: [i32; 2]) -> Option<usize> {
 pub struct Sky {
     /// The temperature outdoors with the events' share, if its climate could be read.
     pub outdoor_c: Option<f32>,
+    /// The season's share of it.
+    pub season_c: f32,
+    /// The settlement's rooms and how warm they are, read together with the climate.
+    pub rooms: Vec<(Arc<HashSet<Pos>>, f32)>,
     pub light_offset: i32,
     pub eclipse: bool,
     pub drought: bool,
@@ -56,13 +63,22 @@ pub struct Sky {
 
 impl Sky {
     /// A settlement whose time stands still has no event weather.
-    pub fn of(camp: &Camp, now: u64, outdoor_c: Option<f32>) -> Sky {
+    pub fn of(camp: &Camp, now: u64, climate: Option<Climate>) -> Sky {
+        let calm = match climate {
+            Some(c) => Sky {
+                outdoor_c: Some(outdoor_c(&c)),
+                season_c: c.season_c,
+                rooms: camp.rt.rooms.rooms.iter().filter_map(|r| Some((r.cells.clone(), r.t_c?))).collect(),
+                ..Sky::default()
+            },
+            None => Sky::default(),
+        };
         if camp.clock.paused() {
-            return Sky { outdoor_c, ..Sky::default() };
+            return calm;
         }
         let light_offset = camp.event_light_offset(now);
         Sky {
-            outdoor_c: outdoor_c.map(|t| t + camp.event_temp_offset(now)),
+            outdoor_c: calm.outdoor_c.map(|t| t + camp.event_temp_offset(now)),
             light_offset,
             eclipse: light_offset <= super::events::ECLIPSE_OFFSET,
             drought: camp.event_drought(now),
@@ -70,7 +86,28 @@ impl Sky {
             power_outage: camp.event_power_outage(now),
             wildlife_percent: camp.event_wildlife_percent(now),
             growth_stops: camp.trade.events.growth_stops.iter().filter(|g| g.until > now).map(|g| (g.center, g.radius)).collect(),
+            ..calm
         }
+    }
+
+    /// How warm the settlement's room at `pos` is, if one is there.
+    pub fn room_c(&self, pos: Pos) -> Option<f32> {
+        self.rooms.iter().find(|(cells, _)| cells.contains(&pos)).map(|(_, t)| *t)
+    }
+
+    /// The temperature a crop at `pos` feels: its room's, else the outdoor one. Away from the open sky it feels no
+    /// season, and with `freeze` off (`winter_crop_freeze`) no winter anywhere.
+    pub fn crop_c(&self, pos: Pos, under_sky: bool, freeze: bool) -> Option<f32> {
+        let room = self.room_c(pos);
+        let outdoor = self.outdoor_c?;
+        let mild = outdoor - self.season_c.min(0.0);
+        Some(match room {
+            Some(t) if freeze => t,
+            Some(t) => t.max(mild),
+            None if !under_sky => outdoor - self.season_c,
+            None if freeze => outdoor,
+            None => mild,
+        })
     }
 
     pub fn growth_stopped(&self, pos: Pos) -> bool {
@@ -86,10 +123,10 @@ pub struct EventScope {
 }
 
 impl EventScope {
-    pub fn of(camps: &[Camp], now: u64, mut outdoor_c: impl FnMut(&Camp) -> Option<f32>) -> EventScope {
+    pub fn of(camps: &[Camp], now: u64, mut climate: impl FnMut(&Camp) -> Option<Climate>) -> EventScope {
         EventScope {
             grounds: camps.iter().map(Ground::of).collect(),
-            skies: camps.iter().map(|c| Sky::of(c, now, outdoor_c(c))).collect(),
+            skies: camps.iter().map(|c| Sky::of(c, now, climate(c))).collect(),
         }
     }
 

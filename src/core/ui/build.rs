@@ -177,6 +177,7 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
                 events: recent_events(camp),
                 abandoned: if camp.fully_abandoned { 2 } else if crate::core::abandon::is_abandoned(camp) { 1 } else { 0 },
                 away_hours: camp.away_hours,
+                season: Txt::from(camp.calendar(camp.rt.last_tick.unwrap_or(0)).short()),
                 rows: {
                     let mut b = Rows::new(camp, viewer);
                     registry::sections(super::sheet::ROSTER.id, &mut b, &TabCtx { camp, viewer, live, subject: Subject::Colony });
