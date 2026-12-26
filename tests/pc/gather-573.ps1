@@ -155,8 +155,8 @@ Say "foundry unzone $stockZone" | Out-Null
 Run-Group 'nearly full pack' {
     # Room for 2 clay balls; a clay block drops 4 in one stack, so 2 go in and 2 stay lying.
     $digger = Recruit ''
-    # Nothing can be fetched any more: put the pickaxe in its hand.
-    Cmd "item replace entity $(Selector $digger) weapon.mainhand with minecraft:stone_pickaxe" | Out-Null
+    # Nothing can be fetched any more: put the shovel clay needs in its hand.
+    Cmd "item replace entity $(Selector $digger) weapon.mainhand with minecraft:stone_shovel" | Out-Null
     Note (Say "foundry debug fillpack $digger clay_ball 2")
     Cmd 'setblock 8 100 8 minecraft:clay' | Out-Null
     Say "foundry priority $digger mine 1" | Out-Null
