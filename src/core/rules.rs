@@ -116,6 +116,8 @@ pub struct Rules {
     pub cap_sieges: i32,
     pub cap_threats: i32,
     pub cap_quests: i32,
+    /// Quest places standing or on offer on the whole server; captive camps come on top.
+    pub cap_quest_sites: i32,
     // STORY (#881, #882)
     /// Off: raids and big events keep their own schedules instead of each settlement's storyteller.
     pub storyteller: bool,
@@ -500,6 +502,7 @@ impl Default for Rules {
             cap_sieges: 1,
             cap_threats: 5,
             cap_quests: 2,
+            cap_quest_sites: 40,
             // STORY
             storyteller: true,
             threat_min_percent: 25,
@@ -728,7 +731,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 267] = [
+const KEYS: [(&str, Kind); 268] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -795,6 +798,7 @@ const KEYS: [(&str, Kind); 267] = [
     ("cap_sieges", Kind::Int(0, 1)),
     ("cap_threats", Kind::Int(0, 20)),
     ("cap_quests", Kind::Int(0, 20)),
+    ("cap_quest_sites", Kind::Int(0, 200)),
     // STORY
     ("storyteller", Kind::Bool),
     ("threat_min_percent", Kind::Int(0, 500)),
@@ -1066,6 +1070,7 @@ impl Rules {
             "cap_sieges" => &mut self.cap_sieges,
             "cap_threats" => &mut self.cap_threats,
             "cap_quests" => &mut self.cap_quests,
+            "cap_quest_sites" => &mut self.cap_quest_sites,
             "threat_min_percent" => &mut self.threat_min_percent,
             "threat_max_percent" => &mut self.threat_max_percent,
             "cap_raids_server" => &mut self.cap_raids_server,

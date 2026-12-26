@@ -1071,6 +1071,7 @@ pub struct Runtime {
     // KIDNAP (begin)
     pub rules: super::rules::Rules,
     pub captivity: super::captivity::CaptiveRt,
+    pub quests: super::quests::QuestRt,
     // KIDNAP (end)
     // REPAIR-RP1
     /// The repair rules, the watch on attached blocks and what the cap dropped.
@@ -1404,6 +1405,9 @@ pub struct Camp {
     pub quests: Vec<super::captive_quests::CaptiveQuest>,
     #[serde(default, skip_serializing_if = "super::captive_quests::QuestState::is_empty")]
     pub quest_state: super::captive_quests::QuestState,
+    /// #859: what the neighbours ask of the settlement.
+    #[serde(default, skip_serializing_if = "super::quests::Board::is_new")]
+    pub quest_board: super::quests::Board,
     #[serde(default)]
     pub last_birth_day: u64,
     #[serde(default)]
@@ -1675,6 +1679,7 @@ impl Camp {
             rumour_carriers: Vec::new(),
             quests: Vec::new(),
             quest_state: Default::default(),
+            quest_board: Default::default(),
             last_birth_day: 0,
             social: Default::default(),
             // KIDNAP (end)

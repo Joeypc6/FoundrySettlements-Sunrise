@@ -386,7 +386,7 @@ fn try_offer_rescue(camp: &mut Camp) {
     if camp.quests.iter().any(|q| q.kind == QuestKind::Rescue) {
         return;
     }
-    if !camp.has_room(super::scheduler::Cap::Quests, camp.quests.len()) {
+    if !camp.has_room(super::scheduler::Cap::Quests, super::quests::under_way(camp)) {
         return;
     }
     for i in 0..camp.kidnapped.len() {
@@ -481,7 +481,7 @@ fn spawn_unknown_quest(camp: &mut Camp, w: &dyn World, salt: u64) -> Result<Line
             "An unknown-person quest is already active."
         ));
     }
-    if !camp.has_room(super::scheduler::Cap::Quests, camp.quests.len()) {
+    if !camp.has_room(super::scheduler::Cap::Quests, super::quests::under_way(camp)) {
         return Err(line!(
             "error.foundry_settlements.quest_stranger_active",
             "An unknown-person quest is already active."

@@ -134,6 +134,8 @@ pub mod expansion;
 pub mod exposure;
 pub mod factions;
 pub mod peace_talks;
+pub mod quest_sites;
+pub mod quests;
 pub mod diet;
 pub mod food;
 pub mod goodwill;
@@ -366,7 +368,7 @@ mod cable_safety_tests;
 #[path = "tests/power_tab_tests.rs"]
 mod power_tab_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use line::{Arg, Line};
 use serde::{Deserialize, Serialize};
@@ -2182,6 +2184,10 @@ pub trait World {
     }
     /// Takes up to `n` of `item` out of the network (spent on a colony purchase); the count taken.
     fn network_remove(&mut self, _at: Pos, _item: &str, _n: u32) -> u32 {
+        0
+    }
+    /// Puts up to `n` of `item` into the network (paid to the colony); the count it accepted.
+    fn network_add(&mut self, _at: Pos, _item: &str, _n: u32) -> u32 {
         0
     }
     // ---- mental breaks (MB1)

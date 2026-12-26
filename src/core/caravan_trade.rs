@@ -36,6 +36,8 @@ pub struct Links {
     pub claims: Vec<(super::Pos, i32)>,
     /// Leaders whose trade window is to be opened.
     pub open: Vec<u128>,
+    /// When goods that found no room are tried again.
+    pub unload_at: Option<u64>,
 }
 
 /// Each camp's allies: the colonies whose owner it ranks as one of its own, and the other way round.

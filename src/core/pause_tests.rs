@@ -191,6 +191,18 @@ fn full() -> Camp {
     c.defences.track([1, 64, 4], super::defences::Device::Mortar);
     (c.defences.traps[0].cool_until, c.defences.turrets[0].next_shot, c.defences.mortars[0].next_shot) = (NOW + 28, NOW + 29, NOW + 30);
     c.defences.flights.push(super::mortars::Flight { at: [60, 64, 0], shell: super::mortars::Shell::Blast, lands_at: NOW + 31 });
+    c.quest_board.next_offer_at = NOW + 1_400;
+    c.quest_board.list.push(super::quests::Quest {
+        id: 1,
+        kind: super::quests::Kind::Refugee { guest: None },
+        state: super::quests::State::Active,
+        until: NOW + 1_500,
+        seed: 1,
+        points: 0,
+        asker: None,
+        site: None,
+        rewards: Vec::new(),
+    });
     c.chronicle_add(super::chronicle::What::Built, "a hut", NOW - 26);
     c.comms = super::comms::Comms {
         next_id: 1,
@@ -320,6 +332,8 @@ fn every_saved_stamp_waits_or_is_history() {
         "comms.pacts[].ends",
         "comms.deliveries[].at",
         "comms.flights[].lands",
+        "quest_board.next_offer_at",
+        "quest_board.list[].until",
     ] {
         assert!(moved.contains(path), "{path} is not in {moved:#?}");
     }

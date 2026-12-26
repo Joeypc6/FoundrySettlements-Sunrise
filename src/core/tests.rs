@@ -920,6 +920,17 @@ impl World for Mock {
     fn network_remove(&mut self, _at: Pos, item: &str, n: u32) -> u32 {
         sub(&mut self.net_items, item, n)
     }
+    fn network_add(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        if !self.net_up.contains(&at) {
+            return 0;
+        }
+        let got = n.min(self.net_room.unwrap_or(u32::MAX));
+        if let Some(room) = self.net_room.as_mut() {
+            *room -= got;
+        }
+        add(&mut self.net_items, item, got);
+        got
+    }
     fn plain_container(&self, p: Pos) -> Option<Counts> {
         let mut counts = self.container(p)?;
         for (item, n) in counts.iter_mut() {
@@ -5363,7 +5374,8 @@ mod raid_fire_units_tests;
 mod infected_tests;
 // KIDNAP (begin)
 mod births_tests;
-mod captive_quests_tests;
+pub(crate) mod captive_quests_tests;
+mod quests_tests;
 mod captive_thoughts_tests;
 mod captivity_tests;
 mod kinship_tests;

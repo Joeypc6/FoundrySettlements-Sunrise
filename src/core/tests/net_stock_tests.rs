@@ -319,3 +319,53 @@ fn a_chest_where_a_terminal_stood_is_a_chest_again() {
     camp.unreserve(at, "minecraft:oak_planks", 4);
     assert!(camp.rt.reserved.is_empty(), "{:?}", camp.rt.reserved);
 }
+
+#[test]
+fn camp_payments_use_the_network_once_and_leave_reserved_goods() {
+    let (mut camp, mut m, _) = networked(&[(BREAD, 10)]);
+    stock(&mut m, BREAD, 5);
+    camp.refresh_network(&mut m, 0);
+    let at = camp.rt.net.ready[0];
+    camp.reserve(at, BREAD, 4);
+    assert_eq!(camp.spend_stock(&mut m, BREAD, 99), 11);
+    assert_eq!((m.net_items[BREAD], camp.rt.net.items[BREAD]), (4, 4));
+    assert_eq!(m.containers[&STOCK].get(BREAD).copied().unwrap_or(0), 0);
+
+    camp.rt.stockpiles.clear();
+    m.net_room = Some(7);
+    assert_eq!(camp.store_stock(&mut m, BREAD, 20), 7, "the rest is not lost: the caller keeps it");
+    assert_eq!((m.net_items[BREAD], camp.rt.net.items[BREAD]), (11, 11));
+}
+
+#[test]
+fn a_party_comes_home_to_a_network_without_chests() {
+    use crate::core::caravan::{CaravanDraft, CaravanState, Purpose};
+    use crate::core::caravan_travel::{self, UNLOAD_RETRY};
+    for cancelled in [true, false] {
+        let (mut camp, mut m, id) = networked(&[]);
+        camp.rt.stockpiles.clear();
+        camp.refresh_network(&mut m, 0);
+        let mut destination = camp.center;
+        destination[0] += 600;
+        let draft = CaravanDraft { purpose: Purpose::Delivery { quest: 1 }, destination, members: vec![id], ..CaravanDraft::default() };
+        let caravan = camp.form_caravan(Some(&m), draft, 0).unwrap();
+        caravan_travel::stow(camp.caravan_mut(caravan).unwrap(), BREAD, 10, 0);
+        if cancelled {
+            camp.cancel_caravan(caravan, 1).unwrap();
+        } else {
+            let c = camp.caravan_mut(caravan).unwrap();
+            (c.state, c.eta_tick) = (CaravanState::Returning, 1);
+            caravan_travel::tick(&mut camp, &m, 10);
+        }
+        assert_eq!(camp.caravan(caravan).unwrap().state, CaravanState::Returned);
+        assert!(camp.colonists[0].on_caravan.is_none());
+        m.net_room = Some(4);
+        caravan_travel::lead(&mut camp, &mut m, 20);
+        assert_eq!((m.net_items[BREAD], camp.caravan(caravan).unwrap().cargo[BREAD]), (4, 6));
+        assert!(camp.rt.drops_landed);
+        m.net_room = None;
+        caravan_travel::lead(&mut camp, &mut m, 20 + UNLOAD_RETRY);
+        assert_eq!(m.net_items[BREAD], 10);
+        assert!(camp.caravan(caravan).is_none_or(|c| !cancelled && !c.trip.unload && c.cargo.is_empty()));
+    }
+}

@@ -328,7 +328,9 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     assert_eq!(r(&hall, Act::SheetTab, 11), Some(Click::Open(Screen::Animals(0))));
     let events = crate::core::ui::registry::id_of(&crate::core::ui::event_log::TAB);
     assert_eq!(r(&hall, Act::SheetTab, 12), Some(Click::Open(Screen::Tab { window: crate::core::ui::registry::Window::Colony, target: 0, tab_id: events })));
-    assert_eq!(r(&hall, Act::SheetTab, 13), None);
+    let quests = crate::core::ui::registry::id_of(&crate::core::ui::quests::TAB);
+    assert_eq!(r(&hall, Act::SheetTab, 13), Some(Click::Open(Screen::Tab { window: crate::core::ui::registry::Window::Colony, target: 0, tab_id: quests })));
+    assert_eq!(r(&hall, Act::SheetTab, 14), None);
     assert_eq!(r(&hall, Act::Close, 0), Some(Click::Close));
     for link in Link::ALL {
         assert_eq!(r(&hall, Act::Link, link.row()), Some(Click::Open(link.screen())));
@@ -611,7 +613,7 @@ fn the_town_hall_tabs_open_their_pages() {
             }
         }
     }
-    assert_eq!(tabs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    assert_eq!(tabs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
     let rooms = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::SheetTab && i.row == 6)).unwrap().rect;
     let hovered = run(&sample_overview(), 0, [rooms[0] + 5.0, rooms[1] + 5.0]);
     assert!(hovered.cmds.iter().any(|c| matches!(c, Cmd::Tooltip(l) if l[0] == "Rooms")), "a hovered tab names its page");

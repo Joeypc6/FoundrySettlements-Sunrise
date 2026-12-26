@@ -62,6 +62,10 @@ pub enum Purpose {
     AllyTrade {
         colony: u32,
     },
+    /// A courier with the goods of a trade quest (#914).
+    Delivery {
+        quest: u32,
+    },
 }
 
 impl Purpose {

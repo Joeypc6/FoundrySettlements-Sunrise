@@ -7,6 +7,7 @@ use super::state::{State, with_state};
 use super::{area_commands, bill_commands};
 use super::tonic_commands;
 use super::defence_commands;
+use super::quest_commands;
 use super::{COLONIST, DIMENSION, camp_of, named, world};
 use crate::core::blueprint::Blueprint;
 use crate::core::permissions::{Action, Rank};
@@ -4497,19 +4498,16 @@ pub fn all() -> Vec<CommandRegistration> {
             with_state(|state| state.dirty = true);
             answer
         }),
-        Command::new("foundry quest accept <name:word>").executes(|host, source, cmd| {
-            let uuid = player_of(source)?.uuid();
-            let name = word(cmd, "name").unwrap_or_default().to_owned();
-            let answer = with_camp(host, source, |host, camp| match crate::core::captive_quests::queue_accept(camp, &name, uuid) {
-                Ok(line) => {
-                    say(host, text(&line));
-                    Ok(1)
-                }
-                Err(line) => fail(text(&line)),
-            });
-            with_state(|state| state.dirty = true);
-            answer
+        Command::new("foundry quest").executes(|host, source, _| quest_commands::run(host, source, quest_commands::Order::List)),
+        Command::new("foundry quest accept <name:word>").executes(|host, source, cmd| quest_commands::run(host, source, quest_commands::Order::Accept(word(cmd, "name").unwrap_or_default()))),
+        Command::new("foundry quest decline <quest:integer(1,2147483647)>").executes(|host, source, cmd| quest_commands::run(host, source, quest_commands::Order::Decline(number(cmd, "quest")))),
+        Command::new("foundry quest send <quest:integer(1,2147483647)> <colonist:word>").executes(|host, source, cmd| {
+            quest_commands::run(host, source, quest_commands::Order::Send { id: number(cmd, "quest"), who: word(cmd, "colonist").unwrap_or_default() })
         }),
+        Command::new("foundry quest claim <quest:integer(1,2147483647)> <reward:integer(1,3)>").executes(|host, source, cmd| {
+            quest_commands::run(host, source, quest_commands::Order::Claim { id: number(cmd, "quest"), choice: number(cmd, "reward") })
+        }),
+        Command::op("foundry quest offer <kind:word>", 2).executes(|host, source, cmd| quest_commands::run(host, source, quest_commands::Order::Offer(word(cmd, "kind").unwrap_or_default()))),
         Command::op("foundry captive stranger", 2).executes(|host, source, _| {
             let now = overworld_time(host);
             let answer = with_view(host, source, move |camp, w| match crate::core::captive_quests::force_stranger(camp, w, now) {

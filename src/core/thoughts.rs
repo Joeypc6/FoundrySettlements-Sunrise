@@ -268,6 +268,7 @@ pub const KNOWN: &[&ThoughtDef] = &[
     &ASH_SICKNESS,
     &CURSED,
     &WAR_MACHINE_DREAD,
+    &super::quests::MAST_DREAD,
     &IN_DARKNESS,
     &BROWNOUT_DARKNESS,
     &BROWNOUT_FOOD_RISK,

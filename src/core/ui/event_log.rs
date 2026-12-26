@@ -67,7 +67,7 @@ fn press(camp: &mut Camp, p: &Press) -> Option<Screen> {
     }
 }
 
-fn peace_talks(b: &mut Rows<'_>) {
+pub(super) fn peace_talks(b: &mut Rows<'_>) {
     let camp = b.camp;
     let now = camp.rt.last_tick.unwrap_or(0);
     let Some(open) = camp.trade.events.peace_talks.filter(|i| now < i.until) else { return };

@@ -2,7 +2,7 @@
 
 use super::paper::{Row, Rows};
 use super::view::Txt;
-use super::{areas, bills, body, build_window, craft, device, event_log, graveyard, hut, loadout, medicine, power_section, power_tab, pvp, queue, recipe_tree, sheet, social, threat, tonics};
+use super::{areas, bills, body, build_window, craft, device, event_log, graveyard, hut, loadout, medicine, power_section, power_tab, pvp, queue, quests, recipe_tree, sheet, social, threat, tonics};
 use crate::core::camp::{Camp, Colonist, Workplace};
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ColonistId;
@@ -38,6 +38,7 @@ pub static TABS: &[&TabDef] = &[
     &sheet::INFESTATION,
     &crate::core::animals::ui_tab::TAB,
     &event_log::TAB,
+    &quests::TAB,
     &super::comms::TAB,
     &super::tutorial::TAB,
     &build_window::STRUCTURE,

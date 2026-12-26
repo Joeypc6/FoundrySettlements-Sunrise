@@ -500,7 +500,7 @@ impl Camp {
 
     /// Sum of active event temperature offsets at `now`.
     pub fn event_temp_offset(&self, now: u64) -> f32 {
-        self.trade.events.temp_offsets.iter().filter(|o| o.until > now).map(|o| o.delta_c).sum()
+        self.trade.events.temp_offsets.iter().filter(|o| o.until > now).map(|o| o.delta_c).sum::<f32>() + super::quests::temp_offset(self, now)
     }
 
     pub fn event_light_offset(&self, now: u64) -> i32 {
@@ -1383,7 +1383,7 @@ impl Camp {
         ok
     }
 
-    fn begin_guest_event(&mut self, w: &mut dyn World, now: u64, kind: Kind) -> bool {
+    pub(super) fn begin_guest_event(&mut self, w: &mut dyn World, now: u64, kind: Kind) -> bool {
         let seed = self.seed() ^ now.wrapping_mul(31) ^ (kind as u64);
         let Some(edge) = self.edge_spot(w, 0xE7E0 ^ (kind as u64) << 8) else { return false };
         match kind {

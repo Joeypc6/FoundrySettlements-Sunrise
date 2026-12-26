@@ -19,6 +19,8 @@ use std::collections::BTreeMap;
 
 pub const HOUR: u64 = 1000;
 pub const REPORTS_KEPT: usize = 4;
+/// Ticks between two tries to unload goods that found no room.
+pub const UNLOAD_RETRY: u64 = 200;
 const MAX_HOURS_PER_PASS: u32 = 24;
 const AMBUSH_CHANCE: f32 = 0.02;
 const DELAY_CHANCE: f32 = 0.02;
@@ -67,6 +69,8 @@ pub struct Trip {
     pub ambush: Option<Ambush>,
     /// The goods of a returned party still wait to go into the stockpile.
     pub unload: bool,
+    /// They found no room so far; the loot is among them.
+    pub waiting: bool,
     /// Where each follower of a led party was last seen, by entity uuid.
     pub seen: Vec<(u128, Pos)>,
     /// Followers still to be brought home.
@@ -279,7 +283,7 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
         c.state = CaravanState::Returning;
     } else if c.state == CaravanState::Returning
         && distance_2d(at, camp.center) <= camp.radius.max(16) as f32
-        && stockpile_loaded(camp, w)
+        && home_open(camp, w)
     {
         // A downed member can lie far behind a party that is home.
         let near = camp.radius.max(16) as f32 + LEFT_BEHIND;
@@ -507,22 +511,25 @@ fn bring_home(camp: &Camp, c: &mut Caravan, w: &mut dyn World, now: u64) -> Vec<
     restored
 }
 
-/// Puts returned goods into the stockpile, each lot as old as it is.
+/// Puts returned goods into the open stock, each lot as old as it is; what finds no room waits with the caravan.
 fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
-    if !stockpile_loaded(camp, w) {
+    if !home_open(camp, w) {
         return;
     }
-    let stockpiles = camp.rt.stockpiles.clone();
+    let resting = camp.rt.caravan.unload_at.is_some_and(|t| now < t && t - now <= UNLOAD_RETRY);
     for idx in 0..camp.caravans.len() {
         let c = &mut camp.caravans[idx];
-        if !std::mem::take(&mut c.trip.unload) {
+        if !c.trip.unload || resting && c.trip.waiting {
             continue;
         }
+        let first = !c.trip.waiting;
         let mut goods = std::mem::take(&mut c.cargo);
-        for (item, &n) in &c.trip.loot {
+        // The report keeps showing the loot, so it joins the goods only once.
+        for (item, &n) in c.trip.loot.iter().filter(|_| first) {
             *goods.entry(item.clone()).or_default() += n;
         }
         let mut lots = std::mem::take(&mut c.perishables);
+        let mut rest = BTreeMap::new();
         for (item, n) in goods {
             let mut held = lots.remove(&item).unwrap_or_default();
             let aged: u32 = held.iter().map(|l| l.n).sum();
@@ -530,22 +537,45 @@ fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
                 perish::merge_into(&mut held, vec![perish::Lot::fresh(n - aged, now, 0)]);
             }
             let mut left = n;
-            for &p in &stockpiles {
+            for p in camp.open_stock(w, &item) {
                 if left == 0 {
                     break;
                 }
-                let given = w.stock_give(p, &item, left).min(left);
-                if given > 0 {
-                    camp.ledger
-                        .put(p, &item, perish::take_oldest(&mut held, given), now);
-                    left -= given;
+                let given = camp.put_stock(w, p, &item, left);
+                if given == 0 {
+                    continue;
+                }
+                left -= given;
+                camp.rt.drops_landed = true;
+                let moved = perish::take_oldest(&mut held, given);
+                if !camp.is_terminal(p) {
+                    camp.ledger.put(p, &item, moved, now);
                 }
             }
-            if let (true, Some(&p)) = (left > 0, stockpiles.first()) {
-                w.stock_spill(p, &item, left);
+            if left > 0 {
+                if perish::tracked_item(&item) {
+                    lots.insert(item.clone(), held);
+                }
+                rest.insert(item, left);
+            }
+        }
+        lots.retain(|item, _| rest.contains_key(item));
+        let waits = !rest.is_empty();
+        let c = &mut camp.caravans[idx];
+        (c.cargo, c.perishables) = (rest, lots);
+        (c.trip.unload, c.trip.waiting) = (waits, waits);
+        if waits {
+            let note = waits_line(c);
+            camp.rt.caravan.unload_at = Some(now + UNLOAD_RETRY);
+            if first {
+                camp.rt.jail.notes.push(note);
             }
         }
     }
+}
+
+pub(super) fn waits_line(c: &Caravan) -> super::Line {
+    line!("message.foundry_settlements.caravan_goods_wait", "The goods of expedition #%s wait for a stockpile with room that the settlement may use.", c.id)
 }
 
 fn road_ambush(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, at: u64) {
@@ -625,11 +655,9 @@ fn send_home(camp: &mut Camp, c: &mut Caravan, now: u64) {
     }
 }
 
-fn stockpile_loaded(camp: &Camp, w: &dyn World) -> bool {
-    camp.rt
-        .stockpiles
-        .first()
-        .is_some_and(|&p| w.container(p).is_some())
+/// Whether a stockpile is loaded or the network answers, so a party can come home.
+fn home_open(camp: &Camp, w: &dyn World) -> bool {
+    camp.net_access().is_some() || camp.rt.stockpiles.iter().any(|&p| w.container(p).is_some())
 }
 
 fn muster(camp: &Camp, c: &mut Caravan) {
@@ -672,8 +700,8 @@ fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
             c.state = CaravanState::AtSite;
             c.record(c.eta_tick, Event::Arrived, String::new());
         } else {
-            // Unloading needs a loaded stockpile, or the goods would be dropped.
-            if stockpile_loaded(camp, w) {
+            // Unloading needs a loaded stockpile or the network.
+            if home_open(camp, w) {
                 finish(camp, c, now);
             }
             return;
@@ -818,12 +846,19 @@ fn eat(camp: &mut Camp, c: &mut Caravan, at: u64) {
     } else {
         0.0
     };
+    // What the courier is to hand over is nobody's meal.
+    let due = match c.purpose {
+        Purpose::Delivery { quest } => super::quests::goods_due(camp, quest),
+        _ => None,
+    };
     for i in living(camp, c) {
         let drain = per_hour * camp.colonists[i].hunger_mult();
         camp.colonists[i].hunger = (camp.colonists[i].hunger - drain).max(0.0);
         let next = c
             .cargo
-            .keys()
+            .iter()
+            .filter(|(k, n)| due.as_ref().is_none_or(|(item, due)| *k != item || *n > due))
+            .map(|(k, _)| k)
             .filter(|k| food::colonist_nutrition(k, rebalance).is_some())
             .min_by(|a, b| days_left(c, a).total_cmp(&days_left(c, b)))
             .cloned();
@@ -946,6 +981,18 @@ fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
             super::peace_talks::conclude(camp, i, faction, rng.next_u64(), at);
         }
         c.record(at, Event::Visited, String::new());
+        return;
+    }
+    if let Purpose::Delivery { quest } = c.purpose {
+        c.record(at, Event::Visited, String::new());
+        let due = super::quests::goods_due(camp, quest).filter(|(item, n)| c.cargo.get(item).is_some_and(|have| have >= n));
+        if let Some((item, n)) = due.filter(|_| !living(camp, c).is_empty()) {
+            take(&mut c.cargo, &item, n);
+            if let Some(lots) = c.perishables.get_mut(&item) {
+                perish::take_oldest(lots, n);
+            }
+            super::quests::delivered(camp, quest, at);
+        }
         return;
     }
     if let Purpose::Rescue { captive_id } = c.purpose {

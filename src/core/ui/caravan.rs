@@ -87,6 +87,7 @@ fn purpose_key(p: Purpose) -> &'static str {
         Purpose::Expedition { .. } => "screen.foundry_settlements.caravan_purpose_expedition",
         Purpose::Rescue { .. } => "screen.foundry_settlements.caravan_purpose_rescue",
         Purpose::Travel { .. } => "screen.foundry_settlements.caravan_purpose_travel",
+        Purpose::Delivery { .. } => "screen.foundry_settlements.caravan_purpose_delivery",
         Purpose::PeaceTalks { .. } => "screen.foundry_settlements.caravan_purpose_peace_talks",
     }
 }
@@ -710,6 +711,9 @@ fn report(camp: &Camp, viewer: u128, c: &Caravan, scroll: u16) -> (View, Targets
         let value = if value.is_empty() { "-".to_owned() } else { value };
         b.push(Row::pair(Txt::key(key), Txt::lit(value)));
     }
+    if c.trip.waiting {
+        b.push(Row::text(Txt::from(crate::core::caravan_travel::waits_line(c)), Tone::Bad));
+    }
     if !c.trip.loot.is_empty() {
         b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_found")));
         for (item, n) in &c.trip.loot {
@@ -768,7 +772,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                 Purpose::Trade { .. } | Purpose::AllyTrade { .. } => {
                     draft.purpose = Purpose::Travel { target: draft.destination };
                 }
-                Purpose::Travel { .. } | Purpose::Rescue { .. } | Purpose::PeaceTalks { .. } => {
+                Purpose::Travel { .. } | Purpose::Rescue { .. } | Purpose::PeaceTalks { .. } | Purpose::Delivery { .. } => {
                     draft.purpose = Purpose::Expedition { site: None, kind: ExpeditionKind::Scout };
                 }
             }

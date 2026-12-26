@@ -53,6 +53,7 @@ pub mod social;
 pub mod stock;
 pub mod queue;
 pub mod recipe_tree;
+pub mod quests;
 mod loadout;
 mod device;
 mod medicine;

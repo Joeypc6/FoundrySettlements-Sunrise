@@ -5339,6 +5339,12 @@ impl World for SunriseWorld<'_, '_> {
         super::ae2_net::remove(host, at, item, n)
     }
 
+    fn network_add(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        let Some(stack) = self.trade_stack(item, 1) else { return 0 };
+        let host = &mut **self.host.get_mut();
+        super::ae2_net::add(host, at, &stack, n)
+    }
+
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         let level = self.level;
         let host = &mut **self.host.get_mut();
