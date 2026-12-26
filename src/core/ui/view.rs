@@ -145,8 +145,8 @@ impl BuildPalette {
 }
 
 /// The format's version: a client that gets another one draws nothing and closes.
-// 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149), 12 = shown names (#506) and order shortages (#712), 13 = overview rows (#468) and data tabs (#469), 14 = work passion (#186), 15 = research queue (#568), 16 = skill passion (#510), 17 = work ruled out by a past (#869).
-pub const VERSION: u8 = 17;
+// 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149), 12 = shown names (#506) and order shortages (#712), 13 = overview rows (#468) and data tabs (#469), 14 = work passion (#186), 15 = research queue (#568), 16 = skill passion (#510), 17 = work ruled out by a past (#869), 18 = why a skill is dead (#871).
+pub const VERSION: u8 = 18;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;
@@ -410,6 +410,8 @@ pub struct Overview {
     pub abandoned: u8,
     /// W1-abandoned: whole hours with no manager in range (0 when active).
     pub away_hours: u32,
+    /// The season and its day.
+    pub season: Txt,
     /// Rows features add to the page (`registry::SECTIONS`).
     pub rows: Vec<Row>,
 }
@@ -627,6 +629,7 @@ impl View {
                 write_args(&mut w, &o.events);
                 w.u8(o.abandoned);
                 w.u32(o.away_hours);
+                o.season.write(&mut w);
                 w.u16(o.rows.len().min(MAX_PAPER_ROWS) as u16);
                 for row in o.rows.iter().take(MAX_PAPER_ROWS) {
                     row.write(&mut w);
@@ -822,6 +825,7 @@ impl View {
                 events: read_args(&mut r, 0)?,
                 abandoned: r.u8()?,
                 away_hours: r.u32()?,
+                season: Txt::read(&mut r, 0)?,
                 rows: {
                     let n = r.count(1)?;
                     if n > MAX_PAPER_ROWS {

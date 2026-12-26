@@ -339,7 +339,7 @@ fn a_patient_in_a_dirty_room_is_tended_worse_and_in_a_sterile_one_better() {
             camp.rt.rooms.rooms.push(Room {
                 building: 1,
                 role: Role::Bedroom,
-                cells: [[5, 64, 5], [5, 65, 5]].into_iter().collect(),
+                cells: std::sync::Arc::new([[5, 64, 5], [5, 65, 5]].into()),
                 floor: 1,
                 doors: Vec::new(),
                 beds: vec![[5, 64, 5]],

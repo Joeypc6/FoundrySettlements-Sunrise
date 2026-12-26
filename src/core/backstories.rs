@@ -368,12 +368,17 @@ impl Colonist {
 
     /// Why they can't take this work: "X will never work as Guard: Pacifist Healer".
     pub fn refusal(&self, work: Work) -> Option<Line> {
+        Some(line!("error.foundry_settlements.story_refuses", "%s will never work as %s: %s", self.name.clone(), work.title_line(), self.ruled_out_by(work)?))
+    }
+
+    /// The stories of their past that rule this work out, by title.
+    pub fn ruled_out_by(&self, work: Work) -> Option<Line> {
         if !self.incapable(work) {
             return None;
         }
         let registry = live();
         let titles = self.backstory.stories(&registry).filter(|s| s.disabled() & bits([work]) != 0).map(|s| s.title.clone()).collect();
-        Some(line!("error.foundry_settlements.story_refuses", "%s will never work as %s: %s", self.name.clone(), work.title_line(), Line::joined(titles, ", ")))
+        Some(Line::joined(titles, ", "))
     }
 
     /// Starts them with this past: its skills, and the everyday work it leaves them.

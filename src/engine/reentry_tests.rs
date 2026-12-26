@@ -1324,10 +1324,68 @@ fn food_and_crop_hooks_never_reenter_state() {
         assert_eq!(snap, (true, 150, 75));
         assert!(crate::core::crops::grass_seed_drop("minecraft:short_grass", 0.01, 0.25).is_some());
         let rice = crate::core::crops::def("foundry_settlements:rice").unwrap();
-        let _ = crate::core::crops::jade_status(rice, 3, 20.0, 15, crate::core::crops::FERTILITY_HYDRATED);
+        let _ = crate::core::crops::jade_status(rice, 3, 20.0, 15, &crate::core::fertility::Bed::Basin { speed: 1.0 });
     });
     super::crops::reset();
     super::food::reset();
+}
+
+/// SEASONS3: the power tick hands basins and lamps to the crop hook while it holds `STATE`.
+#[test]
+fn the_crop_hook_reads_the_greenhouse_without_the_state() {
+    use crate::core::hydroponics::{BASIN_SPEED, Greenhouse, LAMP_C};
+    let _q = queues();
+    let (basin, crop) = ([0, 64, 0], [0, 65, 0]);
+    with_state(|_| {
+        super::crops::publish_greenhouse(std::sync::Arc::new(Greenhouse { basins: [basin].into(), lamps: vec![[0, 68, 0]], night: false }));
+        assert_eq!(super::crops::greenhouse().basin_speed(basin, false), BASIN_SPEED);
+        assert_eq!(super::crops::test_air(crop, 0), (20.0_f32.max(LAMP_C), 15));
+    });
+    super::crops::reset();
+    assert_eq!(super::crops::greenhouse().basin_speed(basin, true), 0.0);
+}
+
+/// Resetting an empty basin must not write the world out every second.
+#[test]
+fn only_a_wilted_crop_is_worth_a_save() {
+    use crate::core::hydroponics::wilts_after;
+    use crate::core::power::{PowerNode, chunk_of};
+    use crate::core::power_machines::{ConsumerKind, ConsumerState};
+    let pos = [0, 64, 0];
+    let mut state = super::state::State::default();
+    state.power.on_chunk_load(chunk_of(pos));
+    let dry = |state: &mut super::state::State, dry_ticks| {
+        state.power.set_node(pos, PowerNode::Consumer(ConsumerState { dry_ticks, ..ConsumerState::new(ConsumerKind::HydroponicBasin) }));
+    };
+    let left = |state: &super::state::State| match state.power.node(pos) {
+        Some(PowerNode::Consumer(c)) => c.dry_ticks,
+        other => panic!("{other:?}"),
+    };
+    for ticks in [1, 40_000] {
+        dry(&mut state, ticks);
+        assert!(super::power::wilt_dry_basins(&mut state, |_| Some(false)).is_empty());
+        assert_eq!((left(&state), state.dirty), (0, false), "an empty basin");
+    }
+    dry(&mut state, wilts_after(pos) - 1);
+    assert!(super::power::wilt_dry_basins(&mut state, |_| Some(true)).is_empty());
+    assert_eq!((left(&state), state.dirty), (wilts_after(pos) - 1, false), "a crop that still holds out");
+    dry(&mut state, wilts_after(pos));
+    assert!(super::power::wilt_dry_basins(&mut state, |_| None).is_empty() && !state.dirty, "an unread block");
+    assert_eq!(super::power::wilt_dry_basins(&mut state, |_| Some(true)), [pos]);
+    assert_eq!((left(&state), state.dirty), (0, true));
+}
+
+#[test]
+fn the_seasonal_temperature_rule_turns_the_swing_off() {
+    let _q = queues();
+    let winter = 17 * 24_000 + 12_000;
+    let mut rules = crate::core::rules::Rules::default();
+    super::crops::publish(&rules);
+    assert_eq!(super::crops::season_c(winter, 0.8), crate::core::seasons::WINTER_C);
+    rules.seasonal_temperature = false;
+    super::crops::publish(&rules);
+    assert_eq!(super::crops::season_c(winter, 0.8), 0.0);
+    super::crops::reset();
 }
 
 /// Hit-scan (#93): `attack_entity` and `projectile_impact` part staging and `living_damage_post` hurt

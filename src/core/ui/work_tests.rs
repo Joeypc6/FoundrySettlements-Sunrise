@@ -6,7 +6,7 @@ use super::compose::{Cmd, Env, Frame, Target, compose_at};
 use super::ids::{Act, Id};
 use super::paper::Row;
 use super::paper_tests::{camp, cmd_json};
-use super::view::{Body, View};
+use super::view::{Body, Txt, View};
 use super::work::WorkView;
 use crate::core::body::{Kind, Side, State};
 use crate::core::camp::Camp;
@@ -355,4 +355,50 @@ fn a_cell_ruled_out_by_a_past_names_the_story_and_refuses_presses() {
     let (before, owner) = (camp.colonists.clone(), camp.owner);
     press(&mut camp, owner, &t, cell(2, Work::Haul), false);
     assert_eq!(camp.colonists, before);
+}
+
+/// #871: the skills page blames the past for a dead priority, not the owner's rank.
+#[test]
+fn a_skill_ruled_out_by_a_past_says_so_on_the_skills_page() {
+    const RANK: &str = "Your rank may not do this.";
+    let (mut camp, _) = colony();
+    let story = crate::core::backstories::Backstory { childhood: None, adulthood: Some("foundry_settlements:scholar".into()) };
+    camp.colonists[2].begin_with(story);
+    let id = camp.colonists[2].id;
+    camp.permissions.set_rank(FRIEND, Rank::Friend);
+    let tips = |viewer: u128| -> Vec<String> {
+        let view = (0..16)
+            .filter_map(|slot| build::view(&camp, Screen::ColonistTab(id, slot), viewer, &Live::default(), 0))
+            .map(|(view, _)| View::decode(&view.encode()).unwrap())
+            .find(|view| matches!(&view.body, Body::Colonist(p) if p.rows.iter().any(|r| matches!(r, Row::Skill { .. }))))
+            .expect("the skills tab");
+        frame(&view, "en_us", 0, [-1.0, -1.0]).hits.iter().filter(|h| !h.enabled).filter_map(|h| h.tip.clone()).collect()
+    };
+    let owners = tips(camp.owner);
+    assert!(owners.contains(&"Can't do: Scholar".to_owned()), "{owners:?}");
+    assert!(!owners.contains(&RANK.to_owned()), "{owners:?}");
+    assert!(tips(FRIEND).contains(&RANK.to_owned()));
+}
+
+/// #871: the Draft button of somebody incapable of violence says why it does nothing.
+#[test]
+fn draft_is_dead_and_explained_for_somebody_incapable_of_violence() {
+    let (mut camp, _) = colony();
+    let draft = |camp: &Camp| {
+        let id = camp.colonists[2].id;
+        (0..16)
+            .filter_map(|slot| build::view(camp, Screen::ColonistTab(id, slot), camp.owner, &Live::default(), 0))
+            .filter_map(|(view, _)| if let Body::Colonist(p) = view.body { Some(p.rows) } else { None })
+            .flatten()
+            .find_map(|r| match r {
+                Row::Button { label, tip, enabled, .. } if label == Txt::key("ui.foundry_settlements.draft") => Some((enabled, tip)),
+                _ => None,
+            })
+            .expect("the Draft button")
+    };
+    let story = |id: &str| crate::core::backstories::Backstory { childhood: None, adulthood: Some(id.into()) };
+    camp.colonists[2].begin_with(story("foundry_settlements:scholar"));
+    assert!(draft(&camp).0);
+    camp.colonists[2].begin_with(story("foundry_settlements:pacifist_healer"));
+    assert_eq!(draft(&camp), (false, Some(Txt::key("message.foundry_settlements.draft_no_violence"))));
 }

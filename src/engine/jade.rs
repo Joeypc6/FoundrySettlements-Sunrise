@@ -190,7 +190,7 @@ fn block_lines(host: &mut dyn ServerHost, req: &jade::Request, lines: &mut Vec<j
     });
     // FILTH-FL1: kind and thickness of a filth block; FOOD3: crop growth & limiting condition.
     found.extend(super::filth::jade_line(host, req.pos).map(Txt::from));
-    found.extend(super::crops::jade_line(host, req.pos).map(Txt::from));
+    found.extend(super::crops::jade_lines(host, req.pos).into_iter().map(Txt::from));
     found.extend(super::infest::hive::jade_line(host, req.pos).map(|l| Txt::from(&l)));
     lines.extend(found.iter().map(|t| jade::Line::text(marker(t))));
 }

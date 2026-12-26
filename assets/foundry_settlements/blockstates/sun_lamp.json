@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "foundry_settlements:block/sun_lamp_off"
+    },
+    "lit=true": {
+      "model": "foundry_settlements:block/sun_lamp_on"
+    }
+  }
+}

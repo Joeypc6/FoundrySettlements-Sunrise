@@ -99,7 +99,7 @@ fn ranked(m: &mut Mock) -> (Camp, [Pos; 7]) {
     for (k, role) in roles.into_iter().enumerate() {
         let p = [20 - k as i32 * 3, 64, 36];
         let mut room = hut.clone();
-        (room.role, room.cells, room.min, room.max) = (role, [p].into_iter().collect(), p, p);
+        (room.role, room.cells, room.min, room.max) = (role, std::sync::Arc::new([p].into()), p, p);
         camp.rt.rooms.rooms.push(room);
         cells[k] = p;
     }

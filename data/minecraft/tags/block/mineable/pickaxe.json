@@ -75,6 +75,8 @@
     "foundry_settlements:metal_double_bed_left",
     "foundry_settlements:metal_double_bed_right",
     "foundry_settlements:metal_royal_bed_left",
-    "foundry_settlements:metal_royal_bed_right"
+    "foundry_settlements:metal_royal_bed_right",
+    "foundry_settlements:hydroponic_basin",
+    "foundry_settlements:sun_lamp"
   ]
 }

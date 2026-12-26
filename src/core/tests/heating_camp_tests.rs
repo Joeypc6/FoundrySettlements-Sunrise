@@ -12,7 +12,7 @@ const FIRE: Pos = [3, 64, 3];
 
 /// A cold plains night: biome temperature 0.0 (-10 C) at tick 20000 (swing -6): -16 C outdoors.
 fn cold() -> Climate {
-    Climate { biome_t: 0.0, frozen: false, raining: false, day_time: 20_000, dim: Dim::Overworld, y: 64 }
+    Climate { biome_t: 0.0, frozen: false, raining: false, day_time: 20_000, dim: Dim::Overworld, y: 64, season_c: 0.0 }
 }
 
 /// The calibration room (75 cells, sum w 92.8, all outdoors) holding the fireplace.
@@ -27,7 +27,7 @@ fn hearth_room() -> Room {
     Room {
         building: 1,
         role: Role::Room,
-        cells,
+        cells: cells.into(),
         floor: 25,
         doors: vec![],
         beds: vec![],

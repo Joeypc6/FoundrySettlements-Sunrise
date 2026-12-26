@@ -274,6 +274,8 @@ struct Mock {
     child_scales: HashMap<ColonistId, bool>,
     /// TS1: the climate every position has (None: unknown).
     climate: Option<temperature::Climate>,
+    /// How far slept-through nights put the day clock ahead.
+    slept: u64,
     /// AP-quality-stack: items given with a quality (non-Normal ones), and the per-quality stock the
     /// world reports instead of the plain counts when set.
     given_quality: Vec<(ColonistId, String, garments::Quality)>,
@@ -639,6 +641,9 @@ impl World for Mock {
     }
     fn climate_at(&self, _p: Pos) -> Option<temperature::Climate> {
         self.climate
+    }
+    fn day_clock(&self) -> u64 {
+        self.time + self.slept
     }
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
         self.pos.get(&c).copied()
@@ -5331,6 +5336,7 @@ mod bed_convert_tests;
 mod bed_definition_tests;
 mod hospital_bed_tests;
 mod crops_tests;
+mod seasons_tests;
 mod care_scenario_tests;
 mod friend_visit_tests;
 mod mob_parity_tests;
