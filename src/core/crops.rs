@@ -13,7 +13,7 @@ pub const SEED_RESERVE: u32 = 4;
 impl Camp {
     /// How much of `item` may be eaten, cooked or sold: all of it, except the seed a field needs.
     pub(crate) fn seed_spare(&self, w: &dyn World, item: &str) -> u32 {
-        if !super::CROPS.iter().any(|(seed, _)| *seed == item) || !self.zones.iter().any(|z| z.kind == ZoneKind::Farm) {
+        if !self.keeps_seed(item) {
             return u32::MAX;
         }
         // Every terminal shows the same network: only the first one counts.
@@ -22,6 +22,11 @@ impl Camp {
             .filter(|p| !self.is_terminal(*p) || !std::mem::replace(&mut network, true))
             .map(|p| self.available(w, p, item)).sum();
         stored.saturating_sub(SEED_RESERVE)
+    }
+
+    /// Whether some of `item` is kept back for sowing.
+    pub(crate) fn keeps_seed(&self, item: &str) -> bool {
+        super::CROPS.iter().any(|(seed, _)| *seed == item) && self.zones.iter().any(|z| z.kind == ZoneKind::Farm)
     }
 }
 

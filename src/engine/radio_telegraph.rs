@@ -5,6 +5,7 @@ use mod_api::*;
 use super::state::try_with_state;
 use super::{camp_of, screens};
 use crate::core::airship_trader::RADIO_TELEGRAPH;
+use crate::core::permissions::Action;
 use crate::core::screens::Screen;
 use crate::tr;
 
@@ -40,6 +41,7 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
     let found = try_with_state(|s| {
         let camp = &s.camps[camp_of(s, uuid, at)?];
         Some((
+            camp.can(uuid, Action::UseComms),
             camp.rt
                 .powered_telegraphs
                 .contains(&[pos[0], pos[1], pos[2]]),
@@ -52,15 +54,19 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
             "message.foundry_settlements.no_camp",
             "You have no camp."
         )),
-        Some((false, _)) => Some(tr!(
+        Some((false, ..)) => Some(tr!(
+            "message.foundry_settlements.no_use_comms",
+            "Your rank may not use the radio."
+        )),
+        Some((_, false, _)) => Some(tr!(
             "message.foundry_settlements.telegraph_unpowered",
             "The radio telegraph has no power."
         )),
-        Some((true, false)) => Some(tr!(
+        Some((true, true, false)) => Some(tr!(
             "message.foundry_settlements.telegraph_static",
             "Only static: no airship is overhead."
         )),
-        Some((true, true)) => screens::open(host, player, Screen::Trade).err(),
+        Some((true, true, true)) => screens::open(host, player, Screen::Trade).err(),
     };
     if let Some(text) = refusal {
         let _ = player.tell(host, text);

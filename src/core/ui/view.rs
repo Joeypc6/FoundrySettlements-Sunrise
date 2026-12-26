@@ -145,8 +145,8 @@ impl BuildPalette {
 }
 
 /// The format's version: a client that gets another one draws nothing and closes.
-// 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149), 12 = shown names (#506) and order shortages (#712), 13 = overview rows (#468) and data tabs (#469), 14 = work passion (#186), 15 = research queue (#568), 16 = skill passion (#510).
-pub const VERSION: u8 = 16;
+// 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149), 12 = shown names (#506) and order shortages (#712), 13 = overview rows (#468) and data tabs (#469), 14 = work passion (#186), 15 = research queue (#568), 16 = skill passion (#510), 17 = work ruled out by a past (#869).
+pub const VERSION: u8 = 17;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;

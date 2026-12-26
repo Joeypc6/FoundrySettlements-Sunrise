@@ -77,6 +77,10 @@ impl Camp {
             return Response::Attack;
         }
         let child = c.is_child(self.rt.last_tick.unwrap_or(0));
+        // Someone who never fights may still be told to carry on.
+        if c.incapable_of_violence() && c.response.unwrap_or(self.response) != Response::Ignore {
+            return Response::Flee;
+        }
         effective(c.response, self.response, c.guards(), child, traits::stands_ground(&c.traits))
     }
 

@@ -1,6 +1,7 @@
-use super::camp::Camp;
+use super::camp::{Camp, Colonist};
 use super::rules::Rules;
-use super::{Line, Work};
+use super::timing::MC_DAY;
+use super::{Line, Work, people, traits};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -143,6 +144,75 @@ impl Passions {
 
     pub fn xp_mult(&self, work: Work, rules: &Rules) -> f32 {
         self.get(work).xp_mult(rules)
+    }
+}
+
+/// PASSION3 (#870): the highest skill level that never fades.
+pub const KEPT_LEVEL: u32 = 7;
+/// Days a skill above it may rest before it fades.
+pub const REST_DAYS: u32 = 3;
+
+/// XP a rested skill of this level loses a day, of what it has towards the next level.
+pub const fn fade_per_day(level: u32) -> u32 {
+    match level {
+        0..=KEPT_LEVEL => 0,
+        8 | 9 => 1,
+        _ => 2,
+    }
+}
+
+/// The high skills a colonist does not practise, counted in days its settlement's time ran.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Fading {
+    /// Hundredths of a tick since its last day was counted.
+    pub part: u64,
+    /// Days each high skill has rested.
+    pub rested: BTreeMap<Work, u32>,
+}
+
+impl Fading {
+    pub fn is_clear(&self) -> bool {
+        *self == Fading::default()
+    }
+
+    pub fn practised(&mut self, work: Work) {
+        self.rested.remove(&work);
+    }
+}
+
+impl Colonist {
+    /// `ticks` of its settlement's running time pass at `percent` speed (rule `skill_decay_percent`). Paused time and
+    /// slept-away nights never get here. A level once reached is never lost.
+    pub(crate) fn fade_skills(&mut self, ticks: u64, percent: u64) {
+        self.fading.part += ticks * percent;
+        let day = MC_DAY * 100 * traits::memory_mult(&self.traits);
+        while self.fading.part >= day {
+            self.fading.part -= day;
+            for work in Work::ALL {
+                let level = self.skill(work);
+                let loss = fade_per_day(level);
+                if loss == 0 {
+                    self.fading.rested.remove(&work);
+                    continue;
+                }
+                let rested = self.fading.rested.entry(work).or_default();
+                *rested = (*rested + 1).min(REST_DAYS + 1);
+                if *rested > REST_DAYS {
+                    let xp = &mut self.xp.0[work.index()];
+                    *xp -= loss.min(*xp - people::xp_for(level));
+                }
+            }
+        }
+    }
+}
+
+impl Camp {
+    /// The skills of the adults at home fade; children learn, and prisoners and travellers cannot practise.
+    pub(crate) fn fade_pass(&mut self, ticks: u64, percent: u64, now: u64) {
+        for c in self.colonists.iter_mut().filter(|c| !c.is_child(now) && c.prisoner.is_none() && c.on_caravan.is_none()) {
+            c.fade_skills(ticks, percent);
+        }
     }
 }
 
@@ -328,5 +398,110 @@ mod tests {
         assert!(set_by_name(&mut camp, "Nobody", "cook", "burning").is_err());
         assert!(set_by_name(&mut camp, "Ada", "notaskill", "burning").is_err());
         assert!(set_by_name(&mut camp, "Ada", "cook", "extreme").is_err());
+    }
+
+    /// A camp of one with every skill at this level.
+    /// One adult with every skill at `level` and `spare` XP over it.
+    fn skilled(level: i64, spare: u32) -> Camp {
+        let mut camp = Camp::new(1, "Fade", [0, 64, 0]);
+        camp.enlist(42, "Ada", 0);
+        camp.colonists[0].traits.clear();
+        for work in Work::ALL {
+            camp.colonists[0].set_skill(work, level);
+            camp.colonists[0].xp.0[work.index()] += spare;
+        }
+        camp
+    }
+
+    fn days(c: &mut Colonist, n: u64) {
+        for _ in 0..n * 24 {
+            c.fade_skills(MC_DAY / 24, 100);
+        }
+    }
+
+    #[test]
+    fn only_rested_skills_above_level_seven_fade_and_never_below_their_level() {
+        let mut low = skilled(KEPT_LEVEL as i64, 5);
+        let before = low.colonists[0].xp;
+        days(&mut low.colonists[0], 200);
+        assert_eq!(low.colonists[0].xp, before);
+
+        let mut camp = skilled(10, 5);
+        let c = &mut camp.colonists[0];
+        let before = c.xp;
+        days(c, REST_DAYS as u64);
+        assert_eq!(c.xp, before, "a few days off cost nothing");
+        days(c, 1);
+        assert_eq!(c.xp.0[0], people::xp_for(10) + 3);
+        days(c, 500);
+        assert!(Work::ALL.into_iter().all(|w| c.xp.0[w.index()] == people::xp_for(10)), "the level itself stays");
+    }
+
+    #[test]
+    fn a_newcomer_keeps_the_level_they_came_with() {
+        for level in 8..=10 {
+            let mut camp = skilled(1, 0);
+            camp.colonists[0].begin_offering(Work::Cook, level);
+            assert_eq!(camp.colonists[0].xp.0[Work::Cook.index()], people::xp_for(level));
+            days(&mut camp.colonists[0], 400);
+            assert_eq!(camp.colonists[0].skill(Work::Cook), level);
+        }
+    }
+
+    #[test]
+    fn children_prisoners_and_caravan_members_do_not_fade() {
+        let faded = |change: fn(&mut Camp)| {
+            let mut camp = skilled(8, 20);
+            change(&mut camp);
+            let before = camp.colonists[0].xp;
+            for day in 0..30 {
+                camp.fade_pass(MC_DAY, 100, day * MC_DAY);
+            }
+            camp.colonists[0].xp != before
+        };
+        assert!(faded(|_| {}));
+        assert!(!faded(|c| c.colonists[0].child_until = Some(u64::MAX)));
+        assert!(!faded(|c| c.colonists[0].on_caravan = Some(1)));
+        assert!(!faded(|c| assert!(c.imprison(0, [0, 64, 0], 0))));
+    }
+
+    #[test]
+    fn practice_keeps_a_skill_and_great_memory_halves_the_fading() {
+        let mut camp = skilled(10, 100);
+        let full = camp.colonists[0].xp.0[0];
+        for day in 0..30 {
+            days(&mut camp.colonists[0], 1);
+            camp.gain(0, Work::Cook, 1, day * MC_DAY);
+        }
+        assert!(camp.colonists[0].xp.0[Work::Cook.index()] >= full);
+        let lost = |c: &Colonist| full - c.xp.0[Work::Mine.index()];
+        assert_eq!(lost(&camp.colonists[0]), 2 * 27);
+
+        let mut keen = skilled(10, 100);
+        keen.colonists[0].traits = vec![crate::core::people::Trait::GreatMemory];
+        days(&mut keen.colonists[0], 30);
+        assert_eq!(lost(&keen.colonists[0]), 2 * 12);
+        assert!(crate::core::people::Trait::PICKABLE.contains(&crate::core::people::Trait::GreatMemory));
+    }
+
+    #[test]
+    fn nothing_fades_while_the_settlement_stands_still_and_the_count_is_saved() {
+        let mut camp = skilled(10, 100);
+        let before = camp.colonists[0].xp;
+        camp.set_running(false, 10);
+        for day in 1..60 {
+            camp.tick_paused(day * MC_DAY);
+        }
+        assert!(camp.colonists[0].fading.is_clear() && camp.colonists[0].xp == before);
+        camp.set_running(true, 60 * MC_DAY);
+        assert!(camp.colonists[0].fading.is_clear());
+
+        days(&mut camp.colonists[0], 2);
+        camp.colonists[0].fade_skills(500, 100);
+        let loaded = camp::decode(&camp::encode(&camp)).unwrap();
+        assert_eq!(loaded.colonists[0].fading, camp.colonists[0].fading);
+        assert_eq!(loaded.colonists[0].fading.rested[&Work::Mine], 2);
+        camp.colonists[0].fade_skills(MC_DAY * 50, 0);
+        assert_eq!(loaded.colonists[0].fading, camp.colonists[0].fading, "the rule at 0 turns it off");
     }
 }

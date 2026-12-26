@@ -943,13 +943,16 @@ impl C<'_> {
         let lx = LEFT;
         let left_w = column(page, 140.0);
         let can = view.edit_perms;
+        let rank_w = ((left_w - 2.0) / 2.0).floor();
         for (i, rank) in p.ranks.iter().enumerate() {
             let label = self.txt(rank);
             let target = Target::Send(self.id(Act::PermRank, i as u16));
-            self.button([lx, 38.0 + i as f32 * 17.0, left_w, BUTTON_H], &label, true, target, None, usize::from(p.rank) == i);
+            // Two to a line, so the players below keep their place on the page.
+            let (x, y) = (lx + (i % 2) as f32 * (rank_w + 2.0), 38.0 + (i / 2) as f32 * 17.0);
+            self.button([x, y, rank_w, BUTTON_H], &label, true, target, None, usize::from(p.rank) == i);
         }
         let caption = self.key("ui.foundry_settlements.perms_players");
-        let py = 38.0 + p.ranks.len() as f32 * 17.0 + 4.0;
+        let py = 38.0 + p.ranks.len().div_ceil(2) as f32 * 17.0 + 4.0;
         self.text(&caption, lx, py, MUTED, false);
         for (i, (who, rank)) in p.players.iter().take(4).enumerate() {
             let rank = self.txt(rank);

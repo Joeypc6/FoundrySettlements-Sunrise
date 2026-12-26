@@ -94,7 +94,7 @@ fn hidden_categories(entries: &[build_menu::Entry]) -> u32 {
 }
 
 fn rows_allowed(camp: &Camp, viewer: u128, click: &Click) -> bool {
-    crate::core::screens::click_needs(click).is_none_or(|need| camp.can(viewer, need))
+    crate::core::screens::may_click(camp, viewer, click)
 }
 
 fn visible_category(slot: u8, hidden: u32) -> Option<Category> {

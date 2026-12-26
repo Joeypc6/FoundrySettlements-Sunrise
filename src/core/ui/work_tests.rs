@@ -335,3 +335,24 @@ fn skill_rows_draw_the_passion_flame() {
     let f = frame(&view, "en_us", 0, [-1.0, -1.0]);
     assert_eq!((sprites(&f, "flame_burning"), sprites(&f, "flame")), (1, 1));
 }
+
+/// #869: a cell a past rules out is greyed like any other work that can't be done, and names the story.
+#[test]
+fn a_cell_ruled_out_by_a_past_names_the_story_and_refuses_presses() {
+    let (mut camp, _) = colony();
+    let story = crate::core::backstories::Backstory {
+        childhood: Some("foundry_settlements:bookish_child".into()),
+        adulthood: Some("foundry_settlements:scholar".into()),
+    };
+    camp.colonists[2].begin_with(story);
+    let (view, t) = open(&camp, camp.owner);
+    let decoded = View::decode(&view.encode());
+    assert_eq!(decoded, Some(view.clone()));
+    assert!(work(&view).rows[2].cant(Work::Haul.index()) && !work(&view).rows[2].cant(Work::Farm.index()));
+    let f = frame(&view, "en_us", 0, middle(2, Work::Haul.index()));
+    assert!(!f.hit_at(middle(2, Work::Haul.index())).unwrap().enabled);
+    assert!(tooltip(&f).contains(&"Can't do: Scholar".to_owned()), "{:?}", tooltip(&f));
+    let (before, owner) = (camp.colonists.clone(), camp.owner);
+    press(&mut camp, owner, &t, cell(2, Work::Haul), false);
+    assert_eq!(camp.colonists, before);
+}

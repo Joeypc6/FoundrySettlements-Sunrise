@@ -181,6 +181,18 @@ impl Cargo {
         Some(one)
     }
 
+    /// Takes up to `n` of `item` out of one stack, components and all.
+    pub fn split_off(&mut self, host: &dyn Host, item: &str, n: u32) -> Option<ItemStack> {
+        let i = self.pick(host, item)?;
+        let have = self.stacks[i].count();
+        if have <= n {
+            return Some(self.stacks.remove(i));
+        }
+        let part = ItemResource::of(&self.stacks[i]).to_stack(n)?;
+        self.stacks[i].set_count(have - n).ok()?;
+        Some(part)
+    }
+
     pub fn counts(&self, host: &dyn Host) -> crate::core::Counts {
         let mut counts = crate::core::Counts::new();
         for s in &self.stacks {

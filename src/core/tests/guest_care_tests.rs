@@ -64,8 +64,10 @@ fn tend(camp: &mut Camp, m: &mut Mock) {
 fn a_wounded_guest_is_tended_with_the_allowed_medicine() {
     let mut m = Mock::default();
     let mut camp = resting_guest(&mut m, MedicinePolicy::Smart);
+    camp.colonists[0].fading.rested.insert(Work::Doctor, 3);
     tend(&mut camp, &mut m);
     assert!(camp.trade.guests[0].tended, "{}", camp.colonists[0].status);
+    assert!(camp.colonists[0].fading.is_clear(), "tending a guest is practice");
     assert!(rested_since(&camp) < SINCE, "heals sooner");
     assert_eq!(total(&m, INDUSTRIAL_MEDICINE), 1);
     assert_eq!(total(&m, HERBAL_MEDICINE), 2);

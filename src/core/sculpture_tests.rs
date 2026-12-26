@@ -322,3 +322,22 @@ fn sculpture_models_carry_tintindex_and_blocks_define_material_property() {
         assert_eq!(block["default_state"]["material"], "0", "{block_path} missing default material");
     }
 }
+
+#[test]
+fn an_inspired_sculptor_makes_one_piece_two_steps_better() {
+    use crate::core::inspirations::Kind;
+    let made = |inspire: bool| {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        camp.colonists[0].set_skill(Work::Art, 3);
+        let order = order_sculpture(&mut camp, None, Size::Small, Material::Stone).unwrap();
+        camp.colonists[0].task = Some(Task::new(TaskKind::Job(JobKey::Sculpt { order }), vec![], vec![], 0));
+        if inspire {
+            assert!(camp.inspire(0, Kind::InspiredCreativity, 7));
+        }
+        camp.sculpture_placed(0, [1, 64, 1], 7, &m);
+        assert_eq!(camp.colonists[0].inspiration, None);
+        camp.studio.placed.last().unwrap().quality as usize
+    };
+    assert_eq!(made(true), (made(false) + 2).min(6));
+}

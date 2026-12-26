@@ -407,6 +407,7 @@ mod tests {
             culture: Culture::Barbarian,
             faction: None,
             started: 0,
+            bar: 0,
             nights_left: 3,
             phase: Phase::Raiding,
             amount: 4,

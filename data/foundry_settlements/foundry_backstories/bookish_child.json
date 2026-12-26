@@ -1,0 +1,8 @@
+{
+  "stage": "childhood",
+  "title": "Bookish Child",
+  "description": "Read every book in the village library, both of them twice.",
+  "skills": {
+    "research": 2
+  }
+}

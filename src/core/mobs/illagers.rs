@@ -115,6 +115,8 @@ pub fn scouted(camp: &mut Camp) -> bool {
     }
     camp.illagers.scouted = true;
     camp.raids.nights_since = camp.raids.nights_since.saturating_add(SOONER);
+    let now = camp.rt.last_tick.unwrap_or(0);
+    camp.story.hasten(u64::from(SOONER) * DAY, now, crate::core::timing::WAKE_LEAD);
     let name = camp.name.clone();
     camp.rt.jail.notes.push(line!(
         "message.foundry_settlements.mobs_illager_scouts",
@@ -135,10 +137,14 @@ pub fn omen(camp: &mut Camp, players: &[u128], over: &[u128], now: u64) -> bool 
         if !camp.illagers.omened.contains(&player) {
             camp.illagers.omened.push(player);
             camp.illagers.ominous = true;
-            camp.raids.next = Some(Pending {
-                forced: true,
-                day_at: None,
-            });
+            // One an operator booked stays theirs.
+            if !camp.raids.next.as_ref().is_some_and(|p| p.forced) {
+                camp.raids.next = Some(Pending {
+                    forced: true,
+                    omen: true,
+                    day_at: None,
+                });
+            }
             booked = true;
         }
     }

@@ -360,7 +360,7 @@ impl Camp {
         // A bench without room, or lately failed at, must not take the piece another one can make.
         let free = self.rt.benches.iter().filter(|p| {
             let key = JobKey::Fabricate { bench: **p };
-            !self.rt.walled_benches.contains(p) && !self.rt.claims.contains_key(&key) && !self.rt.backoff.contains_key(&key)
+            !self.rt.walled_benches.contains(p) && !self.colonists.iter().any(|c| c.task.as_ref().is_some_and(|t| t.bench == Some(**p))) && !self.rt.claims.contains_key(&key) && !self.rt.backoff.contains_key(&key)
         });
         for (&bench, (bill, def)) in free.zip(pieces) {
             board.push(Job { key: JobKey::Fabricate { bench }, at: bench, urgent: false, detail: Detail::Fabricate { bill, item: def.id.to_owned() } });

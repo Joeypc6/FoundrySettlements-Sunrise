@@ -24,6 +24,7 @@ fn camp() -> Camp {
     for (i, name) in ["Ada", "Bram", "Cora", "Dov"].iter().enumerate() {
         camp.recruit(100 + i as u128, name, 0);
     }
+    camp.colonists.iter_mut().for_each(|c| c.plain_story());
     camp.permissions.set_rank(FRIEND, Rank::Friend);
     camp
 }
@@ -211,6 +212,7 @@ fn each_question_follows_what_happened_in_the_colony() {
     for n in 0..9 {
         rich.recruit(500 + n, &format!("Extra{n}"), 0);
     }
+    rich.colonists.iter_mut().for_each(|c| c.plain_story());
     assert_eq!(ready(&rich, &reg, 0), ["direction_wealth"]);
 }
 

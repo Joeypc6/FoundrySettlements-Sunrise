@@ -365,8 +365,8 @@ fn the_window_orders_with_a_left_click_and_takes_off_with_a_right_one() {
     screens::apply(&mut camp, Screen::Bench, &Click::Fabricate { def: bionic }, false);
     screens::apply(&mut camp, Screen::Bench, &Click::Fabricate { def: 200 }, false);
     assert_eq!(camp.fabrication.total(), 1);
-    // Ordering needs the right to manage huts.
-    assert_eq!(screens::click_needs(&peg), Some(crate::core::permissions::Action::ManageHuts));
+    // Ordering needs the right to manage crafting orders.
+    assert_eq!(screens::click_needs(&peg), Some(crate::core::permissions::Action::ManageBills));
 }
 
 #[test]

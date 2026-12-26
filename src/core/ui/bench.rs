@@ -74,6 +74,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
         let row = Row::Goods { icon: def.item().to_owned(), title: item_txt(def.item()), sub, value: percent(&def), tone, buttons: vec![order], tip: None };
         b.act(row, click);
     }
+    super::bills::open_button(&mut b, Some(crate::core::bills::Bench::Fabrication));
     Sheet {
         rows: b,
         title: Txt::from(line!("fabrication.foundry_settlements.title", "%s - fabrication bench", &camp.name)),

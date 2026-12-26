@@ -187,13 +187,15 @@ pub enum JobKey {
     MachineRun { run: u32 },
     /// #711: a hand step of colony craft job `job`.
     CraftStep { job: u32, step: u32, work: Work },
+    /// #849: one trip for production bill `bill`.
+    Bill { bill: u32, work: Work },
 }
 
 impl JobKey {
     pub fn work(&self) -> Work {
         match self {
             JobKey::BatterySwap { .. } => Work::Haul,
-            JobKey::CraftStep { work, .. } => *work,
+            JobKey::CraftStep { work, .. } | JobKey::Bill { work, .. } => *work,
             JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. } | JobKey::Prepare { .. } | JobKey::Cable { .. } => Work::Build,
             JobKey::Deliver { .. } | JobKey::Courier { .. } | JobKey::Collect { .. } => Work::Haul,
             JobKey::Till { .. } | JobKey::Plant { .. } | JobKey::Harvest { .. } => Work::Farm,
@@ -341,6 +343,7 @@ pub enum Detail {
     ChillPart { item: String, to: Pos },
     /// BN1: one piece of `item` for fabrication order `bill`, at the job's position.
     Fabricate { bill: u32, item: String },
+    Bill { work: super::bills::BillWork },
     // ---- ANIMALS
     Tame { kind: String, food: String },
     Train { kind: String, food: String, trainable: Trainable },
@@ -434,6 +437,10 @@ pub enum Action {
     Craft { recipe: Recipe },
     /// BN1: craft one piece of fabrication order `bill` from cargo.
     Fabricate { bill: u32, recipe: Recipe },
+    /// #849: craft for production bill `bill` from cargo, `runs` times.
+    BillCraft { bill: u32, recipe: Recipe, runs: u32, fuel: Option<(String, u32)> },
+    /// Leave a bill's product on the floor at the bench.
+    BillDrop { item: String, count: u32 },
     /// Earn research points at a desk (uses a sheet of paper).
     Study { desk: Pos },
     /// Stay here (a direct move order) until the order is cleared.
@@ -520,7 +527,7 @@ pub struct Stage {
 impl Action {
     /// Work done standing beside a bench.
     pub fn at_bench(&self) -> bool {
-        matches!(self, Action::Fabricate { .. } | Action::Craft { .. })
+        matches!(self, Action::Fabricate { .. } | Action::Craft { .. } | Action::BillCraft { .. } | Action::BillDrop { .. })
     }
 }
 

@@ -97,12 +97,12 @@ pub fn sync_props(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], sta
     }
 }
 
-/// What a placed part block at `pos` reads as to a room scan: its own id, or the rotten pseudo id.
-pub fn scan_id(host: &dyn Host, level: LevelRef, pos: [i32; 3], id: &str) -> Option<String> {
+/// What a placed part block in `state` reads as to a room scan: its own id, or the rotten pseudo id.
+pub fn scan_id(host: &dyn Host, state: BlockState, id: &str) -> Option<String> {
     if !part_spoil::is_part_block(id) {
         return None;
     }
-    let (stage, _) = read_props(host, state_of(host, level, pos)?)?;
+    let (stage, _) = read_props(host, state)?;
     (stage == "rotten").then(|| part_spoil::ROTTEN_BLOCK.to_owned())
 }
 

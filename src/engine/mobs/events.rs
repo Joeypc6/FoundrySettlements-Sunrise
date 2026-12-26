@@ -295,7 +295,7 @@ fn maintain_active(host: &mut dyn ServerHost, level: LevelRef, state: &mut State
     let night = is_night_time(day_time);
     let walk_tick = now % WALK_EVERY == 0;
     for ci in 0..state.camps.len() {
-        if state.camps[ci].mob_events.active.is_empty() {
+        if state.camps[ci].mob_events.active.is_empty() || state.camps[ci].clock.paused() {
             continue;
         }
         let heart = state.camps[ci].hall.unwrap_or(state.camps[ci].center);

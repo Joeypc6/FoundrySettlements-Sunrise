@@ -293,6 +293,7 @@ fn camp_with(n: usize, silver: u32, m: &mut M) -> Camp {
         m.pos.insert(id, [2.0 + k as f64, 64.0, 2.0]);
     }
     for c in &mut camp.colonists {
+        c.plain_story();
         c.traits.clear();
         c.priorities = Priorities([0; WORKS]);
     }
@@ -1827,4 +1828,30 @@ fn a_farming_camp_does_not_sell_its_seed_reserve() {
     assert_eq!(stock_of(&m, "minecraft:potato"), 10);
     assert!(camp.colonist_exchange(&mut m, car.uuid, "minecraft:potato", 6, false, 0));
     assert_eq!(stock_of(&m, "minecraft:potato"), 4);
+}
+
+#[test]
+fn an_inspired_trader_betters_one_player_deal_and_a_captive_or_restocking_uses_none() {
+    use super::inspirations::Kind as Inspired;
+    let mut m = M::default();
+    let mut camp = camp_with(2, 5_000, &mut m);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    camp.colonists[1].set_skill(Work::Cook, 10);
+    camp.colonists[1].xp.0 = [camp.colonists[1].xp.0[Work::Cook.index()]; WORKS];
+    let now = camp.rt.last_tick.unwrap();
+    assert!(camp.inspire(1, Inspired::InspiredTrade, now));
+    let offer = camp.trade.caravan.as_ref().unwrap().offers[0].clone();
+    let level = camp.social_level();
+    let cheap = traders::buy_price(&offer.item, offer.lot, traders::Terms { level, inspired: true }).unwrap();
+
+    assert!(!camp.trade_act(&Act::Accept, false, now), "an empty cart is no deal");
+    assert!(camp.colonists[1].inspired(Inspired::InspiredTrade, now));
+
+    camp.trade_act(&Act::AdjustItem { item: offer.item.clone(), delta: offer.lot as i32 }, false, now);
+    assert_eq!(camp.trade_cart_summary().buy_total, cheap);
+    let had = camp.rt.trade.stock[SILVER];
+    assert!(camp.trade_act(&Act::Accept, false, now));
+    assert_eq!(camp.rt.trade.stock[SILVER], had - cheap, "charged what the window said");
+    assert_eq!(camp.colonists[1].inspiration, None, "used up");
+    assert!(!camp.trade_terms().inspired);
 }

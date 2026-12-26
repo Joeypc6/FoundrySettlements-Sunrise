@@ -474,7 +474,7 @@ impl<'a> Rows<'a> {
 
     /// Whether the viewer's rank may do `click` (the server checks again when it is pressed).
     pub fn allowed(&self, click: &crate::core::screens::Click) -> bool {
-        crate::core::screens::click_needs(click).is_none_or(|need| self.camp.can(self.viewer, need))
+        crate::core::screens::may_click(self.camp, self.viewer, click)
     }
 
     /// A button for `click`: drawn disabled when the rank lacks the right or `ok` is false (`tip` says why).

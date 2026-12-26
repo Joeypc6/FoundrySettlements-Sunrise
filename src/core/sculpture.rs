@@ -453,6 +453,10 @@ impl Camp {
         if let Some(penalty) = table.and_then(|t| self.workstation_penalty(t)) {
             quality = Quality::ALL[penalty.lower(quality as usize)];
         }
+        if quality != Quality::Legendary && self.colonists[i].inspired(super::inspirations::Kind::InspiredCreativity, now) {
+            quality = Quality::ALL[(quality as usize + super::inspirations::CREATIVITY_STEPS).min(Quality::ALL.len() - 1)];
+            self.spend_inspiration(i);
+        }
         self.masterwork_made(i, super::garments::Quality::from_index(quality as i32), now);
         let subject = self.sculpture_subject(o.about, seed);
         let mat = sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);

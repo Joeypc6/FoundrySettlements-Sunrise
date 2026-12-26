@@ -199,11 +199,11 @@ Say 'foundry found NetTest' | Out-Null
 Say 'foundry grant networked_colony' | Out-Null
 
 $part = "$env:FOUNDRY_PART"
-if ($part -notin '', 'roads', 'work', 'order', 'older', 'upgrade') { throw "FOUNDRY_PART is 'roads', 'work', 'order', 'older' or 'upgrade', not '$part'" }
+if ($part -notin '', 'roads', 'work', 'order', 'older', 'upgrade', 'cells', 'supply') { throw "FOUNDRY_PART is 'roads', 'work', 'order', 'older', 'upgrade', 'cells' or 'supply', not '$part'" }
 
 if ($part) {
     if ($want -ne 'on') { throw 'These parts need AE2' }
-    . (Join-Path $PSScriptRoot $(if ($part -in 'order', 'older', 'upgrade') { 'net-order-488.ps1' } else { 'network-roads-233.ps1' }))
+    . (Join-Path $PSScriptRoot $(if ($part -eq 'cells') { 'net-cells-233.ps1' } elseif ($part -eq 'supply') { 'net-supply-233.ps1' } elseif ($part -in 'order', 'older', 'upgrade') { 'net-order-488.ps1' } else { 'network-roads-233.ps1' }))
 } elseif ($want -eq 'off') {
     # Step 9: without AE2 the hub is refused and a placed terminal only says why.
     Expect '9 the hub needs AE2', '9 a terminal only says it needs AE2'

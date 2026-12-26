@@ -1,0 +1,9 @@
+{
+  "stage": "adulthood",
+  "title": "Tailor",
+  "description": "Dressed a whole town and never dropped a stitch.",
+  "skills": {
+    "tailor": 3,
+    "clean": 1
+  }
+}

@@ -197,6 +197,8 @@ impl C<'_> {
         let passion = key("work_passion", vec![Txt::from(p.passion[i].label())]);
         let state = if p.child {
             key("work_child", Vec::new())
+        } else if let Some(title) = p.story(i) {
+            key("work_cant_story", vec![title.clone()])
         } else if p.cant(i) {
             key(if Work::ALL[i] == Work::Firefight { "work_cant_fire" } else { "work_cant_hands" }, Vec::new())
         } else if p.hired == Some(i as u8) {

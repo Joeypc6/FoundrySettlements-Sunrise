@@ -210,10 +210,47 @@ fn a_power_storm_darkens_lights_and_keeps_their_charge() {
         _ => (true, 0),
     };
     let before = kept(&grid).1;
-    assert_eq!(grid.outage(), vec![(light_pos, false)]);
+    assert!(grid.outage(|c| c == [9, 9]).is_empty(), "another settlement's storm");
+    assert_eq!(grid.outage(|_| true), vec![(light_pos, false)]);
     assert_eq!(kept(&grid), (false, before));
     assert!(grid.powered_consumers(ConsumerKind::ElectricLight).is_empty());
-    assert!(grid.outage().is_empty(), "already dark");
+    assert!(grid.outage(|_| true).is_empty(), "already dark");
+    assert!(grid.step_consumers(&rules).is_empty(), "cut off from the grid");
+    assert!(grid.outage(|_| false).is_empty());
+    assert_eq!(grid.step_consumers(&rules), vec![(light_pos, true)], "back after the storm");
+}
+
+#[test]
+fn a_held_settlement_keeps_its_fuel_its_batteries_and_its_lamps() {
+    let rules = Rules::default();
+    let mut grid = PowerGrid::default();
+    let (light_pos, gen_pos) = ([5, 65, 5], [9, 65, 5]);
+    let mut light = ConsumerState::new(ConsumerKind::ElectricLight);
+    light.stored_eu = 4;
+    grid.set_node(light_pos, PowerNode::Consumer(light));
+    let mut burner = GeneratorState::new(GeneratorKind::CombustionLv, Face::Up);
+    burner.fuel_eu = 5_000;
+    grid.set_node(gen_pos, PowerNode::Generator(burner));
+    load_line(&mut grid, &[light_pos, gen_pos]);
+    let step = |grid: &mut PowerGrid| {
+        grid.begin_tick();
+        grid.step_generators(|_| (true, false), &rules, &mut Vec::new());
+        grid.step_consumers(&rules)
+    };
+    let kept = |grid: &PowerGrid| match (grid.node(light_pos), grid.node(gen_pos)) {
+        (Some(PowerNode::Consumer(c)), Some(PowerNode::Generator(g))) => (c.powered, c.stored_eu, g.fuel_eu, g.stored_eu),
+        _ => panic!(),
+    };
+    assert_eq!(step(&mut grid), vec![(light_pos, true)]);
+    let before = kept(&grid);
+    grid.hold(|_| true);
+    for _ in 0..50 {
+        assert!(step(&mut grid).is_empty());
+    }
+    assert_eq!(kept(&grid), before);
+    grid.hold(|c| c == [9, 9]);
+    step(&mut grid);
+    assert!(kept(&grid).2 < before.2, "burns again");
 }
 
 #[test]

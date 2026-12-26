@@ -22,9 +22,10 @@ const LEGEND_Y: f32 = 46.0;
 const HOURS_Y: f32 = 62.0;
 pub const ROWS_Y: f32 = 74.0;
 pub const ROW_H: f32 = 13.0;
-const ROWS_H: f32 = ROW_H * 9.0;
-pub const PRESET_Y: f32 = 196.0;
-const BUTTON_W: f32 = 82.0;
+const ROWS_H: f32 = ROW_H * 8.0;
+pub const PRESET_Y: f32 = 180.0;
+const BUTTONS_PER_ROW: usize = 3;
+const BUTTON_W: f32 = 112.0;
 const GAP: f32 = 8.0;
 const HIGHLIGHT: u32 = 0x38B8860B;
 const PICKED: u32 = 0x70B8860B;
@@ -47,6 +48,21 @@ pub fn geom(s: &ScheduleView) -> ListGeom {
     )
 }
 
+/// The row and hour under a point of the window; past the ends of a row counts as its first or last hour.
+pub fn hour_at(s: &ScheduleView, at: [f32; 2], scroll: usize, row: Option<usize>) -> Option<(usize, usize)> {
+    let column = ((at[0] - GRID_X) / CELL_W).floor();
+    match row {
+        Some(row) => Some((row, column.clamp(0.0, (HOURS - 1) as f32) as usize)),
+        None if (0.0..HOURS as f32).contains(&column) => Some((geom(s).row_at(at, scroll)?, column as usize)),
+        None => None,
+    }
+}
+
+fn button_rect(n: usize) -> [f32; 4] {
+    let (row, column) = (n / BUTTONS_PER_ROW, n % BUTTONS_PER_ROW);
+    [NAME_X + column as f32 * (BUTTON_W + GAP), PRESET_Y + row as f32 * BUTTON_H, BUTTON_W, BUTTON_H]
+}
+
 pub fn compose(view: &View, s: &ScheduleView, scroll: usize, env: &Env) -> Frame {
     let geom = geom(s);
     let scroll = geom.clamp(scroll as i64);
@@ -61,12 +77,14 @@ pub fn compose(view: &View, s: &ScheduleView, scroll: usize, env: &Env) -> Frame
     c.paper_page(
         Some(Window::Colony),
         view.hidden_tabs,
-        sheet::tab_of(Screen::Work),
+        sheet::tab_of(Screen::SCHEDULE),
         Act::SheetTab,
         &view.title,
     );
     let hint = c.key(if s.copying {
         "ui.foundry_settlements.schedule_hint_copy"
+    } else if s.brush.is_some() {
+        "ui.foundry_settlements.schedule_hint_brush"
     } else {
         "ui.foundry_settlements.schedule_hint"
     });
@@ -76,6 +94,13 @@ pub fn compose(view: &View, s: &ScheduleView, scroll: usize, env: &Env) -> Frame
         c.hour_cell([x, LEGEND_Y, CELL_W - 1.0, ROW_H - 2.0], kind);
         let label = c.txt(&Txt::from(kind.line()));
         c.fit(&label, x + CELL_W + 3.0, LEGEND_Y + 2.0, 72.0, INK);
+        let area = [x - 2.0, LEGEND_Y - 2.0, 86.0, ROW_H + 1.0];
+        if s.brush == Some(kind) {
+            c.frame(area, 0xFFB8860B);
+        }
+        let tip = c.key(if view.manage { "ui.foundry_settlements.schedule_brush_tip" } else { "ui.foundry_settlements.no_rights" });
+        let target = Target::Send(c.id(Act::ScheduleBrush, n as u16));
+        c.hit(area, target, view.manage, Some(tip));
     }
     for hour in (0..HOURS).step_by(4) {
         c.center(
@@ -108,12 +133,7 @@ pub fn compose(view: &View, s: &ScheduleView, scroll: usize, env: &Env) -> Frame
             let label = c.txt(&Txt::from(preset.line()));
             let target = Target::Send(c.id(Act::SchedulePreset, n as u16));
             c.small_button(
-                [
-                    NAME_X + n as f32 * (BUTTON_W + GAP),
-                    PRESET_Y,
-                    BUTTON_W,
-                    BUTTON_H,
-                ],
+                button_rect(n),
                 &label,
                 view.manage,
                 target,
@@ -125,12 +145,7 @@ pub fn compose(view: &View, s: &ScheduleView, scroll: usize, env: &Env) -> Frame
         let tip = c.key("ui.foundry_settlements.schedule_copy_tip");
         let target = Target::Send(c.id(Act::ScheduleCopy, 0));
         c.small_button(
-            [
-                NAME_X + 3.0 * (BUTTON_W + GAP),
-                PRESET_Y,
-                BUTTON_W,
-                BUTTON_H,
-            ],
+            button_rect(Preset::ALL.len()),
             &label,
             view.manage,
             target,
@@ -205,7 +220,9 @@ impl C<'_> {
                     p.name.clone(),
                     format!("{at} - {}", self.txt(&Txt::from(kind.line()))),
                 ];
-                lines.push(self.key(if manage {
+                lines.push(self.key(if manage && s.brush.is_some() {
+                    "ui.foundry_settlements.schedule_hint_brush"
+                } else if manage {
                     "ui.foundry_settlements.schedule_click"
                 } else {
                     "ui.foundry_settlements.no_rights"

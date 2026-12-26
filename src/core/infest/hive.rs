@@ -3,6 +3,7 @@
 use super::{Hive, Settings};
 use crate::core::Pos;
 use crate::core::body::Rng;
+use crate::core::timing::Shift;
 
 pub const INSECT_TICKS: u64 = 6_000;
 pub const SPREAD_TICKS: u64 = 48_000;
@@ -32,8 +33,9 @@ fn jelly_interval(now: u64, outbreak: u32) -> u64 {
     JELLY_MIN_TICKS + Rng::new(seed).next_u64() % (JELLY_MAX_TICKS - JELLY_MIN_TICKS + 1)
 }
 
-pub fn new_hive(now: u64, outbreak: u32) -> Hive {
-    let mut hive = Hive { born: now, outbreak, ..Hive::default() };
+/// `held`: whose ground it stands on, as in [`Hive::held`].
+pub fn new_hive(now: u64, outbreak: u32, held: (u32, u64)) -> Hive {
+    let mut hive = Hive { born: now, outbreak, held: Some(held), ..Hive::default() };
     schedule(&mut hive, now);
     hive
 }
@@ -110,6 +112,18 @@ pub fn step(
 /// Whether `pos` is not among the 26 cells around any hive.
 pub fn spread_clear(pos: Pos, others: &[Pos]) -> bool {
     others.iter().all(|q| (0..3).any(|i| pos[i].abs_diff(q[i]) > 1))
+}
+
+/// Moves the clocks past the time the settlement it stands on stood still since the hive was last looked at,
+/// loaded or not. A hive on ground that changed hands only takes the new owner's count.
+pub fn thaw(hive: &mut Hive, held: (u32, u64)) {
+    let since = match hive.held {
+        Some((colony, seen)) if colony == held.0 => seen,
+        None if held.0 != 0 => 0,
+        _ => held.1,
+    };
+    hive.held = Some(held);
+    Shift(held.1.saturating_sub(since)).all([&mut hive.born, &mut hive.next_insect, &mut hive.next_spread, &mut hive.next_jelly]);
 }
 
 pub fn age(hive: &mut Hive, ticks: u64) {

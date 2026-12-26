@@ -71,6 +71,25 @@ fn en_route_tick_consumes_food_advances_spoilage_and_tends_wounds() {
 }
 
 #[test]
+fn on_the_road_nobody_tends_whose_past_rules_care_out() {
+    let m = Mock::default();
+    let mut camp = camp_with(2, &mut Mock::default());
+    let members = vec![camp.colonists[0].id, camp.colonists[1].id];
+    let id = set_out(&mut camp, members, ExpeditionKind::Scout, 20_000);
+    for c in &mut camp.colonists {
+        c.begin_with(crate::core::backstories::Backstory { childhood: None, adulthood: Some("foundry_settlements:mercenary".into()) });
+        c.set_skill(Work::Doctor, 8);
+    }
+    let mut rng = crate::core::body::Rng::new(1);
+    camp.colonists[0].body.damage(&mut rng, 4.0, Damage::Cut);
+    camp.caravan_mut(id).unwrap().cargo.insert("foundry_settlements:herbal_medicine".into(), 3);
+    caravan_travel::tick(&mut camp, &m, 3 * HOUR);
+    assert_eq!(camp.caravan(id).unwrap().cargo["foundry_settlements:herbal_medicine"], 3);
+    assert!(!camp.colonists[0].body.needing_tend().is_empty());
+    assert_eq!(camp.colonists[0].body.bleed_rate(), 0.0, "they stop their own bleeding");
+}
+
+#[test]
 fn autonomous_expedition_resolves_returns_and_reports() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);

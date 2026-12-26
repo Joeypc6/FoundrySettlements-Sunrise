@@ -1,0 +1,9 @@
+{
+  "stage": "childhood",
+  "title": "Hunter's Child",
+  "description": "Could string a bow before writing a name.",
+  "skills": {
+    "hunt": 2,
+    "guard": 1
+  }
+}

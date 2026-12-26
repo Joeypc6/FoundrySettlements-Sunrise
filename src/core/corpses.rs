@@ -79,6 +79,8 @@ const LAY_PER_TICK: usize = 4;
 const CHECK_PER_PASS: usize = 8;
 /// Blocks around a spot where a body's things fell that haulers still look for them.
 const PILE_REACH: i32 = 3;
+/// Blocks from the camp's centre haulers look for lying items.
+const COLLECT_REACH: i32 = 24;
 
 const fn def(key: &'static str, lang: &'static str, en: &'static str, raw: i32, span: u64, stack_limit: u8, stack_mult: f32, nullified_by: &'static [Trait]) -> ThoughtDef {
     ThoughtDef { key, lang, en, raw, span, stack_limit, stack_mult, nullified_by }
@@ -469,7 +471,9 @@ impl Camp {
     /// Drops everything off corpse `k` at `at`, saving what does not land; `Err` (not loaded) leaves the body as it was.
     fn shed(&mut self, k: usize, at: Pos, w: &mut dyn World) -> Result<(), super::Reason> {
         let c = &self.corpses[k];
-        let mut things = PendingDrop { key: c.gear_key, at, apparel: c.apparel.clone(), gear: c.gear.clone(), next_try: w.time() + DROP_RETRY };
+        // Inside a transaction nothing was tried, so it is due again at once.
+        let next_try = w.time() + if w.can_drop() { DROP_RETRY } else { 0 };
+        let mut things = PendingDrop { key: c.gear_key, at, apparel: c.apparel.clone(), gear: c.gear.clone(), next_try };
         let landed = self.try_drop(w, &mut things)?;
         let c = &mut self.corpses[k];
         c.gear.clear();
@@ -514,7 +518,11 @@ impl Camp {
     }
 
     /// Tries the first [`DROPS_PER_TICK`] drops that are due; one that fails goes to the back and waits [`DROP_RETRY`] ticks.
-    fn retry_drops(&mut self, w: &mut dyn World) {
+    pub(crate) fn retry_drops(&mut self, w: &mut dyn World) {
+        // The camp step cannot drop: a try there would only push the drop past the server tick end that can.
+        if !w.can_drop() {
+            return;
+        }
         let now = w.time();
         for _ in 0..DROPS_PER_TICK {
             let Some(k) = self.pending_drops.iter().position(|d| d.next_try <= now) else { return };
@@ -535,9 +543,19 @@ impl Camp {
         }
     }
 
-    /// Lying items the haulers are sent for: those near the camp, and a body's things wherever they fell.
+    /// A product left at `at`: remembered when it lies where haulers would not look.
+    pub(crate) fn note_far_drop(&mut self, at: Pos) {
+        // `World::items` looks six blocks up and down, whatever the radius.
+        let within = |from: Pos, reach: i32| (at[0] - from[0]).abs() <= reach && (at[2] - from[2]).abs() <= reach && (at[1] - from[1]).abs() <= 5;
+        if !within(self.center, self.radius.min(COLLECT_REACH) - 1) && !self.body_piles.iter().any(|&p| within(p, PILE_REACH - 2)) {
+            self.note_body_pile(at);
+        }
+    }
+
+    /// Lying items the haulers are sent for: those near the camp, and a body's things and bills' products
+    /// wherever they lie.
     pub(crate) fn collectable(&self, w: &dyn World) -> Vec<Loose> {
-        let mut out = w.items(self.center, self.radius.min(24));
+        let mut out = w.items(self.center, self.radius.min(COLLECT_REACH));
         for &pile in &self.body_piles {
             for item in w.items(pile, PILE_REACH) {
                 if out.iter().all(|l| l.handle != item.handle) {

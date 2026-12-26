@@ -81,7 +81,7 @@ impl Camp {
     pub(crate) fn note_made(&mut self, i: usize, w: &dyn super::World, item: &str) {
         let c = &self.colonists[i];
         let Some(task) = &c.task else { return };
-        if !matches!(task.kind, TaskKind::Job(JobKey::Craft { .. } | JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } | JobKey::BrewOrder { .. } | JobKey::EnchantOrder { .. } | JobKey::SmithOrder { .. } | JobKey::Sculpt { .. } | JobKey::Fabricate { .. })) {
+        if !matches!(task.kind, TaskKind::Job(JobKey::Craft { .. } | JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } | JobKey::BrewOrder { .. } | JobKey::EnchantOrder { .. } | JobKey::SmithOrder { .. } | JobKey::Sculpt { .. } | JobKey::Fabricate { .. } | JobKey::Bill { .. })) {
             return;
         }
         let Some(pos) = task.bench.or_else(|| task.stages.front().map(|s| s.at)) else { return };

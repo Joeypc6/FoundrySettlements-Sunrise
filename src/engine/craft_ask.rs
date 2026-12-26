@@ -31,7 +31,7 @@ fn parse(what: &str) -> Option<Option<Answer>> {
 /// `/foundry craft [allow|deny|revoke <item>] | keep <item> <count>`: shows or changes the saved answers.
 pub(super) fn run(host: &mut dyn ServerHost, camp: &mut Camp, who: u128, what: Option<&str>, item: Option<&str>, keep: Option<u32>) -> Result<(), Text> {
     if let Some(what) = what {
-        if !camp.admits(who) || !camp.can(who, Action::ManageHuts) {
+        if !camp.admits(who) || !camp.can(who, Action::ManageBills) {
             return Err(tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft."));
         }
         let usage = || tr!("message.foundry_settlements.craft_usage", "Use /foundry craft <allow|deny|revoke> <item>, or /foundry craft keep <item> <count>.");

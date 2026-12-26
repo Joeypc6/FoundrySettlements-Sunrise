@@ -3,7 +3,7 @@
 //! their numbers scaled to Foundry's mood (-100..100) and opinions (-100..100).
 //!
 //! Left out because Foundry has nothing for them to act on: drugs, psychic sensitivity, prosthetics,
-//! cannibalism, sexuality, gender-hostile traits, ranged-aim traits, disease immunity, skill decay
+//! cannibalism, sexuality, gender-hostile traits, ranged-aim traits, disease immunity
 //! and the DLC-only traits.
 
 use super::people::Trait;
@@ -53,7 +53,7 @@ use Trait as T;
 
 impl Trait {
     /// Every trait a new colonist can get (the first eight variants are old saves' names, see `canonical`).
-    pub const PICKABLE: [Trait; 45] = [
+    pub const PICKABLE: [Trait; 46] = [
         T::Sanguine, T::Optimist, T::Pessimist, T::Depressive,
         T::IronWilled, T::Steadfast, T::Nervous, T::Volatile,
         T::Industrious, T::HardWorker, T::Lazy, T::Slothful,
@@ -63,7 +63,7 @@ impl Trait {
         T::NightOwl, T::Undergrounder, T::Gourmand, T::Ascetic, T::Greedy, T::Jealous, T::Pyromaniac,
         T::Bloodlust, T::Psychopath, T::Kind, T::Abrasive, T::AnnoyingVoice, T::CreepyBreathing, T::Recluse,
         T::Nimble, T::Brawler, T::Tough, T::Wimp, T::Delicate, T::TooSmart, T::FastLearner, T::SlowLearner,
-        T::QuickSleeper, T::TorturedArtist,
+        T::QuickSleeper, T::TorturedArtist, T::GreatMemory,
     ];
 
     /// Old saves' traits as the trait that replaced them.
@@ -128,6 +128,7 @@ impl Trait {
             T::SlowLearner => info!("slow_learner", "Slow Learner", "Learns 75% slower.", None, 1.0, &[T::FastLearner, T::TooSmart]),
             T::QuickSleeper => info!("quick_sleeper", "Quick Sleeper", "Rests 50% faster.", None, 1.1, &[]),
             T::TorturedArtist => info!("tortured_artist", "Tortured Artist", "Always a little troubled (-8 mood).", None, 0.6, &[]),
+            T::GreatMemory => info!("great_memory", "Great Memory", "Unpractised skills fade half as fast.", None, 1.0, &[]),
             // `canonical` never gives an old name.
             _ => info!("unknown", "?", "", None, 0.0, &[]),
         }
@@ -232,6 +233,11 @@ pub fn learn_mult(traits: &[Trait]) -> f32 {
     } else {
         1.0
     }
+}
+
+/// How many times longer an unpractised skill keeps.
+pub fn memory_mult(traits: &[Trait]) -> u64 {
+    if has(traits, T::GreatMemory) { 2 } else { 1 }
 }
 
 /// Hunger rate multiplier.

@@ -184,6 +184,8 @@ fn colony_managers_order_smithy_work_and_others_do_not() {
         assert!(camp.permissions.set_rank(player, rank));
     }
     assert!(camp.may_order_smithy(7) && camp.may_order_smithy(8));
+    camp.permissions.set(Rank::Officer, crate::core::permissions::Action::ManageBills, false).unwrap();
+    assert!(!camp.may_order_smithy(8), "smithy orders are bills");
     assert!(!camp.may_order_smithy(9) && !camp.may_order_smithy(10) && !camp.may_order_smithy(11));
 }
 

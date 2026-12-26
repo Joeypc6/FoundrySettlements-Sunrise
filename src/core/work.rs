@@ -448,6 +448,7 @@ impl Camp {
         self.plan_materials(w);
         self.plan_collecting(w, board);
         self.plan_chores(w, board);
+        self.plan_bills(w, board);
         self.plan_heating(w, board);
         self.plan_freezer(w, board);
         // Last, so steps the chores have just started are on this board.
@@ -505,10 +506,14 @@ impl Camp {
 
     /// Surplus a sister site is short of: carried there for real.
     fn plan_couriers(&self, w: &dyn World, board: &mut Vec<Job>) {
+        // Many sites ask for the same things: the stores are counted once per item.
+        let mut surpluses = std::collections::HashMap::<&str, u32>::new();
         for sister in &self.rt.sisters {
             for (item, need) in &sister.needs {
-                let keep = self.wants.get(item).copied().unwrap_or(0);
-                let surplus = self.stock(w, item).saturating_sub(keep);
+                let surplus = *surpluses.entry(item).or_insert_with(|| self.stock(w, item).saturating_sub(self.wants.get(item).copied().unwrap_or(0)));
+                if surplus == 0 {
+                    continue;
+                }
                 // Loads on the road (still to put down there) and loads put down since the sister
                 // last planned count toward the need.
                 let on_way: u32 = self
@@ -571,14 +576,11 @@ impl Camp {
         for _ in 0..2 {
             self.rt.wood_row = (self.rt.wood_row + 1) % (2 * R + 1);
             let z = c[2] - R + self.rt.wood_row;
-            for x in c[0] - R..=c[0] + R {
-                for y in c[1] - 6..=c[1] + 24 {
-                    let p = [x, y, z];
-                    let blk = w.block(p);
-                    let Some(id) = blk.id() else { continue };
-                    if is_log(id) && !w.block([x, y - 1, z]).id().is_some_and(is_log) && !self.rt.wood_found.contains(&p) && self.rt.wood_found.len() < 48 && is_wild_tree(w, p) {
-                        self.rt.wood_found.push(p);
-                    }
+            let mut logs = w.find_blocks([c[0] - R, c[1] - 6, z], [c[0] + R, c[1] + 24, z], &is_log);
+            logs.sort_by_key(|p| (p[0], p[1]));
+            for p in logs {
+                if !w.block([p[0], p[1] - 1, z]).id().is_some_and(is_log) && !self.rt.wood_found.contains(&p) && self.rt.wood_found.len() < 48 && is_wild_tree(w, p) {
+                    self.rt.wood_found.push(p);
                 }
             }
         }
@@ -716,7 +718,7 @@ impl Camp {
                 continue;
             }
             let ore = stock_items.iter().find(|item| {
-                self.stock(w, item) > 0 && cooking_recipe_cached(w, block_id, item, &mut recipe_cache).is_some()
+                self.stock(w, item) > 0 && cooking_recipe_cached(w, block_id, item, &mut recipe_cache).is_some_and(|r| self.bill_standing(&r.output).is_none())
             }).cloned();
             if electric {
                 if let Some(ore) = ore {

@@ -203,6 +203,19 @@ fn a_cable_job_without_cable_does_not_hold_up_building() {
 }
 
 #[test]
+fn a_cable_job_without_cable_does_not_keep_a_load_in_the_pack() {
+    const SAPLING: &str = "minecraft:oak_sapling";
+    let (mut camp, mut m) = wired(0);
+    let tried = |c: &Camp| c.rt.backoff.keys().any(|k| matches!(k, JobKey::Cable { .. }));
+    assert!(run(&mut camp, &mut m, 2000, |c, _| tried(c)));
+    camp.rt.backoff.clear();
+    m.cargo.entry(camp.colonists[0].id).or_default().insert(SAPLING.into(), 7);
+    let stored = |m: &Mock| m.containers.get(&STOCK).and_then(|c| c.get(SAPLING)) == Some(&7);
+    assert!(run(&mut camp, &mut m, 2000, |c, m| stored(m) || tried(c)));
+    assert!(stored(&m), "the load goes to storage before the cable job is tried again");
+}
+
+#[test]
 fn the_run_resumes_after_a_reload_and_old_saves_load() {
     let (mut camp, mut m) = wired(20);
     assert!(run(&mut camp, &mut m, 8000, |c, _| c

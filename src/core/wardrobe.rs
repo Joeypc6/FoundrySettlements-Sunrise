@@ -13,6 +13,7 @@
 use super::camp::{Camp, Task, TaskKind, block_of};
 use super::body::Kind;
 use super::garments::{self, Garment, GarmentKind, Material, Policy, Quality, Swap};
+use super::inspirations::{CREATIVITY_STEPS, Kind as Inspired};
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::quality_stack;
 use super::{ColonistId, Counts, Pos, Reason, Work, World};
@@ -247,11 +248,15 @@ impl Camp {
         let skill = self.colonists[i].skill(Work::Tailor).saturating_sub(1) * 2;
         let roll = (now ^ u64::from(id).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33;
         let mut quality = garments::craft_quality(skill, roll);
-        if quality_stack::quality_component(quality).is_some() {
-            let who = self.colonists[i].id;
-            if w.replace_garment_quality(who, output, quality).is_err() {
-                quality = Quality::Normal;
-            }
+        let inspired = quality < Quality::Legendary && self.colonists[i].inspired(Inspired::InspiredCreativity, now);
+        if inspired {
+            quality = Quality::from_index(i32::from(quality.index()) + CREATIVITY_STEPS as i32);
+        }
+        let who = self.colonists[i].id;
+        if quality_stack::quality_component(quality).is_some() && w.replace_garment_quality(who, output, quality).is_err() {
+            quality = Quality::Normal;
+        } else if inspired {
+            self.spend_inspiration(i);
         }
         self.wardrobe.push(Garment::new(id, kind, material, quality));
         self.masterwork_made(i, quality, now);

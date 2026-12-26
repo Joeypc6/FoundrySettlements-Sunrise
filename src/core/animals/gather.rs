@@ -58,6 +58,10 @@ impl Camp {
         }
         let own = self.effective_priority(c, key.work());
         match key {
+            // A member's part of leaving, whatever they think of hauling.
+            JobKey::PackCaravan { .. } => Some(1),
+            // Doctors carry the downed too.
+            JobKey::Rescue { .. } => own.or_else(|| self.effective_priority(c, Work::Doctor)),
             JobKey::Collect { handle } if self.rt.laid_items.contains(handle) => own.into_iter().chain(self.effective_priority(c, Work::Ranch)).min(),
             _ => own,
         }

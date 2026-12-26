@@ -179,8 +179,8 @@ fn the_tree_offers_to_order_or_to_stop_a_players_order() {
         let rows = clicks(offer);
         assert!(!rows.iter().any(|c| matches!(c, Click::CraftOrder { .. } | Click::CraftCancel { .. })), "{offer:?}: {rows:?}");
     }
-    assert_eq!(crate::core::screens::click_needs(&Click::CraftOrder { target }), Some(crate::core::permissions::Action::ManageHuts));
-    assert_eq!(crate::core::screens::click_needs(&Click::CraftCancel { id: 5 }), Some(crate::core::permissions::Action::ManageHuts));
+    assert_eq!(crate::core::screens::click_needs(&Click::CraftOrder { target }), Some(crate::core::permissions::Action::ManageBills));
+    assert_eq!(crate::core::screens::click_needs(&Click::CraftCancel { id: 5 }), Some(crate::core::permissions::Action::ManageBills));
 }
 
 #[test]

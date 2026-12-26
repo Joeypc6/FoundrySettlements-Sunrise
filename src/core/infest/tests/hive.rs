@@ -19,7 +19,7 @@ mod clocks {
 
     #[test]
     fn each_clock_acts_when_due_and_an_unloaded_hive_catches_up_once() {
-        let mut h = new_hive(100, 1);
+        let mut h = new_hive(100, 1, (0, 0));
         assert_eq!(go(&mut h, 100 + INSECT_TICKS - 1), HiveStep::default());
         assert!(go(&mut h, 100 + INSECT_TICKS).spawn_insect);
         let late = 10 * SPREAD_TICKS;
@@ -31,7 +31,7 @@ mod clocks {
     #[test]
     fn jelly_comes_every_10400_to_12000_ticks_until_forty_lie_next_to_the_hive() {
         let rules = Settings::default();
-        let (mut h, mut now, mut drops) = (new_hive(1, 3), 1, Vec::new());
+        let (mut h, mut now, mut drops) = (new_hive(1, 3, (0, 0)), 1, Vec::new());
         while drops.len() < 20 {
             let at = h.next_jelly;
             assert!((JELLY_MIN_TICKS..=JELLY_MAX_TICKS).contains(&(at - now)));
@@ -65,7 +65,7 @@ mod clocks {
     fn caps_hold_insects_and_spread() {
         let rules = Settings { insect_cap: 5, max_hives: 3, ..Settings::default() };
         let run = |here, all, hives, rules: &Settings| {
-            let mut h = new_hive(1, 1);
+            let mut h = new_hive(1, 1, (0, 0));
             step(&mut h, SPREAD_TICKS + 1, 20.0, here, all, hives, 0, rules)
         };
         assert!(run(1, 4, 2, &rules).spawn_insect && run(1, 4, 2, &rules).spread);
@@ -80,7 +80,7 @@ mod clocks {
     fn a_cold_hive_sleeps_and_keeps_its_clocks() {
         assert!(is_dormant(DORMANT_TEMP_C) && is_dormant(-40.0) && is_dormant(f32::NAN));
         assert!(!is_dormant(-16.9));
-        let mut h = new_hive(1, 1);
+        let mut h = new_hive(1, 1, (0, 0));
         let before = h;
         assert_eq!(step(&mut h, 100_000, -20.0, 0, 0, 1, 0, &Settings::default()), HiveStep::default());
         assert_eq!(h, before);
@@ -100,7 +100,7 @@ mod clocks {
 
     #[test]
     fn ageing_brings_clocks_due_without_unscheduling_them() {
-        let mut h = new_hive(20_000, 1);
+        let mut h = new_hive(20_000, 1, (0, 0));
         age(&mut h, 12_000);
         assert!(due(h.next_jelly, 20_000) && due(h.next_insect, 20_000) && !due(h.next_spread, 20_000));
         age(&mut h, 1_000_000);

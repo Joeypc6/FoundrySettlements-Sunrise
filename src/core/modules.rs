@@ -162,6 +162,11 @@ pub struct RequestBoard {
 }
 
 impl RequestBoard {
+    /// The requests' clocks, for a settlement whose time stood still.
+    pub(super) fn stamps(&mut self) -> impl Iterator<Item = &mut u64> {
+        self.items.iter_mut().flat_map(|r| [&mut r.raised, &mut r.closed])
+    }
+
     /// Raises a request and returns its id. The same asker asking again for the same item (and kind)
     /// updates the open request's count instead of adding a second. At [`MAX_OPEN`] open requests a
     /// new one is refused (`None`).

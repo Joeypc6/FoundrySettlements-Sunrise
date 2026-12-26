@@ -94,7 +94,7 @@ impl SmithBills {
 impl Camp {
     /// Whether `who` may order or withdraw smithy work.
     pub fn may_order_smithy(&self, who: u128) -> bool {
-        self.admits(who) && self.can(who, super::permissions::Action::ManageHuts)
+        self.admits(who) && self.can(who, super::permissions::Action::ManageBills)
     }
 
     /// Adds pieces to the order; the pieces now on order, 0 when `item` cannot be worked that way.

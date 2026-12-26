@@ -546,7 +546,7 @@ impl Camp {
     pub(crate) fn give_up_chase(&mut self, i: usize, w: &mut dyn World, target: u64, at: Vec3, now: u64) {
         let id = self.colonists[i].id;
         self.rt.reach.gave_up.insert((id, target), (at, now + IGNORE_TICKS));
-        if let Some(ai) = &mut self.rt.ai { ai.lost_fight(id); }
+        if let Some(ai) = &mut self.ai { ai.lost_fight(id); }
         w.stop(id);
         self.abort(i);
         self.colonists[i].status = super::camp::idle();

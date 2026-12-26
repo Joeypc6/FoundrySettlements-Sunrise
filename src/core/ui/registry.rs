@@ -2,7 +2,7 @@
 
 use super::paper::{Row, Rows};
 use super::view::Txt;
-use super::{body, build_window, craft, event_log, graveyard, hut, loadout, medicine, power_section, power_tab, pvp, queue, recipe_tree, sheet, social, threat};
+use super::{bills, body, build_window, craft, event_log, graveyard, hut, loadout, medicine, power_section, power_tab, pvp, queue, recipe_tree, sheet, social, threat};
 use crate::core::camp::{Camp, Colonist, Workplace};
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ColonistId;
@@ -33,6 +33,7 @@ pub static TABS: &[&TabDef] = &[
     &sheet::ROOMS,
     &sheet::PERMISSIONS,
     &sheet::ACTIVITY,
+    &sheet::SCHEDULE,
     &power_tab::TAB,
     &sheet::INFESTATION,
     &crate::core::animals::ui_tab::TAB,
@@ -48,7 +49,7 @@ pub static TABS: &[&TabDef] = &[
     &build_window::PLACED,
 ];
 
-pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &craft::SECTION, &recipe_tree::SECTION, &medicine::DEFAULTS, &loadout::SECTION, &power_section::POWER, &pvp::SECTION];
+pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &bills::ORDERS, &bills::HUT, &craft::SECTION, &recipe_tree::SECTION, &medicine::DEFAULTS, &loadout::SECTION, &power_section::POWER, &pvp::SECTION];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TabId(pub u16);
@@ -293,6 +294,7 @@ pub fn tab_of_screen(screen: Screen) -> Option<&'static TabDef> {
         Screen::ColonistTab(_, slot) => tabs(Window::Body).into_iter().nth(usize::from(slot)),
         Screen::Build(slot) => tabs(Window::Build).into_iter().nth(usize::from(slot)),
         Screen::Permissions(_) => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Permissions(_)))),
+        Screen::Schedule { .. } => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Schedule { .. }))),
         Screen::Animals(_) => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Animals(_)))),
         other => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(s) if s == other)),
     }

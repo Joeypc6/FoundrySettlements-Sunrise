@@ -519,7 +519,7 @@ fn goods(item: &str, sub: Txt, value: String, buttons: Vec<RowButton>) -> Row {
 /// The stall in front of a led trading party.
 fn stall_rows(b: &mut Rows, camp: &Camp, c: &Caravan, manage: bool) {
     let Some(stall) = &c.trip.stall else { return };
-    let level = caravan_trade::caravan_level(camp, c);
+    let terms = caravan_trade::caravan_terms(camp, c);
     b.push(Row::Header(Txt::Key {
         key: "screen.foundry_settlements.caravan_stall".into(),
         args: vec![Txt::lit(c.id.to_string())],
@@ -533,7 +533,7 @@ fn stall_rows(b: &mut Rows, camp: &Camp, c: &Caravan, manage: bool) {
         Txt::lit(stall.purse.to_string()),
     ));
     for (offer, ware) in stall.offers.iter().enumerate() {
-        let price = caravan_trade::price_to_buy(camp, stall.faction, &ware.item, ware.lot, level);
+        let price = caravan_trade::price_to_buy(camp, stall.faction, &ware.item, ware.lot, terms);
         if price.is_none() {
             continue;
         }
@@ -543,7 +543,7 @@ fn stall_rows(b: &mut Rows, camp: &Camp, c: &Caravan, manage: bool) {
     }
     for (item, &have) in c.cargo.iter().filter(|(item, _)| *item != SILVER && stall.kind.accepts_item(item)) {
         let n = have.min(SELL_STEP);
-        let price = caravan_trade::price_to_sell(camp, stall.faction, item, n, level);
+        let price = caravan_trade::price_to_sell(camp, stall.faction, item, n, terms);
         let sell = press(Txt::key("screen.foundry_settlements.caravan_sell"), false, manage);
         let row = goods(item, lot_price(n, price), have.to_string(), vec![sell]);
         b.act(row, Click::Caravan(CaravanClick::StallSell { id: c.id, item: item.clone() }));
@@ -563,7 +563,7 @@ fn order_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, market: &Market, 
     let Some((kind, _, offers)) = caravan_trade::wares(camp, market, now) else { return };
     // The price the drafted party would get, as at the market.
     let party: Vec<usize> = draft.members.iter().filter_map(|&m| camp.index(m)).collect();
-    let level = caravan_trade::party_level(camp, &party);
+    let terms = caravan_trade::party_terms(camp, &party);
     let ordered = |item: &str, buy: bool| {
         draft.trade_orders.iter().find(|o| o.item == item && o.buy == buy).map_or(0, |o| o.count)
     };
@@ -593,7 +593,7 @@ fn order_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, market: &Market, 
             continue;
         }
         let count = ordered(item, true);
-        let price = caravan_trade::price_to_buy(camp, market.faction, item, lot, level);
+        let price = caravan_trade::price_to_buy(camp, market.faction, item, lot, terms);
         let row = goods(
             item,
             lot_price(lot, price),
@@ -611,7 +611,7 @@ fn order_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, market: &Market, 
     for (item, &avail) in sellable.take(MAX_STOCK_ROWS) {
         let count = ordered(item, false);
         let n = avail.min(SELL_STEP);
-        let price = caravan_trade::price_to_sell(camp, market.faction, item, n, level);
+        let price = caravan_trade::price_to_sell(camp, market.faction, item, n, terms);
         let row = goods(
             item,
             lot_price(n, price),

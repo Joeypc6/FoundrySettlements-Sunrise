@@ -196,7 +196,7 @@ K1 behavior: `markers` returns an empty `Vec`.
 Owns: rescue quest and unknown-person quest (`Camp.quests`).
 
 ```rust
-pub const QUEST_CAP: usize = 2;
+// How many quests may run at once is the rule `cap_quests` (`camp.cap_of(Cap::Quests)`, 2 by default).
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum QuestKind { Rescue, Stranger }

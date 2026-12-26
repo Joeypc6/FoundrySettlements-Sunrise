@@ -78,8 +78,11 @@ impl World for TestWorld {
     fn animal_data(&self, handle: u64) -> Option<AnimalData> {
         self.animal_data.get(&handle).cloned()
     }
-    fn tame_animal(&mut self, c: ColonistId, handle: u64, item: &str) -> Result<bool, Reason> {
+    fn tame_animal(&mut self, c: ColonistId, handle: u64, item: &str, sure: bool) -> Result<bool, Reason> {
         self.tame_calls.push((c, handle, item.to_owned()));
+        if sure {
+            return Ok(true);
+        }
         self.tame_result.clone().unwrap_or(Ok(true))
     }
 }
@@ -693,4 +696,23 @@ fn thirty_hunt_kills_earn_the_hunter_title_and_twenty_nine_do_not() {
     }
     assert_eq!(hunted(&camp, 0), 30);
     assert!(has_title(&camp));
+}
+
+#[test]
+fn an_inspired_handler_cannot_fail_one_taming() {
+    use crate::core::inspirations::Kind;
+    let mut camp = camp_with_id(3);
+    let mut w = TestWorld { time: 200, tame_result: Some(Ok(false)), ..Default::default() };
+    let u: u128 = 401;
+    add_handler(&mut camp, 1, "Ada", 5, None);
+    camp.colonists[0].priorities.0[Work::Ranch.index()] = 3;
+    herd::upsert(
+        &mut camp,
+        HerdAnimal { uuid: u, kind: "minecraft:cow".into(), name: "Cow".into(), pos: [2, 64, 0], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default(), ..Default::default() },
+    );
+    let action = Action::TameAnimal { target: handle_of(u), item: "minecraft:wheat".into() };
+    assert!(camp.inspire(0, Kind::InspiredTaming, 200));
+    jobs::act(&mut camp, 0, &mut w, &action, 200).unwrap();
+    assert_eq!(herd::row(&camp, u).unwrap().data.owner, Some(Owner::Colony(3)));
+    assert_eq!(camp.colonists[0].inspiration, None, "used up");
 }

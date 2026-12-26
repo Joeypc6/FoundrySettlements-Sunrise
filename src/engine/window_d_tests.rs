@@ -185,6 +185,8 @@ fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
         HutTab(f.wp, 1),
         ColonistTab(f.worker, 2),
         Bench,
+        Bills(None),
+        BillAdd(crate::core::bills::Bench::Tailor),
         Butcher([0, 64, 0]),
         Activity,
         Corpse(corpse),
@@ -193,7 +195,7 @@ fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
         Factions { faction: 0, pane: 0 },
         Reactivate { pos: [0, 64, 0] },
         Work,
-        Schedule { picked: None, copying: false },
+        Schedule { picked: None, copying: false, brush: None },
         Build(0),
         Person(901),
         Tab { window: crate::core::ui::registry::Window::Hut, target: f.wp, tab_id: crate::core::ui::registry::id_of(&crate::core::ui::hut::BUILD) },
@@ -204,9 +206,9 @@ fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
     ];
     for s in all {
         match s {
-            Work | Schedule { .. } | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Butcher(_) | Activity | Corpse(_) | Memorials | CraftPermissions | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) | MakeList(_) | Infestation | Tab { .. } => {}
+            Work | Schedule { .. } | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Bills(_) | BillAdd(_) | Butcher(_) | Activity | Corpse(_) | Memorials | CraftPermissions | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) | MakeList(_) | Infestation | Tab { .. } => {}
             // ANIMALS/MOBS/INFESTATION: these need live data or are covered by their own tests.
-            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Letter(_) | Asks | Caravans | Seller { .. } | BatteryBuffer { .. } | Recipe(_) => {}
+            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Letter(_) | Asks | Caravans | Seller { .. } | BatteryBuffer { .. } | Recipe(_) | Bill(_) => {}
         }
     }
     all.to_vec()

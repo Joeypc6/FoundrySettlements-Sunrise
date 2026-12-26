@@ -5,8 +5,9 @@ use super::camp::{Camp, Task, TaskKind, block_of, standable};
 use super::jobs::{Action, Stage};
 use super::{BlockView, Pos, World, dist2, manhattan};
 
-/// How long a colonist stays at its resting spot before the next pass looks at it again.
-const REST_TICKS: u32 = 300;
+/// How long a colonist stays at its resting spot before the next pass looks at it again; open work ends the
+/// rest sooner.
+pub(crate) const REST_TICKS: u32 = 300;
 /// How far from its anchor (its bed, else the hall) a resting spot is looked for.
 const RADIUS: i32 = 6;
 /// Squared distance two idle colonists keep between their resting spots.

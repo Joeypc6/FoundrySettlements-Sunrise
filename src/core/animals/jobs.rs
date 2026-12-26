@@ -186,7 +186,11 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
         return Ok(true);
     };
     let c = camp.colonists[i].id;
-    let won = w.tame_animal(c, *target, item)?;
+    let sure = camp.colonists[i].inspired(crate::core::inspirations::Kind::InspiredTaming, now);
+    let won = w.tame_animal(c, *target, item, sure)?;
+    if won && sure {
+        camp.spend_inspiration(i);
+    }
     if won { camp.colonists[i].title_progress.record("animals_tamed", 1, now / 24_000); }
     camp.gain(i, Work::Ranch, XP_TAME, now);
 
