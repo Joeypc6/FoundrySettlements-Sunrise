@@ -20,7 +20,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 268);
+    assert_eq!(r.list().len(), 269);
     assert_eq!((r.season_days, r.seasonal_temperature, r.winter_crop_freeze), (5, true, true));
     assert!(r.offline_pause);
     assert_eq!((r.cap_turrets, r.cap_sieges, r.cap_threats, r.cap_quests, r.cap_quest_sites), (40, 1, 5, 2, 40));
@@ -78,6 +78,7 @@ fn defaults_match_the_table() {
     assert!(r.events_threat_big && r.events_threat_small && r.events_good && r.events_neutral && r.events_weather);
     // ORES (#232)
     assert!(r.ore_worldgen);
+    assert!(r.ruin_vaults);
     // PASS1 (#508)
     assert_eq!((r.passion_xp_none_percent, r.passion_xp_interested_percent, r.passion_xp_burning_percent), (35, 100, 150));
     // PASSION3 (#870)

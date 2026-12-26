@@ -211,7 +211,7 @@ pub const DULL_WORK: ThoughtDef = ThoughtDef {
 pub const ASH_OUTDOORS: ThoughtDef = ThoughtDef {
     key: "ash_outdoors",
     lang: "thought.foundry_settlements.ash_outdoors",
-    en: "Out in the ash fall",
+    en: "Out in the toxic ash",
     raw: -5,
     span: super::camp::SOCIAL_EVERY * 2,
     stack_limit: 1,
@@ -244,7 +244,7 @@ pub const CURSED: ThoughtDef = ThoughtDef {
 pub const WAR_MACHINE_DREAD: ThoughtDef = ThoughtDef {
     key: "war_machine_dread",
     lang: "thought.foundry_settlements.war_machine_dread",
-    en: "A war machine hums nearby",
+    en: "A Dread Spire drones nearby",
     raw: -5,
     span: DAY / 4,
     stack_limit: 1,
@@ -368,8 +368,8 @@ const NAMED: [(&str, &str, &str); 6] = [
     ("attended_feast", "thought.foundry_settlements.attended_feast", "Attended colony feast"),
     ("crafted_masterwork", "thought.foundry_settlements.crafted_masterwork", "Crafted a masterwork"),
     ("colony_milestone", "thought.foundry_settlements.colony_milestone", "Colony milestone"),
-    ("eerie_hum", "thought.foundry_settlements.eerie_hum", "Eerie hum"),
-    ("calm_wind", "thought.foundry_settlements.calm_wind", "Calm wind"),
+    ("eerie_hum", "thought.foundry_settlements.eerie_hum", "Dread hum"),
+    ("calm_wind", "thought.foundry_settlements.calm_wind", "Soothing hum"),
 ];
 
 fn default_mult() -> f32 {

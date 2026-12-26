@@ -6,6 +6,7 @@
 //! from `level_tick`.
 
 use crate::core::{Line, Pos};
+use crate::core::animals::Owner;
 use crate::core::camp::Camp;
 use crate::core::crops as core;
 use crate::core::event_scope::{EventScope, Sky};
@@ -103,6 +104,12 @@ fn sky_at<R>(pos: Pos, read: impl FnOnce(&Sky, u64) -> R) -> Option<R> {
 /// The share near `pos` and the tick it was published.
 pub fn wildlife_percent_near(pos: Pos) -> Option<(u8, u64)> {
     sky_at(pos, |sky, time| sky.wildlife_percent.map(|p| (p, time))).flatten()
+}
+
+/// Whether toxic ash at `pos` sickens an animal of `owner`.
+pub(super) fn ash_sickens(pos: Pos, owner: Option<Owner>) -> bool {
+    let scope = SCOPE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    scope.is_some_and(|(_, scope)| scope.ash_sickens(pos, owner))
 }
 
 /// How much the events over `pos` change its light.

@@ -1,16 +1,18 @@
 //! EV8: ash fall. Whoever has no roof overhead suffers for it: colonists and planted crops.
 
+use super::hazards::AshStage;
 use super::body::Capacities;
 use super::camp::{Camp, SOCIAL_EVERY, ZoneKind};
 use super::claims::{self, Claim};
 use super::recreation::roll;
 use super::{Pos, World, deteriorate, exposure, thoughts};
+use crate::line;
 use serde::{Deserialize, Serialize};
 
-pub const ASH_TICKS: u64 = 60_000;
-/// Unroofed ticks from healthy to the worst sickness.
-pub const SICKEN_TICKS: f32 = 120_000.0;
-/// Sheltered (or ash-free) ticks from the worst sickness to healthy.
+pub const ASH_TICKS: u64 = 48_000;
+/// Unroofed ticks from healthy to death.
+pub const SICKEN_TICKS: f32 = 48_000.0;
+/// Sheltered (or ash-free) ticks from the edge of death to healthy.
 pub const RECOVER_TICKS: f32 = 48_000.0;
 /// Severity from which the sickness is felt.
 pub const FELT: f32 = 0.2;
@@ -49,10 +51,16 @@ impl AshState {
 
 /// Lowers breathing and consciousness by the ash sickness.
 pub fn apply(c: &mut Capacities, severity: f32) {
-    if severity >= FELT {
+    if let Some(stage) = AshStage::of(severity) {
         c.breathing *= 1.0 - 0.3 * severity;
-        c.consciousness *= 1.0 - 0.2 * severity;
+        c.consciousness *= stage.consciousness();
     }
+}
+
+/// The sickness after `ticks` more, `out` in the ash or sheltered from it.
+pub fn advance(severity: f32, out: bool, ticks: f32) -> f32 {
+    let change = if out { ticks / SICKEN_TICKS } else { -ticks / RECOVER_TICKS };
+    (severity + change).clamp(0.0, 1.0)
 }
 
 fn roofed(w: &dyn World, p: Pos) -> bool {
@@ -74,11 +82,12 @@ impl Camp {
             now.saturating_sub(last)
                 .min(u64::from(exposure::OFFLINE_CAP))
         } as f32;
-        for c in &mut self.colonists {
-            if !active && c.ash_sickness == 0.0 {
+        for i in 0..self.colonists.len() {
+            let (id, before) = (self.colonists[i].id, self.colonists[i].ash_sickness);
+            if !active && before == 0.0 {
                 continue;
             }
-            let Some(pos) = w.colonist_pos(c.id) else {
+            let Some(pos) = w.colonist_pos(id) else {
                 continue;
             };
             let spot = [
@@ -87,18 +96,22 @@ impl Camp {
                 pos[2].floor() as i32,
             ];
             // Two up from the feet: the block at head height is not a roof.
-            let out = active && !roofed(w, [spot[0], spot[1] + 1, spot[2]]);
-            let change = if out {
-                ticks / SICKEN_TICKS
-            } else {
-                -ticks / RECOVER_TICKS
-            };
-            c.ash_sickness = (c.ash_sickness + change).clamp(0.0, 1.0);
+            let out = active && self.hazard_reaches(w, spot) && !roofed(w, [spot[0], spot[1] + 1, spot[2]]);
+            let c = &mut self.colonists[i];
+            c.ash_sickness = advance(before, out, ticks);
             if out {
                 c.thoughts.add(&thoughts::ASH_OUTDOORS, now, &c.traits);
             }
             if c.ash_sickness >= FELT {
                 c.thoughts.add(&thoughts::ASH_SICKNESS, now, &c.traits);
+            }
+            let (severity, name) = (c.ash_sickness, c.name.clone());
+            if AshStage::of(severity) >= Some(AshStage::Serious) && AshStage::of(before) < Some(AshStage::Serious) {
+                self.rt.jail.notes.push(line!("message.foundry_settlements.ash_serious", "%s is seriously sick from the toxic ash. Get them under a roof!", &name));
+            }
+            if severity >= 1.0 {
+                let msg = line!("message.foundry_settlements.died_ash", "%s died of ash sickness.", &name);
+                self.die_of_exposure(w, id, msg, "ash_sickness");
             }
         }
         if active && now >= self.trade.events.ash.next_wither {

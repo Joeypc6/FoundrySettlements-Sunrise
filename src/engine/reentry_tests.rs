@@ -1616,8 +1616,8 @@ fn lights_visuals_hook_never_reenters_state() {
     assert_eq!(ranked.len(), 2);
     assert_eq!(ranked[0].rgb, LightSourceKind::RaiderTorch.rgb());
     super::lights::test_client_eclipse([0, 0]);
-    assert!(with_state(|_| super::lights::eclipsed([10.0, 70.0, -10.0])), "the fog hook reads only client state");
-    assert!(!super::lights::eclipsed([400.0, 70.0, 0.0]));
+    assert_eq!(with_state(|_| super::lights::fog_light([10.0, 70.0, -10.0])), 20, "the fog hook reads only client state");
+    assert_eq!(super::lights::fog_light([400.0, 70.0, 0.0]), 100);
     super::lights::reset();
 }
 

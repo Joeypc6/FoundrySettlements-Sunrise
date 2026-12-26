@@ -93,8 +93,14 @@ Each entry in `effects` is tagged by `"type"`:
   - `duration_ticks` (integer, `growth_stop` only): overrides the event's rolled `duration` (defaults to 1 day).
 - **`lightning_storm`**: strikes lightning over one area and lights what burns there.
   - `radius` (integer `1..=64`, optional, default `24`).
-  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 2000, about 2 game hours).
-  - One strike every 60 to 179 ticks, on the surface or the nearest lightning rod; unloaded columns are skipped. It is dry lightning: no rain.
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 9000, about 9 game hours).
+  - One strike every 120 to 359 ticks, on the surface or the nearest lightning rod; unloaded columns are skipped, and so is a bolt that would land within 8 blocks of another settlement's claim or of a player, colonist or tamed animal that is not this settlement's. It is dry lightning: no rain.
+- **`ash_fall`**: toxic ash over the settlement's land. Unroofed colonists and tamed animals of the settlement and its residents sicken (dead after 48000 ticks in the open), and unroofed crops wither.
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 48000).
+- **`hum`**: a mood that holds for the settlement's colonists while they are on its land.
+  - `kind` (`"dread" | "soothe"`, required).
+  - `tier` (`"low" | "medium" | "high"`, optional): mood -12, -22, -40 or +8, +14, +20; rolled when it starts if left out.
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 24000).
 - **`drought`**: keeps the weather clear and halves crop growth on dry farmland (`moisture` 0) within 128 blocks of the camp.
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 14 days).
 - **`faction_politics`**: one world change (at most every 10 days): an alliance forms or breaks (goodwill +5/-5 with both factions), a faction hostile to a colony turns neutral there, or a leader dies (goodwill +8 or -8; the successor is named 3 days later). Permanent enemies take no part.
@@ -126,15 +132,16 @@ World steps:
 
 - `{"type":"structure","template":"my_pack:camp","min_distance":8,"max_distance":32}` places a structure template on the ground near the colony (distances default `8` and `32`, at most `64`). It tries up to 12 spots in a ring around the event spot and places at the first where the whole volume is loaded, inside the world border, completely air, and inside the colony's own claim, and clear of every hut plot, zone, workstation, machine, memorial and the town hall (one block padded). Templates up to 65,536 blocks are accepted. A template holding a command, chain or repeating command block, structure block, jigsaw or test block is refused. The step fails when no spot fits, so the event does not count as fired if it was the only effect.
 - `{"type":"run_function","function":"my_pack:events/boom"}` runs one datapack function (`function my_pack:events/boom`) on the next level tick, once the colony state is free. The id must be a single lowercase `namespace:path`: no tags (`#`), arguments, spaces or `..`. At most 32 calls wait at once. The function runs with the server console's permissions, as any datapack function does, so only install event packs you trust.
-- `{"type":"war_machine"}` lands a dormant wreck of blocks on free ground in the claim. Breaking any part wakes it; breaking every part destroys it and drops plasteel and steel. One wreck at a time. While it stands it does one of two bad things, picked when it lands and kept in the save: it lowers the mood of loaded colonists within 100 blocks, or it withers plants within 100 blocks (a letter says so). Withering removes crops, saplings, flowers, grasses, bushes, cane, vines and mushrooms from 16 blocks below the wreck to 24 above, never leaves, logs or other blocks, and nothing in another colony's claim; it works outwards, at most 48 plants and 128 columns per event pass (20 ticks), and only in loaded chunks. Both stop when the wreck is destroyed. On waking it sends 3 hostile vindicators onto free ground beside the wreck (up to 4 blocks out); a guard with nowhere to stand is tried again 200 ticks later, as long as the wreck stands.
+- `{"type":"war_machine"}` crashes a sleeping relic on free ground in the claim, one at a time. It is one of two, picked when it lands and kept in the save. A Dread Spire lowers the mood of loaded colonists within 100 blocks, more every 12000 ticks (-5, -10, -16, -24). A Blight Hulk withers plants in a ring that grows from 16 to 100 blocks in 48000 ticks: crops, saplings, flowers, grass, bushes, cane and mushrooms, but no wood, leaves or soil, at most 48 plants and 128 columns per event pass (20 ticks) and only in loaded chunks. Neither touches another settlement's claim. Breaking any part, or a player within 6 blocks, wakes 3 vindicators on free ground up to 4 blocks out (one with nowhere to stand is tried again 200 ticks later); breaking the core ends it, clears the rest of the hull and drops plasteel, steel and one advanced bionic part.
 - `{"type":"wildlife","percent":50}` lets only that share (0 to 100) of new wild animal spawns happen within 128 blocks of the camp, for `duration_ticks` or the event's duration. It applies to overworld `natural` and `chunk_generation` spawns of creature, ambient, axolotl and water mobs that the animal data map does not mark hostile. Existing animals stay, and monsters, spawners, breeding, eggs and commands are not affected. Where affected camps overlap the lowest share applies once. The spawn check reads a snapshot refreshed every 200 ticks, so it starts and ends up to 200 ticks late.
 
-`long_winter` (`weather`, weight 0.5, 2 colonists) lasts 180000 to 960000 ticks (7.5 to 40 days of 24000 ticks):
+`long_winter` (`weather`, weight 0.5, 2 colonists), told as volcanic haze, lasts 48000 to 96000 ticks (2 to 4 days of 24000 ticks):
 
 - **Temperature:** -7 C.
 - **Light:** 30% of the 15 light levels is 4.5. The offset is a whole number, and -4 (26.7%) and -5 (33.3%) are equally close; -4 is used so that two stacked forced winters (-8) stay above the -10 solar cut.
 - **Wildlife:** `percent` 50 stands in for "half the wild animals": only new spawns are halved.
-- **Cooldown:** `cooldown_days` counts days of 24000 ticks from the firing, so 140 is 140 days (2 1/3 years of 60 days), including the event's own duration.
+- **Solar panels:** any `light_offset` below 0 that is no eclipse dims the fog and cuts solar panels under it to their rain rate.
+- **Cooldown:** `cooldown_days` counts days of 24000 ticks from the firing, so 40 is 40 days, including the event's own duration.
 
 - `{"type":"tax_collector"}` brings a tax collector caravan from the civil settlement. #174 asks for an empire faction's collectors; there is no empire faction yet, so a `CivilSettlement` that is not hostile stands in for it. The step fails, and the scheduler skips the event, when there is no such faction or a caravan or trader is already here.
 

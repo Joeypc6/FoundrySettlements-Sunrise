@@ -302,6 +302,7 @@ pub fn lines(c: &super::camp::Colonist) -> Vec<super::Line> {
             });
         }
     }
+    out.extend(super::hazards::ash_line(c.ash_sickness));
     out
 }
 

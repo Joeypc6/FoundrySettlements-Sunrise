@@ -86,7 +86,7 @@ if ($part -eq '1') {
                 $checks['war_machine breaking a part wakes it with guards'] = $woken
             }
             foreach ($one in $where) { try { Air @($one[0], $one[1], $one[2]) } catch { Note "part already gone" } }
-            $gone = Wait-Until { Told 'The war machine is destroyed' } 100 10
+            $gone = Wait-Until { Told 'The core is smashed' } 100 10
             Try-Cmd 'kill @e[type=minecraft:vindicator]'
             Ctl wait 20 | Out-Null
             $plasteel = Count-Item 'foundry_settlements:plasteel'

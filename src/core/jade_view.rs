@@ -97,6 +97,7 @@ pub fn lines(flags: Flags, data: &AnimalData, def: Option<&super::animals::data:
             }
         }
     }
+    out.extend(super::hazards::ash_line(data.ash));
     if flags.mad {
         out.push(crate::line!("message.foundry_settlements.jade_animal_provoked", "Provoked"));
     }

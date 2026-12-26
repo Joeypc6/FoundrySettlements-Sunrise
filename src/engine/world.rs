@@ -4946,19 +4946,15 @@ impl World for SunriseWorld<'_, '_> {
     fn player_within(&self, pos: Pos, radius: f64) -> bool {
         let host = self.host.borrow();
         let host: &dyn ServerHost = &**host;
-        let r2 = radius * radius;
-        let cx = f64::from(pos[0]) + 0.5;
-        let cz = f64::from(pos[2]) + 0.5;
-        host.players().server_players().into_iter().any(|p| {
-            if p.level(host) != Some(self.level) || p.game_mode(host) == Some(GameMode::Spectator) {
-                return false;
-            }
-            p.body(host).and_then(|body| body.entity().position(host)).is_some_and(|at| {
-                let dx = at[0] - cx;
-                let dz = at[2] - cz;
-                dx * dx + dz * dz <= r2
-            })
+        players_in(host, self.level).any(|(_, at)| {
+            let (dx, dz) = (at[0] - f64::from(pos[0]) - 0.5, at[2] - f64::from(pos[2]) - 0.5);
+            dx * dx + dz * dz <= radius * radius
         })
+    }
+
+    fn player_near(&self, pos: Pos, radius: f64) -> bool {
+        let host = self.host.borrow();
+        players_in(&**host, self.level).any(|(_, at)| (0..3).map(|i| (at[i] - f64::from(pos[i]) - 0.5).powi(2)).sum::<f64>() <= radius * radius)
     }
 
     fn player_pos(&self, player: u128) -> Option<Vec3> {
@@ -5220,18 +5216,29 @@ impl World for SunriseWorld<'_, '_> {
         super::river_flood::strays(max)
     }
 
-    fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
+    fn event_lightning_target(&mut self, x: i32, z: i32) -> Option<Pos> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
-        let mut top = None;
-        let _ = level.visit_surface_heights(&*host, &[(x, z)], Heightmap::MotionBlocking, &mut |_, h| {
-            top = h;
-            std::ops::ControlFlow::Continue(())
-        });
-        let surface = [x, top?, z];
-        let pos = level.lightning_target(host, surface).unwrap_or(surface);
-        let at = [f64::from(pos[0]) + 0.5, f64::from(pos[1]), f64::from(pos[2]) + 0.5];
-        level.strike_lightning(host, at, false).then_some(pos)
+        let top = column_height(&*host, level, x, z, Heightmap::MotionBlocking)?;
+        level.lightning_target(host, [x, top, z])
+    }
+
+    fn event_lightning(&mut self, at: Pos) -> bool {
+        let level = self.level;
+        level.strike_lightning(&mut **self.host.get_mut(), [f64::from(at[0]) + 0.5, f64::from(at[1]), f64::from(at[2]) + 0.5], false)
+    }
+
+    fn owners_near(&self, at: Pos, radius: i32) -> Vec<crate::core::animals::Owner> {
+        let host = self.host.borrow();
+        let mut owners = super::animals::allegiance::owners_near(&**host, self.level, at, radius);
+        // The entity visit does not list the server's players.
+        owners.extend(players_in(&**host, self.level).filter(|(_, p)| in_box(*p, at, radius)).map(|(id, _)| crate::core::animals::Owner::Player(id)));
+        owners
+    }
+
+    fn surface_y(&self, x: i32, z: i32) -> Option<i32> {
+        let host = self.host.borrow();
+        Some(column_height(&**host, self.level, x, z, Heightmap::MotionBlockingNoLeaves)? - 1)
     }
 
     fn event_set_block(&mut self, at: Pos, id: &str) -> bool {
@@ -5487,6 +5494,29 @@ pub(super) fn exact_build_state(host: &mut dyn ServerHost, level: LevelRef, pos:
     })
 }
 
+/// Every player in `level` who is not spectating, and where they stand.
+fn players_in(host: &dyn ServerHost, level: LevelRef) -> impl Iterator<Item = (u128, Vec3)> + '_ {
+    host.players().server_players().into_iter().filter_map(move |p| {
+        let here = p.level(host) == Some(level) && p.game_mode(host) != Some(GameMode::Spectator);
+        Some((p.uuid(), p.body(host).filter(|_| here)?.entity().position(host)?))
+    })
+}
+
+/// Whether `p` is within `radius` blocks of block `at` on every axis.
+fn in_box(p: Vec3, at: Pos, radius: i32) -> bool {
+    (0..3).all(|i| (f64::from(at[i] - radius)..=f64::from(at[i] + radius + 1)).contains(&p[i]))
+}
+
+/// One above the highest block of a column that counts on `map`; None when unloaded.
+fn column_height(host: &dyn Host, level: LevelRef, x: i32, z: i32, map: Heightmap) -> Option<i32> {
+    let mut top = None;
+    let _ = level.visit_surface_heights(host, &[(x, z)], map, &mut |_, h| {
+        top = h;
+        std::ops::ControlFlow::Continue(())
+    });
+    top
+}
+
 fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos, refusal: log::Level) -> Result<(), Reason> {
     let top = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
     let eye = [top[0], top[1] + 1.0, top[2]];
@@ -5638,6 +5668,17 @@ fn apply_jump_strength(
 #[cfg(test)]
 mod move_speed_tests {
     use super::*;
+
+    #[test]
+    fn hazard_bolt_box_counts_players_on_every_axis() {
+        let at = [90, 70, -20];
+        for near in [[90.5, 70.0, -19.5], [82.0, 78.9, -28.0], [99.0, 62.0, -11.0]] {
+            assert!(in_box(near, at, 8), "{near:?}");
+        }
+        for far in [[81.9, 70.0, -19.5], [90.5, 79.1, -19.5], [90.5, 61.9, -19.5], [90.5, 70.0, -10.9]] {
+            assert!(!in_box(far, at, 8), "{far:?}");
+        }
+    }
 
     #[test]
     fn writes_movement_speed_when_attribute_base_read_returns_none() {

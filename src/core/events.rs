@@ -288,6 +288,10 @@ pub struct EventMarker {
     pub expires_at: u64,
 }
 
+fn none_left(n: &u32) -> bool {
+    *n == 0
+}
+
 /// The event schedule: when the next one rolls, and when each kind last fired.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct EventState {
@@ -330,6 +334,11 @@ pub struct EventState {
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
     pub ash: super::ash_fall::AshState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hums: Vec<super::hazards::Hum>,
+    /// Sleepers freed from a ruin vault who are still on their way here.
+    #[serde(default, skip_serializing_if = "none_left")]
+    pub sleepers: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blight: Option<super::easy_events::Blight>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -758,6 +767,10 @@ impl Camp {
             w.guest_remove(uuid);
         }
         self.weather_events_step(w, now);
+        self.hum_step(w, now);
+        if self.trade.events.sleepers > 0 && self.room() && !self.has_active_guest("wanderer") && self.begin_guest_event(w, now, Kind::Wanderer) {
+            self.trade.events.sleepers -= 1;
+        }
         self.roof_collapse_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
@@ -1223,6 +1236,11 @@ impl Camp {
             EffectStep::AshFall { duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(super::ash_fall::ASH_TICKS);
                 self.trade.events.ash.start(now, span);
+                true
+            }
+            EffectStep::Hum { kind, tier, duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(super::hazards::HUM_TICKS);
+                self.start_hum(w, *kind, tier.unwrap_or_else(|| super::hazards::HumTier::rolled(seed)), now, span);
                 true
             }
             EffectStep::LavaFlow {} => self.start_lava_flow(w, now, seed, at),

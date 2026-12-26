@@ -22,7 +22,7 @@ function Event-Block([string] $name, [string[]] $wants, [scriptblock] $body) {
 $names = @(New-EventColony 5)
 
 if ($part -eq '1') {
-    foreach ($thought in @{ event = 'calm_wind'; letter = 'A calm wind drifts'; lo = 16; hi = 16 }, @{ event = 'eerie_hum'; letter = 'An eerie hum settles'; lo = -40; hi = -12 }) {
+    foreach ($thought in @{ event = 'calm_wind'; letter = 'A soothing hum drifts'; lo = 8; hi = 20 }, @{ event = 'eerie_hum'; letter = 'A dread hum settles'; lo = -40; hi = -12 }) {
         Event-Block $thought.event @('every colonist has the thought') {
             Fire $thought.event $thought.letter
             Evidence-Shot "1-$($thought.event)-letter"
@@ -64,7 +64,7 @@ if ($part -eq '1') {
         Ctl wait 60 | Out-Null
         $cold = Cold; $lit = Lit
         Clean-Shot '1-winter-before'
-        Fire 'long_winter' 'A long winter has set in'
+        Fire 'long_winter' 'Volcanic haze hides the sun'
         # The light the mod reads follows its climate snapshot, taken every 200 ticks.
         Wait-Until { ((Lit) | Measure-Object -Maximum).Maximum -lt ($lit | Measure-Object -Maximum).Maximum } 300 40 | Out-Null
         $colder = Cold; $dimmer = Lit
@@ -92,7 +92,7 @@ if ($part -eq '1') {
         $before = Wheat -12 -8; $roofed = Wheat -16 -13
         Camera 12.5 106 -23.5 0 35
         Clean-Shot '1-ash-wheat-before'
-        Fire 'ash_fall' 'Ash is falling'
+        Fire 'ash_fall' 'Toxic ash is falling'
         Sprint 3700
         $after = Wheat -12 -8; $kept = Wheat -16 -13
         Note "wheat in the open: $before before, $after after three ash passes; under glass: $roofed -> $kept"
