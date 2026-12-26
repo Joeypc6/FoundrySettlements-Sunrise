@@ -156,7 +156,7 @@ Run-Group 'vulture' 60 {
             Cmd 'tp @s @e[tag=t_vul,limit=1]' | Out-Null
             Ctl wait 5 | Out-Null
             $bird = @((Ctl entities 4 vulture:vulture | ConvertFrom-Json).entities | Sort-Object distance)[0]
-            if (-not $bird) { continue }
+            if (-not $bird) { Note 'no vulture within 4 blocks to hand the chicken to'; continue }
             Ctl look-at entity $bird.id | Out-Null
             Ctl interact-entity $bird.id | Out-Null
             Ctl wait 10 | Out-Null
@@ -164,6 +164,7 @@ Run-Group 'vulture' 60 {
         }
     }
     $native = Friend-Of 't_vul'
+    Note "vulture friend '$native' at $((Text 'data get entity @e[tag=t_vul,limit=1] Pos') -replace '.*data: '), player at $((Text 'data get entity @s Pos') -replace '.*data: ')"
     $checks['the vulture is tamed by its own mod'] = $native -eq $mine
     $adopted = Wait-Until { (Count-Of '@e[tag=t_vul,tag=foundry.tamed]') -eq 1 } 300 20
     $checks['adoption keeps the vulture owner'] = $checks['the vulture is tamed by its own mod'] -and $adopted -and (Friend-Of 't_vul') -eq $native -and (Owner-Of 't_vul') -eq 'Colony'
@@ -176,6 +177,8 @@ function Tame-Downed([string] $kind, [string] $tag) {
     foreach ($try in 1..10) {
         if ((Seconds-Left) -lt 100) { Note "$kind : stopped before try $try to leave time for the rest"; break }
         Try-Cmd "kill @e[tag=$tag]"
+        # The killed one keeps its tag while it dies, and the commands below would pick it.
+        Ctl wait 30 | Out-Null
         # A colonist within reach of the fresh one strikes it dead before it is downed.
         Cmd "tp @e[type=foundry_settlements:colonist,name=$guard] -20 100 -16" | Out-Null
         Cmd "tp @e[type=foundry_settlements:colonist,name=$handler] -20 100 -14" | Out-Null
