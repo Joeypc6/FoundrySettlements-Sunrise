@@ -1,6 +1,6 @@
 //! PVP2: the colony window's raid rows: opt-in, party, targets and recall.
 
-use super::paper::{Row, Rows, Tone};
+use super::paper::{Opt, Rows, Tone};
 use super::registry::{SectionDef, TabCtx};
 use super::sheet;
 use super::view::Txt;
@@ -31,8 +31,7 @@ pub const SECTION: SectionDef = SectionDef {
 fn rows(b: &mut Rows, camp: &Camp) {
     let opted = camp.pvp.pvp_opt_in;
     let state = Txt::key(if opted { "ui.foundry_settlements.pvp_opted_in" } else { "ui.foundry_settlements.pvp_opted_out" });
-    let toggle = Txt::key(if opted { "ui.foundry_settlements.pvp_opt_out" } else { "ui.foundry_settlements.pvp_opt_in" });
-    b.button(Some(state), toggle, None, Click::Pvp(PvpClick::OptIn(!opted)), true, opted);
+    b.entry("minecraft:iron_sword", state, Txt::key("ui.foundry_settlements.pvp_about"), Tone::Muted, None, vec![Opt::switch(opted, Click::Pvp(PvpClick::OptIn(!opted)))]);
     if let Some(raid) = &camp.pvp.outgoing {
         let key = match raid.phase {
             PvpPhase::Marching => "ui.foundry_settlements.pvp_marching",
@@ -40,22 +39,33 @@ fn rows(b: &mut Rows, camp: &Camp) {
             PvpPhase::Returning => "ui.foundry_settlements.pvp_returning",
         };
         let text = Txt::Key { key: key.into(), args: vec![Txt::lit(raid.target_name.clone()), Txt::lit(raid.party.len().to_string())] };
-        b.push(Row::text(text, Tone::Ink));
-        let recall = Txt::key("ui.foundry_settlements.pvp_recall");
-        b.button(None, recall, None, Click::Pvp(PvpClick::Recall), raid.phase != PvpPhase::Returning, false);
+        let home = Txt::key("ui.foundry_settlements.pvp_heading_home");
+        let recall = Opt::new(Txt::key("ui.foundry_settlements.pvp_recall"), Click::Pvp(PvpClick::Recall)).ok_or(raid.phase != PvpPhase::Returning, home);
+        b.entry("minecraft:white_banner", text, Txt::lit(""), Tone::Muted, None, vec![recall]);
         return;
     }
-    for i in (0..camp.colonists.len()).filter(|&i| camp.pvp_candidate(i)).take(MAX_PARTY_ROWS) {
-        let c = &camp.colonists[i];
-        let picked = camp.rt.pvp.party.contains(&c.id);
-        let label = Txt::key(if picked { "ui.foundry_settlements.pvp_picked" } else { "ui.foundry_settlements.pvp_pick" });
-        b.button(Some(Txt::from(&camp.shown_name(c))), label, None, Click::Pvp(PvpClick::Toggle(c.id)), true, picked);
+    // Everyone who may go, by name: a press picks them or leaves them at home.
+    let party: Vec<Opt> = (0..camp.colonists.len())
+        .filter(|&i| camp.pvp_candidate(i))
+        .take(MAX_PARTY_ROWS)
+        .map(|i| {
+            let c = &camp.colonists[i];
+            let picked = camp.rt.pvp.party.contains(&c.id);
+            let tip = Txt::key(if picked { "ui.foundry_settlements.pvp_picked" } else { "ui.foundry_settlements.pvp_pick" });
+            Opt::new(Txt::from(&camp.shown_name(c)), Click::Pvp(PvpClick::Toggle(c.id))).tip(tip).marked(picked)
+        })
+        .collect();
+    if party.is_empty() {
+        b.choice(Txt::key("ui.foundry_settlements.pvp_nobody"), None, Vec::new());
+    } else {
+        b.choice(Txt::key("ui.foundry_settlements.pvp_party"), None, party);
     }
     for target in camp.rt.pvp.targets.iter().take(MAX_TARGET_ROWS) {
-        let tip = target.refusal.map(|r| Txt::from(r.line()));
+        let why = target.refusal.map(|r| Txt::from(r.line())).or_else(|| camp.rt.pvp.party.is_empty().then(|| Txt::key("message.foundry_settlements.pvp_empty_party")));
         let click = Click::Pvp(PvpClick::Launch { owner: target.owner, name: target.name.clone() });
-        let ok = target.refusal.is_none() && !camp.rt.pvp.party.is_empty();
-        b.button(Some(Txt::lit(target.name.clone())), Txt::key("ui.foundry_settlements.pvp_launch"), tip, click, ok, false);
+        let sub = target.refusal.map_or_else(|| Txt::lit(""), |r| Txt::from(r.line()));
+        let raid = Opt::new(Txt::key("ui.foundry_settlements.pvp_launch"), click).ok_or(why.is_none(), why.unwrap_or_else(|| Txt::lit("")));
+        b.entry("minecraft:red_banner", Txt::lit(target.name.clone()), sub, Tone::Muted, None, vec![raid]);
     }
 }
 

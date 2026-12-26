@@ -21,8 +21,9 @@ use crate::core::permissions::Rank;
 use crate::core::revival::SERUM_ITEM;
 use crate::core::screens::{Live, Screen};
 use crate::core::{ColonistId, Work, blueprint};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 /// Exact advance widths for ASCII 32..=126 from Minecraft's default bitmap font (`ascii.png`).
 const ASCII_WIDTHS: [u8; 95] = [
@@ -47,7 +48,13 @@ pub(crate) fn mc_measure(s: &str) -> f32 {
         .sum()
 }
 
-fn load_lang(name: &str) -> HashMap<String, String> {
+/// A language file, read once: a test asks for it with every frame it draws.
+pub(crate) fn load_lang(name: &str) -> &'static HashMap<String, String> {
+    static READ: Mutex<BTreeMap<String, &'static HashMap<String, String>>> = Mutex::new(BTreeMap::new());
+    *READ.lock().unwrap().entry(name.to_owned()).or_insert_with(|| Box::leak(Box::new(read_lang(name))))
+}
+
+fn read_lang(name: &str) -> HashMap<String, String> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("assets/foundry_settlements/lang/{name}.json"));
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     v.as_object()
@@ -64,7 +71,7 @@ fn hut(camp: &mut Camp, work: Work) -> u32 {
     camp.workplaces.last().unwrap().id
 }
 
-fn rich_fixture() -> (Camp, Live, Vec<Screen>) {
+pub(crate) fn rich_fixture() -> (Camp, Live, Vec<Screen>) {
     let (mut camp, farm, worker) = camp();
     // Body parts: missing finger, fitted bionic arm, surgery bill.
     let body = &mut camp.colonists[0].body;
@@ -180,7 +187,7 @@ fn rich_fixture() -> (Camp, Live, Vec<Screen>) {
     (camp, live, screens)
 }
 
-fn check_frame(label: &str, frame: &Frame, failures: &mut Vec<String>) {
+pub(crate) fn check_frame(label: &str, frame: &Frame, failures: &mut Vec<String>) {
     for cut in &frame.cuts {
         if !cut.table_cell {
             failures.push(format!("{label}: cut non-table text {:?} -> {:?}", cut.full, cut.shown));
@@ -233,6 +240,8 @@ fn no_paper_screen_or_tab_cuts_text_in_en_us_and_de_de() {
     let (camp, live, screens) = rich_fixture();
     let mut failures = Vec::new();
 
+    let (world, world_live, world_screens) = super::world_tests::fixture();
+
     for lang_name in ["en_us", "de_de"] {
         let dict = load_lang(lang_name);
         let tr = |k: &str| dict.get(k).cloned();
@@ -242,6 +251,10 @@ fn no_paper_screen_or_tab_cuts_text_in_en_us_and_de_de() {
                 continue;
             };
             check_view(lang_name, &format!("{screen:?}"), &view, &tr, &mut failures);
+        }
+        for &screen in &world_screens {
+            let (view, _) = build::view(&world, screen, world.owner, &world_live, 0).unwrap();
+            check_view(lang_name, &format!("world {screen:?}"), &view, &tr, &mut failures);
         }
 
         // Also test populated sample screens (Overview, Citizens, Permissions, Prison, Arrest, Orders, Requests, Rooms, Research).
@@ -273,7 +286,7 @@ fn overlap([ax, ay, aw, ah]: Rect, [bx, by, bw, bh]: Rect) -> bool {
 }
 
 /// Nothing leaves the window, no two texts or buttons lie on each other, and no text crosses a button's side.
-fn check_layout(label: &str, frame: &Frame, failures: &mut Vec<String>) {
+pub(crate) fn check_layout(label: &str, frame: &Frame, failures: &mut Vec<String>) {
     let mut texts: Vec<(Rect, &str)> = Vec::new();
     let mut buttons: Vec<Rect> = Vec::new();
     for c in &frame.cmds {
@@ -328,7 +341,7 @@ fn crowded_rows() -> Vec<(String, View)> {
     let button = |label: &str| RowButton { label: Txt::lit(label), tip: None, right: false, enabled: true, marked: false };
     let goods = Row::Goods { icon: "minecraft:bread".into(), title: Txt::lit("Holzfällerhüttenerweiterung"), sub: Txt::lit("Benötigt wooden arm"), value: Txt::lit("x100000"), tone: Tone::Bad, buttons: vec![button("Gliedmaßen entfernen"), button("Behandlung abbrechen")], tip: None };
     let build = |lock: Option<&str>| Row::Build { icon: "minecraft:bread".into(), title: Txt::lit("Holzfällerhüttenerweiterung"), cost: Txt::lit("8 oak log, 4 oak planks, 2 cobblestone"), lock: lock.map(Txt::lit), tip: None, act: true };
-    let order = Row::PlacedOrder { title: Txt::lit("#12 Holzfällerhüttenerweiterung"), sub: Txt::lit("0/83 · Fehlt 8 oak log +5"), priority: 99, can_cancel: true, manage: true, tip: None };
+    let order = Row::PlacedOrder { title: Txt::lit("#12 Holzfällerhüttenerweiterung"), sub: Txt::lit("0/83 · Fehlt 8 oak log +5"), priority: 99, can_cancel: true, manage: true, pct: 12, tip: None };
     let part = |state: PartState| Row::Part { label: Txt::lit("Linker Ringfinger"), depth: 4, pct: 100, state, note: Some(Txt::lit("Holzfällerarmprothese")), act: true };
     let skill = Row::Skill { name: Txt::lit("Holzfällerhüttenerweiterung"), level: 99, prio: 4, xp: 100_000, act: true, passion: crate::core::passions::Passion::Burning, why: None };
 
@@ -379,7 +392,7 @@ fn graveyard_states() -> Vec<(String, View)> {
     }
     let memorials = build::view(&camp, Screen::Memorials, camp.owner, &serum, 0).expect("the memorials").0;
     let Body::Bench(page) = &memorials.body else { panic!("not a paper window") };
-    assert_eq!(page.rows.iter().filter(|r| matches!(r, Row::Button { .. })).count(), 3, "{:?}", page.rows);
+    assert_eq!(page.rows.iter().filter(|r| matches!(r, Row::Choice { options, .. } if !options.is_empty())).count(), 3, "{:?}", page.rows);
     states
 }
 
@@ -413,11 +426,13 @@ fn crowded_factions() -> Vec<(String, View)> {
 }
 
 /// Every window and state the layout tests know, with a name for failures.
-fn window_states() -> Vec<(String, View)> {
+pub(crate) fn window_states() -> Vec<(String, View)> {
     let (camp, live, screens) = rich_fixture();
     let sheets = super::sheet_tests::fixture();
     let mut views: Vec<(String, View)> = screens.iter().filter_map(|&s| build::view(&camp, s, camp.owner, &live, 0).map(|(v, _)| (format!("{s:?}"), v))).collect();
     views.extend(sheets.screens().into_iter().map(|s| (format!("sheet {s:?}"), build::view(&sheets.camp, s, sheets.camp.owner, &sheets.live, 0).unwrap().0)));
+    let (camp, live, screens) = super::world_tests::fixture();
+    views.extend(screens.into_iter().map(|s| (format!("world {s:?}"), build::view(&camp, s, camp.owner, &live, 0).unwrap().0)));
     views.extend([
         ("sample_overview".to_owned(), super::tests::sample_overview()),
         ("sample_citizens".to_owned(), super::tests::sample_citizens(8)),

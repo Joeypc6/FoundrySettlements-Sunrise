@@ -10,8 +10,8 @@
 
 use super::body;
 use super::hut;
-use super::paper::{Row, Rows, Tone};
-use super::registry::{TabDef, Window};
+use super::paper::{Opt, Pill, Row, Rows, Tone};
+use super::registry::{Group, TabDef, Window};
 use super::view::Txt;
 use crate::core::camp::Colonist;
 use crate::core::kidnap::NewsKind;
@@ -27,6 +27,7 @@ pub const TAB: TabDef = TabDef::rows(Window::Body, "foundry:body/social", "famil
         build(b, c)
     }
 })
+.group(Group::Mind)
 .visible(body::member);
 
 /// The screen of `id`'s Social tab.
@@ -39,6 +40,8 @@ pub const MAX_ROWS: usize = 64;
 
 /// Maximum entries in the "Others" section (`specs/KIDNAP.md` 5.2).
 pub const MAX_OTHERS: usize = 8;
+
+const TAKEN_ICON: &str = "minecraft:iron_bars";
 
 fn signed(score: i32) -> String {
     if score > 0 { format!("+{score}") } else { score.to_string() }
@@ -153,11 +156,11 @@ fn act_row(b: &mut Rows<'_>, row: Row, click: Click) -> bool {
     true
 }
 
-fn button_row(b: &mut Rows<'_>, label: Txt, tip: Option<Txt>, click: Click) -> bool {
+fn entry_row(b: &mut Rows<'_>, icon: &str, title: Txt, sub: Txt, tone: Tone, options: Vec<Opt>) -> bool {
     if b.rows.len() >= MAX_ROWS {
         return false;
     }
-    b.button(None, label, tip, click, true, false);
+    b.entry(icon, title, sub, tone, None, options);
     true
 }
 
@@ -178,17 +181,14 @@ fn shared_station(b: &mut Rows<'_>, c: &Colonist) -> bool {
     }
     let text = Txt::from(line!("ui.foundry_settlements.social_station_wait", "With %s at %s %s %s", other.name.clone(), at[0], at[1], at[2]));
     let split = Click::Schedule(crate::core::schedule::Change::Split { day: c.id, night: other.id });
-    let split_tip = Some(Txt::key("ui.foundry_settlements.schedule_split_tip"));
-    if !push_row(b, Row::text(text, Tone::Bad))
-        || !button_row(b, Txt::key("ui.foundry_settlements.schedule_split"), split_tip, split)
-        || !button_row(b, Txt::key("screen.foundry_settlements.work_tab"), None, Click::Open(Screen::Work))
-    {
-        return false;
+    let mut ends = vec![
+        Opt::new(Txt::key("ui.foundry_settlements.schedule_split"), split).tip(Txt::key("ui.foundry_settlements.schedule_split_tip")),
+        Opt::new(Txt::key("screen.foundry_settlements.work_tab"), Click::Open(Screen::Work)),
+    ];
+    if let Some(w) = camp.workplaces.iter().find(|w| w.station == at) {
+        ends.push(Opt::new(Txt::key("ui.foundry_settlements.hut_tab_workers"), Click::Open(hut::open(w.id, &hut::WORKERS))));
     }
-    match camp.workplaces.iter().find(|w| w.station == at) {
-        Some(w) => button_row(b, Txt::key("ui.foundry_settlements.hut_tab_workers"), None, Click::Open(hut::open(w.id, &hut::WORKERS))),
-        None => true,
-    }
+    entry_row(b, "minecraft:clock", text, Txt::key("ui.foundry_settlements.social_station_hint"), Tone::Bad, ends)
 }
 
 /// Builds the Social tab rows for colonist `c`.
@@ -203,66 +203,40 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
                 let status = captivity::known_status(rec);
                 let left = captive_left(c, &camp.kin, &rec.info.name, rec.colonist.id);
                 let right = Txt::from(captivity::known_status_line(camp, rec.info.faction, status));
-                if !push_row(b, Row::Pair { left, right, tone: status_tone(status) }) {
-                    return;
-                }
+                // What can be done for them, then what is known.
+                let (mut options, mut known) = (Vec::new(), Vec::new());
                 if let (Some(demand), Some(hours_left)) = (rec.demand, ransom::hours_left(rec)) {
-                    let label = Txt::from(line!(
-                        "ui.foundry_settlements.social_pay_ransom",
-                        "Pay %s silver (%s h left)",
-                        demand.amount,
-                        hours_left
-                    ));
-                    if !button_row(b, label, None, Click::PayRansom { record: rec.info.record_id }) {
-                        return;
-                    }
+                    let label = Txt::from(line!("ui.foundry_settlements.social_pay_ransom", "Pay %s silver (%s h left)", demand.amount, hours_left));
+                    options.push(Opt::new(label, Click::PayRansom { record: rec.info.record_id }));
                 }
                 if rumour::has_letter(rec) {
                     let rv = rec.reveal.as_ref().unwrap();
                     let days_left = rumour::days_left(rec.hours, rv.until);
-                    let label = Txt::from(line!(
-                        "ui.foundry_settlements.social_read_letter",
-                        "Read the letter (%s days left)",
-                        days_left
-                    ));
-                    if !button_row(b, label, None, Click::ReadLetter { record: rec.info.record_id }) {
-                        return;
-                    }
+                    let label = Txt::from(line!("ui.foundry_settlements.social_read_letter", "Read the letter (%s days left)", days_left));
+                    options.push(Opt::new(label, Click::ReadLetter { record: rec.info.record_id }));
                 }
                 if let Some(sleeper) = rumour::spied_verdict(rec) {
                     let tone = if sleeper { Tone::Bad } else { Tone::Good };
-                    if !push_row(b, Row::text(Txt::from(rumour::spy_verdict_line(&rec.info.name, sleeper)), tone)) {
-                        return;
-                    }
+                    known.push(Pill::new(Txt::from(rumour::spy_verdict_line(&rec.info.name, sleeper)), tone));
                 }
                 if let Some((hours_left, accepted)) = captive_quests::rescue_quest_hours(camp, rec.info.record_id) {
                     if accepted {
-                        let left = Txt::key("ui.foundry_settlements.social_quest_scouts");
-                        let right = Txt::from(line!(
-                            "ui.foundry_settlements.social_hours_left",
-                            "%s h left",
-                            hours_left
-                        ));
-                        if !push_row(b, Row::Pair { left, right, tone: Tone::Muted }) {
-                            return;
-                        }
+                        let left = Txt::from(line!("ui.foundry_settlements.social_hours_left", "%s h left", hours_left));
+                        known.push(Pill::new(Txt::Template { en: "%s: %s".into(), args: vec![Txt::key("ui.foundry_settlements.social_quest_scouts"), left] }, Tone::Muted));
                     } else {
-                        let label = Txt::from(line!(
-                            "ui.foundry_settlements.social_accept_quest",
-                            "Send scouts (%s h left)",
-                            hours_left
-                        ));
-                        let tip = Some(Txt::from(line!(
+                        let label = Txt::from(line!("ui.foundry_settlements.social_accept_quest", "Send scouts (%s h left)", hours_left));
+                        let tip = Txt::from(line!(
                             "ui.foundry_settlements.social_accept_quest_tip",
                             "Find %s (%s silver, %s bread)",
                             rec.info.name.clone(),
                             captive_quests::RESCUE_SILVER,
                             captive_quests::RESCUE_BREAD
-                        )));
-                        if !button_row(b, label, tip, Click::AcceptRescueQuest { record: rec.info.record_id }) {
-                            return;
-                        }
+                        ));
+                        options.push(Opt::new(label, Click::AcceptRescueQuest { record: rec.info.record_id }).tip(tip));
                     }
+                }
+                if !entry_row(b, TAKEN_ICON, left, right, status_tone(status), options) || !known.is_empty() && !push_row(b, Row::Pills(known)) {
+                    return;
                 }
             }
             if let Some((name, pos, hours_left)) = stranger_quest {
@@ -278,14 +252,14 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
                     pos[2],
                     hours_left
                 ));
-                if !push_row(b, Row::Pair { left, right, tone }) {
+                if !entry_row(b, TAKEN_ICON, left, right, tone, Vec::new()) {
                     return;
                 }
             }
             for p in &camp.past {
                 let left = captive_left(c, &camp.kin, &p.name, ColonistId(p.id));
                 let right = Txt::from(captivity::known_status_line(camp, p.faction, p.news));
-                if !push_row(b, Row::Pair { left, right, tone: status_tone(p.news) }) {
+                if !entry_row(b, TAKEN_ICON, left, right, status_tone(p.news), Vec::new()) {
                     return;
                 }
             }
@@ -384,7 +358,7 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
     }
 
     if b.rows.is_empty() {
-        b.push(Row::text(Txt::key("ui.foundry_settlements.social_none"), Tone::Muted));
+        b.empty("family", "ui.foundry_settlements.social_none", "ui.foundry_settlements.social_none_hint");
     }
 }
 
@@ -403,7 +377,7 @@ mod tests {
     use crate::core::ui::ids::{Act, Id};
     use crate::core::ui::layout;
     use crate::core::ui::paper::{PaperView, Row};
-    use crate::core::ui::paper_tests::{built, en, english, row_of, texts_of};
+    use crate::core::ui::paper_tests::{Control, built, control, en, english, id_of_click, row_of, texts_of};
     use crate::core::ui::view::Body;
 
     fn root() -> std::path::PathBuf {
@@ -418,6 +392,16 @@ mod tests {
 
     fn measure(s: &str) -> f32 {
         s.chars().count() as f32 * 6.0
+    }
+
+    /// The labels of every entry's buttons in a language.
+    fn labels(p: &PaperView, tr: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+        p.rows.iter().filter_map(|r| if let Row::Choice { options, .. } = r { Some(options) } else { None }).flatten().map(|o| o.label.render(tr)).collect()
+    }
+
+    /// Whether a badge of the page says `text` in `tone`.
+    fn badge(p: &PaperView, text: &str, tone: Tone) -> bool {
+        p.rows.iter().any(|r| matches!(r, Row::Pills(pills) if pills.iter().any(|x| x.tone == tone && en(&x.label).contains(text))))
     }
 
     fn social_camp(names: &[&str]) -> (Camp, Vec<ColonistId>) {
@@ -490,12 +474,12 @@ mod tests {
         assert!(pos("Gwen  -55") > pos("Rivals") && pos("Gwen  -55") < pos("Others"));
         assert!(pos("Hale  +10") > pos("Others"));
 
-        // Clicking a present colonist opens their Social tab; captives are Pair rows (non-clickable).
+        // Clicking a present colonist opens their Social tab; a captive nobody can help has no button.
         let bram_row = row_of(&t, &Click::Open(screen(bram))).expect("Bram row");
         assert!(matches!(p.rows[bram_row], Row::Item { act: true, tone: Tone::Good, .. }));
         let gwen_row = row_of(&t, &Click::Open(screen(gwen))).expect("Gwen row");
         assert!(matches!(p.rows[gwen_row], Row::Item { act: true, tone: Tone::Bad, .. }));
-        let iris_row = p.rows.iter().position(|r| matches!(r, Row::Pair { left, .. } if en(left).contains("Iris"))).expect("Iris Pair");
+        let iris_row = p.rows.iter().position(|r| matches!(r, Row::Choice { title, options, .. } if en(title).contains("Iris") && options.is_empty())).expect("Iris");
         assert_eq!(t.rows[iris_row], Click::Nothing);
     }
 
@@ -571,10 +555,10 @@ mod tests {
             p.rows
                 .iter()
                 .find_map(|r| match r {
-                    Row::Pair { left, right, .. } if en(left).contains(name) => Some(en(right)),
+                    Row::Choice { title, sub, .. } if en(title).contains(name) => Some(en(sub)),
                     _ => None,
                 })
-                .unwrap_or_else(|| panic!("no Pair row for {name}"))
+                .unwrap_or_else(|| panic!("no entry for {name}"))
         };
         assert!(status_for("Bram").contains("(alive)"), "{}", status_for("Bram"));
         assert!(status_for("Cora").contains("(unknown)"), "{}", status_for("Cora"));
@@ -615,9 +599,8 @@ mod tests {
         camp.kidnapped[0].demand = Some(Demand { amount: 100, until: 24 });
         camp.kidnapped[0].hours = 6;
         let (p, t) = built(&camp, screen(ids[0]), &Live::default());
-        let pay = row_of(&t, &Click::PayRansom { record: rec_id }).expect("Pay button");
-        let Row::Button { label, .. } = &p.rows[pay] else { panic!("expected a button") };
-        assert_eq!(en(label), "Pay 100 silver (18 h left)");
+        let pay = control(&p.rows, &t, &Click::PayRansom { record: rec_id }).expect("Pay button");
+        assert_eq!(pay.label, "Pay 100 silver (18 h left)");
     }
 
     #[test]
@@ -637,19 +620,12 @@ mod tests {
         camp.kidnapped[0].hours = 6;
 
         let (p_owner, t_owner) = built(&camp, screen(alda), &Live::default());
-        let pay_idx = row_of(&t_owner, &Click::PayRansom { record: rec_id }).expect("Pay button");
-        match &p_owner.rows[pay_idx] {
-            Row::Button { label, enabled, .. } => {
-                assert!(*enabled);
-                assert_eq!(en(label), "Pay 800 silver (18 h left)");
-            }
-            other => panic!("expected Button, got {other:?}"),
-        }
+        let pay = control(&p_owner.rows, &t_owner, &Click::PayRansom { record: rec_id }).expect("Pay button");
+        assert!(pay.on && pay.label == "Pay 800 silver (18 h left)", "{pay:?}");
 
         let (v_friend, t_friend) = build::view(&camp, screen(alda), friend, &Live::default(), 0).unwrap();
         let Body::Colonist(p_friend) = v_friend.body else { panic!("expected Colonist body") };
-        let f_idx = row_of(&t_friend, &Click::PayRansom { record: rec_id }).expect("Pay button for friend");
-        assert!(matches!(p_friend.rows[f_idx], Row::Button { enabled: false, .. }));
+        assert!(!control(&p_friend.rows, &t_friend, &Click::PayRansom { record: rec_id }).expect("Pay button for friend").on);
 
         // Clicking Pay as friend does NOT queue payment; clicking as owner queues it.
         let owner = camp.owner;
@@ -666,10 +642,11 @@ mod tests {
         let rec_id = make_record(&mut camp, 1, 3);
         let (_, t) = built(&camp, screen(alda), &Live::default());
 
-        // Forged row index past the list or on a non-clickable Pair row resolves to None.
+        // Forged row index past the list or on a row without a button resolves to None.
         assert_eq!(build::resolve(&t, Id::new(Act::PaperRow, 0)), None);
         assert_eq!(build::resolve(&t, Id::new(Act::PaperRow, 1)), None);
         assert_eq!(build::resolve(&t, Id::new(Act::PaperRow, 99)), None);
+        assert_eq!(build::resolve(&t, Id::new(Act::Cell, 8)), None);
 
         // Forged Click::PayRansom with a bogus record id or with no open demand is refused.
         let owner = camp.owner;
@@ -763,16 +740,9 @@ mod tests {
         assert!(!camp.kidnapped[0].reveal.as_ref().unwrap().read);
 
         let (p2, t2) = built(&camp, screen(alda), &Live::default());
-        let btn_idx = row_of(&t2, &Click::ReadLetter { record: rec_id }).expect("Read letter button");
-        let de_tr = german();
-        match &p2.rows[btn_idx] {
-            Row::Button { label, enabled, .. } => {
-                assert!(*enabled);
-                assert_eq!(en(label), "Read the letter (9 days left)");
-                assert_eq!(label.render(&de_tr), "Brief lesen (noch 9 Tage)");
-            }
-            other => panic!("expected Button, got {other:?}"),
-        }
+        let read = control(&p2.rows, &t2, &Click::ReadLetter { record: rec_id }).expect("Read letter button");
+        assert!(read.on && read.label == "Read the letter (9 days left)", "{read:?}");
+        assert_eq!(labels(&p2, &german()), ["Brief lesen (noch 9 Tage)"]);
 
         // Once expired (hours >= until), the button is gone again.
         let until = camp.kidnapped[0].reveal.as_ref().unwrap().until;
@@ -794,8 +764,8 @@ mod tests {
 
         // Resolve the Social tab button id -> Click::ReadLetter { record }.
         let (_, t) = built(&camp, screen(alda), &Live::default());
-        let btn_idx = row_of(&t, &Click::ReadLetter { record: rec_id }).expect("Read letter button");
-        let click = build::resolve(&t, Id::new(Act::PaperRow, btn_idx as u16)).expect("resolved click");
+        let id = id_of_click(&t, Act::PaperRow, &Click::ReadLetter { record: rec_id }).expect("Read letter button");
+        let click = build::resolve(&t, id).expect("resolved click");
         assert_eq!(click, Click::ReadLetter { record: rec_id });
 
         // Clicking opens K7b's drawn parchment letter window and marks the letter read.
@@ -861,11 +831,11 @@ mod tests {
         camp.kidnapped[0].reveal.as_mut().unwrap().spied = true;
         camp.kidnapped[0].reveal.as_mut().unwrap().sleeper = false;
         let (p1, _) = built(&camp, screen(alda), &Live::default());
-        assert!(p1.rows.iter().any(|r| matches!(r, Row::Text { text, tone: Tone::Good } if en(text).contains("still one of ours"))));
+        assert!(badge(&p1, "still one of ours", Tone::Good), "{:?}", p1.rows);
 
         camp.kidnapped[0].reveal.as_mut().unwrap().sleeper = true;
         let (p2, _) = built(&camp, screen(alda), &Live::default());
-        assert!(p2.rows.iter().any(|r| matches!(r, Row::Text { text, tone: Tone::Bad } if en(text).contains("has been turned"))));
+        assert!(badge(&p2, "has been turned", Tone::Bad), "{:?}", p2.rows);
         let v2 = build::view(&camp, screen(alda), camp.owner, &Live::default(), 0).unwrap().0;
 
         // Escorted/escaping home after rescue preserves spied verdict via flags.
@@ -873,16 +843,17 @@ mod tests {
         camp.kidnapped[0].flags |= crate::core::kidnap::FLAG_SPIED | crate::core::kidnap::FLAG_SLEEPER;
         camp.kidnapped[0].state = CaptiveState::Escaping { arrives: 60, safe: true };
         let (p3, _) = built(&camp, screen(alda), &Live::default());
-        assert!(p3.rows.iter().any(|r| matches!(r, Row::Text { text, tone: Tone::Bad } if en(text).contains("has been turned"))));
+        assert!(badge(&p3, "has been turned", Tone::Bad), "{:?}", p3.rows);
 
         // Both English and German verdict lines resolve and compose cleanly inside the Social tab.
         let en_tr = english();
         let de_tr = german();
         for (lang_name, tr) in [("en", &en_tr as &dyn Fn(&str) -> Option<String>), ("de", &de_tr as &dyn Fn(&str) -> Option<String>)] {
             for r in &p2.rows {
-                if let Row::Text { text, .. } = r {
-                    let s = text.render(tr);
-                    assert!(!s.contains(".foundry_settlements."), "{lang_name} missing key: {s}");
+                let mut keys = Vec::new();
+                r.keys(&mut keys);
+                for key in keys.iter().filter(|k| k.contains(".foundry_settlements.")) {
+                    assert!(tr(key).is_some(), "{lang_name} missing key: {key}");
                 }
             }
             let f = compose(&v2, 0, &Env { measure: &measure, tr, pointer: [10.0, 185.0], pressed: None });
@@ -912,24 +883,15 @@ mod tests {
             until: 58_000,
         });
         let (p_owner, t_owner) = built(&camp, screen(alda), &Live::default());
-        let btn_idx = row_of(&t_owner, &Click::AcceptRescueQuest { record: rec_id }).expect("Accept button");
+        let accept = control(&p_owner.rows, &t_owner, &Click::AcceptRescueQuest { record: rec_id }).expect("Accept button");
+        assert_eq!(accept, Control { label: "Send scouts (48 h left)".into(), tip: "Find Bram (80 silver, 8 bread)".into(), on: true, marked: false, right: false });
         let de_tr = german();
-        match &p_owner.rows[btn_idx] {
-            Row::Button { label, tip, enabled, .. } => {
-                assert!(*enabled);
-                assert_eq!(en(label), "Send scouts (48 h left)");
-                assert_eq!(label.render(&de_tr), "Späher senden (48 Std.)");
-                let tip = tip.as_ref().expect("tooltip");
-                assert_eq!(en(tip), "Find Bram (80 silver, 8 bread)");
-                assert_eq!(tip.render(&de_tr), "Bram suchen (80 Silber, 8 Brot)");
-            }
-            other => panic!("expected Button, got {other:?}"),
-        }
+        assert_eq!(labels(&p_owner, &de_tr), ["Späher senden (48 Std.)"]);
+        assert!(p_owner.rows.iter().any(|r| matches!(r, Row::Choice { options, .. } if options.iter().any(|o| o.tip.as_ref().is_some_and(|t| t.render(&de_tr) == "Bram suchen (80 Silber, 8 Brot)")))));
 
         let (v_friend, t_friend) = build::view(&camp, screen(alda), friend, &Live::default(), 0).unwrap();
         let Body::Colonist(p_friend) = v_friend.body else { panic!("expected Colonist body") };
-        let f_idx = row_of(&t_friend, &Click::AcceptRescueQuest { record: rec_id }).expect("Accept button for friend");
-        assert!(matches!(p_friend.rows[f_idx], Row::Button { enabled: false, .. }));
+        assert!(!control(&p_friend.rows, &t_friend, &Click::AcceptRescueQuest { record: rec_id }).expect("Accept button for friend").on);
 
         // Clicking as friend or with a forged id does not queue; clicking as owner queues once.
         let owner = camp.owner;
@@ -937,28 +899,24 @@ mod tests {
         screens::apply_by(&mut camp, owner, screen(alda), &Click::AcceptRescueQuest { record: 99999 }, false, &|_, _, _| None);
         assert!(camp.rt.captivity.quest_queue.is_empty());
 
-        let click = build::resolve(&t_owner, Id::new(Act::PaperRow, btn_idx as u16)).expect("resolved click");
+        let id = id_of_click(&t_owner, Act::PaperRow, &Click::AcceptRescueQuest { record: rec_id }).unwrap();
+        let click = build::resolve(&t_owner, id).expect("resolved click");
         assert_eq!(click, Click::AcceptRescueQuest { record: rec_id });
         screens::apply_by(&mut camp, owner, screen(alda), &click, false, &|_, _, _| None);
         assert_eq!(camp.rt.captivity.quest_queue, vec![("Bram".to_owned(), owner)]);
 
-        // Once accepted, the button becomes a non-clickable scouts-searching row.
+        // Once accepted, a badge says the scouts are searching instead.
         camp.quest_state.rescue_accepted = true;
         camp.quests[0].until = 22_000;
         let (p_acc, t_acc) = built(&camp, screen(alda), &Live::default());
         assert!(row_of(&t_acc, &Click::AcceptRescueQuest { record: rec_id }).is_none());
-        let scouts_row = p_acc
-            .rows
-            .iter()
-            .position(|r| matches!(r, Row::Pair { left, right, .. } if en(left) == "Scouts searching" && en(right) == "12 h left"))
-            .expect("scouts row");
-        assert_eq!(t_acc.rows[scouts_row], Click::Nothing);
+        assert!(badge(&p_acc, "Scouts searching: 12 h left", Tone::Muted), "{:?}", p_acc.rows);
 
         // Once expired, no quest row or button is shown.
         camp.captive_clock = 22_000;
         let (p_exp, t_exp) = built(&camp, screen(alda), &Live::default());
         assert!(row_of(&t_exp, &Click::AcceptRescueQuest { record: rec_id }).is_none());
-        assert!(!p_exp.rows.iter().any(|r| matches!(r, Row::Pair { left, .. } if en(left) == "Scouts searching")));
+        assert!(!texts_of(&p_exp).iter().any(|s| s.contains("Scouts searching")));
     }
 
     #[test]
@@ -984,13 +942,13 @@ mod tests {
         let row0 = p0
             .rows
             .iter()
-            .position(|r| matches!(r, Row::Pair { left, right, tone: Tone::Muted } if en(left) == "Unknown captive" && en(right) == "240 -180 (48 h left)"))
+            .position(|r| matches!(r, Row::Choice { title, sub, tone: Tone::Muted, .. } if en(title) == "Unknown captive" && en(sub) == "240 -180 (48 h left)"))
             .expect("unnamed stranger row");
         assert_eq!(t0.rows[row0], Click::Nothing);
 
         // Named (within 16 blocks): shows the real name and coordinates.
         camp.quests[0].reveal.as_mut().unwrap().named = true;
         let (p1, _) = built(&camp, screen(alda), &Live::default());
-        assert!(p1.rows.iter().any(|r| matches!(r, Row::Pair { left, right, tone: Tone::Ink } if en(left) == real_name && en(right) == "240 -180 (48 h left)")));
+        assert!(p1.rows.iter().any(|r| matches!(r, Row::Choice { title, sub, tone: Tone::Ink, .. } if en(title) == real_name && en(sub) == "240 -180 (48 h left)")));
     }
 }

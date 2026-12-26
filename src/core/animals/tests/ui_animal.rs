@@ -9,6 +9,7 @@ use crate::core::permissions::Rank;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ui::ids::{Act, Id};
 use crate::core::ui::paper::{MAX_PAPER_ROWS, Row};
+use crate::core::ui::paper_tests::control;
 use crate::core::ui::view::Body;
 use crate::core::ui::{build, view::View};
 
@@ -43,9 +44,7 @@ fn rows(view: &View) -> &[Row] {
 }
 
 fn enabled(view: &View, targets: &build::Targets, click: AnimalClick) -> Option<bool> {
-    let at = targets.rows.iter().position(|c| *c == Click::Animal(click.clone()))?;
-    let Row::Button { enabled, .. } = rows(view)[at] else { panic!("button") };
-    Some(enabled)
+    control(rows(view), targets, &Click::Animal(click)).map(|c| c.on)
 }
 
 fn open(camp: &Camp, player: u128, live: &Live) -> Option<(View, build::Targets)> {
@@ -150,8 +149,8 @@ fn hut_page_lists_only_its_own_kinds() {
     let herd_homes = vec![home("minecraft:cow", "cowboy"), home("minecraft:sheep", "shepherd")];
     let live = Live { herd_homes, ..Default::default() };
     let (view, targets) = build::view(&camp, Screen::HutAnimals(4), LEADER, &live, 0).expect("hut page");
-    assert!(targets.rows.contains(&Click::Animal(AnimalClick::Slaughter { uuid: 1 })));
-    assert!(!targets.rows.contains(&Click::Animal(AnimalClick::Slaughter { uuid: 2 })));
+    assert!(targets.offers(&Click::Animal(AnimalClick::Slaughter { uuid: 1 })));
+    assert!(!targets.offers(&Click::Animal(AnimalClick::Slaughter { uuid: 2 })));
     assert_eq!(enabled(&view, &targets, AnimalClick::Slaughter { uuid: 1 }), Some(false), "unloaded");
     assert_eq!(build::resolve(&targets, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Hut(4))));
     assert!(build::view(&camp, Screen::HutAnimals(4), 9, &live, 0).is_none());
@@ -187,8 +186,8 @@ fn a_loaded_hut_row_has_order_train_slaughter_and_two_click_release() {
     }
     live.release_armed = vec![1];
     let (view, targets) = build::view(&camp, Screen::HutAnimals(4), LEADER, &live, 0).expect("hut page");
-    let at = targets.rows.iter().position(|c| *c == Click::Animal(AnimalClick::Release { uuid: 1 })).expect("release");
-    assert!(matches!(rows(&view)[at], Row::Button { marked: true, .. }));
+    let release = control(rows(&view), &targets, &Click::Animal(AnimalClick::Release { uuid: 1 })).expect("release");
+    assert!(release.marked && release.on, "{release:?}");
     live.herd_training_on = false;
     let (view, targets) = build::view(&camp, Screen::HutAnimals(4), LEADER, &live, 0).expect("hut page");
     assert_eq!(enabled(&view, &targets, AnimalClick::Train { uuid: 1 }), None, "no Train button while training is off");

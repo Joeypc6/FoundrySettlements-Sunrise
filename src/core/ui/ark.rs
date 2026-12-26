@@ -1,7 +1,7 @@
 //! ENDGAME (#863): the settlement window's Ark tab: the parts, the reactor, who boards, the Victory Chronicle.
 
-use super::paper::{Row, Rows, Tone};
-use super::registry::{self, Press, TabCtx, TabDef, Window};
+use super::paper::{Opt, Pill, Row, Rows, Tile, Tone};
+use super::registry::{self, Group, Press, TabCtx, TabDef, Window};
 use super::view::Txt;
 use crate::core::camp::Camp;
 use crate::core::chronicle::{Means, Victory};
@@ -13,12 +13,13 @@ use crate::core::ColonistId;
 use crate::line;
 
 const ID: &str = "foundry:colony/ark";
-const START: u16 = 1;
-const STOP: u16 = 2;
-const LAUNCH: u16 = 3;
-const PASSENGER: u16 = 4;
+pub(super) const START: u16 = 1;
+pub(super) const STOP: u16 = 2;
+pub(super) const LAUNCH: u16 = 3;
+pub(super) const PASSENGER: u16 = 4;
 
-pub const TAB: TabDef = TabDef::rows(Window::Colony, ID, "stats", "ui.foundry_settlements.ark_tab", 1005, 17, build)
+pub const TAB: TabDef = TabDef::rows(Window::Colony, ID, "foundry_settlements:helm_console", "ui.foundry_settlements.ark_tab", 1005, 17, build)
+    .group(Group::World)
     .visible(|ctx| endgame::discovered(ctx.camp))
     .on_click(press);
 
@@ -47,6 +48,8 @@ fn build(b: &mut Rows, _: &TabCtx) {
     let camp = b.camp;
     if Part::ALL.iter().any(|p| camp.research.has(p.research())) {
         ark(b);
+    } else if camp.endgame.victories.is_empty() {
+        b.empty(Part::Helm.block(), "ui.foundry_settlements.ark_empty", "ui.foundry_settlements.ark_empty_hint");
     }
     chronicle(b);
 }
@@ -55,51 +58,64 @@ fn ark(b: &mut Rows) {
     let camp = b.camp;
     let now = camp.rt.last_tick.unwrap_or(0);
     let Some(owner) = registry::tab_id(ID) else { return };
-    let click = |code, arg| Click::Custom { owner, code, arg };
-    let leads = camp.can(b.viewer, Action::StartReactor);
-    let tip = (!leads).then(|| Txt::key("message.foundry_settlements.ark_owner_only"));
+    // Whoever may not lead reads so on every button.
+    let denied = (!camp.can(b.viewer, Action::StartReactor)).then(|| Txt::key("message.foundry_settlements.ark_owner_only"));
+    let button = |label: &str, code| Opt::new(Txt::key(&format!("ui.foundry_settlements.{label}")), Click::Custom { owner, code, arg: 0 });
 
     b.push(Row::Header(Txt::key("ui.foundry_settlements.ark_parts")));
     let survey = camp.rt.endgame.survey.as_ref().filter(|_| camp.endgame.helm.is_some());
-    for part in Part::ALL {
-        let have = survey.map_or(0, |s| s.of(part).len());
-        b.push(Row::pair(Txt::from(part.title()), Txt::lit(format!("{have}/{}", part.needed()))));
+    b.tiles(3, Part::ALL.map(|part| {
+        let (have, need) = (survey.map_or(0, |s| s.of(part).len()), part.needed());
+        let card = Tile::new(part.block(), Txt::from(part.title()), Txt::ratio(have, need));
+        (card.tone(if have >= need { Tone::Good } else { Tone::Ink }).bar((have * 100 / need.max(1)).min(100) as u8), Click::Nothing)
+    }).into());
+    // What is still in the way, the first of it on the buttons too.
+    let problems = match survey {
+        None => vec![Txt::key("message.foundry_settlements.ark_no_helm")],
+        Some(s) => endgame::problems(camp, s).iter().map(Txt::from).collect(),
+    };
+    let missing = problems.first().cloned();
+    if problems.is_empty() {
+        b.pills(vec![Pill::new(Txt::key("ui.foundry_settlements.ark_complete"), Tone::Good)]);
     }
-    let problems = survey.map(|s| endgame::problems(camp, s));
-    match &problems {
-        None => b.push(Row::text(Txt::key("message.foundry_settlements.ark_no_helm"), Tone::Muted)),
-        Some(list) if list.is_empty() => b.push(Row::text(Txt::key("ui.foundry_settlements.ark_complete"), Tone::Good)),
-        Some(list) => list.iter().for_each(|p| b.push(Row::text(Txt::from(p), Tone::Bad))),
-    }
-    let whole = problems.is_some_and(|p| p.is_empty());
+    b.pills(problems.into_iter().map(|p| Pill::new(p, Tone::Bad)).collect());
 
     b.push(Row::Header(Txt::key("ui.foundry_settlements.ark_reactor")));
+    let reactor = Part::Reactor.block();
     match camp.endgame.startup {
         None => {
-            b.push(Row::text(Txt::key("ui.foundry_settlements.ark_warning"), Tone::Muted));
-            b.button(None, Txt::key("ui.foundry_settlements.ark_start"), tip, click(START, 0), leads && whole, false);
+            let start = button("ark_start", START).marked(denied.is_none() && missing.is_none()).unless(missing).denied(denied.as_ref());
+            b.entry(reactor, Txt::key("ui.foundry_settlements.ark_off"), Txt::key("ui.foundry_settlements.ark_warning"), Tone::Muted, None, vec![start]);
         }
         Some(s) => {
+            let hours = (s.ready.saturating_sub(now)).div_ceil(MC_HOUR);
             let stable = s.stable(now);
-            if stable {
-                b.push(Row::text(Txt::key("ui.foundry_settlements.ark_ready"), Tone::Good));
+            let (state, tone) = if stable {
+                (Txt::key("ui.foundry_settlements.ark_ready"), Tone::Good)
             } else {
-                b.push(Row::text(Txt::from(line!("ui.foundry_settlements.ark_running", "Stable in %s hours; waves so far: %s", (s.ready - now).div_ceil(MC_HOUR), s.wave)), Tone::Ink));
-            }
-            b.button(None, Txt::key("ui.foundry_settlements.ark_launch"), tip.clone(), click(LAUNCH, 0), leads && stable && whole, true);
-            b.button(None, Txt::key("ui.foundry_settlements.ark_stop"), tip, click(STOP, 0), leads, false);
+                (Txt::from(line!("ui.foundry_settlements.ark_running", "Stable in %s hours; waves so far: %s", hours, s.wave)), Tone::Ink)
+            };
+            let early = (!stable).then(|| Txt::from(line!("message.foundry_settlements.ark_not_ready", "The Aether Reactor needs %s more hours.", hours)));
+            let why = early.or(missing);
+            let launch = button("ark_launch", LAUNCH).marked(denied.is_none() && why.is_none()).unless(why).denied(denied.as_ref());
+            b.entry(reactor, state, Txt::lit(""), tone, None, vec![launch, button("ark_stop", STOP).denied(denied.as_ref())]);
         }
     }
 
     let berths = survey.map_or(0, |s| s.of(Part::Berth).len());
     b.push(Row::Header(Txt::from(line!("ui.foundry_settlements.ark_passengers", "Passengers (%s of %s berths)", camp.endgame.passengers.len() as u32, berths as u32))));
-    for c in camp.colonists.iter().filter(|c| c.prisoner.is_none()) {
+    // Everyone by name: a press puts them on the list or takes them off it.
+    let people = camp.colonists.iter().filter(|c| c.prisoner.is_none()).map(|c| {
         let aboard = camp.endgame.passengers.contains(&c.id);
-        let label = Txt::key(if aboard { "ui.foundry_settlements.ark_boards" } else { "ui.foundry_settlements.ark_stays" });
-        b.button(Some(Txt::lit(c.name.clone())), label, None, click(PASSENGER, c.id.0), leads && (aboard || endgame::can_board(camp, c.id)), aboard);
-    }
+        let busy = (!aboard && !endgame::can_board(camp, c.id)).then(|| Txt::key("message.foundry_settlements.ark_cannot_board"));
+        let state = Txt::key(if aboard { "ui.foundry_settlements.ark_boards" } else { "ui.foundry_settlements.ark_stays" });
+        Opt::new(Txt::lit(c.name.clone()), Click::Custom { owner, code: PASSENGER, arg: c.id.0 }).tip(state).marked(aboard).unless(busy).denied(denied.as_ref())
+    });
+    b.choice(Txt::lit(""), None, people.collect());
     if let Some(at) = camp.endgame.vessel {
-        b.push(Row::text(Txt::from(line!("ui.foundry_settlements.ark_dormant", "A dormant ark lies at %s, %s. The owner can send a caravan to it.", at[0], at[2])), Tone::Ink));
+        let dormant = line!("ui.foundry_settlements.ark_dormant", "A dormant ark lies at %s, %s. The owner can send a caravan to it.", at[0], at[2]);
+        let send = Opt::new(Txt::key("ui.foundry_settlements.tab_caravans"), Click::Open(Screen::Caravans));
+        b.entry("foundry_settlements:helm_console", Txt::from(dormant), Txt::lit(""), Tone::Ink, None, vec![send]);
     }
 }
 
@@ -110,9 +126,11 @@ fn chronicle(b: &mut Rows) {
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.chronicle_title")));
     for v in camp.endgame.victories.iter().rev() {
-        for text in lines(v) {
-            b.push(Row::text(Txt::from(text), Tone::Ink));
-        }
+        let mut page = lines(v).into_iter().map(Txt::from);
+        let (Some(left), Some(launched), Some(days)) = (page.next(), page.next(), page.next()) else { continue };
+        b.entry(endgame::PLAQUE, left, days, Tone::Good, None, Vec::new());
+        b.push(Row::text(launched, Tone::Ink));
+        page.for_each(|text| b.push(Row::text(text, Tone::Ink)));
     }
 }
 

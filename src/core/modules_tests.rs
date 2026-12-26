@@ -324,22 +324,22 @@ fn the_hut_window_offers_settings_hiring_and_firing() {
     use crate::core::ui::paper_tests::built;
     let mut camp = camp();
     let (_, t) = built(&camp, Screen::HutTab(2, 3), &Live::default());
-    let Click::Setting { wp, key } = t.rows[0].clone() else { panic!("the first row is a setting") };
+    let Some(Click::Setting { wp, key }) = t.clicks().next().cloned() else { panic!("the first row is a setting") };
     assert_eq!((wp, key), (2, "enabled"));
     screens::apply(&mut camp, Screen::Hut(2), &Click::Setting { wp, key }, false);
     assert!(!enabled(&camp, 2));
     let (_, t) = built(&camp, Screen::HutTab(2, 1), &Live::default());
-    let Some(Click::Hire { wp, id }) = t.rows.iter().find(|c| matches!(c, Click::Hire { .. })).cloned() else { panic!("a candidate") };
+    let Some(Click::Hire { wp, id }) = t.clicks().find(|c| matches!(c, Click::Hire { .. })).cloned() else { panic!("a candidate") };
     screens::apply(&mut camp, Screen::Hut(2), &Click::Hire { wp, id }, false);
     assert_eq!(camp.colonists.iter().find(|c| c.id == id).unwrap().workplace, Some(2));
     let (_, t) = built(&camp, Screen::HutTab(2, 1), &Live::default());
-    assert!(t.rows.contains(&Click::Fire { id }));
+    assert!(t.offers(&Click::Fire { id }));
     screens::apply(&mut camp, Screen::Hut(2), &Click::Fire { id }, false);
     assert_eq!(camp.colonists.iter().find(|c| c.id == id).unwrap().workplace, None);
     assert!(crate::core::ui::build::view(&camp, Screen::Hut(99), camp.owner, &Live::default(), 0).is_none(), "a gone hut has no window");
     // The orders window links to it.
     let (_, orders) = crate::core::ui::build::view(&camp, Screen::Orders, camp.owner, &Live::default(), 0).unwrap();
-    assert!(orders.rows.contains(&Click::Open(Screen::Hut(1))));
+    assert!(orders.offers(&Click::Open(Screen::Hut(1))));
 }
 
 #[test]

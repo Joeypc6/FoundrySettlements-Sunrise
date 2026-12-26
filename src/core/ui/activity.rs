@@ -1,4 +1,4 @@
-use super::paper::{Row, Rows, Tone};
+use super::paper::{Row, Rows, Tile, Tone};
 use super::sheet::{Sheet, tab_of};
 use super::view::{Body, Txt};
 use crate::core::building;
@@ -17,7 +17,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
     free.sort_by(|a, c| a.name.to_ascii_lowercase().cmp(&c.name.to_ascii_lowercase()).then(a.id.0.cmp(&c.id.0)));
     let mut active = 0usize;
     let mut stuck_count = 0usize;
-    recent_rows(&mut b, origin);
+    let mut cards = Vec::new();
     for c in &free {
         let phrase = activity_phrase(camp, c);
         if is_active(camp, c) {
@@ -37,15 +37,15 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             None => location,
         };
         let tone = row_tone(camp, c, pos, stuck.is_some());
-        let title = Txt::Key {
-            key: "ui.foundry_settlements.activity_row".into(),
-            args: vec![Txt::lit(&c.name), phrase],
-        };
-        b.act(Row::Item { title, sub, tone, act: true }, Click::Open(Screen::Colonist(c.id)));
+        let about = Txt::Template { en: "%s\n%s".into(), args: vec![phrase.clone(), sub] };
+        let tone = if tone == Tone::Muted && is_active(camp, c) { Tone::Ink } else { tone };
+        cards.push((Tile::new(super::state::face(c.mood), Txt::lit(&c.name), phrase).tone(tone).tip(about), Click::Open(Screen::Colonist(c.id))));
     }
+    b.tiles(2, cards);
     if free.is_empty() {
-        b.push(Row::text(Txt::key("ui.foundry_settlements.activity_empty"), Tone::Muted));
+        b.empty("workers", "ui.foundry_settlements.activity_empty", "ui.foundry_settlements.activity_empty_hint");
     }
+    recent_rows(&mut b, origin);
     let sub = if stuck_count > 0 {
         Txt::from(line!("ui.foundry_settlements.activity_sum_stuck", "%s colonists, %s active, %s stuck", free.len(), active, stuck_count))
     } else {
@@ -70,6 +70,8 @@ fn recent_rows(b: &mut Rows, origin: Pos) {
     let name = |s: &str| Txt::lit(s.chars().take(64).collect::<String>());
     let item = |s: &str| Txt::item(&s.chars().take(128).collect::<String>());
     b.push(Row::Header(Txt::key("ui.foundry_settlements.activity_recent")));
+    let icon = |s: &str| s.chars().take(128).collect::<String>();
+    let mut done = |icon: &str, title: Txt, sub: Txt| b.entry(icon, title, sub, Tone::Muted, None, Vec::new());
     if let Some(m) = &camp.recent.made {
         let title = Txt::Key { key: "ui.foundry_settlements.activity_made".into(), args: vec![name(&m.by), item(&m.item)] };
         let place = where_text(camp, Some(m.pos), origin);
@@ -77,19 +79,19 @@ fn recent_rows(b: &mut Rows, origin: Pos) {
             Some(block) => Txt::Template { en: "%s, %s".into(), args: vec![item(block), place] },
             None => place,
         };
-        b.push(Row::Item { title, sub, tone: Tone::Muted, act: false });
+        done(&icon(&m.item), title, sub);
     }
     if let Some(v) = &camp.recent.visit {
         let title = Txt::Key { key: "ui.foundry_settlements.activity_treated".into(), args: vec![name(&v.doctor), name(&v.patient)] };
-        b.push(Row::Item { title, sub: where_text(camp, Some(v.pos), origin), tone: Tone::Muted, act: false });
+        done("minecraft:golden_apple", title, where_text(camp, Some(v.pos), origin));
     }
     if let Some(s) = &camp.recent.switched {
         let title = Txt::Key { key: "ui.foundry_settlements.activity_switched".into(), args: vec![name(&s.by), Txt::from(&s.work.title_line()), item(&s.item)] };
-        b.push(Row::Item { title, sub: where_text(camp, Some(s.pos), origin), tone: Tone::Muted, act: false });
+        done(&icon(&s.item), title, where_text(camp, Some(s.pos), origin));
     }
     if let Some(a) = &camp.recent.collected {
         let title = Txt::Key { key: "ui.foundry_settlements.activity_collected".into(), args: vec![name(&a.by), item(&a.item)] };
-        b.push(Row::Item { title, sub: where_text(camp, Some(a.pos), origin), tone: Tone::Muted, act: false });
+        done(&icon(&a.item), title, where_text(camp, Some(a.pos), origin));
     }
     if let Some(h) = &camp.recent.haul {
         let title = Txt::Key { key: "ui.foundry_settlements.activity_hauled".into(), args: vec![name(&h.by), item(&h.item)] };
@@ -98,9 +100,8 @@ fn recent_rows(b: &mut Rows, origin: Pos) {
             Some(block) => Txt::Template { en: "%s, %s".into(), args: vec![item(block), place] },
             None => place,
         };
-        b.push(Row::Item { title, sub, tone: Tone::Muted, act: false });
+        done(&icon(&h.item), title, sub);
     }
-    b.push(Row::Header(Txt::key("ui.foundry_settlements.activity_now")));
 }
 
 pub fn activity_phrase(camp: &Camp, c: &Colonist) -> Txt {
@@ -232,7 +233,7 @@ fn where_text(camp: &Camp, pos: Option<Pos>, origin: Pos) -> Txt {
     }
 }
 
-fn is_active(camp: &Camp, c: &Colonist) -> bool {
+pub(super) fn is_active(camp: &Camp, c: &Colonist) -> bool {
     if c.asleep || camp.rt.downed.contains(&c.id) {
         return false;
     }

@@ -6,7 +6,7 @@ use super::compose::{Cmd, Env, Frame, Target, compose_at};
 use super::ids::{Act, Id};
 use super::paper::Row;
 use super::paper_tests::{camp, cmd_json};
-use super::view::{Body, Txt, View};
+use super::view::{Body, View};
 use super::work::WorkView;
 use crate::core::body::{Kind, Side, State};
 use crate::core::camp::Camp;
@@ -289,9 +289,7 @@ fn dump_the_work_window_for_the_preview() {
     camp.simple_work = true;
     shot(&camp, "work-simple", 0, [0.0, 0.0]);
     let out = serde_json::to_string_pretty(&serde_json::json!({"windows": windows, "font_px": 6.0})).unwrap();
-    if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
-        std::fs::write(format!("{}/tools/ui_preview_cmds_work.json", env!("CARGO_MANIFEST_DIR")), out).unwrap();
-    }
+    super::paper_tests::rewrite("tools/ui_preview_cmds_work.json", "FOUNDRY_UI_DUMP", &out);
 }
 
 fn clear_passions(camp: &mut Camp) {
@@ -360,7 +358,7 @@ fn a_cell_ruled_out_by_a_past_names_the_story_and_refuses_presses() {
 /// #871: the skills page blames the past for a dead priority, not the owner's rank.
 #[test]
 fn a_skill_ruled_out_by_a_past_says_so_on_the_skills_page() {
-    const RANK: &str = "Your rank may not do this.";
+    const RANK: &str = "Your rank needs the right";
     let (mut camp, _) = colony();
     let story = crate::core::backstories::Backstory { childhood: None, adulthood: Some("foundry_settlements:scholar".into()) };
     camp.colonists[2].begin_with(story);
@@ -375,9 +373,11 @@ fn a_skill_ruled_out_by_a_past_says_so_on_the_skills_page() {
         frame(&view, "en_us", 0, [-1.0, -1.0]).hits.iter().filter(|h| !h.enabled).filter_map(|h| h.tip.clone()).collect()
     };
     let owners = tips(camp.owner);
-    assert!(owners.contains(&"Can't do: Scholar".to_owned()), "{owners:?}");
-    assert!(!owners.contains(&RANK.to_owned()), "{owners:?}");
-    assert!(tips(FRIEND).contains(&RANK.to_owned()));
+    let says = |tips: &[String], what: &str| tips.iter().any(|t| t.contains(what));
+    assert!(says(&owners, "Can't do: Scholar"), "{owners:?}");
+    assert!(!says(&owners, RANK), "{owners:?}");
+    let friends = tips(FRIEND);
+    assert!(says(&friends, RANK), "{friends:?}");
 }
 
 /// #871: the Draft button of somebody incapable of violence says why it does nothing.
@@ -386,19 +386,14 @@ fn draft_is_dead_and_explained_for_somebody_incapable_of_violence() {
     let (mut camp, _) = colony();
     let draft = |camp: &Camp| {
         let id = camp.colonists[2].id;
-        (0..16)
-            .filter_map(|slot| build::view(camp, Screen::ColonistTab(id, slot), camp.owner, &Live::default(), 0))
-            .filter_map(|(view, _)| if let Body::Colonist(p) = view.body { Some(p.rows) } else { None })
-            .flatten()
-            .find_map(|r| match r {
-                Row::Button { label, tip, enabled, .. } if label == Txt::key("ui.foundry_settlements.draft") => Some((enabled, tip)),
-                _ => None,
-            })
-            .expect("the Draft button")
+        let (view, t) = build::view(camp, Screen::Colonist(id), camp.owner, &Live::default(), 0).unwrap();
+        let Body::Colonist(p) = &view.body else { panic!("not the colonist window") };
+        let shown = super::paper_tests::control(&p.rows, &t, &Click::Draft { id, on: true }).expect("the Draft button");
+        (shown.on, shown.tip)
     };
     let story = |id: &str| crate::core::backstories::Backstory { childhood: None, adulthood: Some(id.into()) };
     camp.colonists[2].begin_with(story("foundry_settlements:scholar"));
     assert!(draft(&camp).0);
     camp.colonists[2].begin_with(story("foundry_settlements:pacifist_healer"));
-    assert_eq!(draft(&camp), (false, Some(Txt::key("message.foundry_settlements.draft_no_violence"))));
+    assert_eq!(draft(&camp), (false, "Their past makes them incapable of violence: they cannot be drafted.".to_owned()));
 }

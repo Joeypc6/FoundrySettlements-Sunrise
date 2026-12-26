@@ -866,7 +866,7 @@ fn the_corpse_window_toggles_the_rule_and_dont_strip() {
     use crate::core::screens::{Click, Live, Screen};
     let (mut m, mut camp) = setup(2);
     let body = dressed_death(&mut camp, &mut m);
-    let view = |camp: &Camp| crate::core::ui::build::view(camp, Screen::Corpse(body), camp.owner, &Live::default(), 0).unwrap().1.rows;
+    let view = |camp: &Camp| -> Vec<Click> { crate::core::ui::build::view(camp, Screen::Corpse(body), camp.owner, &Live::default(), 0).unwrap().1.clicks().cloned().collect() };
     let rows = view(&camp);
     assert!(rows.contains(&Click::StripRule { on: false }) && rows.contains(&Click::DontStrip { corpse: body, on: false }));
     assert_eq!(crate::core::screens::click_needs(&Click::StripRule { on: false }), Some(crate::core::permissions::Action::ManageHuts));
@@ -964,9 +964,9 @@ fn the_loot_window_names_the_items_and_offers_take_and_take_all() {
     let Body::Bench(page) = view.body else { panic!("a paper page") };
     let titles: Vec<&Txt> = page.rows.iter().filter_map(|r| match r { Row::Goods { title, .. } => Some(title), _ => None }).collect();
     assert_eq!(titles, [&Txt::item("minecraft:iron_sword"), &Txt::item("minecraft:bread")]);
-    let empty = Txt::key("ui.foundry_settlements.inventory_empty");
-    let free = page.rows.iter().filter(|r| matches!(r, Row::Pair { right, .. } if *right == empty)).count();
-    assert_eq!(free, 5 + 14, "five free gear slots and fourteen free pack slots");
-    assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::CorpseTakeAll { .. })).count(), 1);
-    assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::CorpseTake { .. })).count(), 2);
+    let mut keys = Vec::new();
+    page.rows.iter().for_each(|r| r.keys(&mut keys));
+    assert!(!keys.iter().any(|k| k.contains("inventory_empty")), "empty slots are not listed: {keys:?}");
+    assert_eq!(targets.clicks().filter(|c| matches!(c, Click::CorpseTakeAll { .. })).count(), 1);
+    assert_eq!(targets.clicks().filter(|c| matches!(c, Click::CorpseTake { .. })).count(), 2);
 }

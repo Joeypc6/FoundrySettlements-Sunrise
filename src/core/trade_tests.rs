@@ -1109,7 +1109,7 @@ fn the_trade_page_lists_goods_hirelings_and_what_the_colony_can_sell() {
     arrived(&mut camp, &mut m, Tr::Slaver);
     run(&mut camp, &mut m, 2, |_, _| false);
     let (_, page) = crate::core::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &screens::Live::default(), 0).unwrap();
-    let clicks: Vec<_> = page.rows.iter().filter_map(|c| if let screens::Click::Trade(a) = c { Some(a.clone()) } else { None }).collect();
+    let clicks: Vec<_> = page.clicks().filter_map(|c| if let screens::Click::Trade(a) = c { Some(a.clone()) } else { None }).collect();
     let first_offer = camp.trade.caravan.as_ref().unwrap().offers[0].item.clone();
     assert!(clicks.iter().any(|a| matches!(a, Act::AdjustItem { item, .. } if *item == first_offer)), "the trader's goods");
     assert!(clicks.iter().any(|a| matches!(a, Act::ToggleCaptive(0))), "the slaver's captives");
@@ -1517,13 +1517,13 @@ fn trade_window_shows_settlers_cured_and_pages_hundreds_without_capping() {
     let (v0, t0) = super::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &live, 0).unwrap();
     let super::ui::view::Body::Trade(p0) = v0.body else { panic!("trade sheet") };
     assert!(p0.rows.len() < super::ui::paper::MAX_PAPER_ROWS);
-    let hires0: Vec<_> = t0.rows.iter().filter(|c| matches!(c, screens::Click::Trade(Act::Hire(_)))).collect();
+    let hires0: Vec<_> = t0.clicks().filter(|c| matches!(c, screens::Click::Trade(Act::Hire(_)))).collect();
     assert_eq!(hires0.len(), super::ui::trade::GUESTS_PER_PAGE);
     // Paging does not return true (never counts as a trade) and reaches the last page with the Cured guest.
     let last_page = 250usize.div_ceil(super::ui::trade::GUESTS_PER_PAGE) - 1;
     assert!(!camp.trade_act(&Act::GuestPage(last_page), false, 0));
     let (_, t_last) = super::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &live, 0).unwrap();
-    assert!(t_last.rows.iter().any(|c| matches!(c, screens::Click::Trade(Act::Hire(u)) if *u == 5249)));
+    assert!(t_last.clicks().any(|c| matches!(c, screens::Click::Trade(Act::Hire(u)) if *u == 5249)));
 }
 
 #[test]
@@ -1704,7 +1704,7 @@ fn a_pack_animal_out_with_a_caravan_cannot_be_sold() {
     });
     let listed = |camp: &Camp| {
         let (_, targets) = super::ui::build::view(camp, screens::Screen::Trade, camp.owner, &screens::Live::default(), 0).unwrap();
-        targets.rows.iter().any(|c| matches!(c, screens::Click::Trade(Act::ToggleAnimal(88002))))
+        targets.clicks().any(|c| matches!(c, screens::Click::Trade(Act::ToggleAnimal(88002))))
     };
     assert!(listed(&camp), "listed while it is home");
     camp.trade_act(&Act::ToggleAnimal(donkey), false, m.time);

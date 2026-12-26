@@ -66,14 +66,7 @@ fn button_rect(n: usize) -> [f32; 4] {
 pub fn compose(view: &View, s: &ScheduleView, scroll: usize, env: &Env) -> Frame {
     let geom = geom(s);
     let scroll = geom.clamp(scroll as i64);
-    let mut c = C {
-        env,
-        cmds: Vec::new(),
-        hits: Vec::new(),
-        cuts: Vec::new(),
-        extra_tabs: view.extra_tabs.clone(),
-        scroll: scroll as u16,
-    };
+    let mut c = C::new(env, view, scroll);
     c.paper_page(
         Some(Window::Colony),
         view.hidden_tabs,

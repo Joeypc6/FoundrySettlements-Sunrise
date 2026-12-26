@@ -130,7 +130,8 @@ mod tests {
     use super::*;
     use crate::core::camp::Camp;
     use crate::core::screens::{Click, Live};
-    use crate::core::ui::paper::Row;
+    use crate::core::ui::paper::placed;
+    use crate::core::ui::paper_tests::control_at;
     use crate::core::ui::view::Body;
     use std::collections::HashMap;
 
@@ -163,8 +164,8 @@ mod tests {
         assert_eq!(touch(&mut s, OWNER, None, HELM, true, found(HELM), |_| true), Some(Touch::Opens));
         let (view, targets) = crate::core::ui::build::view(&s.camps[0], ark::screen().unwrap(), OWNER, &Live::default(), 0).unwrap();
         let Body::Zones(page) = view.body else { panic!() };
-        let start = targets.rows.iter().position(|c| matches!(c, Click::Custom { code: 1, .. })).expect("a start button");
-        assert!(matches!(page.rows[start], Row::Button { enabled: true, .. }), "{:?}", page.rows[start]);
+        let (row, cell, _) = placed(&targets.rows).find(|(_, _, c)| matches!(c, Click::Custom { code: 1, .. })).expect("a start button");
+        assert!(control_at(&page.rows, row, cell).on, "{:?}", page.rows[row]);
     }
 
     #[test]

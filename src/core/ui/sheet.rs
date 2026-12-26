@@ -7,7 +7,7 @@
 use super::build::Targets;
 use super::ids::{Act, Id};
 use super::paper::{MAX_PAPER_ROWS, PaperView, Row, Rows, Tone, targets};
-use super::registry::{self, Page, Subject, TabCtx, TabDef, Window};
+use super::registry::{self, Group, Page, Subject, TabCtx, TabDef, Window};
 use super::view::{Body, Txt, View};
 use super::wire::Writer;
 use crate::core::camp::Camp;
@@ -16,20 +16,34 @@ use crate::core::permissions::{Action, Rank};
 use crate::core::screens::{Click, Live, Screen};
 use std::collections::BTreeMap;
 
-pub const INFESTATION: TabDef = TabDef::opens(Window::Colony, "foundry:colony/infestation", "info", "screen.foundry_settlements.infest_title", 995, Screen::Infestation).visible(|ctx| !ctx.camp.infest_sites.is_empty());
-pub const ROSTER: TabDef = TabDef::opens(Window::Colony, "foundry:colony/roster", "main", "screen.foundry_settlements.roster", 100, Screen::Camp);
-pub const CITIZENS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/citizens", "family", "ui.foundry_settlements.tab_citizens", 150, Screen::Citizens);
-pub const WORK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/work", "settings", "screen.foundry_settlements.work_tab", 800, Screen::Work);
-pub const ORDERS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/orders", "info", "screen.foundry_settlements.orders", 200, Screen::Orders);
-pub const STOCK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/stock", "inventory", "screen.foundry_settlements.stock", 300, Screen::Stock);
-pub const REQUESTS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/requests", "requests", "screen.foundry_settlements.requests", 400, Screen::Requests);
-pub const RESEARCH: TabDef = TabDef::opens(Window::Colony, "foundry:colony/research", "stats", "screen.foundry_settlements.research", 500, Screen::Research);
-pub const ROOMS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/rooms", "happiness", "screen.foundry_settlements.rooms_button", 600, Screen::Rooms);
-pub const PERMISSIONS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/permissions", "workers", "screen.foundry_settlements.permissions", 700, Screen::Permissions(Rank::Friend as u8));
-pub const SCHEDULE: TabDef = TabDef::opens(Window::Colony, "foundry:colony/schedule", "requests", "ui.foundry_settlements.schedule_open", 850, Screen::SCHEDULE);
-pub const ACTIVITY: TabDef = TabDef::opens(Window::Colony, "foundry:colony/activity", "info", "ui.foundry_settlements.tab_activity", 900, Screen::Activity);
+// Home.
+pub const ROSTER: TabDef = TabDef::opens(Window::Colony, "foundry:colony/roster", "main", "ui.foundry_settlements.tab_overview", 100, Screen::Camp).group(Group::Home);
+pub const PERMISSIONS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/permissions", "minecraft:name_tag", "screen.foundry_settlements.permissions", 700, Screen::Permissions(Rank::Friend as u8)).group(Group::Home);
+pub const ACTIVITY: TabDef = TabDef::opens(Window::Colony, "foundry:colony/activity", "minecraft:clock", "ui.foundry_settlements.tab_activity", 900, Screen::Activity).group(Group::Home);
+// People.
+pub const CITIZENS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/citizens", "family", "ui.foundry_settlements.tab_citizens", 150, Screen::Citizens).group(Group::People);
+pub const WORK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/work", "minecraft:iron_pickaxe", "screen.foundry_settlements.work_tab", 800, Screen::Work).group(Group::People);
+pub const SCHEDULE: TabDef = TabDef::opens(Window::Colony, "foundry:colony/schedule", "minecraft:clock", "ui.foundry_settlements.schedule_open", 850, Screen::SCHEDULE).group(Group::People);
+pub const ASKS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/asks", "requests", "ui.foundry_settlements.tab_wishes", 860, Screen::Asks).group(Group::People);
+pub const PRISON: TabDef = TabDef::opens(Window::Colony, "foundry:colony/prison", "minecraft:iron_bars", "ui.foundry_settlements.tab_prison", 870, Screen::Prison).group(Group::People);
+// Building.
+pub const ORDERS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/orders", "settings", "screen.foundry_settlements.orders", 200, Screen::Orders).group(Group::Build);
+pub const WORK_ORDERS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/work_orders", "minecraft:scaffolding", "ui.foundry_settlements.tab_work_orders", 210, Screen::WorkOrders(0)).group(Group::Build);
+pub const REQUESTS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/requests", "requests", "screen.foundry_settlements.requests", 400, Screen::Requests).group(Group::Build);
+pub const ROOMS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/rooms", "minecraft:oak_door", "screen.foundry_settlements.rooms_button", 600, Screen::Rooms).group(Group::Build);
+pub const AREAS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/areas", "minecraft:map", "area.foundry_settlements.areas", 610, Screen::Areas).group(Group::Build);
+// Stores.
+pub const STOCK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/stock", "inventory", "screen.foundry_settlements.stock", 300, Screen::Stock).group(Group::Stores);
+pub const TRADE: TabDef = TabDef::opens(Window::Colony, "foundry:colony/trade", "minecraft:emerald", "ui.foundry_settlements.tab_trade", 310, Screen::Trade).group(Group::Stores);
+pub const BILLS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/bills", "minecraft:crafting_table", "ui.foundry_settlements.tab_bills", 320, Screen::Bills(None)).group(Group::Stores);
+pub const TONICS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/tonics", "foundry_settlements:hearth_ale", "ui.foundry_settlements.tab_tonics", 330, Screen::Tonics).group(Group::Stores);
+pub const RESEARCH: TabDef = TabDef::opens(Window::Colony, "foundry:colony/research", "minecraft:enchanted_book", "screen.foundry_settlements.research", 500, Screen::Research).group(Group::Research);
+// The world outside.
+pub const FACTIONS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/factions", "minecraft:shield", "ui.foundry_settlements.factions_title", 960, Screen::Factions { faction: 0, pane: 0 }).group(Group::World);
+pub const CARAVANS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/caravans", "minecraft:lead", "ui.foundry_settlements.tab_caravans", 970, Screen::Caravans).group(Group::World);
+pub const INFESTATION: TabDef = TabDef::opens(Window::Colony, "foundry:colony/infestation", "minecraft:cobweb", "screen.foundry_settlements.infest_title", 995, Screen::Infestation).group(Group::World).visible(|ctx| !ctx.camp.infest_sites.is_empty());
 
-/// A sheet that is none of the side tabs' pages (trade, operations).
+/// A page without the colony's side strip (a letter, a visitor's card).
 pub const NO_TAB: u8 = u8::MAX;
 /// The most bytes a sheet's rows may take, under the opening's [`super::view::MAX_BYTES`].
 pub const ROW_BUDGET: usize = 26_000;
@@ -45,9 +59,24 @@ fn tab_opening(screen: Screen) -> Option<&'static TabDef> {
     registry::tab_of_screen(screen).filter(|t| t.window == Window::Colony)
 }
 
-/// The side tab that opens `screen` ([`NO_TAB`] for none).
+/// The side tab a page without one of its own stands under.
+fn parent(screen: Screen) -> Option<&'static TabDef> {
+    Some(match screen {
+        Screen::StockStorage(_) => &STOCK,
+        Screen::Bench | Screen::Bills(_) | Screen::BillAdd(_) | Screen::Bill(_) | Screen::Butcher(_) | Screen::CraftPermissions => &BILLS,
+        Screen::TonicPolicy(_) | Screen::TonicRule(..) => &TONICS,
+        Screen::Area(_) => &AREAS,
+        Screen::MakeList(_) | Screen::Recipe(_) => &WORK_ORDERS,
+        Screen::Arrest => &PRISON,
+        Screen::Operations(_) | Screen::OperationPart(..) | Screen::Corpse(_) | Screen::Memorials => &CITIZENS,
+        Screen::Animal(_) | Screen::HutAnimals(_) | Screen::Golems => &crate::core::animals::ui_tab::TAB,
+        _ => return None,
+    })
+}
+
+/// The side tab that opens `screen`, or the one it belongs under ([`NO_TAB`] for neither).
 pub fn tab_of(screen: Screen) -> u8 {
-    tab_opening(screen).map_or(NO_TAB, registry::slot)
+    tab_opening(screen).or_else(|| parent(screen)).map_or(NO_TAB, registry::slot)
 }
 
 /// One sheet as its builder leaves it.
@@ -160,6 +189,7 @@ fn fitting(rows: &[Row]) -> usize {
 
 pub(crate) fn finish(camp: &Camp, screen: Screen, viewer: u128, scroll: u16, s: Sheet) -> (View, Targets) {
     let Sheet { rows: mut b, title, sub, tab, row_h, back, body } = s;
+    let tab = if tab == NO_TAB { tab_of(screen) } else { tab };
     let keep = fitting(&b.rows);
     if keep < b.rows.len() {
         let more = b.rows.len() - keep;

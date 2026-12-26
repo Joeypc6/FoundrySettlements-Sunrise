@@ -497,6 +497,6 @@ fn the_windows_show_areas_and_changes_need_the_right() {
     assert_eq!(camp.click_area(&AreaClick::Delete { id: added }, false), Ok(Some(Screen::Areas)));
     for (screen, wanted) in [(Screen::Orders, Click::Open(Screen::Areas)), (Screen::Areas, press), (Screen::Areas, Click::Area(AreaClick::Panic))] {
         let (_, targets) = build::view(&camp, screen, 7, &Default::default(), 0).unwrap();
-        assert!(targets.rows.contains(&wanted), "{screen:?}: {wanted:?}");
+        assert!(targets.clicks().any(|c| *c == wanted), "{screen:?}: {wanted:?}");
     }
 }

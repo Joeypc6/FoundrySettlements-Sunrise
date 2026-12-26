@@ -160,8 +160,9 @@ fn the_tab_shows_everything_and_presses_need_the_rank() {
     let screen = Screen::Tab { window: registry::Window::Colony, target: 0, tab_id: registry::id_of(&ui::quests::TAB) };
     let press = |camp: &mut Camp, player, code, arg| screens::apply_by(camp, player, screen, &Click::Custom { owner, code, arg }, false, &|_, _, _| None);
     let clicks = |camp: &Camp, viewer| {
-        let rows = build::view(camp, screen, viewer, &Live::default(), 0).unwrap().1.rows;
-        rows.into_iter().filter(|c| matches!(c, Click::Custom { .. })).collect::<Vec<_>>()
+        let (view, targets) = build::view(camp, screen, viewer, &Live::default(), 0).unwrap();
+        let on = |row, cell| ui::paper_tests::control_at(ui::kit_tests::rows_of(&view), row, cell).on;
+        ui::paper::placed(&targets.rows).filter(|(row, cell, c)| matches!(c, Click::Custom { .. }) && on(*row, *cell)).map(|(_, _, c)| c.clone()).collect::<Vec<_>>()
     };
     let shown = clicks(&camp, OWNER);
     for code in [ui::quests::ACCEPT, ui::quests::DECLINE] {
@@ -169,6 +170,7 @@ fn the_tab_shows_everything_and_presses_need_the_rank() {
             assert!(shown.contains(&Click::Custom { owner, code, arg }), "{shown:?}");
         }
     }
+    assert!(clicks(&camp, MEMBER).is_empty(), "greyed out for a member");
     press(&mut camp, MEMBER, ui::quests::ACCEPT, trade);
     press(&mut camp, MEMBER, ui::quests::DECLINE, stash);
     assert!(camp.quest_board.list.iter().all(|q| q.state == State::Offered));

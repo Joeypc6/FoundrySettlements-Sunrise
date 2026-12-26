@@ -1,7 +1,7 @@
 //! #858: the colony window's Comms tab: factions, other settlements, the load desk and cargo pods.
 
-use super::paper::{Row, RowButton, Rows, Tone};
-use super::registry::{self, TabCtx, TabDef, Window};
+use super::paper::{Opt, Pill, Row, Rows, Tile, Tone};
+use super::registry::{self, Group, TabCtx, TabDef, Window};
 use super::view::Txt;
 use crate::core::camp::Camp;
 use crate::core::caravan::{CaravanId, CaravanState, TravelMode};
@@ -15,6 +15,8 @@ use crate::core::Line;
 use crate::line;
 
 const PEERS_PER_PAGE: usize = 16;
+const CONSOLE: &str = crate::core::airship_trader::RADIO_TELEGRAPH;
+const POD: &str = "foundry_settlements:cargo_pod";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommsClick {
@@ -44,7 +46,7 @@ impl CommsClick {
     }
 }
 
-pub const TAB: TabDef = TabDef::rows(Window::Colony, "foundry:colony/comms", "requests", "ui.foundry_settlements.comms_tab", 1000, 17, rows).visible(shown);
+pub const TAB: TabDef = TabDef::rows(Window::Colony, "foundry:colony/comms", CONSOLE, "ui.foundry_settlements.comms_tab", 1000, 17, rows).group(Group::World).visible(shown);
 
 fn shown(x: &TabCtx) -> bool {
     let rt = &x.camp.rt;
@@ -59,79 +61,80 @@ fn key(k: &str) -> Txt {
     Txt::key(&format!("ui.foundry_settlements.{k}"))
 }
 
+fn button(label: &str, click: CommsClick) -> Opt {
+    Opt::new(key(label), Click::Comms(click))
+}
+
 fn rows(b: &mut Rows, x: &TabCtx) {
     let camp = x.camp;
     let now = camp.rt.last_tick.unwrap_or(0);
-    let refusal = camp.console_refusal(x.viewer);
-    if let Some(why) = &refusal {
-        b.push(Row::text(Txt::from(why), Tone::Bad));
+    // Why nobody can be reached at all: it greys out everything below.
+    let closed = camp.console_refusal(x.viewer).as_ref().map(Txt::from);
+    if let Some(why) = &closed {
+        b.pills(vec![Pill::new(why.clone(), Tone::Bad)]);
     }
-    let ok = refusal.is_none();
-    if camp.airship_overhead() {
-        let why = camp.sky_refusal();
-        let title = camp.trade.caravan.as_ref().map(|c| Txt::from(c.title()));
-        b.button(title, key("comms_trade"), why.as_ref().map(Txt::from), Click::Open(Screen::Trade), why.is_none(), false);
+    if let Some(ship) = camp.trade.caravan.as_ref().filter(|_| camp.airship_overhead()) {
+        let why = camp.sky_refusal().as_ref().map(Txt::from);
+        let trade = Opt::new(key("comms_trade"), Click::Open(Screen::Trade)).marked(why.is_none()).unless(why);
+        b.entry("minecraft:emerald", Txt::from(ship.title()), Txt::lit(ship.name.clone()), Tone::Good, None, vec![trade]);
     }
-    let spend = ok && camp.can(x.viewer, Action::ManageHuts);
-    factions(b, camp, now, spend);
-    peers(b, camp, x.viewer, ok);
-    offers(b, camp, x.viewer, ok);
-    desk(b, camp, x.viewer, ok);
-    pods(b, camp, spend);
+    factions(b, camp, now, &closed);
+    peers(b, camp, &closed);
+    offers(b, camp, &closed);
+    desk(b, camp, &closed);
+    pods(b, camp, &closed);
 }
 
-fn factions(b: &mut Rows, camp: &Camp, now: u64, ok: bool) {
+fn factions(b: &mut Rows, camp: &Camp, now: u64, closed: &Option<Txt>) {
     b.push(Row::Header(key("comms_factions")));
-    for f in camp.factions.list.iter().filter(|f| !f.locked()) {
-        let name = || Some(Txt::lit(f.name.clone()));
-        if f.status != Status::Hostile {
-            b.button(name(), key("comms_caravan"), Some(key("comms_caravan_tip")), Click::Comms(CommsClick::Caravan(f.id)), ok, false);
-        }
+    let mut talks = false;
+    for f in camp.factions.list.iter().filter(|f| !f.locked() && f.status != Status::Hostile) {
+        talks = true;
+        let mut calls = vec![button("comms_caravan", CommsClick::Caravan(f.id)).tip(key("comms_caravan_tip")).unless(closed.clone())];
         if f.status == Status::Ally {
-            let why = camp.aid_refusal(f.id, now);
-            let tip = why.as_ref().map_or_else(|| key("comms_aid_tip"), Txt::from);
-            b.button(name(), key("comms_aid"), Some(tip), Click::Comms(CommsClick::Aid(f.id)), ok && why.is_none(), false);
+            let why = || camp.aid_refusal(f.id, now).as_ref().map(Txt::from);
+            calls.push(button("comms_aid", CommsClick::Aid(f.id)).tip(key("comms_aid_tip")).unless(closed.clone().or_else(why)));
         }
+        b.entry("minecraft:white_banner", Txt::lit(f.name.clone()), Txt::from(f.status.title()), if f.status == Status::Ally { Tone::Good } else { Tone::Muted }, None, calls);
+    }
+    if !talks {
+        b.empty("minecraft:white_banner", "ui.foundry_settlements.comms_no_factions", "ui.foundry_settlements.comms_no_factions_hint");
     }
 }
 
-fn ask(b: &mut Rows, lead: Option<Txt>, label: &str, ask: Ask, ok: bool, marked: bool) {
-    b.button(lead, key(label), None, Click::Comms(CommsClick::Ask(ask)), ok, marked);
+fn ask(label: &str, ask: Ask) -> Opt {
+    button(label, CommsClick::Ask(ask))
 }
 
-fn peers(b: &mut Rows, camp: &Camp, viewer: u128, ok: bool) {
+fn peers(b: &mut Rows, camp: &Camp, closed: &Option<Txt>) {
     let list = &camp.rt.comms.peers;
     b.push(Row::Header(key("comms_peers")));
     if list.is_empty() {
-        b.push(Row::text(key("comms_no_peers"), Tone::Muted));
+        b.empty(CONSOLE, "ui.foundry_settlements.comms_no_peers", "ui.foundry_settlements.comms_no_peers_hint");
     }
-    let may = |deal: &Deal| ok && camp.can(viewer, deal.needs());
     let desk = &camp.rt.comms.desk;
     let pages = list.len().div_ceil(PEERS_PER_PAGE).max(1);
     let page = desk.page % pages;
     if pages > 1 {
-        let title = Txt::lit(format!("{} / {pages}", page + 1));
-        let row = Row::Goods { icon: "minecraft:paper".to_owned(), title: key("comms_more_peers"), sub: Txt::lit(String::new()), value: title, tone: Tone::Ink, buttons: vec![press(Txt::lit(">"), false, ok), press(Txt::lit("<"), true, ok)], tip: None };
-        b.act(row, Click::Comms(CommsClick::Peers));
+        let step = |label: &str| Opt::new(Txt::lit(label), Click::Comms(CommsClick::Peers)).unless(closed.clone());
+        b.entry("minecraft:paper", key("comms_more_peers"), Txt::ratio(page + 1, pages), Tone::Muted, None, vec![step("<").right(), step(">")]);
     }
     for p in list.iter().skip(page * PEERS_PER_PAGE).take(PEERS_PER_PAGE) {
-        b.push(Row::Pair { left: Txt::lit(p.name.clone()), right: key(state_key(p)), tone: if p.listening { Tone::Good } else { Tone::Muted } });
         let to = p.colony;
-        if p.allied {
-            ask(b, None, "comms_break_alliance", Ask::BreakAlliance { with: to }, may(&Deal::Alliance), false);
-        } else {
-            ask(b, None, "comms_offer_alliance", Ask::Propose { to, deal: Deal::Alliance }, may(&Deal::Alliance) && p.listening, false);
-        }
-        if p.pact && !p.ending {
-            ask(b, None, "comms_break_pact", Ask::BreakPact { with: to }, may(&Deal::Pact), false);
-        } else {
-            ask(b, None, "comms_offer_pact", Ask::Propose { to, deal: Deal::Pact }, may(&Deal::Pact) && p.listening, false);
-        }
+        let silent = || (!p.listening).then(|| Txt::from(line!("message.foundry_settlements.comms_silent", "%s does not answer: nobody is at a powered console.", p.name.clone())));
+        let may = |deal: &Deal| closed.clone().or_else(|| b.needs(deal.needs()));
+        let offer = |label: &str, deal: Deal| {
+            let why = may(&deal).or_else(silent);
+            ask(label, Ask::Propose { to, deal }).unless(why)
+        };
+        let mut deals = vec![
+            if p.allied { ask("comms_break_alliance", Ask::BreakAlliance { with: to }).unless(may(&Deal::Alliance)) } else { offer("comms_offer_alliance", Deal::Alliance) },
+            if p.pact && !p.ending { ask("comms_break_pact", Ask::BreakPact { with: to }).unless(may(&Deal::Pact)) } else { offer("comms_offer_pact", Deal::Pact) },
+        ];
         if !(desk.give.is_empty() && desk.want.is_empty()) {
-            let deal = Deal::Trade { give: desk.give.clone(), want: desk.want.clone() };
-            let fine = may(&deal) && p.listening;
-            ask(b, None, "comms_offer_trade", Ask::Propose { to, deal }, fine, true);
+            deals.push(offer("comms_offer_trade", Deal::Trade { give: desk.give.clone(), want: desk.want.clone() }));
         }
+        b.entry(CONSOLE, Txt::lit(p.name.clone()), key(state_key(p)), if p.listening { Tone::Good } else { Tone::Muted }, None, deals);
     }
 }
 
@@ -145,14 +148,14 @@ fn state_key(p: &Peer) -> &'static str {
     }
 }
 
-fn goods_rows(b: &mut Rows, label: &str, goods: &Goods) {
-    if goods.is_empty() {
-        return;
-    }
-    b.push(Row::text(key(label), Tone::Muted));
-    for (item, n) in goods {
-        b.push(Row::pair(Txt::item(item), Txt::lit(n.to_string())));
-    }
+/// The goods that come in and those that go out, a card each that says which.
+fn goods_cards(b: &mut Rows, (gets, incoming): (&str, &Goods), (gives, outgoing): (&str, &Goods)) {
+    let card = |label: &str, (item, n): (&String, &u32), tone: Tone| {
+        let what = Txt::Template { en: "%s x%s".into(), args: vec![Txt::item(item), Txt::lit(n.to_string())] };
+        (Tile::new(item, key(label), what).tone(tone), Click::Nothing)
+    };
+    let cards = incoming.iter().map(|g| card(gets, g, Tone::Good)).chain(outgoing.iter().map(|g| card(gives, g, Tone::Ink)));
+    b.tiles(2, cards.collect());
 }
 
 fn deal_title(deal: &Deal) -> Txt {
@@ -162,32 +165,28 @@ fn deal_title(deal: &Deal) -> Txt {
     }
 }
 
-fn offers(b: &mut Rows, camp: &Camp, viewer: u128, ok: bool) {
+fn offers(b: &mut Rows, camp: &Camp, closed: &Option<Txt>) {
     if !camp.rt.comms.inbox.is_empty() {
         b.push(Row::Header(key("comms_inbox")));
     }
     for p in &camp.rt.comms.inbox {
-        b.push(Row::Pair { left: Txt::lit(p.name.clone()), right: deal_title(&p.deal), tone: Tone::Good });
-        if let Deal::Trade { give, want } = &p.deal {
-            goods_rows(b, "comms_you_get", give);
-            goods_rows(b, "comms_you_pay", want);
-        }
         let paying = camp.rt.comms.pay.iter().any(|x| (x.0, x.1) == (p.from, p.id)) || camp.comms.payments.iter().any(|x| (x.to, x.id) == (p.from, p.id));
-        ask(b, None, "comms_accept", Ask::Answer { from: p.from, id: p.id, accept: true }, ok && !paying && camp.can(viewer, p.deal.needs()), true);
-        ask(b, None, "comms_decline", Ask::Answer { from: p.from, id: p.id, accept: false }, ok && !paying && camp.can(viewer, p.deal.needs()), false);
+        let loading = || paying.then(|| Txt::from(line!("message.foundry_settlements.comms_paying", "The goods for %s are being loaded.", p.name.clone())));
+        let why = closed.clone().or_else(|| b.needs(p.deal.needs())).or_else(loading);
+        let answer = |label: &str, accept: bool| ask(label, Ask::Answer { from: p.from, id: p.id, accept }).unless(why.clone());
+        b.entry(CONSOLE, Txt::lit(p.name.clone()), deal_title(&p.deal), Tone::Good, None, vec![answer("comms_accept", true).marked(why.is_none()), answer("comms_decline", false)]);
+        if let Deal::Trade { give, want } = &p.deal {
+            goods_cards(b, ("comms_you_get", give), ("comms_you_pay", want));
+        }
     }
     if !camp.comms.proposals.is_empty() {
         b.push(Row::Header(key("comms_open")));
     }
     for p in &camp.comms.proposals {
         let to = camp.rt.comms.peers.iter().find(|x| x.colony == p.to).map(|x| x.name.clone()).unwrap_or_default();
-        b.push(Row::pair(Txt::lit(to), deal_title(&p.deal)));
-        ask(b, None, "comms_withdraw", Ask::Withdraw { id: p.id }, ok && camp.can(viewer, p.deal.needs()), false);
+        let back = ask("comms_withdraw", Ask::Withdraw { id: p.id }).unless(closed.clone().or_else(|| b.needs(p.deal.needs())));
+        b.entry(CONSOLE, Txt::lit(to), deal_title(&p.deal), Tone::Muted, None, vec![back]);
     }
-}
-
-fn press(label: Txt, right: bool, enabled: bool) -> RowButton {
-    RowButton { label, tip: None, right, enabled, marked: false }
 }
 
 /// What the desk steps through: the stock, silver, and what is already asked for or loaded.
@@ -200,63 +199,63 @@ fn choices(camp: &Camp) -> Vec<String> {
     list
 }
 
-fn desk(b: &mut Rows, camp: &Camp, viewer: u128, ok: bool) {
+fn desk(b: &mut Rows, camp: &Camp, closed: &Option<Txt>) {
     let desk = &camp.rt.comms.desk;
-    let ok = ok && camp.can(viewer, Action::UseComms);
     b.push(Row::Header(key("comms_desk")));
     let have = camp.rt.comms.stock.get(&desk.item).copied().unwrap_or(0);
-    let row = |title: Txt, sub: Txt, value: Txt, buttons: Vec<RowButton>| Row::Goods { icon: desk.item.clone(), title, sub, value, tone: Tone::Ink, buttons, tip: None };
-    let sub = Txt::from(line!("ui.foundry_settlements.comms_have", "In stock: %s", have));
-    b.act(row(Txt::item(&desk.item), sub, Txt::lit(String::new()), vec![press(Txt::lit(">"), false, ok), press(Txt::lit("<"), true, ok)]), Click::Comms(CommsClick::Item));
-    b.act(row(key("comms_count"), Txt::lit(String::new()), Txt::lit(desk.count.to_string()), vec![press(Txt::lit("x2"), false, ok), press(Txt::lit("/2"), true, ok)]), Click::Comms(CommsClick::Count));
-    b.act(row(key("comms_add"), Txt::lit(String::new()), Txt::lit(String::new()), vec![press(key("comms_add_give"), false, ok), press(key("comms_add_want"), true, ok)]), Click::Comms(CommsClick::Load));
-    goods_rows(b, "comms_sending", &desk.give);
-    goods_rows(b, "comms_asking", &desk.want);
+    let step = |label: Txt, click: CommsClick| Opt::new(label, Click::Comms(click)).unless(closed.clone());
+    let sign = |label: &str, click: CommsClick| step(Txt::lit(label), click);
+    let have = Txt::from(line!("ui.foundry_settlements.comms_have", "In stock: %s", have));
+    b.entry(&desk.item, Txt::item(&desk.item), have, Tone::Muted, None, vec![sign("<", CommsClick::Item).right(), sign(">", CommsClick::Item)]);
+    b.entry("", key("comms_count"), Txt::lit(desk.count.to_string()), Tone::Ink, None, vec![sign("/2", CommsClick::Count).right(), sign("x2", CommsClick::Count)]);
+    b.choice(key("comms_add"), None, vec![step(key("comms_add_give"), CommsClick::Load), step(key("comms_add_want"), CommsClick::Load).right()]);
+    goods_cards(b, ("comms_asking", &desk.want), ("comms_sending", &desk.give));
     if !(desk.give.is_empty() && desk.want.is_empty()) {
-        b.button(None, key("comms_clear"), None, Click::Comms(CommsClick::Clear), ok, false);
+        b.choice(Txt::lit(""), None, vec![step(key("comms_clear"), CommsClick::Clear)]);
     }
 }
 
-fn launch(b: &mut Rows, lead: Txt, label: &str, cost: Result<Cost, Line>, what: Launch, ok: bool) {
-    let fine = ok && cost.is_ok();
-    let tip = match cost {
-        Ok(c) => Txt::from(line!("ui.foundry_settlements.pod_cost", "Uses %s Cargo Pods and %s volatile oil", c.pods, c.fuel)),
-        Err(why) => Txt::from(why),
-    };
-    b.button(Some(lead), key(label), Some(tip), Click::Comms(CommsClick::Launch(what)), fine, false);
+/// A way to send something off by pod: what it costs, or why it can't go.
+fn launch(label: &str, cost: Result<Cost, Line>, what: Launch, closed: &Option<Txt>) -> Opt {
+    let go = button(label, CommsClick::Launch(what));
+    match cost {
+        Ok(c) => go.tip(Txt::from(line!("ui.foundry_settlements.pod_cost", "Uses %s Cargo Pods and %s volatile oil", c.pods, c.fuel))).unless(closed.clone()),
+        Err(why) => go.unless(closed.clone().or(Some(Txt::from(why)))),
+    }
 }
 
-fn pods(b: &mut Rows, camp: &Camp, ok: bool) {
+fn pods(b: &mut Rows, camp: &Camp, closed: &Option<Txt>) {
     if !camp.rt.rules.pods_enabled || camp.rt.comms.launch_tubes.is_empty() {
         return;
     }
     b.push(Row::Header(key("pod_header")));
-    b.push(Row::pair(key("pod_tubes"), Txt::lit(camp.rt.comms.launch_tubes.len().to_string())));
+    let mut cards = vec![(Tile::new("foundry_settlements:launch_tube", key("pod_tubes"), Txt::lit(camp.rt.comms.launch_tubes.len().to_string())), Click::Nothing)];
     for f in &camp.comms.flights {
         let left = f.lands.saturating_sub(camp.rt.last_tick.unwrap_or(0)) / 20;
-        b.push(Row::pair(key("pod_flying"), Txt::from(line!("ui.foundry_settlements.pod_seconds", "%s s", left))));
+        cards.push((Tile::new(POD, key("pod_flying"), Txt::from(line!("ui.foundry_settlements.pod_seconds", "%s s", left))), Click::Nothing));
     }
+    b.tiles(3, cards);
     let goods = &camp.rt.comms.desk.give;
     if goods.is_empty() {
         b.push(Row::text(key("pod_load_first"), Tone::Muted));
     } else {
+        let send = |dest: Dest, label: &str| vec![launch(label, camp.pod_cost(dest, goods), Launch::Goods { dest, goods: goods.clone() }, closed)];
         for f in &camp.rt.caravan.friends {
-            let dest = Dest::Colony(f.colony);
-            launch(b, Txt::lit(f.name.clone()), "pod_send", camp.pod_cost(dest, goods), Launch::Goods { dest, goods: goods.clone() }, ok);
+            b.entry(POD, Txt::lit(f.name.clone()), Txt::lit(""), Tone::Muted, None, send(Dest::Colony(f.colony), "pod_send"));
         }
         for f in camp.factions.list.iter().filter(|f| !f.locked() && camp.faction_base(f.id).is_some()) {
-            let dest = Dest::Faction(f.id);
-            launch(b, Txt::lit(f.name.clone()), "pod_gift", camp.pod_cost(dest, goods), Launch::Goods { dest, goods: goods.clone() }, ok);
+            b.entry(POD, Txt::lit(f.name.clone()), Txt::from(f.status.title()), Tone::Muted, None, send(Dest::Faction(f.id), "pod_gift"));
         }
     }
     for c in camp.active_caravans().filter(|c| c.state == CaravanState::Packing && c.mode == TravelMode::Autonomous) {
-        let lead = Txt::from(line!("ui.foundry_settlements.pod_party", "Caravan (%s people)", c.members.len() as u32));
-        if c.trip.by_pod {
-            launch(b, lead, "pod_fly", camp.party_cost(c.id), Launch::Caravan(c.id), ok);
-            b.button(None, key("pod_walk"), None, Click::Comms(CommsClick::Pods { id: c.id, wait: false }), ok, false);
+        let party = Txt::from(line!("ui.foundry_settlements.pod_party", "Caravan (%s people)", c.members.len() as u32));
+        let wait = |label: &str, wait: bool| button(label, CommsClick::Pods { id: c.id, wait }).unless(closed.clone());
+        let ways = if c.trip.by_pod {
+            vec![launch("pod_fly", camp.party_cost(c.id), Launch::Caravan(c.id), closed), wait("pod_walk", false)]
         } else {
-            b.button(Some(lead), key("pod_hold"), Some(key("pod_hold_tip")), Click::Comms(CommsClick::Pods { id: c.id, wait: true }), ok, false);
-        }
+            vec![wait("pod_hold", true).tip(key("pod_hold_tip")).unless(closed.clone())]
+        };
+        b.entry("minecraft:chest_minecart", party, Txt::lit(""), Tone::Muted, None, ways);
     }
 }
 

@@ -257,7 +257,7 @@ fn debug_pressed(host: &mut dyn ServerHost, pressed: Option<bool>, what: String)
 fn debug_pick(host: &mut dyn ServerHost, source: &CommandSource, entry: String) -> Answer {
     let uuid = player_of(source)?.uuid();
     let row = |clicks: &[crate::core::screens::Click]| {
-        let at = clicks.iter().position(|click| matches!(click, crate::core::screens::Click::BuildSelect { entry_id } if *entry_id == entry))?;
+        let at = crate::core::ui::paper::placed(clicks).position(|(_, _, click)| matches!(click, crate::core::screens::Click::BuildSelect { entry_id } if *entry_id == entry))?;
         u16::try_from(at).ok()
     };
     let pressed = super::screens::debug_press(host, uuid, row);

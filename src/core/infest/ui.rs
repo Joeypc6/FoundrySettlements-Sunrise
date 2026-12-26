@@ -4,7 +4,7 @@ use super::{InfestClick, Site, clear};
 use crate::core::camp::Camp;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ui::build::Targets;
-use crate::core::ui::paper::{Row, Rows, Tone};
+use crate::core::ui::paper::{Opt, Rows, Tone};
 use crate::core::ui::sheet::{self, Sheet};
 use crate::core::ui::view::{Body, Txt, View};
 use crate::core::{Line, Pos};
@@ -49,37 +49,19 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
     let screen = Screen::Infestation;
     let mut b = Rows::new(camp, viewer);
     if camp.infest_sites.is_empty() {
-        b.push(Row::text(
-            Txt::key("message.foundry_settlements.infest_none"),
-            Tone::Muted,
-        ));
+        b.empty("minecraft:spider_eye", "message.foundry_settlements.infest_none", "screen.foundry_settlements.infest_none_hint");
     }
     for site in &camp.infest_sites {
         let wanted = clear::wanted(site, &camp.rt.infest_rules);
-        let (label, clear) = if wanted {
-            ("screen.foundry_settlements.infest_leave", false)
-        } else {
-            ("screen.foundry_settlements.infest_clear", true)
+        // Both answers side by side, the one in force marked.
+        let answer = |label: &str, clear: bool| {
+            let click = Click::Infest(InfestClick::SetClear { site: site.id, clear });
+            Opt::new(Txt::key(&format!("screen.foundry_settlements.{label}")), click).marked(wanted == clear)
         };
-        let click = Click::Infest(InfestClick::SetClear {
-            site: site.id,
-            clear,
-        });
-        b.button(
-            Some(row_line(site)),
-            Txt::key(label),
-            None,
-            click,
-            true,
-            wanted,
-        );
-        b.push(Row::text(detail_line(camp, live, site), Tone::Muted));
-        if !site.left && clear::auto_clear(site.kind, &camp.rt.infest_rules) {
-            b.push(Row::text(
-                Txt::key("screen.foundry_settlements.infest_auto"),
-                Tone::Muted,
-            ));
-        }
+        let auto = !site.left && clear::auto_clear(site.kind, &camp.rt.infest_rules);
+        let tip = auto.then(|| Txt::key("screen.foundry_settlements.infest_auto"));
+        let options = vec![answer("infest_clear", true), answer("infest_leave", false)];
+        b.entry("minecraft:spawner", row_line(site), detail_line(camp, live, site), Tone::Muted, tip, options);
     }
     let sheet = Sheet {
         rows: b,

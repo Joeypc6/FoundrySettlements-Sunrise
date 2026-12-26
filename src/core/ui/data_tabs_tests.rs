@@ -23,15 +23,15 @@ fn live(window: &str, order: u16) -> Live {
     Live { data_tabs: std::sync::Arc::new(tabs), ..Default::default() }
 }
 
-/// The strip's presses, top to bottom: (action, slot).
-fn strip(view: &View) -> Vec<(Act, u16)> {
+/// The rail's presses, top to bottom: (action, slot).
+fn rail(view: &View) -> Vec<(Act, u16)> {
     let tr = english();
     let measure = |s: &str| s.chars().count() as f32 * 6.0;
     compose(view, 0, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None })
         .hits
         .iter()
         .filter_map(|h| match h.target {
-            Target::Send(id) if matches!(id.act, Act::PaperTab | Act::SheetTab) => Some((id.act, id.row)),
+            Target::Send(id) if matches!(id.act, Act::PaperTab | Act::SheetTab) && h.rect[0] < 20.0 => Some((id.act, id.row)),
             _ => None,
         })
         .collect()
@@ -75,7 +75,7 @@ fn a_data_tab_shows_in_its_window_opens_and_reads_its_sources() {
         let live = live(name, 1);
         let (view, t): (View, Targets) = build::view(&camp, screen, camp.owner, &live, 0).unwrap();
         let slot = registry::tabs(window).len() as u16;
-        assert_eq!(strip(&view).first(), Some(&(act, slot)), "{name}: order 1 is drawn first");
+        assert_eq!(rail(&view).last(), Some(&(act, slot)), "{name}: the datapack's tabs stand below the window's own");
         assert_eq!(View::decode(&view.encode()).as_ref(), Some(&view));
         let Some(Click::Open(opened)) = build::resolve(&t, Id::new(act, slot)) else { panic!("{name}: no tab click") };
         assert_eq!(opened, Screen::Tab { window, target, tab_id: TabId::data(0) });

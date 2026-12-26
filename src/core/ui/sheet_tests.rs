@@ -6,8 +6,8 @@ use super::build::{self, Targets};
 use super::compose::{self, Cmd, Env, Frame, Target, compose};
 use super::ids::{Act, Id};
 use super::orders::{DamagedRow, Orders};
-use super::paper::{self, PaperView, Row, RowButton, Tone};
-use super::paper_tests::{en, english};
+use super::paper::{self, PaperView, Row, RowButton, Tone, placed};
+use super::paper_tests::{control, en, english, id_of_click, row_of, tips_of};
 use super::registry::{self, Window};
 use super::sheet;
 use super::view::{Body, MAX_BYTES, Txt, View};
@@ -144,7 +144,7 @@ fn texts(p: &PaperView) -> Vec<String> {
 }
 
 fn clicks(t: &Targets) -> Vec<Click> {
-    t.rows.iter().filter(|c| **c != Click::Nothing).cloned().collect()
+    t.clicks().filter(|c| **c != Click::Nothing).cloned().collect()
 }
 
 fn run(view: &View, scroll: usize, pointer: [f32; 2]) -> Frame {
@@ -171,9 +171,11 @@ fn sendable(view: &View) -> Vec<Id> {
     out
 }
 
-fn buttons(p: &PaperView) -> Vec<(usize, RowButton)> {
-    p.rows.iter().enumerate().flat_map(|(i, r)| match r {
-        Row::Goods { buttons, .. } => buttons.iter().map(|b| (i, b.clone())).collect(),
+/// The buttons of a sheet's entries, each with the click it stands for.
+fn buttons(p: &PaperView, t: &Targets) -> Vec<(Click, RowButton)> {
+    placed(&t.rows).flat_map(|(row, cell, click)| match (&p.rows[row], cell) {
+        (Row::Goods { buttons, .. }, None) => buttons.iter().map(|b| (click.clone(), b.clone())).collect(),
+        (Row::Choice { options, .. }, Some(k)) => vec![(click.clone(), options[k].clone())],
         _ => Vec::new(),
     }).collect()
 }
@@ -215,7 +217,7 @@ fn row_texts_stop_before_the_buttons() {
     for screen in f.screens() {
         let (view, _) = f.view(screen, f.camp.owner);
         let frame = run(&view, 0, [-1.0, -1.0]);
-        let rows: Vec<_> = frame.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if id.act == Act::SheetRow) && h.rect[2] < 100.0).map(|h| h.rect).collect();
+        let rows: Vec<_> = frame.hits.iter().filter(|h| matches!(h.target, Target::Send(id) if id.act == Act::Cell || id.act == Act::SheetRow && h.rect[2] < 100.0)).map(|h| h.rect).collect();
         for c in &frame.cmds {
             let Cmd::Text { at, text, .. } = c else { continue };
             for b in &rows {
@@ -243,15 +245,15 @@ fn the_infestation_tab_shows_after_events_once_a_site_exists() {
     let mut f = fixture();
     f.camp.infest_sites.push(crate::core::infest::Site { id: 1, ..Default::default() });
     let (_, t) = f.sheet(Screen::Stock);
-    assert_eq!(build::resolve(&t, Id::new(Act::SheetTab, 14)), Some(Click::Open(Screen::Infestation)));
+    let slot = registry::slot(&sheet::INFESTATION);
+    assert!(slot > registry::slot(&super::event_log::TAB));
+    assert_eq!(build::resolve(&t, Id::new(Act::SheetTab, slot.into())), Some(Click::Open(Screen::Infestation)));
 }
 
 #[test]
 fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
     let f = fixture();
-    let events = Screen::Tab { window: Window::Colony, target: 0, tab_id: registry::tab_id("foundry:colony/events").unwrap() };
-    let quests = Screen::Tab { window: Window::Colony, target: 0, tab_id: registry::tab_id("foundry:colony/quests").unwrap() };
-    let pages = [Screen::Camp, Screen::Citizens, Screen::Orders, Screen::Stock, Screen::Requests, Screen::Research, Screen::Rooms, Screen::Permissions(Rank::Friend.id() as u8), Screen::Work, Screen::SCHEDULE, Screen::Activity, Screen::Animals(0), events, quests];
+    let pages = super::tests::colony_pages();
     let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);
     for (screen, back) in [
         (Screen::Stock, Screen::Camp),
@@ -267,8 +269,8 @@ fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
         let r = |act, row| build::resolve(&t, Id::new(act, row));
         assert_eq!(r(Act::Back, 0), Some(Click::Open(back)), "{screen:?}");
         assert_eq!(r(Act::Close, 0), Some(Click::Close));
-        for (i, to) in pages.iter().enumerate() {
-            assert_eq!(r(Act::SheetTab, i as u16), Some(Click::Open(*to)));
+        for (tab, to) in &pages {
+            assert_eq!(r(Act::SheetTab, registry::slot(tab).into()), to.map(Click::Open), "{screen:?} {}", tab.id);
         }
         assert_eq!(r(Act::SheetTab, pages.len() as u16), None);
         assert_eq!(r(Act::SheetRow, 4000), None);
@@ -297,6 +299,11 @@ fn the_stock_lists_every_item_and_opens_storage_access() {
     f.live.stock.clear();
     let (p, _) = f.sheet(Screen::Stock);
     assert!(texts(&p).iter().any(|s| s == "Mark a stockpile zone with chests in it"));
+}
+
+/// The items of the list, without the rail's and the header's icons.
+fn listed(f: &compose::Frame) -> Vec<String> {
+    f.cmds.iter().filter_map(|c| if let Cmd::Item { item, at, .. } = c && at[0] > 40.0 && at[1] > 40.0 { Some(item.clone()) } else { None }).collect()
 }
 
 #[test]
@@ -343,16 +350,15 @@ fn stock_search_sort_and_hover_locations_work() {
 
     // Search filters to bread only.
     let filtered = compose::compose_stock(&view, 0, StockFilter { query: "bread", sort: StockSort::Count, focused: true }, &env);
-    let icons: Vec<&str> = filtered.cmds.iter().filter_map(|c| if let Cmd::Item { item, .. } = c { Some(item.as_str()) } else { None }).collect();
-    assert_eq!(icons, ["minecraft:bread"]);
+    assert_eq!(listed(&filtered), ["minecraft:bread"]);
     let texts_out: Vec<&str> = filtered.cmds.iter().filter_map(|c| if let Cmd::Text { text, .. } = c { Some(text.as_str()) } else { None }).collect();
     assert!(texts_out.iter().any(|t| t.contains("Excellent") && t.contains("Rot 30%")), "{texts_out:?}");
     assert!(filtered.hits.iter().any(|h| h.tip.as_deref().is_some_and(|t| t.contains("Ice box: 10"))));
 
     // Sort by name puts Cobblestone before Oak log, and Sort by count keeps Cobblestone (120) before Oak log (64).
     let by_name = compose::compose_stock(&view, 0, StockFilter { query: "", sort: StockSort::Name, focused: false }, &env);
-    let name_icons: Vec<&str> = by_name.cmds.iter().filter_map(|c| if let Cmd::Item { item, .. } = c { Some(item.as_str()) } else { None }).collect();
-    assert_eq!(name_icons, ["minecraft:bread", "minecraft:cobblestone", "minecraft:oak_log"]);
+    // The way to the storage rules, with its chest, stands above the unfiltered goods.
+    assert_eq!(listed(&by_name), ["minecraft:chest", "minecraft:bread", "minecraft:cobblestone", "minecraft:oak_log"]);
 }
 
 /// A viewer's language: the mod's file plus the vanilla names the test needs.
@@ -447,12 +453,12 @@ fn turkish_stock_search_and_sort_fold_the_dotted_and_dotless_i() {
     let english = viewer("en_us", &[("language.code", "en_us"), ("item.minecraft.string", "String")]);
     let found = |tr: &dyn Fn(&str) -> Option<String>, query: &str| -> Vec<String> {
         let frame = compose::compose_stock(&view, 0, StockFilter { query, sort: StockSort::Name, focused: true }, &Env { measure: &|_| 1.0, tr, pointer: [0.0, 0.0], pressed: None });
-        frame.cmds.iter().filter_map(|c| if let Cmd::Item { item, .. } = c { Some(item.clone()) } else { None }).collect()
+        listed(&frame)
     };
     for (query, item) in [("ip", "minecraft:string"), ("İp", "minecraft:string"), ("iksir", "minecraft:potion"), ("ışık", "minecraft:lantern"), ("Işık", "minecraft:lantern"), ("iron", "mymod:iron_gear"), ("Iron", "mymod:iron_gear"), ("Iron gear", "mymod:iron_gear"), ("Iron g", "mymod:iron_gear")] {
         assert_eq!(found(&turkish, query), [item], "{query}");
     }
-    assert_eq!(found(&turkish, ""), ["minecraft:potion", "minecraft:string", "mymod:iron_gear", "minecraft:sand", "minecraft:lantern"]);
+    assert_eq!(found(&turkish, "")[1..], ["minecraft:potion", "minecraft:string", "mymod:iron_gear", "minecraft:sand", "minecraft:lantern"]);
     for query in ["string", "STRING", "Iron"] {
         assert_eq!(found(&english, query).len(), 1, "{query}");
     }
@@ -481,7 +487,8 @@ fn orders_and_zones_open_the_work_orders_and_every_hut() {
     let (p, t) = f.sheet(Screen::Orders);
     let mut want = vec![Click::Open(Screen::WorkOrders(0))];
     want.extend(f.camp.workplaces.iter().map(|w| Click::Open(Screen::Hut(w.id))));
-    want.extend([Click::MiningKeep, Click::MiningOres]);
+    // Fewer, more, and the ores.
+    want.extend([Click::MiningKeep, Click::MiningKeep, Click::MiningOres]);
     want.push(Click::Open(Screen::MakeList(None)));
     want.push(Click::Open(Screen::Bills(None)));
     want.push(Click::Open(Screen::Tonics));
@@ -491,8 +498,8 @@ fn orders_and_zones_open_the_work_orders_and_every_hut() {
     want.push(Click::PreventiveDoses);
     assert_eq!(clicks(&t), want);
     assert_eq!(p.tab, sheet::tab_of(Screen::Orders));
-    let shown = texts(&p);
-    for z in ["#", "From 4 64 4 to 8 66 8", "From 10 63 10 to 18 63 18"] {
+    let shown: Vec<String> = texts(&p).into_iter().chain(tips_of(&p.rows)).collect();
+    for z in ["#", "5 x 5", "From 4 64 4 to 8 66 8", "9 x 9", "From 10 63 10 to 18 63 18"] {
         assert!(shown.iter().any(|s| s.contains(z)), "{z}: {shown:?}");
     }
     assert!(shown.iter().any(|s| s.starts_with("Tier 1, 1 of ")), "{shown:?}");
@@ -516,8 +523,12 @@ fn the_trade_rows_stand_for_the_chest_pages_deals() {
     assert!(c.contains(&adj(traders::EMERALD)));
     assert!(!c.contains(&adj(traders::SILVER)));
     assert!(!c.contains(&adj("minecraft:dirt")));
-    for want in ["Treasury: 640 silver", "Carries 1200 silver", "Hartley", "Fee: 180 silver"] {
-        assert!(texts_and_values(&p).iter().any(|s| s.contains(want)), "{want}");
+    let cards: Vec<(String, String)> = p.rows.iter().filter_map(|r| if let Row::Tiles(tiles) = r { Some(tiles) } else { None }).flatten().map(|t| (en(&t.label), en(&t.value))).collect();
+    for (label, value) in [("Treasury", "640"), ("Trader", "1200")] {
+        assert!(cards.iter().any(|(l, v)| l == label && v == value), "{label}: {cards:?}");
+    }
+    for want in ["Hartley", "Fee: 180 silver"] {
+        assert!(texts_and_values(&p).iter().any(|s| s.contains(want)), "{want}: {:?}", texts_and_values(&p));
     }
     // Quantity controls send Act::TradeStep with row * 8 + op.
     let row = t.rows.iter().position(|c| *c == adj("minecraft:wheat")).unwrap() as u16;
@@ -529,8 +540,10 @@ fn the_trade_rows_stand_for_the_chest_pages_deals() {
     // A caravan that is leaving deals no more: every deal button/row except the hire is disabled.
     f.camp.trade.caravan.as_mut().unwrap().departing = true;
     let (p, t) = f.sheet(Screen::Trade);
-    for (i, b) in buttons(&p) {
-        assert_eq!(b.enabled, matches!(t.rows[i], Click::Trade(Deal::Hire(_))), "{i}: {:?}", t.rows[i]);
+    let deals: Vec<_> = buttons(&p, &t).into_iter().filter(|(click, _)| matches!(click, Click::Trade(_))).collect();
+    assert!(deals.len() > 3, "{deals:?}");
+    for (click, b) in deals {
+        assert_eq!(b.enabled, matches!(click, Click::Trade(Deal::Hire(_))), "{click:?}");
     }
     for r in &p.rows {
         if let Row::Trade { enabled, .. } = r {
@@ -564,10 +577,10 @@ fn the_operations_rows_cancel_a_bill_and_open_each_part() {
     }
     // The reason a bill waits is shown, and its Cancel sends the right click that deletes it.
     assert!(texts(&p).iter().any(|s| s.contains("wooden arm")), "{:?}", texts(&p));
-    let row = t.rows.iter().position(|c| matches!(c, Click::Op(OpClick::Bill { .. }))).unwrap();
+    let cancel = id_of_click(&t, Act::SheetRow, &Click::Op(OpClick::Bill { id: f.worker, bill: f.bill })).unwrap();
     let (view, _) = f.view(Screen::Operations(f.worker), f.camp.owner);
-    assert!(sendable(&view).contains(&Id::new(Act::SheetRow, row as u16).with_right(true)));
-    assert!(!sendable(&view).contains(&Id::new(Act::SheetRow, row as u16)));
+    assert!(sendable(&view).contains(&cancel.with_right(true)));
+    assert!(!sendable(&view).contains(&cancel));
 }
 
 #[test]
@@ -585,12 +598,12 @@ fn a_parts_operations_are_the_chest_pages_offers() {
     let (p, t) = f.sheet(Screen::OperationPart(f.worker, heart));
     assert!(texts(&p).iter().any(|s| s.contains("refused for a colonist")), "{:?}", texts(&p));
     assert!(!clicks(&t).iter().any(|c| matches!(c, Click::Op(OpClick::Add { op: OpKind::Remove, .. }))));
-    assert!(buttons(&p).iter().any(|(i, b)| !b.enabled && t.rows[*i] == Click::Nothing));
+    assert!(buttons(&p, &t).iter().any(|(click, b)| !b.enabled && *click == Click::Nothing));
     // A prisoner's can, marked, and a prisoner can be harvested.
     let heart = part_of(&f.camp, f.captive, Kind::Heart, Side::Center);
     let (p, t) = f.sheet(Screen::OperationPart(f.captive, heart));
     assert!(clicks(&t).contains(&Click::Op(OpClick::Add { id: f.captive, part: heart, op: OpKind::Harvest, item: None })));
-    assert!(buttons(&p).iter().any(|(_, b)| b.marked && b.enabled));
+    assert!(buttons(&p, &t).iter().any(|(_, b)| b.marked && b.enabled));
     assert!(texts(&p).iter().any(|s| s.contains("WOULD KILL")));
     // A part that is gone, or a colonist who is, has no window.
     assert!(build::view(&f.camp, Screen::Operations(ColonistId(999)), f.camp.owner, &f.live, 0).is_none());
@@ -603,9 +616,12 @@ fn trade_tooltips_wrap_and_books_have_readable_names() {
     let book = "minecraft:enchanted_book#minecraft:loyalty=3";
     let offer = &mut f.camp.trade.caravan.as_mut().unwrap().offers[0];
     (offer.item, offer.lot, offer.left) = (book.to_owned(), 1, 1);
-    let (p, _) = f.sheet(Screen::Trade);
+    let (p, t) = f.sheet(Screen::Trade);
     let shown = texts(&p);
-    assert!(shown.iter().any(|s| s == "Buy Enchanted book (loyalty III) up to -" || s == "Buy enchanted book (loyalty III) up to -"), "{shown:?}");
+    let row = row_of(&t, &Click::Trade(Deal::AdjustLimit { item: book.into(), buy: true })).expect("its standing order");
+    let Row::Choice { title, options, .. } = &p.rows[row] else { panic!("{:?}", p.rows[row]) };
+    assert_eq!(en(title).to_lowercase(), "enchanted book (loyalty iii)");
+    assert_eq!(options.iter().map(|o| en(&o.label)).collect::<Vec<_>>(), ["Buy up to -", "Sell above -"]);
     assert!(!shown.iter().any(|s| s.contains("#minecraft")), "{shown:?}");
     let (view, _) = f.view(Screen::Trade, f.camp.owner);
     let (mut hovered, mut wrapped) = (0, false);
@@ -614,7 +630,7 @@ fn trade_tooltips_wrap_and_books_have_readable_names() {
             let frame = run(&view, scroll, [h.rect[0] + 1.0, h.rect[1] + 1.0]);
             for lines in frame.cmds.iter().filter_map(|c| match c { Cmd::Tooltip(l) => Some(l), _ => None }) {
                 hovered += 1;
-                wrapped |= lines.len() > 1 && lines[0].starts_with("Left click raises");
+                wrapped |= lines.len() > 1 && lines.iter().any(|l| l.starts_with("Left click raises"));
                 assert!(lines.iter().all(|l| measure(l) <= 200.0), "{lines:?}");
                 assert!(!lines.iter().any(|l| l.contains("emerald")), "{lines:?}");
             }
@@ -630,9 +646,10 @@ fn a_rank_without_the_right_sees_dead_buttons_and_can_still_look_around() {
     for screen in [Screen::Trade, Screen::Operations(f.worker), Screen::OperationPart(f.worker, arm)] {
         let (view, t) = f.view(screen, FRIEND);
         let p = paper_of(view.clone());
-        assert!(!buttons(&p).is_empty(), "{screen:?}");
-        for (i, b) in buttons(&p) {
-            assert!(!b.enabled, "{screen:?}: row {i} {:?}", t.rows[i]);
+        let changes: Vec<_> = buttons(&p, &t).into_iter().filter(|(click, _)| !matches!(click, Click::Open(_))).collect();
+        assert!(!changes.is_empty(), "{screen:?}");
+        for (click, b) in changes {
+            assert!(!b.enabled, "{screen:?}: {click:?}");
         }
         // No enabled button of theirs changes the camp: only tabs, Back, Close and looking at a part.
         for id in sendable(&view) {
@@ -641,7 +658,7 @@ fn a_rank_without_the_right_sees_dead_buttons_and_can_still_look_around() {
         }
         // A dead button explains itself.
         let frame_tips: Vec<String> = run(&view, 0, [-1.0, -1.0]).hits.into_iter().filter(|h| !h.enabled).filter_map(|h| h.tip).collect();
-        assert!(frame_tips.iter().any(|t| t == &english()("ui.foundry_settlements.no_rights").unwrap()), "{screen:?}: {frame_tips:?}");
+        assert!(frame_tips.iter().any(|t| t.contains("Your rank needs the right")), "{screen:?}: {frame_tips:?}");
     }
 }
 
@@ -735,9 +752,7 @@ fn dump_the_sheets_for_the_preview() {
         shot("operation-part-prisoner", Screen::OperationPart(f.captive, heart), owner, 0, [0.0, 0.0]),
     ];
     let out = serde_json::to_string_pretty(&serde_json::json!({"windows": windows, "font_px": 6.0})).unwrap();
-    if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
-        std::fs::write(root().join("tools/ui_preview_cmds_d.json"), out).unwrap();
-    }
+    super::paper_tests::rewrite("tools/ui_preview_cmds_d.json", "FOUNDRY_UI_DUMP", &out);
 }
 
 #[test]
@@ -746,14 +761,16 @@ fn storage_access_page_lists_excluded_chests_and_paginates() {
     f.live.storage_access = (0..101).map(|x| ([x, 64, 0], x == 0)).collect();
     let (view, targets) = f.view(Screen::StockStorage(0), f.camp.owner);
     let Body::Zones(paper) = view.body else { panic!("expected storage sheet") };
-    assert!(matches!(&paper.rows[0], Row::Button { enabled: true, marked: true, .. }));
-    assert_eq!(targets.rows[0], Click::ToggleStorage { pos: [0, 64, 0] });
-    assert!(targets.rows.contains(&Click::Open(Screen::StockStorage(1))));
-    let (friend, _) = f.view(Screen::StockStorage(0), FRIEND);
+    let first = Click::ToggleStorage { pos: [0, 64, 0] };
+    assert_eq!(targets.clicks().next(), Some(&first));
+    let kept_out = control(&paper.rows, &targets, &first).unwrap();
+    assert!(kept_out.on && kept_out.marked && kept_out.label == "Allow colonists", "{kept_out:?}");
+    assert!(targets.offers(&Click::Open(Screen::StockStorage(1))));
+    let (friend, targets) = f.view(Screen::StockStorage(0), FRIEND);
     let Body::Zones(paper) = friend.body else { panic!("expected storage sheet") };
-    assert!(matches!(&paper.rows[0], Row::Button { enabled: false, .. }));
+    assert!(!control(&paper.rows, &targets, &first).unwrap().on);
     let (_, next) = f.view(Screen::StockStorage(1), f.camp.owner);
-    assert!(next.rows.contains(&Click::ToggleStorage { pos: [100, 64, 0] }));
+    assert!(next.offers(&Click::ToggleStorage { pos: [100, 64, 0] }));
 }
 
 fn repair_tip(manage: bool, held: bool, ordered: bool) -> String {
@@ -797,9 +814,8 @@ fn hut_repair_button(viewer: u128, held: bool, ordered: bool) -> (bool, String) 
     }
     let (view, targets) = build::view(&camp, Screen::HutTab(wp, 2), viewer, &Live::default(), 0).unwrap();
     let Body::Hut(p) = view.body else { panic!("expected the hut window") };
-    let row = targets.rows.iter().position(|c| *c == Click::DamageRepair { building: origin }).expect("the repair row");
-    let Row::Button { tip: Some(tip), enabled, .. } = &p.rows[row] else { panic!("expected a button with a tooltip") };
-    (*enabled, en(tip))
+    let repair = control(&p.rows, &targets, &Click::DamageRepair { building: origin }).expect("the repair button");
+    (repair.on, repair.tip)
 }
 
 #[test]
@@ -812,6 +828,7 @@ fn the_hut_repair_button_puts_the_rank_refusal_first() {
         (false, true, "ui.foundry_settlements.damage_ordered_tip"),
     ] {
         assert_eq!(hut_repair_button(owner, held, ordered), (!held && !ordered, tr(key).unwrap()), "owner, held {held}, ordered {ordered}");
-        assert_eq!(hut_repair_button(FRIEND, held, ordered), (false, tr("ui.foundry_settlements.no_rights").unwrap()), "friend, held {held}, ordered {ordered}");
+        let (on, tip) = hut_repair_button(FRIEND, held, ordered);
+        assert!(!on && tip.starts_with("Your rank needs the right"), "friend, held {held}, ordered {ordered}: {tip}");
     }
 }

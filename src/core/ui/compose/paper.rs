@@ -3,13 +3,15 @@
 //! strip, a scrolling list of rows and the Back/Close buttons. Same contract as the town hall's
 //! compose: draw commands and hit rectangles, no engine types.
 
+use super::kit::{OPTION_H, bar_colour, tiles_height};
 use super::{C, Cmd, Env, Frame, ListInfo, StockFilter, StockSort, Target};
 use crate::core::passions::Passion;
+use crate::core::people;
 use crate::core::ui::ids::Act;
-use crate::core::ui::layout::{BAD, BUTTON_H, GOOD, INK, MUTED, OFF, TITLE, strip_step};
-use crate::core::ui::list::{ListGeom, Rect, inside};
+use crate::core::ui::layout::{BAD, BUTTON_H, GOOD, INK, MUTED, OFF, TITLE};
+use crate::core::ui::list::{ListGeom, Rect};
 use crate::core::ui::paper::{PartState, PaperView, Row, RowButton, Tone};
-use crate::core::ui::registry::{self, Window};
+use crate::core::ui::registry::Window;
 use crate::core::ui::view::{Txt, View};
 
 /// The window: the tabs (32 wide, overlapping the paper by 12) and the 400 x 244 page.
@@ -20,20 +22,16 @@ pub const PX: f32 = 20.0;
 pub const LIST: Rect = [PX + 26.0, 46.0, 330.0, 152.0];
 /// The Stock tab's list sits below its search & sort toolbar.
 pub const STOCK_LIST: Rect = [PX + 26.0, 64.0, 330.0, 134.0];
-const TAB: [f32; 2] = [32.0, 26.0];
-const TAB_Y: f32 = 10.0;
-const TAB_STEP: f32 = 28.0;
-const SIDE_TEXTURES: [&str; 6] = ["tab_left_side1", "tab_left_side2", "tab_left_side3", "tab_left_side4", "tab_left_side1", "tab_left_side2"];
 /// A button of a row without a lead is this wide; with a lead it is the small one.
 const WIDE: f32 = 169.0;
 const SMALL: f32 = 86.0;
 /// An item row's buttons: the first from the right is wide enough for a word, a second one for "All".
-const GOODS_BUTTON: [f32; 2] = [60.0, 40.0];
+const GOODS_BUTTON: f32 = 20.0;
 /// A hint's explanation wraps at this width.
 const HINT_W: f32 = 200.0;
 
 /// Line step for wrapped row text.
-const LINE_H: f32 = 10.0;
+pub(super) const LINE_H: f32 = 10.0;
 /// The smallest GUI viewport the game scales to.
 const MIN_SIZE: [f32; 2] = [320.0, 240.0];
 /// A narrow trade row: the goods on one line, the buttons on the next.
@@ -75,9 +73,14 @@ impl Page {
         [x, y, w - (SIZE[0] - self.size[0]), h - (SIZE[1] - self.size[1])]
     }
 
+    /// Where a paper window's list stands.
+    pub fn list(self) -> Rect {
+        self.shrunk(LIST)
+    }
+
     /// The list a paper window scrolls.
     pub fn geom(self, p: &PaperView) -> ListGeom {
-        ListGeom::fixed(self.shrunk(LIST), f32::from(p.row_h), p.rows.len())
+        ListGeom::fixed(self.list(), f32::from(p.row_h), p.rows.len())
     }
 
     /// The list the Stock tab scrolls (below its search & sort toolbar).
@@ -86,7 +89,7 @@ impl Page {
     }
 }
 
-fn colour(t: Tone) -> u32 {
+pub(super) fn colour(t: Tone) -> u32 {
     match t {
         Tone::Ink => INK,
         Tone::Muted => MUTED,
@@ -100,9 +103,13 @@ fn colour(t: Tone) -> u32 {
 /// The vanilla language file's own code (`tur_TR`): no mod language file carries it.
 pub const LANGUAGE_CODE: &str = "language.code";
 
-/// A list entry starts with a capital (the part and material names are written to stand mid-sentence).
+/// A list entry starts with a capital (the part and material names are written to stand mid-sentence);
+/// a count such as "x3" stays as it is.
 fn capital(s: &str, turkic: bool) -> String {
     let mut chars = s.chars();
+    if s.chars().nth(1).is_some_and(|c| c.is_ascii_digit()) {
+        return s.to_owned();
+    }
     chars.next().map_or_else(String::new, |first| match first {
         'i' if turkic => std::iter::once('İ').chain(chars).collect(),
         _ => first.to_uppercase().chain(chars).collect(),
@@ -122,16 +129,17 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env)
     let window = view.body.strip();
     // The colony sheets have their own action ids, so a press made on one can't land on a hut or a body sheet.
     let (tab_act, row_act) = if window == Some(Window::Colony) { (Act::SheetTab, Act::SheetRow) } else { (Act::PaperTab, Act::PaperRow) };
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: view.extra_tabs.clone(), scroll: 0 };
+    let mut c = C::new(env, view, 0);
     let base_h = f32::from(p.row_h);
     let list_rect = page.geom(p).rect;
     let heights: Vec<f32> = p.rows.iter().map(|row| c.paper_row_height(row, list_rect[2], base_h)).collect();
     let geom = ListGeom::variable(list_rect, base_h, heights);
     let scroll = geom.clamp(scroll as i64);
     c.scroll = scroll as u16;
-    c.paper_page_on(page, window, view.hidden_tabs, p.tab, tab_act, &p.title);
-    c.paper_sub(page, &p.sub);
-    for row in geom.window(scroll) {
+    let open = c.paper_page_on(page, window, view.hidden_tabs, p.tab, tab_act, &p.title);
+    c.paper_sub(page, open, &p.title, &p.sub);
+    let shown = c.section_panels(|i| matches!(p.rows.get(i), Some(Row::Header(_))), &geom, scroll);
+    for row in shown {
         if let Some(r) = geom.row_rect(row, scroll) {
             let first_hit = c.hits.len();
             c.list_row(&p.rows[row], (row_act, row), r, geom.row_height(row));
@@ -147,11 +155,7 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env)
     }
     c.paper_footer_on(page, p.back);
     let list: Option<ListInfo> = c.scrollbar(geom, scroll);
-    if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
-        let lines = c.tip_lines(&tip);
-        c.cmds.push(Cmd::Tooltip(lines));
-    }
-    Frame { size: page.size, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
+    c.finish(page.size, list, scroll, None)
 }
 
 pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFilter<'_>, page: Page, env: &Env) -> Frame {
@@ -212,15 +216,15 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
     }
 
     let window = view.body.strip();
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: view.extra_tabs.clone(), scroll: 0 };
+    let mut c = C::new(env, view, 0);
     let base_h = f32::from(p.row_h);
     let list_rect = page.stock_geom(p).rect;
     let heights: Vec<f32> = visible.iter().map(|row| c.paper_row_height(row, list_rect[2], base_h)).collect();
     let geom = ListGeom::variable(list_rect, base_h, heights);
     let scroll = geom.clamp(scroll as i64);
     c.scroll = scroll as u16;
-    c.paper_page_on(page, window, view.hidden_tabs, p.tab, Act::SheetTab, &p.title);
-    c.paper_sub(page, &p.sub);
+    let open = c.paper_page_on(page, window, view.hidden_tabs, p.tab, Act::SheetTab, &p.title);
+    c.paper_sub(page, open, &p.title, &p.sub);
 
     // Paper-style search box and sort toggle above the list.
     let sort_label = match filter.sort {
@@ -250,52 +254,21 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
     let sort_rect: Rect = [PX + 26.0 + search_w + 4.0, 44.0, sort_w, 16.0];
     c.small_button(sort_rect, &sort_label, true, Target::StockSort, None, false);
 
-    for row in geom.window(scroll) {
+    let shown = c.section_panels(|i| matches!(visible.get(i), Some(Row::Header(_))), &geom, scroll);
+    for row in shown {
         if let Some(r) = geom.row_rect(row, scroll) {
             c.list_row(&visible[row], (Act::SheetRow, row), r, geom.row_height(row));
         }
     }
     c.paper_footer_on(page, p.back);
     let list: Option<ListInfo> = c.scrollbar(geom, scroll);
-    if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
-        let lines = c.tip_lines(&tip);
-        c.cmds.push(Cmd::Tooltip(lines));
-    }
-    Frame { size: page.size, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
+    c.finish(page.size, list, scroll, None)
 }
 
 impl C<'_> {
     // English text (literals, an untranslated item) never takes the viewer's Turkic casing.
-    fn capital(&self, t: &Txt) -> String {
+    pub(super) fn capital(&self, t: &Txt) -> String {
         capital(&self.txt(t), t.translated(self.env.tr) && turkic(self.env))
-    }
-
-    /// The page, its side tabs and the sketched header strip with the title.
-    pub(super) fn paper_page(&mut self, window: Option<Window>, hidden: u32, tab: u8, tab_act: Act, title: &Txt) {
-        self.paper_page_on(Page::FULL, window, hidden, tab, tab_act, title);
-    }
-
-    pub(super) fn paper_page_on(&mut self, page: Page, window: Option<Window>, hidden: u32, tab: u8, tab_act: Act, title: &Txt) {
-        let strip_w = page.page_w() - 54.0;
-        self.sprite("builder_paper_wide2", [PX, 0.0, page.page_w(), page.size[1]]);
-        if let Some(window) = window {
-            self.paper_tabs(window, hidden, tab, tab_act, page.size[1]);
-        }
-        self.sprite("builder_sketch_left", [PX + 24.0, 12.0, 6.0, 15.0]);
-        self.sprite("builder_sketch_center", [PX + 30.0, 12.0, strip_w, 15.0]);
-        self.sprite("builder_sketch_right", [PX + 30.0 + strip_w, 12.0, 6.0, 15.0]);
-        let title = self.txt(title);
-        self.center(&title, PX + 30.0, strip_w, 16.0, TITLE, false);
-    }
-
-    /// The line under the header; a cut one says the whole under the pointer.
-    fn paper_sub(&mut self, page: Page, sub: &Txt) {
-        let strip_w = page.page_w() - 54.0;
-        let sub = self.txt(sub);
-        self.center(&sub, PX + 30.0, strip_w, 32.0, MUTED, false);
-        if self.w(&sub) > strip_w {
-            self.info([PX + 30.0, 32.0, strip_w, 8.0], sub);
-        }
     }
 
     pub(super) fn paper_footer(&mut self, back: bool) {
@@ -312,32 +285,6 @@ impl C<'_> {
         let label = self.key("screen.foundry_settlements.close");
         let target = Target::Send(self.id(Act::Close, 0));
         self.small_button([PX + page.page_w() - 24.0 - SMALL, y, SMALL, BUTTON_H], &label, true, target, None, false);
-    }
-
-    fn paper_tabs(&mut self, window: Window, hidden: u32, current: u8, act: Act, bottom: f32) {
-        let base = registry::tabs(window).len();
-        // Only the tabs that show take room.
-        let shown = registry::shown(window, hidden).count() + self.extra_tabs.len();
-        let step = strip_step(shown, TAB_STEP, TAB_Y, TAB[1], bottom);
-        let h = step.min(TAB[1]);
-        let icon_s = (h - 6.0).min(20.0);
-        let mut strip: Vec<_> = registry::shown(window, hidden).map(|(slot, tab)| (tab.order, slot, tab.icon.to_owned(), Txt::key(tab.title))).collect();
-        strip.extend(self.extra_tabs.iter().enumerate().map(|(i, tab)| (tab.order, (base + i) as u8, tab.icon.clone(), tab.title.clone())));
-        strip.sort_by_key(|tab| tab.0);
-        for (i, (_, slot, icon, title)) in strip.into_iter().enumerate() {
-            let y = TAB_Y + step * i as f32;
-            // The page's tab sticks out of the page; the open one is drawn pushed in.
-            let x = if current == slot { 6.0 } else { 0.0 };
-            let rect = [x, y, TAB[0], h];
-            self.sprite(SIDE_TEXTURES[i % SIDE_TEXTURES.len()], rect);
-            self.sprite(&icon, [x + 5.0 + (20.0 - icon_s) / 2.0, y + (h - icon_s) / 2.0, icon_s, icon_s]);
-            if current != slot && self.hovered(rect) {
-                self.fill(rect, 0x30FFFFFF);
-            }
-            let tip = Some(self.txt(&title));
-            let target = Target::Send(self.id(act, u16::from(slot)));
-            self.hit(rect, target, true, tip);
-        }
     }
 
     /// A button that keeps its own reason as the tooltip when it is disabled (the town hall's
@@ -376,7 +323,11 @@ impl C<'_> {
 
     pub(super) fn paper_row_height(&self, row: &Row, w: f32, base_h: f32) -> f32 {
         match row {
-            Row::Header(t) => Self::lines_h(self.wrap(&self.txt(t), w).len(), base_h),
+            Row::Header(t) => self.section_title_h(&self.txt(t), w),
+            Row::Tiles(tiles) => tiles_height(tiles, w),
+            Row::Choice { icon, title, sub, options, .. } => self.choice_fit(w, icon, title, sub, options).height(),
+            Row::Pills(pills) => self.pills_height(pills, w),
+            Row::Empty { icon, title, hint } => self.empty_height(icon, title, hint, w),
             Row::Text { text, .. } => Self::lines_h(self.wrap(&self.txt(text), w - 4.0).len(), base_h),
             Row::Pair { left, right, .. } => {
                 let (l, rt) = (self.capital(left), self.txt(right));
@@ -479,7 +430,7 @@ impl C<'_> {
             Row::PlacedOrder { title, sub, .. } => {
                 let text_w = self.placed_order_text_w(w);
                 let lines = self.wrap(&self.txt(title), text_w).len() + self.wrap(&self.txt(sub), text_w).len();
-                if lines <= 2 { base_h } else { base_h.max(lines as f32 * LINE_H + 4.0) }
+                base_h.max(lines as f32 * LINE_H + 9.0)
             }
         }
     }
@@ -507,7 +458,7 @@ impl C<'_> {
 
     /// Where a goods row's controls go: beside the text while it keeps 40 px, else on lines below it.
     fn goods_fit(&self, w: f32, value: &Txt, buttons: &[RowButton]) -> GoodsFit {
-        let widths: Vec<f32> = buttons.iter().enumerate().map(|(i, b)| (self.w(&self.txt(&b.label)) + 10.0).ceil().max(GOODS_BUTTON[i.min(1)])).collect();
+        let widths: Vec<f32> = buttons.iter().map(|b| (self.w(&self.capital(&b.label)) + 10.0).ceil().max(GOODS_BUTTON)).collect();
         let value = self.txt(value);
         let value_w = if value.is_empty() { 0.0 } else { self.w(&value) };
         let value_room = if value.is_empty() { 0.0 } else { value_w + 8.0 };
@@ -566,16 +517,18 @@ impl C<'_> {
     fn paper_row(&mut self, row: &Row, index: (Act, usize), r: Rect, stripe: bool) {
         let [x, y, w, h] = r;
         let ty = y + ((h - 8.0) / 2.0).floor();
-        if stripe && !matches!(row, Row::Header(_) | Row::Button { .. }) {
+        if stripe && !matches!(row, Row::Header(_) | Row::Button { .. } | Row::Tiles(_) | Row::Choice { .. } | Row::Pills(_) | Row::Empty { .. }) {
             self.fill([x, y, w, h], 0x0C000000);
         }
         match row {
             Row::Header(t) => {
                 let s = self.txt(t);
-                let lines = self.wrap(&s, w);
-                self.draw_lines(&lines, x, y, h, TITLE);
-                self.fill([x, y + h - 2.0, w, 1.0], 0x40000000);
+                self.section_title(&s, r);
             }
+            Row::Tiles(tiles) => self.tiles_row(tiles, index.1, r),
+            Row::Choice { icon, title, sub, tone, options, tip } => self.choice_row(icon, title, sub, *tone, options, tip.as_ref(), index.1, r),
+            Row::Pills(pills) => self.pills_row(pills, r),
+            Row::Empty { icon, title, hint } => self.empty_row(icon, title, hint, r),
             Row::Text { text, tone } => {
                 let s = self.txt(text);
                 let lines = self.wrap(&s, w - 4.0);
@@ -608,11 +561,7 @@ impl C<'_> {
             Row::Meter { label, value, pct, tone } => {
                 let (s, v) = (self.txt(label), self.txt(value));
                 let (lw, vw) = (self.w(&s), self.w(&v));
-                let c = match tone {
-                    Tone::Bad => BAD,
-                    Tone::Good => GOOD,
-                    _ => 0xFF3A6EA5,
-                };
+                let c = bar_colour(*tone);
                 if lw <= 100.0 && vw <= w - 232.0 {
                     self.text(&s, x + 2.0, ty, INK, false);
                     self.bar([x + 106.0, y + ((h - 9.0) / 2.0).floor(), 120.0, 9.0], f32::from(*pct) / 100.0, c);
@@ -729,13 +678,20 @@ impl C<'_> {
                     Passion::Interested => (Some("flame"), 7.0),
                     Passion::Burning => (Some("flame_burning"), 11.0),
                 };
-                let hover = *act && self.hovered(r);
-                if hover {
+                let s = self.txt(name);
+                // How far the level is, as a bar; the tooltip has the numbers.
+                let (from, to) = (people::xp_for(u32::from(*level)), people::xp_for(u32::from(*level) + 1));
+                let grown = if u32::from(*level) >= people::MAX_LEVEL { 1.0 } else { (xp.saturating_sub(from) as f32 / to.saturating_sub(from).max(1) as f32).clamp(0.0, 1.0) };
+                let mut tip = format!("{s}: {}", Txt::ratio(xp, to).render(self.env.tr) + " xp");
+                // What a press does, or why it does nothing.
+                let press = if *act { Some(self.key("ui.foundry_settlements.body_skill_tip")) } else { why.as_ref().map(|t| self.txt(t)) };
+                if let Some(press) = press {
+                    tip = format!("{tip}\n{press}");
+                }
+                if *act && self.hovered(r) {
                     self.fill([r[0], r[1], r[2], r[3] - 1.0], 0x30FFFFFF);
                 }
-                let tip = if *act { Some(self.key("ui.foundry_settlements.body_skill_tip")) } else { why.as_ref().map(|t| self.txt(t)) };
-                self.hit(r, Target::Send(self.id(index.0, index.1 as u16)), *act, tip);
-                let s = self.txt(name);
+                self.hit(r, Target::Send(self.id(index.0, index.1 as u16)), *act, Some(tip));
                 let lv = Txt::Key { key: "ui.foundry_settlements.body_skill_level".into(), args: vec![Txt::lit(level.to_string())] };
                 let lv = self.txt(&lv);
                 let label = self.prio_label(*prio);
@@ -752,7 +708,10 @@ impl C<'_> {
                         self.sprite(flame, [xp_x - 5.0, cur_y - 1.0, flame_w, 9.0]);
                         xp_x += flame_w + 1.0;
                     }
-                    self.text(&format!("{xp} xp"), xp_x, cur_y, MUTED, false);
+                    let room = x + w - box_w - 4.0 - xp_x;
+                    if room >= 16.0 {
+                        self.bar([xp_x, cur_y + 1.0, room.min(60.0), 5.0], grown, 0xFF3A6EA5);
+                    }
                 } else {
                     let nlines = self.wrap(&s, 130.0);
                     self.draw_lines(&nlines, x + 2.0, y, h, INK);
@@ -761,7 +720,11 @@ impl C<'_> {
                     if let Some(flame) = flame {
                         self.sprite(flame, [after_lv, ty - 1.0, flame_w, 9.0]);
                     }
-                    self.text(&format!("{xp} xp"), (x + 190.0).max(after_lv + flame_w + 2.0), ty, MUTED, false);
+                    let bx = (x + 184.0).max(after_lv + flame_w + 3.0);
+                    let room = x + w - box_w - 6.0 - bx;
+                    if room >= 16.0 {
+                        self.bar([bx, ty + 1.0, room.min(60.0), 5.0], grown, 0xFF3A6EA5);
+                    }
                 }
                 let box_ = [x + w - box_w, y + 1.0, box_w, h - 2.0];
                 self.fill(box_, if *prio == 0 { 0x20000000 } else { 0x40FFD36B });
@@ -793,10 +756,8 @@ impl C<'_> {
                             (bx, by)
                         }
                     };
-                    let label = self.txt(&b.label);
-                    let tip = b.tip.as_ref().map(|t| self.txt(t));
                     let id = self.id(index.0, index.1 as u16).with_right(b.right);
-                    self.small_button([bx, by, bw, BUTTON_H], &label, b.enabled, Target::Send(id), tip, b.marked);
+                    self.option([bx, by + 1.0, bw, OPTION_H], b, Target::Send(id));
                 }
                 let value = self.txt(value);
                 if !value.is_empty() {
@@ -839,7 +800,11 @@ impl C<'_> {
                 self.draw_lines(&lines, x + 2.0, y, h, INK);
                 let max_line_w = lines.iter().map(|l| self.w(l)).fold(0.0f32, f32::max);
                 let tip = self.wrap(&self.txt(tip), HINT_W).join("\n");
-                self.info([x, y, max_line_w + 4.0, h], format!("{s}\n{tip}"));
+                let marked = lines.len() == 1 && max_line_w + 16.0 <= w;
+                if marked {
+                    self.help_mark(x + max_line_w + 6.0, ty);
+                }
+                self.info([x, y, max_line_w + if marked { 16.0 } else { 4.0 }, h], format!("{s}\n{tip}"));
             }
             Row::Trade { icon, title, colony, trader, price, price_tone, qty, accepted, enabled, tip } => {
                 // A narrow row keeps the goods on its first line and the buttons on the second.
@@ -856,7 +821,6 @@ impl C<'_> {
                 self.right(&col_s, colony_right, ty, if *accepted && *colony > 0 { INK } else { OFF });
                 let price_s = self.txt(price);
                 let p_col = if *accepted { colour(*price_tone) } else { OFF };
-                self.center(&price_s, price_x, 44.0, ty, p_col, false);
                 let row_tip = tip.as_ref().map(|t| self.txt(t)).filter(|s| !s.is_empty());
                 if let Some(rt) = row_tip {
                     self.info([x, y, info_w, info_h], format!("{name}\n{rt}"));
@@ -885,7 +849,14 @@ impl C<'_> {
                 let grown = qty_w - cell;
                 let trd_s = if *trader > 0 { trader.to_string() } else { "-".to_owned() };
                 // A wide row's buttons shift left rather than run into the trader's count.
-                let bx = if narrow { x + ((w - span - grown) / 2.0).floor() } else { (x + offset - (grown / 2.0).floor()).min(x + w - 3.0 - self.w(&trd_s) - span - grown) };
+                let bx = if narrow {
+                    x + ((w - span - grown) / 2.0).floor()
+                } else {
+                    (x + offset - (grown / 2.0).floor()).min(x + w - 3.0 - self.w(&trd_s) - span - grown)
+                };
+                // The price stands in the middle of what is left before them.
+                let price_w = if narrow { 44.0 } else { 44.0_f32.min(bx - 2.0 - price_x) };
+                self.center(&price_s, price_x, price_w, ty, p_col, false);
                 let qty_y = by + 3.0;
                 if single {
                     step_btn(self, bx, 14.0, "-", 2, can_sell);
@@ -945,16 +916,17 @@ impl C<'_> {
                 }
                 self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
             }
-            Row::PlacedOrder { title, sub, priority, can_cancel, manage, tip } => {
+            Row::PlacedOrder { title, sub, priority, can_cancel, manage, pct, tip } => {
                 let (t, s) = (self.txt(title), self.txt(sub));
                 let cancel_w = self.cancel_w();
                 let text_w = self.placed_order_text_w(w);
                 let (tlines, slines) = (self.wrap(&t, text_w), self.wrap(&s, text_w));
-                let mut cur_y = if tlines.len() + slines.len() <= 2 { y + ((h - 18.0) / 2.0).floor() } else { y + 2.0 };
+                let mut cur_y = y + 2.0;
                 for (line, argb) in tlines.iter().map(|l| (l, INK)).chain(slines.iter().map(|l| (l, MUTED))) {
                     self.text(line, x + 2.0, cur_y, argb, false);
                     cur_y += LINE_H;
                 }
+                self.bar([x + 2.0, y + h - 6.0, text_w - 6.0, 4.0], f32::from(*pct) / 100.0, if *pct >= 100 { GOOD } else { 0xFF3A6EA5 });
                 if let Some(rt) = tip.as_ref().map(|x| self.txt(x)).filter(|x| !x.is_empty()) {
                     self.info([x, y, text_w + 4.0, h], format!("{t}\n{rt}"));
                 }
