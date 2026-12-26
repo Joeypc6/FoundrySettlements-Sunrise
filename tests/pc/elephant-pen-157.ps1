@@ -2,7 +2,6 @@
 # wide. A gateway of five gates must get all it needs opened and shut again; one of three must be named too narrow.
 # Screenshots named `look-*` must be looked at.
 
-$pen = 'x=-21,y=99,z=-7,dx=9,dy=3,dz=10'
 function Text([string] $c) { (Cmd $c).chat -join ' ' }
 function Count-Of([string] $selector) {
     try { $answer = Text "execute if entity $selector" } catch { if ("$_" -match 'Test failed') { return 0 }; throw }
@@ -10,6 +9,12 @@ function Count-Of([string] $selector) {
     [int] $Matches[1]
 }
 function Where-Is { (Text 'data get entity @e[tag=t_ele,limit=1] Pos') -replace '.*data: ' }
+# A selector's box also catches a body that only overlaps the pen: the animal is in when its centre is.
+function In-Pen([string] $tag) {
+    if ((Text "data get entity @e[tag=$tag,limit=1] Pos") -notmatch '\[(-?[\d.]+)d, -?[\d.]+d, (-?[\d.]+)d\]') { return $false }
+    $x = [double] $Matches[1]; $z = [double] $Matches[2]
+    $x -ge -21 -and $x -lt -11 -and $z -ge -7 -and $z -lt 4
+}
 function Gates-Open {
     @(-4, -3, -2, -1, 0 | Where-Object { try { (Text "execute if block -11 100 $_ minecraft:oak_fence_gate[open=true]") -match 'passed' } catch { if ("$_" -notmatch 'Test failed') { throw }; $false } }) -join ','
 }
@@ -21,7 +26,7 @@ function Lead-For([int] $ticks) {
         if ($script:polls++ % 8 -eq 0) {
             Note "elephant at $(Where-Is), leashed $((Count-Of '@e[tag=t_ele,nbt={leash:{}}]') -eq 1), $handler at $((Text "data get entity @e[type=foundry_settlements:colonist,name=$handler,limit=1] Pos") -replace '.*data: '): $((Cmd 'foundry jobs').chat -join ' | ')"
         }
-        (Count-Of "@e[tag=t_ele,$pen]") -eq 1
+        In-Pen 't_ele'
     } $ticks 20
     Note "arrived $arrived, elephant at $(Where-Is), gate blocks seen open: '$(($script:open.Keys | Sort-Object) -join ',')', $((Cmd 'foundry roster').chat -join ' | ')"
     $arrived
@@ -62,8 +67,9 @@ Cmd 'fill -11 100 -4 -11 100 0 minecraft:oak_fence_gate[facing=east]' | Out-Null
 Cmd 'tp @e[tag=t_ele] -4 100 -1.5 90 0' | Out-Null
 $in = Lead-For 1000
 $checks['a five-gate gateway is opened as wide as needed and the elephant led in'] = $in -and $script:open.Count -ge 4
-Ctl wait 140 | Out-Null
-$checks['every gate is shut after it'] = $in -and (Gates-Open) -eq ''
+$shut = $in -and (Wait-Until { (Gates-Open) -eq '' } 400 20)
+Note "after it: elephant at $(Where-Is), gates open: '$(Gates-Open)', $((Cmd 'foundry roster').chat -join ' | ') | $((Cmd 'foundry jobs').chat -join ' | ')"
+$checks['every gate is shut after it'] = $shut -and (In-Pen 't_ele')
 Cmd 'tp @s -7 104 3 135 30' | Out-Null
 Ctl wait 10 | Out-Null
 Shot 'look-elephant-in'

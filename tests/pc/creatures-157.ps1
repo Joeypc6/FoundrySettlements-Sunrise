@@ -97,6 +97,12 @@ try {
         (Friend-Of 't_ele') -eq '' -and (Friend-Of 't_vul') -eq ''
 } catch { Note "wild check: $_" }
 
+# A selector's box also catches a body that only overlaps the pen: the animal is in when its centre is.
+function In-Pen([string] $tag) {
+    if ((Text "data get entity @e[tag=$tag,limit=1] Pos") -notmatch '\[(-?[\d.]+)d, -?[\d.]+d, (-?[\d.]+)d\]') { return $false }
+    $x = [double] $Matches[1]; $z = [double] $Matches[2]
+    $x -ge -21 -and $x -lt -11 -and $z -ge -7 -and $z -lt 4
+}
 Run-Group 'elephant' 150 {
     if (Count-Of "@e[tag=t_ele,$pen]") { throw 'The elephant already stands in the pasture' }
     foreach ($try in 1..40) {
@@ -116,7 +122,7 @@ Run-Group 'elephant' 150 {
         $work = "$((Cmd 'foundry jobs').chat -join ' | ') | $((Cmd 'foundry roster').chat -join ' | ')"
         if ($work -match 'Lead an? elephant to its pen') { $seen.rope = $Matches[0] }
         if ($seen.polls++ % 10 -eq 0) { Note "elephant at $((Text 'data get entity @e[tag=t_ele,limit=1] Pos') -replace '.*data: '), leashed $((Count-Of '@e[tag=t_ele,nbt={leash:{}}]') -eq 1): $work" }
-        (Count-Of "@e[tag=t_ele,$pen]") -eq 1
+        In-Pen 't_ele'
     } 1600 20
     Note "rope job seen: '$($seen.rope)'"
     $row = Say 'foundry animals'
@@ -136,7 +142,7 @@ Run-Group 'elephant' 150 {
         Cmd 'execute at @e[tag=t_ctl,limit=1] run tp @s ~ ~ ~1' | Out-Null
         Say 'foundry animal tame' | Out-Null
         Cmd 'tp @s 0 101 0' | Out-Null
-        $ctl = Wait-Until { (Count-Of "@e[tag=t_ctl,$pen]") -eq 1 } 1600 20
+        $ctl = Wait-Until { In-Pen 't_ctl' } 1600 20
         Note "control cow arrived: $ctl, at $((Text 'data get entity @e[tag=t_ctl,limit=1] Pos') -replace '.*data: ')"
         Try-Cmd 'kill @e[tag=t_ctl]'
     }
