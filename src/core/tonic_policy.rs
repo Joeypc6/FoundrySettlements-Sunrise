@@ -72,8 +72,6 @@ impl Preset {
 
     fn rules(self) -> BTreeMap<Tonic, Rule> {
         let mut rules: BTreeMap<Tonic, Rule> = BTreeMap::new();
-        // Without it a dependent colonist dies, so no preset withholds it.
-        rules.insert(Tonic::EverflameElixir, Rule { dependence: true, ..Rule::default() });
         let feverbane = Rule { every: 2, ..Rule::default() };
         match self {
             Preset::NoTonics => {}
@@ -137,8 +135,10 @@ impl Policy {
         Policy { id, preset: Some(preset), name: String::new(), rules: preset.rules() }
     }
 
+    /// The dependent always get what they would die without.
     pub fn rule(&self, kind: Tonic) -> Rule {
-        self.rules.get(&kind).copied().unwrap_or_default()
+        let rule = self.rules.get(&kind).copied().unwrap_or_default();
+        Rule { dependence: rule.dependence || kind.permanent(), ..rule }
     }
 
     pub fn line(&self) -> Line {
@@ -331,7 +331,7 @@ impl Camp {
             TonicClick::Take { id, kind } => {
                 let now = self.rt.last_tick.unwrap_or(0);
                 if let Err(why) = self.order_tonic(id, kind, now) {
-                    self.rt.jail.notes.push(why.line());
+                    self.rt.click_reply = Some(why.line());
                 }
             }
             TonicClick::Default { policy } => {
@@ -348,6 +348,7 @@ impl Camp {
                 let p = self.tonic_policies.list.iter_mut().find(|p| p.id == policy)?;
                 p.rules = p.preset?.rules();
             }
+            TonicClick::Rule { kind, field: Field::Dependence, .. } if kind.permanent() => {}
             TonicClick::Rule { policy, kind, field } => {
                 let p = self.tonic_policies.list.iter_mut().find(|p| p.id == policy)?;
                 let rule = p.rules.entry(kind).or_default();

@@ -89,7 +89,7 @@ pub(super) fn rule_page(mut b: Rows<'_>, id: u32, kind: Tonic) -> Option<Sheet<'
         let limit = |v: u8| Txt::from(if v >= 100 { line!("tonic.foundry_settlements.always", "Always") } else { line!("tonic.foundry_settlements.below", "Below %s%%", v) });
         let (label, value) = match field {
             Field::Dependence => {
-                b.button(Some(Txt::from(line!("tonic.foundry_settlements.field_dependence", "When dependent"))), on_off(rule.dependence), None, click, true, rule.dependence);
+                b.button(Some(Txt::from(line!("tonic.foundry_settlements.field_dependence", "When dependent"))), on_off(rule.dependence), None, click, !kind.permanent(), rule.dependence);
                 continue;
             }
             Field::Recreation => {

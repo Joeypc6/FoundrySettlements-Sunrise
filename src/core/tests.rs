@@ -791,7 +791,7 @@ impl World for Mock {
     fn storage_members(&self, p: Pos) -> Vec<Pos> { self.storage_pairs.get(&p).cloned().unwrap_or_else(|| vec![p]) }
     fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign_storage.contains(&p) }
     fn is_colony_storage(&self, p: Pos) -> bool {
-        self.block(p).id() == Some("minecraft:chest")
+        matches!(self.block(p).id(), Some("minecraft:chest" | "minecraft:barrel"))
     }
     fn block_in_tag(&self, p: Pos, tag: &str) -> bool {
         matches!(self.blocks.get(&p), Some(BlockView::Block { id, .. }) if self.block_tags.contains(&(id.clone(), tag.to_owned())))

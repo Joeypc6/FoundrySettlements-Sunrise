@@ -518,6 +518,7 @@ impl Camp {
         colonist.sickbed = None;
         colonist.bitten = None;
         colonist.status = idle();
+        colonist.tonics.renew(now);
 
         // Heal lethal wounds, restore vital organs, set recovery blood floor, apply sickness and decay roll.
         let side_effects_on = self.rt.rules.revival_side_effects;

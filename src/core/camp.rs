@@ -706,6 +706,10 @@ pub use super::research_tree::Research;
 pub struct Runtime {
     /// The kinds of tonic in the stores, as of the last social pass.
     pub tonic_stock: Vec<super::tonics::Tonic>,
+    /// Barrels with mash that the last cask pass did not find among the stockpiles.
+    pub casks_missed: std::collections::BTreeSet<Pos>,
+    /// What to tell the player whose click was just refused.
+    pub click_reply: Option<Line>,
     pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
     pub(crate) freed: std::collections::BTreeMap<ColonistId, super::benefits::Handoff>,
     pub(crate) totem_spent: bool,
@@ -7341,7 +7345,8 @@ impl Camp {
             .iter()
             .filter_map(|(item, n)| {
                 let networked = self.net_store(id, item).filter(|_| w.plain_cargo(id, item) >= *n);
-                let (dest, beat) = match networked.map(|t| (t, false)).or_else(|| super::mine_site::unload_into(self, w, id, item).map(|chest| (chest, false))) {
+                let here = w.colonist_pos(id).map_or(self.center, block_of);
+                let (dest, beat) = match self.mash_barrel(w, item, here).or(networked).map(|t| (t, false)).or_else(|| super::mine_site::unload_into(self, w, id, item).map(|chest| (chest, false))) {
                     Some(place) => place,
                     None => self.route_store(w, id, item, spare)?,
                 };

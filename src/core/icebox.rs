@@ -409,7 +409,9 @@ impl Camp {
                 .filter(|p| self.accepts(*p, item) && self.reachable(*p) && !self.rt.no_room.contains_key(&(*p, item.to_owned())))
                 .filter(|p| !w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p))
                 .collect();
-            self.mash_to_barrels(w, item, &mut open);
+            if let Some(barrel) = self.mash_barrel(w, item, near) {
+                return Some((barrel, false));
+            }
             open.sort_by_key(|p| manhattan(*p, near));
             let Some(from) = from else { return open.first().map(|&p| (p, false)) };
             let nearest = open.first().copied();

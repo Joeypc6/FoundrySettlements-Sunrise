@@ -110,7 +110,7 @@ fn leave_post(camp: &mut Camp, i: usize) {
     }
 }
 
-fn wake(camp: &mut Camp, i: usize, w: &mut dyn World) {
+pub(crate) fn wake(camp: &mut Camp, i: usize, w: &mut dyn World) {
     if camp.colonists[i].asleep || kind(camp, i) == Some(&TaskKind::Sleep) {
         let _ = w.sleep(camp.colonists[i].id, None);
         camp.colonists[i].asleep = false;

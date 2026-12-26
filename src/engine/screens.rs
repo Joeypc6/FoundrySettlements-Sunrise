@@ -661,9 +661,16 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) -> 
     }
     let lookup = &*host;
     let fence = matches!(click, Click::Draft { .. }).then(super::potion_execution::fence_orders);
-    let (next, changed) = with_state(|s| run_click_tracking_draft(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
+    let ((next, changed), reply) = with_state(|s| {
+        let done = run_click_tracking_draft(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l));
+        let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1);
+        (done, camp.and_then(|c| c.rt.click_reply.take()))
+    });
     if let Some(actor) = changed { super::potion_execution::cancel(actor); }
     drop(fence);
+    if let Some(why) = reply {
+        let _ = player.tell(host, super::lang::text(&why));
+    }
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
     allowed
 }

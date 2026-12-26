@@ -315,7 +315,7 @@ impl Camp {
         };
         self.colonists.iter_mut().filter(|c| !c.on_caravan()).filter_map(|c| c.inspiration.as_mut()).for_each(|x| nearer(&mut x.until));
         nearer(&mut self.social.next_party);
-        self.colonists.iter_mut().filter(|c| !c.on_caravan()).for_each(|c| c.tonics.slept(skipped, now, nearer));
+        self.colonists.iter_mut().filter(|c| !c.on_caravan()).for_each(|c| c.tonics.slept(skipped, now, c.prisoner.is_some(), nearer));
         self.casks.iter_mut().for_each(|c| nearer(&mut c.ready));
         nearer(&mut self.trade.events.next_at);
         nearer(&mut self.mob_events.next_at);

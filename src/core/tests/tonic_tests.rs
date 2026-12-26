@@ -61,6 +61,37 @@ fn jailed() -> crate::core::prison::Prisoner {
     Prisoner { id: 1, kind: Kind::Raider, resistance: 1.0, order: Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 100.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false }
 }
 
+/// Colonist 0 works in a hut with a powered network terminal.
+fn networked_hut(camp: &mut Camp, m: &mut Mock, hut: Pos, terminal: Pos) -> ColonistId {
+    camp.workplaces.push(crate::core::camp::Workplace { id: 1, work: Work::Cook, tier: 1, origin: hut, rot: 0, station: hut, upgrading: None, style: None, building: String::new() });
+    let id = camp.colonists[0].id;
+    camp.hire(id, Work::Cook).unwrap();
+    super::net_stock_tests::raise_terminal(camp, m, hut, terminal);
+    camp.rt.net_online = true;
+    m.net_up.insert(terminal);
+    camp.refresh_network(m, NOW);
+    camp.plan(m);
+    id
+}
+
+/// Firm ground around the camp, and nobody has work.
+fn idle_ground(camp: &mut Camp, m: &mut Mock) {
+    for c in &mut camp.colonists {
+        Work::ALL.into_iter().for_each(|w| { c.priorities.set(w, 0); });
+    }
+    for x in -2..=14 {
+        for z in -2..=14 {
+            m.blocks.insert([x, 63, z], BlockView::Block { id: "minecraft:stone".into(), mature: false });
+        }
+    }
+}
+
+/// Makes colonist 0 need the elixir for `gap` ticks already.
+fn starve(camp: &mut Camp, gap: u64) {
+    camp.colonists[0].tonics = hooked(Tonic::EverflameElixir, NOW - gap);
+    camp.colonists[0].tonics.seen = NOW;
+}
+
 // ---- DRUGS1: what a dose does
 
 #[test]
@@ -157,12 +188,17 @@ fn mash_in_a_barrel_is_ale_after_two_days_and_in_a_chest_it_is_not() {
     m.containers.insert(barrel, Counts::new());
     m.blocks.insert(barrel, BlockView::Block { id: "minecraft:barrel".into(), mature: false });
     camp.plan(&m);
-    let mut stores = camp.rt.stockpiles.clone();
-    assert!(stores.contains(&barrel) && stores.contains(&STOCK));
-    camp.mash_to_barrels(&m, "minecraft:bread", &mut stores);
-    assert!(stores.contains(&STOCK));
-    camp.mash_to_barrels(&m, HEARTH_MASH, &mut stores);
-    assert_eq!(stores, [barrel], "mash goes where it ferments");
+    assert!(camp.rt.stockpiles.contains(&barrel) && camp.rt.stockpiles.contains(&STOCK));
+    assert_eq!(camp.mash_barrel(&m, "minecraft:bread", STOCK), None);
+    assert_eq!(camp.mash_barrel(&m, HEARTH_MASH, STOCK), Some(barrel), "mash goes where it ferments");
+    m.full.push(barrel);
+    assert_eq!(camp.mash_barrel(&m, HEARTH_MASH, STOCK), None, "a full barrel leaves it to the chests");
+    m.full.clear();
+    let id = camp.colonists[0].id;
+    assert_eq!(camp.deposit_by_route(&m, id, HEARTH_MASH, &[]), Some(barrel));
+    camp.rt.no_room.insert((barrel, HEARTH_MASH.to_owned()), NOW);
+    assert_eq!(camp.deposit_by_route(&m, id, HEARTH_MASH, &[]), Some(STOCK), "it had no room when tried");
+    camp.rt.no_room.clear();
 
     stock(&mut m, HEARTH_MASH, 5);
     add(m.containers.get_mut(&barrel).unwrap(), HEARTH_MASH, 4);
@@ -181,12 +217,85 @@ fn mash_in_a_barrel_is_ale_after_two_days_and_in_a_chest_it_is_not() {
     assert_eq!(m.containers[&STOCK][HEARTH_MASH], 5, "a chest keeps it mash");
 }
 
-#[test]
-fn an_unloaded_barrel_keeps_its_lots() {
+/// A camp with a barrel of mash, and the lot noted.
+fn brewing() -> (Camp, Mock, Pos) {
     let (mut camp, mut m) = camp_of(1);
-    camp.casks.push(crate::core::tonic_casks::Cask { pos: [50, 64, 50], count: 3, ready: NOW });
-    camp.cask_pass(&mut m, NOW + 10);
+    let barrel: Pos = [9, 64, 9];
+    m.containers.insert(barrel, [(HEARTH_MASH.to_owned(), 3)].into());
+    m.blocks.insert(barrel, BlockView::Block { id: "minecraft:barrel".into(), mature: false });
+    camp.plan(&m);
+    camp.cask_pass(&mut m, NOW);
     assert_eq!(camp.casks.len(), 1);
+    (camp, m, barrel)
+}
+
+#[test]
+fn an_unloaded_barrel_keeps_its_lots_until_the_plan_has_seen_it_again() {
+    let (mut camp, mut m, barrel) = brewing();
+    let (block, held) = (m.blocks.insert(barrel, BlockView::Unloaded).unwrap(), m.containers.remove(&barrel).unwrap());
+    camp.plan(&m);
+    camp.cask_pass(&mut m, NOW + PASS);
+    camp.cask_pass(&mut m, NOW + 2 * PASS);
+    assert_eq!(camp.casks.len(), 1);
+    m.blocks.insert(barrel, block);
+    m.containers.insert(barrel, held);
+    camp.cask_pass(&mut m, NOW + 3 * PASS);
+    assert!(camp.casks.len() == 1 && camp.rt.replan, "loaded, but not planned yet");
+    camp.plan(&m);
+    camp.cask_pass(&mut m, NOW + FERMENT);
+    assert_eq!(m.containers[&barrel].get(Tonic::HearthAle.item()), Some(&3));
+}
+
+#[test]
+fn a_barrel_kept_from_the_colony_does_not_ferment_for_it() {
+    let (mut camp, mut m, barrel) = brewing();
+    camp.colony_chests.toggle_keep_out(barrel);
+    camp.cask_pass(&mut m, NOW + FERMENT);
+    assert_eq!((m.containers[&barrel][HEARTH_MASH], camp.casks.len()), (3, 0));
+    assert_eq!(camp.mash_barrel(&m, HEARTH_MASH, barrel), None);
+    camp.colony_chests.toggle_keep_out(barrel);
+    m.foreign_storage.push(barrel);
+    camp.cask_pass(&mut m, NOW + 2 * FERMENT);
+    assert_eq!((m.containers[&barrel][HEARTH_MASH], camp.casks.len()), (3, 0), "nor one in a foreign claim");
+}
+
+#[test]
+fn a_barrel_taken_off_the_stockpile_or_broken_stops_fermenting() {
+    let (mut camp, mut m, barrel) = brewing();
+    camp.zones.clear();
+    camp.plan(&m);
+    camp.cask_pass(&mut m, NOW + FERMENT);
+    camp.cask_pass(&mut m, NOW + FERMENT + PASS);
+    assert_eq!((m.containers[&barrel][HEARTH_MASH], camp.casks.len()), (3, 0));
+
+    let (mut camp, mut m, barrel) = brewing();
+    m.blocks.insert(barrel, BlockView::Air);
+    m.containers.remove(&barrel);
+    camp.cask_pass(&mut m, NOW + PASS);
+    assert!(camp.casks.is_empty());
+}
+
+#[test]
+fn a_cook_in_a_networked_hut_takes_mash_to_a_barrel_first() {
+    let (mut camp, mut m, barrel) = brewing();
+    let hut: Pos = [3, 64, 6];
+    let terminal: Pos = [4, 64, 6];
+    let id = networked_hut(&mut camp, &mut m, hut, terminal);
+    let mash = Recipe { inputs: vec![("minecraft:wheat".into(), 3), ("minecraft:sugar".into(), 1)], output: HEARTH_MASH.into(), count: 3, execution: None };
+    m.making = vec![Candidate { recipe: mash.clone(), station: Station::Table }];
+    let bill = camp.order_production(&m, Bench::Cook, HEARTH_MASH, BillMode::DoXTimes(1)).unwrap();
+    let work = crate::core::bills::BillWork { recipe: mash, runs: 1, fuel: None, ticks: 20, beside: false };
+    let pack: Counts = [("minecraft:wheat".to_owned(), 3), ("minecraft:sugar".to_owned(), 1)].into();
+    m.cargo.insert(id, pack.clone());
+    let dest = |camp: &Camp, m: &Mock| {
+        let mut stages = Vec::new();
+        camp.stage_bill(0, bill, hut, &work, m, &pack, &mut stages, &mut Vec::new()).unwrap();
+        stages.last().unwrap().at
+    };
+    assert_eq!(camp.net_store(id, HEARTH_MASH), Some(terminal));
+    assert_eq!(dest(&camp, &m), barrel);
+    m.full.push(barrel);
+    assert_eq!(dest(&camp, &m), terminal, "a full barrel does not stall the bill");
 }
 
 #[test]
@@ -369,6 +478,106 @@ fn the_everflame_drives_mad_and_then_kills_whoever_goes_without() {
 }
 
 #[test]
+fn an_unloaded_colonist_neither_goes_mad_nor_dies_for_want_of_the_everflame() {
+    let (mut camp, mut m) = camp_of(1);
+    let id = camp.colonists[0].id;
+    starve(&mut camp, EVERFLAME_DEATH - PASS);
+    let at = m.pos.remove(&id).unwrap();
+    for k in 1..=300 {
+        camp.tonic_pass(&mut m, NOW + k * PASS);
+    }
+    assert!(camp.colonists[0].mind.active.is_none() && camp.rt.body_dead.is_empty());
+    m.pos.insert(id, at);
+    let back = NOW + 301 * PASS;
+    camp.tonic_pass(&mut m, back - PASS);
+    assert_eq!(camp.colonists[0].tonics.since(Tonic::EverflameElixir, back - PASS), Some(EVERFLAME_DEATH - PASS), "its clock stood still");
+    assert!(camp.rt.body_dead.is_empty());
+}
+
+#[test]
+fn a_led_party_waits_for_its_tonics_like_one_on_its_own() {
+    use crate::core::caravan::{CaravanDraft, Purpose, TravelMode};
+    let (mut camp, mut m) = camp_of(1);
+    let id = camp.colonists[0].id;
+    let draft = CaravanDraft { purpose: Purpose::Travel { target: [500, 64, 0] }, mode: TravelMode::PlayerLed { player_uuid: 42 }, destination: [500, 64, 0], members: vec![id], ..Default::default() };
+    let car = camp.form_caravan(None, draft, NOW).unwrap();
+    camp.depart_caravan(car, None, NOW).unwrap();
+    assert_eq!(camp.caravan_leader(0), Some(42));
+    starve(&mut camp, EVERFLAME_BERSERK - PASS);
+    for k in 1..=10 {
+        camp.tonic_pass(&mut m, NOW + k * PASS);
+    }
+    assert_eq!(camp.colonists[0].tonics.since(Tonic::EverflameElixir, NOW + 10 * PASS), Some(EVERFLAME_BERSERK - PASS));
+    assert!(camp.colonists[0].mind.active.is_none());
+}
+
+#[test]
+fn whoever_died_for_want_of_the_everflame_can_be_revived() {
+    let (mut camp, mut m) = camp_of(2);
+    let id = camp.colonists[0].id;
+    starve(&mut camp, EVERFLAME_DEATH);
+    camp.tonic_pass(&mut m, NOW);
+    assert!(camp.rt.body_dead.contains(&id));
+    let corpse = camp.died(id, "tonic", [2, 64, 2], NOW).unwrap();
+    camp.rt.body_dead.clear();
+    camp.rt.rules.revival_side_effects = false;
+    let back = NOW + 5_000;
+    camp.revive_corpse_record(corpse, 0xFACE, back).unwrap();
+    m.pos.insert(id, [2.0, 64.0, 2.0]);
+    let i = camp.index(id).unwrap();
+    assert_eq!(camp.colonists[i].tonics.since(Tonic::EverflameElixir, back), Some(0));
+    assert!(camp.colonists[i].tonics.habits[0].dependent, "the need itself stays");
+    camp.tonic_pass(&mut m, back + PASS);
+    assert!(camp.rt.body_dead.is_empty());
+    assert_eq!(camp.colonists[i].tonics.since(Tonic::EverflameElixir, back + PASS), Some(PASS));
+}
+
+#[test]
+fn an_elixir_put_in_stock_after_the_berserk_began_saves_the_colonist() {
+    let (mut camp, mut m) = camp_of(1);
+    idle_ground(&mut camp, &mut m);
+    starve(&mut camp, EVERFLAME_BERSERK);
+    camp.tonic_pass(&mut m, NOW);
+    assert_eq!(camp.colonists[0].mind.active.as_ref().map(|b| b.kind), Some(BreakKind::Berserk));
+    stock(&mut m, Tonic::EverflameElixir.item(), 1);
+    camp.tonic_pass(&mut m, NOW + PASS);
+    assert!(camp.colonists[0].mind.active.is_none(), "it goes for the elixir instead");
+    let task = camp.colonists[0].task.clone();
+    camp.tonic_pass(&mut m, NOW + 2 * PASS);
+    assert!(camp.colonists[0].mind.active.is_none() && camp.colonists[0].task.is_some() && task.is_some(), "the only dose, reserved by itself, still counts");
+    m.time = NOW + 2 * PASS;
+    assert!(run(&mut camp, &mut m, 3_000, |c, m| c.colonists[0].tonics.active(Tonic::EverflameElixir, m.time)), "{}", camp.colonists[0].status);
+    assert!(camp.rt.body_dead.is_empty() && camp.colonists[0].mind.active.is_none());
+}
+
+#[test]
+fn a_berserk_colonist_takes_the_elixir_it_holds_even_at_the_last_moment() {
+    let (mut camp, mut m) = camp_of(1);
+    starve(&mut camp, EVERFLAME_BERSERK);
+    camp.tonic_pass(&mut m, NOW);
+    starve(&mut camp, EVERFLAME_DEATH);
+    give(&camp, &mut m, 0, Tonic::EverflameElixir, 1);
+    camp.tonic_pass(&mut m, NOW);
+    assert!(camp.rt.body_dead.is_empty());
+    assert_eq!(holds(&camp, &m, 0, Tonic::EverflameElixir), 0);
+}
+
+#[test]
+fn no_policy_of_the_players_withholds_the_everflame_from_the_dependent() {
+    let (mut camp, mut m) = camp_of(1);
+    let own = camp.tonic_policies.add("strict").unwrap();
+    camp.tonic_policies.list.last_mut().unwrap().rules.clear();
+    camp.set_default_tonic_policy(own);
+    let press = TonicClick::Rule { policy: own, kind: Tonic::EverflameElixir, field: Field::Dependence };
+    camp.click_tonic(&press, false);
+    assert!(camp.tonic_policies.get(own).unwrap().rule(Tonic::EverflameElixir).dependence);
+    starve(&mut camp, 60_000);
+    give(&camp, &mut m, 0, Tonic::EverflameElixir, 1);
+    camp.tonic_pass(&mut m, NOW);
+    assert_eq!(holds(&camp, &m, 0, Tonic::EverflameElixir), 0);
+}
+
+#[test]
 fn every_preset_lets_the_dependent_have_the_everflame() {
     for word in ["no_tonics", "social_only", "scheduled", "preventive_only"] {
         let (mut camp, mut m) = camp_of(1);
@@ -493,6 +702,48 @@ fn a_binge_empties_the_stores_whatever_the_policy() {
     assert!(camp.colonists[0].tonics.active(Tonic::HearthAle, NOW + 20));
     camp.tonic_binge(0, &mut m, near, NOW + 10_000);
     assert_eq!((total(&m, Tonic::Feverbane.item()), total(&m, Tonic::EverflameElixir.item())), (1, 1), "medicine and the elixir are left alone");
+}
+
+#[test]
+fn a_binge_takes_from_a_network_terminal() {
+    let (mut camp, mut m) = camp_of(1);
+    let terminal: Pos = [4, 64, 6];
+    let id = networked_hut(&mut camp, &mut m, [3, 64, 6], terminal);
+    add(&mut m.net_items, Tonic::HearthAle.item(), 2);
+    camp.refresh_network(&mut m, NOW + 10 * PASS);
+    let near = [4.0, 64.0, 5.0];
+    m.pos.insert(id, near);
+    camp.tonic_binge(0, &mut m, near, NOW);
+    camp.tonic_binge(0, &mut m, near, NOW + 20);
+    assert!(camp.colonists[0].tonics.active(Tonic::HearthAle, NOW + 20));
+    assert_eq!(m.net_items.get(Tonic::HearthAle.item()), Some(&1));
+}
+
+#[test]
+fn the_everflame_alone_tempts_nobody_to_a_binge() {
+    let (mut camp, mut m) = camp_of(1);
+    camp.colonists[0].traits = vec![Trait::TonicCraver];
+    stock(&mut m, Tonic::EverflameElixir.item(), 1);
+    camp.tonic_pass(&mut m, NOW);
+    assert!(!camp.tonics_tempt(0, NOW));
+    stock(&mut m, Tonic::HazeRoll.item(), 1);
+    camp.tonic_pass(&mut m, NOW + PASS);
+    assert!(camp.tonics_tempt(0, NOW + PASS));
+}
+
+#[test]
+fn an_unsteady_hand_loses_no_shot_of_a_weapon_without_a_curve() {
+    let fly = |steady: f64, seed: u64| crate::core::ranged::loose([0.0, 65.0, 0.0], [10.0, 65.0, 0.0], 1.6, 0.0, &[], steady, seed)[1];
+    assert!((0..500).all(|s| fly(0.5, s) == fly(1.0, 0)));
+}
+
+#[test]
+fn a_refused_order_is_told_to_who_clicked() {
+    let (mut camp, _) = camp_of(1);
+    let id = camp.colonists[0].id;
+    screens::apply(&mut camp, Screen::Colonist(id), &Click::Tonic(TonicClick::Take { id, kind: Tonic::HearthAle }), false);
+    assert_eq!(camp.rt.click_reply.take(), Some(Refusal::NoStock.line()));
+    assert!(camp.rt.jail.notes.is_empty());
 }
 
 // ---- DRUGS3: the policies

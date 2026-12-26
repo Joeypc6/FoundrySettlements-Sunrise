@@ -5,7 +5,7 @@
 //! [`super::tonic_policy`], the brewing of ale in [`super::tonic_casks`].
 
 use super::camp::{Camp, Colonist, FULL, SOCIAL_EVERY, Task, TaskKind, block_of};
-use super::jobs::REACH2;
+use super::jobs::{Action, REACH2};
 use super::mind::{BreakKind, Cause, Tier, unit};
 use super::people::Trait;
 use super::recreation::roll;
@@ -342,27 +342,55 @@ impl Camp {
         if self.rt.tonic_stock.is_empty() {
             return None;
         }
-        let id = self.colonists[i].id;
         let wanted: Vec<(Tonic, u32)> = self.rt.tonic_stock.iter().map(|k| (*k, self.tonics_carried(i, w, *k, now))).filter(|(_, n)| *n > 0).collect();
-        if wanted.is_empty() || w.cargo_free_slots(id) == 0 {
+        wanted.into_iter().find_map(|(kind, keep)| self.fetch_tonic(i, w, kind, keep, now))
+    }
+
+    /// A task that fetches what colonist `i`'s pack lacks of `keep` doses of `kind`.
+    fn fetch_tonic(&mut self, i: usize, w: &dyn World, kind: Tonic, keep: u32, now: u64) -> Option<Task> {
+        let id = self.colonists[i].id;
+        let lacks = keep.saturating_sub(w.cargo(id).get(kind.item()).copied().unwrap_or(0));
+        if lacks == 0 || w.cargo_free_slots(id) == 0 {
             return None;
         }
-        let cargo = w.cargo(id);
         let here = w.colonist_pos(id).map(block_of)?;
-        for (kind, keep) in wanted {
-            let lacks = keep.saturating_sub(cargo.get(kind.item()).copied().unwrap_or(0));
-            if lacks == 0 {
-                continue;
-            }
-            let from = self.supply_containers(w);
-            let Some((src, item, _)) = self.source_ranked_in(w, from, here, |_, k| (k == kind.item()).then_some(0)) else { continue };
-            let count = self.available(w, src, &item).min(lacks);
-            let stage = self.supply_take_stage(w, src, item.clone(), count);
-            self.reserve(src, &item, count);
-            let task = Task::new(TaskKind::Gear, vec![stage], vec![(src, item, count)], now);
-            return super::infest::hive_free(self, i, task);
+        let from = self.supply_containers(w);
+        let (src, item, _) = self.source_ranked_in(w, from, here, |_, k| (k == kind.item()).then_some(0))?;
+        let count = self.available(w, src, &item).min(lacks);
+        let stage = self.supply_take_stage(w, src, item.clone(), count);
+        self.reserve(src, &item, count);
+        let task = Task::new(TaskKind::Gear, vec![stage], vec![(src, item, count)], now);
+        super::infest::hive_free(self, i, task)
+    }
+
+    /// Whether colonist `i` has the elixir or is on its way to one; drops whatever it does, a break too, to fetch it.
+    fn reach_elixir(&mut self, i: usize, w: &mut dyn World, now: u64) -> bool {
+        let id = self.colonists[i].id;
+        let item = Tonic::EverflameElixir.item();
+        let fetching = self.colonists[i].task.iter().flat_map(|t| &t.stages).any(|s| matches!(&s.action, Action::Take { item: k, .. } if k == item));
+        if fetching || w.cargo(id).contains_key(item) {
+            return true;
         }
-        None
+        if self.rt.downed.contains(&id) || self.off_board(i) {
+            return false;
+        }
+        self.rt.acting = Some(id);
+        let task = self.fetch_tonic(i, w, Tonic::EverflameElixir, 1, now);
+        self.rt.acting = None;
+        let Some(task) = task else { return false };
+        self.end_break(i, w, now);
+        super::defence::wake(self, i, w);
+        self.abort(i);
+        w.stop(id);
+        self.colonists[i].task = Some(task);
+        self.colonists[i].status = line!("status.foundry_settlements.fetching_tonic", "Fetching a tonic");
+        true
+    }
+
+    /// Whether nobody can bring colonist `i` a dose: on the road, in a cell or out of the loaded world.
+    fn tonics_wait(&self, i: usize, w: &dyn World) -> bool {
+        let c = &self.colonists[i];
+        self.colonist_away_on_caravan(i) || self.caravan_leader(i).is_some() || self.colonist_away_on_pvp(i) || c.prisoner.is_some() || w.colonist_pos(c.id).is_none()
     }
 
     /// Part of the social pass: what the doses do, who takes one, and the ale in the barrels.
@@ -371,24 +399,24 @@ impl Camp {
         self.count_tonics(w);
         let mut lost: Vec<ColonistId> = Vec::new();
         for i in 0..self.colonists.len() {
-            // Nobody gives tonics on the road or in a cell: their needs wait too.
-            if self.colonist_away_on_caravan(i) || self.colonists[i].prisoner.is_some() {
+            if self.tonics_wait(i, w) {
+                self.colonists[i].tonics.hold(now);
                 self.sync_tonics(i, w, now);
                 continue;
             }
             self.tonic_upkeep(i, w, now);
             let gap = self.colonists[i].tonics.habit(Tonic::EverflameElixir).filter(|h| h.dependent).map_or(0, |h| now.saturating_sub(h.last));
-            if gap >= dependence::EVERFLAME_DEATH {
+            let took = self.take_wanted(i, w, now);
+            if !took && gap >= dependence::EVERFLAME_DEATH {
                 lost.push(self.colonists[i].id);
                 continue;
             }
-            let free = self.colonists[i].mind.active.is_none();
-            if free && !self.take_wanted(i, w, now) {
-                let c = &self.colonists[i];
-                if gap >= dependence::EVERFLAME_BERSERK && !self.rt.downed.contains(&c.id) {
-                    self.start_break(i, w, BreakKind::Berserk, Tier::Extreme, None, Cause::Tonics, now);
-                } else {
+            let desperate = !took && gap >= dependence::EVERFLAME_BERSERK;
+            if !took && !(desperate && self.reach_elixir(i, w, now)) && self.colonists[i].mind.active.is_none() {
+                if !desperate {
                     self.roll_binge(i, w, now);
+                } else if !self.rt.downed.contains(&self.colonists[i].id) {
+                    self.start_break(i, w, BreakKind::Berserk, Tier::Extreme, None, Cause::Tonics, now);
                 }
             }
             self.sync_tonics(i, w, now);
@@ -424,11 +452,12 @@ impl Camp {
         }
     }
 
-    /// Colonist `i` takes the first dose it wants from its pack. A sleeper only takes what keeps it alive.
+    /// Colonist `i` takes the first dose it wants from its pack. Asleep or in a break it only takes what
+    /// keeps it alive.
     fn take_wanted(&mut self, i: usize, w: &mut dyn World, now: u64) -> bool {
-        let asleep = self.colonists[i].asleep;
+        let dazed = self.colonists[i].asleep || self.colonists[i].mind.active.is_some();
         let ordered = self.colonists[i].tonics.ordered;
-        let wanted: Vec<Tonic> = ordered.into_iter().chain(Tonic::ALL).filter(|k| (!asleep || k.permanent()) && self.wants_tonic(i, w, *k, now)).collect();
+        let wanted: Vec<Tonic> = ordered.into_iter().chain(Tonic::ALL).filter(|k| (!dazed || k.permanent()) && self.wants_tonic(i, w, *k, now)).collect();
         if wanted.is_empty() {
             return false;
         }
@@ -479,7 +508,7 @@ impl Camp {
     }
 
     pub(crate) fn tonics_tempt(&self, i: usize, now: u64) -> bool {
-        self.rt.tonic_stock.iter().any(|k| k.class() != Class::Medical) && self.colonists[i].may_binge(now)
+        self.rt.tonic_stock.iter().any(|k| k.class() != Class::Medical && !k.permanent()) && self.colonists[i].may_binge(now)
     }
 
     fn roll_binge(&mut self, i: usize, w: &mut dyn World, now: u64) {
@@ -517,7 +546,7 @@ impl Camp {
         if dist2(pos, p) > REACH2 {
             super::infest::civil_walk(self, i, w, p, 0.7);
         } else {
-            let _ = w.take(id, p, Face::Up, &item, 1);
+            let _ = if self.is_terminal(p) { self.take_network(w, id, p, &item, 1) } else { w.take(id, p, Face::Up, &item, 1) };
         }
     }
 

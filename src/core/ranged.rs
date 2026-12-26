@@ -162,7 +162,9 @@ pub fn hit_chance(curve: &[AccuracyPoint], distance: f64) -> f64 {
 pub fn loose(eye: Vec3, chest: Vec3, speed: f64, spread: f64, curve: &[AccuracyPoint], steady: f64, seed: u64) -> Vec3 {
     let distance = apart(eye, chest);
     let mut at = chest;
-    if f64::from(Rng::new(seed ^ MISS_SEED).f32()) >= hit_chance(curve, distance) * steady {
+    // Without a curve no shot is lost, however unsteady the hand.
+    let chance = if curve.is_empty() { 1.0 } else { hit_chance(curve, distance) * steady };
+    if f64::from(Rng::new(seed ^ MISS_SEED).f32()) >= chance {
         at[1] += MISS_BY + distance * spread.to_radians();
     }
     aim_at(eye, at, speed, spread, seed)

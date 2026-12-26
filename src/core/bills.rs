@@ -771,7 +771,6 @@ impl Camp {
     fn bill_stockpile(&self, w: &dyn World, item: &str, at: Pos) -> Option<Pos> {
         let mut all = self.rt.stockpiles.clone();
         all.retain(|p| self.accepts(*p, item) && self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)) && !self.rt.no_room.contains_key(&(*p, item.to_owned())));
-        self.mash_to_barrels(w, item, &mut all);
         all.sort_by_key(|p| manhattan(*p, at));
         all.into_iter().find(|p| w.has_room(*p, item))
     }
@@ -979,7 +978,7 @@ impl Camp {
         stages.push(match bill.output_mode {
             OutputMode::DropOnFloor => Stage::new(spot, Action::BillDrop { item, count }),
             OutputMode::TakeToBestStockpile => {
-                let dest = self.net_store(self.colonists[i].id, &item).or_else(|| self.bill_stockpile(w, &item, at)).ok_or(Reason::NoStorageSpace)?;
+                let dest = self.mash_barrel(w, &item, at).or_else(|| self.net_store(self.colonists[i].id, &item)).or_else(|| self.bill_stockpile(w, &item, at)).ok_or(Reason::NoStorageSpace)?;
                 Stage::new(dest, Action::Put { to: dest, face: Face::Up, item, count })
             }
         });

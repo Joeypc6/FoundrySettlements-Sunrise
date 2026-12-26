@@ -182,6 +182,28 @@ impl TonicState {
         changes
     }
 
+    /// Where nobody can bring it a dose the need waits; doses and an overdose still run out.
+    pub(super) fn hold(&mut self, now: u64) {
+        if self.habits.is_empty() {
+            return;
+        }
+        let waited = Shift(now.saturating_sub(self.seen));
+        waited.all(self.habits.iter_mut().map(|h| &mut h.last));
+        self.seen = now;
+        self.doses.retain(|d| now < d.until);
+        self.overdose = self.overdose.filter(|o| now < o.until);
+    }
+
+    /// Back from the dead: no time has passed, and the lack that may have killed starts over.
+    pub(super) fn renew(&mut self, now: u64) {
+        if self.habits.is_empty() {
+            return;
+        }
+        self.shift(&Shift(now.saturating_sub(self.seen)));
+        self.seen = now;
+        self.habits.iter_mut().filter(|h| h.kind.permanent()).for_each(|h| (h.last, h.clean) = (now, 0));
+    }
+
     pub(super) fn shift(&mut self, s: &Shift) {
         s.all(self.doses.iter_mut().map(|d| &mut d.until));
         s.all(self.habits.iter_mut().map(|h| &mut h.last));
@@ -190,9 +212,13 @@ impl TonicState {
     }
 
     /// A slept night of `skipped` ticks: intervals and recovery go on, but nobody wakes in withdrawal who was not in it.
-    pub(super) fn slept(&mut self, skipped: u64, now: u64, nearer: impl Fn(&mut u64)) {
+    /// `held`: the need waits, as in [`TonicState::hold`].
+    pub(super) fn slept(&mut self, skipped: u64, now: u64, held: bool, nearer: impl Fn(&mut u64)) {
         self.doses.iter_mut().map(|d| &mut d.until).chain(self.overdose.iter_mut().map(|o| &mut o.until)).for_each(nearer);
         for h in self.habits.iter_mut() {
+            if held {
+                continue;
+            }
             h.fade(skipped);
             if h.kind.permanent() {
                 continue;
