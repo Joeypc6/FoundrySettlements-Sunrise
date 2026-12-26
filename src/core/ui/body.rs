@@ -569,8 +569,12 @@ fn skills(b: &mut Rows, c: &Colonist) {
     }
     for w in Work::ALL {
         let click = Click::Priority { id: c.id, work: w };
-        let act = b.allowed(&click) && !c.incapable(w);
-        let row = Row::Skill { name: Txt::from(w.title_line()), level: c.skill(w).min(255) as u8, prio: shown_priority(c, w), xp: c.xp.0[w.index()], act, passion: c.passions.get(w) };
+        let why = if !b.allowed(&click) {
+            Some(Txt::key("ui.foundry_settlements.no_rights"))
+        } else {
+            c.ruled_out_by(w).map(|title| Txt::Key { key: "ui.foundry_settlements.work_cant_story".into(), args: vec![Txt::from(title)] })
+        };
+        let row = Row::Skill { name: Txt::from(w.title_line()), level: c.skill(w).min(255) as u8, prio: shown_priority(c, w), xp: c.xp.0[w.index()], act: why.is_none(), passion: c.passions.get(w), why };
         b.act(row, click);
     }
 }

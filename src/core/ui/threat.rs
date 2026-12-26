@@ -29,9 +29,10 @@ pub const THREAT: SectionDef = SectionDef {
 
 fn rows(b: &mut Rows, c: &Colonist) {
     let draft = Txt::key(if c.drafted { "ui.foundry_settlements.undraft" } else { "ui.foundry_settlements.draft" });
-    let tip = Txt::key("ui.foundry_settlements.draft_tip");
+    let barred = !c.drafted && c.incapable_of_violence();
+    let tip = Txt::key(if barred { "message.foundry_settlements.draft_no_violence" } else { "ui.foundry_settlements.draft_tip" });
     let name = Txt::key(if c.drafted { "status.foundry_settlements.drafted" } else { "ui.foundry_settlements.draft_state" });
-    b.button(Some(name), draft, Some(tip), Click::Draft { id: c.id, on: !c.drafted }, true, c.drafted);
+    b.button(Some(name), draft, Some(tip), Click::Draft { id: c.id, on: !c.drafted }, !barred, c.drafted);
     let colony = b.camp.response;
     let default = Txt::Key { key: "ui.foundry_settlements.response_default".into(), args: vec![Txt::key(colony.name_key())] };
     let choices = std::iter::once((None, default)).chain(Response::ALL.map(|r| (Some(r), Txt::key(r.name_key()))));
@@ -61,7 +62,7 @@ pub fn story_rows(b: &mut Rows, owner: TabId) {
         ("ui.foundry_settlements.wealth_people", wealth.colonists_and_animals),
         ("ui.foundry_settlements.wealth_total", wealth.total()),
     ] {
-        b.push(Row::pair(Txt::key(key), Txt::lit(format!("{}", worth.round()))));
+        b.push(Row::pair(Txt::key(key), Txt::lit((worth.round() as u64).to_string())));
     }
     b.push(Row::pair(Txt::key("ui.foundry_settlements.raid_points"), Txt::lit(camp.raid_points(1.0, now).to_string())));
     let adaptation = camp.story.adaptation;

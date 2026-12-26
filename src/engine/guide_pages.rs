@@ -3,7 +3,7 @@
 //! (assets/foundry_settlements/lang), so the guide is translated with the rest of the mod.
 
 /// Pages in reading order, with how many lines each has.
-pub const PAGES: [(&str, usize); 59] = [
+pub const PAGES: [(&str, usize); 61] = [
     ("start", 4),
     ("tutorial", 4),
     ("zones", 4),
@@ -12,6 +12,8 @@ pub const PAGES: [(&str, usize); 59] = [
     ("professions", 4),
     ("hiring", 3),
     ("people", 6),
+    ("pasts", 5),
+    ("inspirations", 4),
     ("food", 7),
     ("gear", 3),
     ("bionics", 5),
@@ -306,7 +308,7 @@ mod tests {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
         for lang in ["en_us.json", "de_de.json", "ar_sa.json", "tr_tr.json"] {
             let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
-            for name in ["infestation", "hives", "clearing", "hive_jelly", "pack_animals", "pets", "wild_animals", "farm_extras", "the_dead", "night_visitors", "golems", "mob_events", "nether_trade", "illagers", "great_beasts", "mine_building", "quarry", "lights"] {
+            for name in ["infestation", "hives", "clearing", "hive_jelly", "pack_animals", "pets", "wild_animals", "farm_extras", "the_dead", "night_visitors", "golems", "mob_events", "nether_trade", "illagers", "great_beasts", "mine_building", "quarry", "lights", "pasts", "inspirations"] {
                 let lines = PAGES.iter().find(|p| p.0 == name).expect(name).1;
                 assert!(lines <= 5, "{name} is too long");
                 assert!(map[format!("guide.foundry_settlements.{name}")].is_string(), "{lang} {name} title");

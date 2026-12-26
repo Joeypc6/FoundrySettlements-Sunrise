@@ -723,14 +723,18 @@ impl C<'_> {
                     }
                 }
             }
-            Row::Skill { name, level, prio, xp, act, passion } => {
+            Row::Skill { name, level, prio, xp, act, passion, why } => {
                 let (flame, flame_w) = match passion {
                     Passion::None => (None, 0.0),
                     Passion::Interested => (Some("flame"), 7.0),
                     Passion::Burning => (Some("flame_burning"), 11.0),
                 };
-                let tip = Some(self.key("ui.foundry_settlements.body_skill_tip"));
-                self.row_hover(r, index, *act, tip);
+                let hover = *act && self.hovered(r);
+                if hover {
+                    self.fill([r[0], r[1], r[2], r[3] - 1.0], 0x30FFFFFF);
+                }
+                let tip = if *act { Some(self.key("ui.foundry_settlements.body_skill_tip")) } else { why.as_ref().map(|t| self.txt(t)) };
+                self.hit(r, Target::Send(self.id(index.0, index.1 as u16)), *act, tip);
                 let s = self.txt(name);
                 let lv = Txt::Key { key: "ui.foundry_settlements.body_skill_level".into(), args: vec![Txt::lit(level.to_string())] };
                 let lv = self.txt(&lv);

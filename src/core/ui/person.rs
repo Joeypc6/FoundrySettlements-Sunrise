@@ -34,7 +34,7 @@ fn push_prospect(b: &mut Rows, past: &Backstory, passions: &Passions, xp: impl F
         b.push(Row::Header(Txt::key("ui.foundry_settlements.person_skills")));
     }
     for (work, xp, passion) in skills {
-        b.push(Row::Skill { name: Txt::from(work.title_line()), level: people::level_for(xp).min(255) as u8, prio: 0, xp, act: false, passion });
+        b.push(Row::Skill { name: Txt::from(work.title_line()), level: people::level_for(xp).min(255) as u8, prio: 0, xp, act: false, passion, why: None });
     }
 }
 

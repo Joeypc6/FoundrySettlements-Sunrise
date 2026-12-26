@@ -67,8 +67,8 @@ pub enum Row {
     /// A button. With a `lead` the row reads "lead ... [label]" (the button small, at the right edge);
     /// without, the button is wide at the left. A disabled one explains itself in its tooltip.
     Button { lead: Option<Txt>, label: Txt, tip: Option<Txt>, enabled: bool, marked: bool },
-    /// A skill: its level, and the work priority (0 off, 1..=4) the press steps; a flame marks a passion.
-    Skill { name: Txt, level: u8, prio: u8, xp: u32, act: bool, passion: Passion },
+    /// A skill: its level, and the work priority (0 off, 1..=4) the press steps; a flame marks a passion; `why` tells why it is dead.
+    Skill { name: Txt, level: u8, prio: u8, xp: u32, act: bool, passion: Passion, why: Option<Txt> },
     /// A line with an item's icon: a name (and an optional second line), a value at the right and up to
     /// two buttons, which stand for the row's one click (the second may press it as a right click).
     Goods { icon: String, title: Txt, sub: Txt, value: Txt, tone: Tone, buttons: Vec<RowButton>, tip: Option<Txt> },
@@ -164,7 +164,10 @@ impl Row {
                 label.keys(out);
                 lead.iter().chain(tip.iter()).for_each(|t| t.keys(out));
             }
-            Row::Skill { name, .. } => name.keys(out),
+            Row::Skill { name, why, .. } => {
+                name.keys(out);
+                why.iter().for_each(|t| t.keys(out));
+            }
             Row::Hint { text, tip } => {
                 text.keys(out);
                 tip.keys(out);
@@ -245,7 +248,7 @@ impl Row {
                 w.bool(*enabled);
                 w.bool(*marked);
             }
-            Row::Skill { name, level, prio, xp, act, passion } => {
+            Row::Skill { name, level, prio, xp, act, passion, why } => {
                 w.u8(7);
                 name.write(w);
                 w.u8(*level);
@@ -253,6 +256,7 @@ impl Row {
                 w.u32(*xp);
                 w.bool(*act);
                 w.u8(*passion as u8);
+                write_opt(w, why);
             }
             Row::Goods { icon, title, sub, value, tone, buttons, tip } => {
                 w.u8(8);
@@ -332,7 +336,7 @@ impl Row {
             },
             5 => Row::Item { title: Txt::read(r, 0)?, sub: Txt::read(r, 0)?, tone: tone(r)?, act: r.bool()? },
             6 => Row::Button { label: Txt::read(r, 0)?, lead: read_opt(r)?, tip: read_opt(r)?, enabled: r.bool()?, marked: r.bool()? },
-            7 => Row::Skill { name: Txt::read(r, 0)?, level: r.u8()?, prio: r.u8()?, xp: r.u32()?, act: r.bool()?, passion: passion(r)? },
+            7 => Row::Skill { name: Txt::read(r, 0)?, level: r.u8()?, prio: r.u8()?, xp: r.u32()?, act: r.bool()?, passion: passion(r)?, why: read_opt(r)? },
             8 => {
                 let (icon, title, sub, value, tone) = (r.str()?, Txt::read(r, 0)?, Txt::read(r, 0)?, Txt::read(r, 0)?, tone(r)?);
                 let n = usize::from(r.u8()?);
