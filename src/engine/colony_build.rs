@@ -25,6 +25,8 @@ use std::sync::Mutex;
 const MAX_REPICK_ROUNDS: u32 = 8;
 /// How long a first piece with nowhere to go waits before it is looked at again.
 const HOLD_TICKS: u64 = 1_200;
+/// A piece whose cells are not all loaded is looked at again after this long.
+const UNLOADED_HOLD_TICKS: u64 = 100;
 
 #[derive(Default)]
 struct BuildTracker {
@@ -230,7 +232,11 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
                 // Reading a footprint is the costly part: one a tick.
                 return;
             }
-            Ok(Footprint::Unloaded) | Err(StructureTemplateError::UnloadedChunk { .. }) => continue,
+            Ok(Footprint::Unloaded) | Err(StructureTemplateError::UnloadedChunk { .. }) => {
+                // Reading a footprint is the costly part: one a tick, and this one not again at once.
+                with_tracker(|t| t.held.insert((job.region, job.key), time + UNLOADED_HOLD_TICKS));
+                return;
+            }
             Err(err) => {
                 log::warn!(
                     "Foundry Settlements: placing faction template '{}' at {:?} failed: {err:?}",
