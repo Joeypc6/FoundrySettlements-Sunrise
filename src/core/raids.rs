@@ -1016,10 +1016,17 @@ pub(super) fn send(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Op
     if let Some(landing) = active.landing.as_mut() {
         landing.thinned = count.is_none();
     }
+    let mut amount = active.amount;
+    if active.landing.is_some() {
+        (amount, active.initial) = super::raid_pods::expected(camp, &active);
+    }
     camp.raids.spawn_adjust = adjust;
-    camp.chronicle_add(super::chronicle::What::Raid, active.amount.to_string(), active.started);
+    camp.chronicle_add(super::chronicle::What::Raid, amount.to_string(), active.started);
     illagers::launched(camp, active.culture);
     camp.raids.begin(active);
+    if let Some(record) = camp.raids.history.last_mut() {
+        record.amount = amount;
+    }
     Start::Started
 }
 

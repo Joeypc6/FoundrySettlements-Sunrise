@@ -80,14 +80,10 @@ fn open_between(w: &dyn World, a: Pos, b: Pos) -> bool {
     (0..=n).all(|i| w.block([along(a[0], b[0], i), a[1].max(b[1]) + 1, along(a[2], b[2], i)]) == BlockView::Air)
 }
 
-/// Where the group of `spot` comes down: its own land around it, in the same room, in a random order.
-fn cells(camp: &Camp, w: &dyn World, spot: Pos, rng: &mut Rng) -> Vec<Pos> {
-    let (claim, own) = (Claim::of(camp), camp.hall.unwrap_or(camp.center));
+/// Where the group of `spot` comes down: landing ground around it, in the same room, in a random order.
+fn cells(camp: &Camp, w: &dyn World, raid: &Active, spot: Pos, rng: &mut Rng) -> Vec<Pos> {
     let around = (-GROUP..=GROUP).flat_map(|dx| (-GROUP..=GROUP).map(move |dz| [spot[0] + dx, spot[1], spot[2] + dz]));
-    let mut out: Vec<Pos> = around
-        .filter_map(|p| raids::floor_near(w, p, 0, 1))
-        .filter(|&p| claim.holds(p) && !w.foreign_claim(p, own) && fits(w, p, (0, 2)) && open_between(w, spot, p))
-        .collect();
+    let mut out: Vec<Pos> = around.filter_map(|p| raids::floor_near(w, p, 0, 1)).filter(|&p| may_land(camp, w, raid, p) && open_between(w, spot, p)).collect();
     for i in (1..out.len()).rev() {
         out.swap(i, (rng.next_u64() % (i as u64 + 1)) as usize);
     }
@@ -156,6 +152,34 @@ pub(super) fn prepare(camp: &Camp, w: &dyn World, raid: &mut Active, rng: &mut R
     true
 }
 
+/// The units that come, as many as the server's cap holds, with the raid's size and horde set to them.
+fn crew(camp: &Camp, raid: &mut Active, thinned: bool) -> Vec<Unit> {
+    if thinned {
+        raid.amount = (raid.amount * Tactic::Skyfall.share() / 100).max(1);
+        raid.points[0].horde = Horde::of(raid.amount);
+    }
+    let hordes: Vec<Horde> = raid.points.iter().map(|p| p.horde).collect();
+    let mut units: Vec<Unit> = raiders::units(raid.culture, &hordes, raid.tier, raid.amount).into_iter().flatten().collect();
+    let mut room = camp.rt.raid_settings.max_raiders.max(0) as u32 + 1;
+    units.retain(|u| {
+        let fits = heads(u) <= room;
+        room -= if fits { heads(u) } else { 0 };
+        fits
+    });
+    units
+}
+
+fn heads(unit: &Unit) -> u32 {
+    1 + u32::from(unit.rider.is_some())
+}
+
+/// The raid's size and its number of raiders once they land, for the reports made at the warning.
+pub(super) fn expected(camp: &Camp, raid: &Active) -> (u32, u32) {
+    let mut coming = raid.clone();
+    let units = crew(camp, &mut coming, raid.landing.as_ref().is_some_and(|l| l.thinned));
+    (coming.amount, units.iter().map(heads).sum())
+}
+
 /// Smoke over the landing spots until the time has come, then the raiders; `raid.landing` is gone once they are down.
 pub(super) fn step(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) {
     let Some(landing) = raid.landing.clone() else { return };
@@ -180,22 +204,13 @@ pub(super) fn step(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) {
     if !from_above && w.block(edge) == BlockView::Unloaded {
         return;
     }
-    if from_above && landing.thinned {
-        raid.amount = (raid.amount * Tactic::Skyfall.share() / 100).max(1);
-        raid.points[0].horde = Horde::of(raid.amount);
-    }
-    let groups: Vec<Vec<Pos>> = down.iter().map(|&p| cells(camp, w, p, &mut rng)).collect();
+    let units = crew(camp, raid, from_above && landing.thinned);
+    let groups: Vec<Vec<Pos>> = down.iter().map(|&p| cells(camp, w, raid, p, &mut rng)).collect();
     let mut used = HashMap::new();
-    let hordes: Vec<Horde> = raid.points.iter().map(|p| p.horde).collect();
-    let units: Vec<Unit> = raiders::units(raid.culture, &hordes, raid.tier, raid.amount).into_iter().flatten().collect();
-    let mut room = camp.rt.raid_settings.max_raiders.max(0) as usize + 1;
     for (i, unit) in units.into_iter().enumerate() {
-        if 1 + usize::from(unit.rider.is_some()) > room {
-            continue;
-        }
         let at = place(w, &groups, &mut used, i, &unit).unwrap_or_else(|| at_edge(w, edge, &unit, &mut rng));
         let spawn = Spawn { kind: unit.kind, at: raid_run::centred(at), level: raid.level, diff_mod: raid.diff_mod, tier: raid.tier, elite: unit.elite, rider: unit.rider };
-        room -= raid_run::bring(w, &mut raid.points[0].members, &spawn);
+        raid_run::bring(w, &mut raid.points[0].members, &spawn);
     }
     raid.landing = None;
     raid.initial = raid_run::alive(raid);
@@ -203,12 +218,15 @@ pub(super) fn step(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) {
         return;
     }
     if from_above {
-        for &at in &down {
+        for &at in used.keys() {
             if let Some(Some(roof)) = cover(w, at) {
                 raid_move::smash(camp, w, raid, roof);
             }
         }
         w.mortar_burst(down[0]);
+    }
+    if let Some(record) = camp.raids.history.last_mut().filter(|r| r.at == raid.started) {
+        record.amount = raid.amount;
     }
     raid.updated = now;
     raid.phase = Phase::Raiding;

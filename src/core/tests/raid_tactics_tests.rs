@@ -427,6 +427,64 @@ fn landing_raiders_spread_out_and_ravagers_get_room() {
     }
 }
 
+/// A skyfall of 12 lands on open ground beside a hall of `layers` of stone roof, open towards it; who is under the roof.
+fn beside_a_hall(layers: i32, breaks: bool) -> (Mock, Vec<Pos>) {
+    let (mut camp, mut m) = sent(Tactic::Skyfall, 12);
+    camp.rt.raid_settings.break_blocks = breaks;
+    let landing = camp.raids.active.as_mut().unwrap().landing.as_mut().unwrap();
+    (landing.spots, landing.thinned) = (vec![[20, 64, 40]], false);
+    let at = landing.at;
+    for x in 21..=30 {
+        for z in 30..=50 {
+            for y in 68..68 + layers {
+                block(&mut m, [x, y, z], "minecraft:stone");
+            }
+        }
+    }
+    run_until(&mut camp, &mut m, at);
+    assert_eq!((m.raid.raiders.len(), said(&camp, "raid_skyfall_down")), (12, 1));
+    let on = crowd(&m);
+    assert!(on.keys().all(|p| (p[0] - 20).abs() <= 3 && (p[2] - 40).abs() <= 3), "around the spot: {on:?}");
+    let under = on.into_keys().filter(|p| p[0] >= 21).collect();
+    (m, under)
+}
+
+#[test]
+fn nobody_lands_under_a_thick_overhang_beside_the_spot() {
+    let (m, under) = beside_a_hall(2, true);
+    assert!(under.is_empty(), "{under:?}");
+    assert!(m.raid.broken.is_empty());
+}
+
+#[test]
+fn a_thin_roof_beside_the_spot_holds_when_raiders_break_nothing() {
+    let (m, under) = beside_a_hall(1, false);
+    assert!(under.is_empty() && m.raid.broken.is_empty(), "{under:?}");
+}
+
+#[test]
+fn a_thin_roof_gives_way_over_everyone_who_lands_under_it() {
+    let (m, under) = beside_a_hall(1, true);
+    assert!(!under.is_empty());
+    let mut broken = m.raid.broken.clone();
+    broken.sort_unstable();
+    assert_eq!(broken, under.iter().map(|p| [p[0], 68, p[2]]).collect::<Vec<_>>());
+}
+
+#[test]
+fn an_unsized_skyfall_reports_the_number_that_lands() {
+    let (mut camp, mut m) = colony();
+    camp.rt.rules.storyteller = false;
+    let planned = plan(&camp, &m, true, Some(Culture::Barbarian), None, Some(Tactic::Skyfall)).unwrap().0.amount;
+    assert_eq!(start_as(&mut camp, &mut m, true, Some(Culture::Barbarian), None, Some(Tactic::Skyfall)), Start::Started);
+    let (told, recorded) = (active(&camp).initial, camp.raids.history.last().unwrap().amount);
+    assert!(recorded < planned, "{recorded} of {planned}");
+    let at = active(&camp).landing.as_ref().unwrap().at;
+    run_until(&mut camp, &mut m, at);
+    assert_eq!((m.raid.raiders.len() as u32, active(&camp).initial), (told, told));
+    assert_eq!((active(&camp).amount, camp.raids.history.last().unwrap().amount), (recorded, recorded));
+}
+
 #[test]
 fn raiders_kept_out_by_roofs_spread_at_the_edge() {
     let (mut camp, mut m) = sent(Tactic::Skyfall, 40);
