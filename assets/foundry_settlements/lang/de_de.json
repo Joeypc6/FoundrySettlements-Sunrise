@@ -6407,5 +6407,6 @@
   "area.foundry_settlements.keeps_to": "Bleibt innerhalb",
   "area.foundry_settlements.keeps_to_sub": "Bereiche entstehen im Reiter Bereiche.",
   "ui.foundry_settlements.ark_empty": "Noch keine Arche.",
-  "ui.foundry_settlements.ark_empty_hint": "Späte Forschung schaltet ihre Teile frei."
+  "ui.foundry_settlements.ark_empty_hint": "Späte Forschung schaltet ihre Teile frei.",
+  "status.foundry_settlements.gate_too_narrow": "Das Tor ist zu schmal für: %s"
 }

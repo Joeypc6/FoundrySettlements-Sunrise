@@ -6407,5 +6407,6 @@
   "area.foundry_settlements.keeps_to": "Stays inside",
   "area.foundry_settlements.keeps_to_sub": "Areas are made on the Areas tab.",
   "ui.foundry_settlements.ark_empty": "No ark yet.",
-  "ui.foundry_settlements.ark_empty_hint": "Late research opens its parts."
+  "ui.foundry_settlements.ark_empty_hint": "Late research opens its parts.",
+  "status.foundry_settlements.gate_too_narrow": "The gate is too narrow for the %s"
 }
