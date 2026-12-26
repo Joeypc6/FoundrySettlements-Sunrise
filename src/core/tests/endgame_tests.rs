@@ -8,6 +8,7 @@ use crate::core::caravan_travel;
 use crate::core::chronicle::Means;
 use crate::core::endgame::{self, Ask, PLAQUE, Part, Startup, wave_gap, wave_strength};
 use crate::core::permissions::{Action, Permissions, Rank};
+use crate::core::raid_tactics::Tactic;
 use crate::core::raids::{self, Size};
 use crate::core::screens::{self, Click, Screen};
 use crate::core::timing::MC_DAY;
@@ -188,6 +189,7 @@ fn only_the_owner_of_a_shared_settlement_commands_the_ark() {
 #[test]
 fn the_siege_lasts_five_to_six_days_and_its_waves_grow_and_close_up() {
     let (mut camp, mut m, s) = started();
+    camp.rt.raid_settings.tactics = false;
     let length = s.ready - NOW;
     assert!((5 * MC_DAY..=6 * MC_DAY).contains(&length), "{length}");
     let mut waves = Vec::new();
@@ -222,7 +224,7 @@ fn the_siege_lasts_five_to_six_days_and_its_waves_grow_and_close_up() {
     camp.story.wealth.items = 300_000.0;
     for told in [true, false] {
         camp.rt.rules.storyteller = told;
-        let size = |share| raids::plan_sized(&camp, &m, true, None, Size::Share(share)).unwrap().0.amount;
+        let size = |share| raids::plan_sized(&camp, &m, true, None, Size::Share(share), None).unwrap().0.amount;
         assert!(size(2.0) > size(0.8), "a later wave is bigger, storyteller {told}");
     }
 }
@@ -276,6 +278,88 @@ fn a_wave_that_cannot_come_holds_the_reactor_until_it_does() {
         step(&mut camp, &mut m, now);
     }
     assert!(camp.raids.active.is_some());
+}
+
+/// A rich settlement whose reactor's first wave just came as `tactic`; the startup is the one before it.
+fn first_wave(tactic: Tactic) -> (Camp, Mock, Startup) {
+    for k in 0..400 {
+        let (mut camp, mut m, s) = started();
+        m.sky = true;
+        camp.story.wealth.items = 300_000.0;
+        step(&mut camp, &mut m, s.next_wave + k * 20);
+        if camp.raids.active.as_ref().unwrap().tactic == tactic {
+            let run = camp.endgame.startup.unwrap();
+            assert_eq!((run.wave, run.ready, run.landing), (1, s.ready, tactic == Tactic::Skyfall));
+            return (camp, m, s);
+        }
+    }
+    panic!("no wave came as {tactic:?}");
+}
+
+#[test]
+fn a_wave_from_the_sky_that_cannot_land_is_due_again() {
+    let (mut camp, mut m, s) = first_wave(Tactic::Skyfall);
+    let sent = m.time;
+    m.raid.on = false;
+    while camp.raids.active.is_some() {
+        let now = m.time + 20;
+        assert!(now < sent + 2_000, "it is called off");
+        m.time = now;
+        raids::tick(&mut camp, &mut m);
+        step(&mut camp, &mut m, now);
+    }
+    let failed = m.time;
+    let again = camp.endgame.startup.unwrap();
+    assert_eq!((again.wave, again.landing, again.next_wave), (0, false, failed));
+    assert_eq!(again.ready - failed, s.ready - sent, "the wait for them cost nothing");
+    assert_eq!(told(&camp, "ark_wave_held"), 1);
+    camp.rt.raid_settings.tactics = false;
+    for now in (failed + 20..=failed + 2 * MC_DAY).step_by(20) {
+        step(&mut camp, &mut m, now);
+    }
+    assert_eq!(camp.endgame.startup.unwrap().ready - m.time, s.ready - sent, "still held");
+    m.raid.on = true;
+    for now in (m.time + 20..=m.time + 200).step_by(20) {
+        step(&mut camp, &mut m, now);
+    }
+    assert_eq!(camp.endgame.startup.unwrap().wave, 1);
+}
+
+#[test]
+fn a_wave_from_the_sky_that_lands_counts() {
+    let (mut camp, mut m, s) = first_wave(Tactic::Skyfall);
+    let sent = m.time;
+    while camp.endgame.startup.unwrap().landing {
+        let now = m.time + 20;
+        assert!(now < sent + 2_000, "they land");
+        m.time = now;
+        raids::tick(&mut camp, &mut m);
+        step(&mut camp, &mut m, now);
+    }
+    assert!(!m.raid.raiders.is_empty());
+    let run = camp.endgame.startup.unwrap();
+    assert_eq!(run.wave, 1);
+    assert!(run.ready - s.ready < 1_000, "only the warning is added");
+    assert_eq!(told(&camp, "ark_wave_held"), 0);
+}
+
+#[test]
+fn a_called_off_raid_that_was_no_wave_leaves_the_startup_alone() {
+    let (mut camp, _m, s) = started();
+    endgame::landing_failed(&mut camp, NOW + 500);
+    assert_eq!(camp.endgame.startup, Some(s));
+}
+
+#[test]
+fn waves_come_in_every_way_a_raid_can() {
+    for tactic in [Tactic::Assault, Tactic::Sappers, Tactic::Siege] {
+        let (mut camp, mut m, s) = first_wave(tactic);
+        let next = camp.endgame.startup.unwrap().next_wave;
+        step(&mut camp, &mut m, next - 20);
+        step(&mut camp, &mut m, next + 80);
+        let held = camp.endgame.startup.unwrap();
+        assert_eq!((held.wave, held.ready), (1, s.ready + 100), "{tactic:?}: the next waits for it");
+    }
 }
 
 #[test]

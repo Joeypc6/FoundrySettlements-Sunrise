@@ -219,7 +219,7 @@ fn full() -> Camp {
         flights: vec![super::pod_launcher::Flight { dest: super::pod_launcher::Dest::Faction(1), goods: [("minecraft:dirt".to_owned(), 1)].into(), lands: NOW + 650, held: false }],
     };
     c.endgame.founded = NOW - 3_000;
-    c.endgame.startup = Some(super::endgame::Startup { reactor: [0; 3], ready: NOW + 1_400, next_wave: NOW + 1_500, wave: 1, seen: NOW - 28 });
+    c.endgame.startup = Some(super::endgame::Startup { reactor: [0; 3], ready: NOW + 1_400, next_wave: NOW + 1_500, wave: 1, landing: true, seen: NOW - 28 });
     c.endgame.victories.push(super::chronicle::Victory { at: NOW - 29, ..Default::default() });
     c
 }

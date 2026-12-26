@@ -174,6 +174,8 @@ pub struct Startup {
     pub next_wave: u64,
     /// Waves so far.
     pub wave: u32,
+    /// The last wave is still to come down from the sky.
+    pub landing: bool,
     /// The last look at it.
     pub seen: u64,
 }
@@ -302,7 +304,7 @@ fn start(camp: &mut Camp, w: &dyn World, now: u64) -> Result<Line, Line> {
     }
     let ark = whole(camp, w)?;
     let length = STARTUP.at(Rng::new(now ^ camp.owner as u64).next_u64());
-    camp.endgame.startup = Some(Startup { reactor: ark.of(Part::Reactor)[0], ready: now + length, next_wave: now + FIRST_WAVE, wave: 0, seen: now });
+    camp.endgame.startup = Some(Startup { reactor: ark.of(Part::Reactor)[0], ready: now + length, next_wave: now + FIRST_WAVE, wave: 0, landing: false, seen: now });
     camp.rt.jail.notes.push(line!(
         "message.foundry_settlements.ark_started",
         "The Aether Reactor of %s hums to life and needs %s hours. Its light draws raiders, wave after wave.",
@@ -486,7 +488,8 @@ fn run(camp: &mut Camp, w: &mut dyn World, s: &mut Startup, ark: Option<&Survey>
         return true;
     }
     let broken = !problems(camp, ark).is_empty() || ark.of(Part::Reactor) != [s.reactor];
-    let mut held = if broken { dt } else { 0 };
+    s.landing &= camp.raids.active.as_ref().is_some_and(|r| r.landing.is_some());
+    let mut held = if broken || s.landing { dt } else { 0 };
     if s.wave_due(now) && !wave(camp, w, s, was, now) {
         held = held.max(dt.min(now - s.next_wave));
     }
@@ -497,6 +500,20 @@ fn run(camp: &mut Camp, w: &mut dyn World, s: &mut Startup, ark: Option<&Survey>
     true
 }
 
+fn wave_held() -> Line {
+    line!("message.foundry_settlements.ark_wave_held", "The Aether Reactor waits: the raiders its light drew have found no way here yet.")
+}
+
+/// A raid from the sky was called off because nobody could land: if it was a wave, that wave is due again.
+pub(super) fn landing_failed(camp: &mut Camp, now: u64) {
+    let Some(s) = camp.endgame.startup.as_mut().filter(|s| s.landing) else { return };
+    s.landing = false;
+    s.wave = s.wave.saturating_sub(1);
+    s.hold_ready(s.seen, now.saturating_sub(s.seen));
+    (s.next_wave, s.seen) = (now, now);
+    camp.rt.jail.notes.push(wave_held());
+}
+
 /// Sends the wave that is due; false while it has no way to come, tried again every [`RETRY`] ticks.
 fn wave(camp: &mut Camp, w: &mut dyn World, s: &mut Startup, was: u64, now: u64) -> bool {
     if !w.peaceful() && camp.rt.raid_settings.enabled {
@@ -504,12 +521,13 @@ fn wave(camp: &mut Camp, w: &mut dyn World, s: &mut Startup, was: u64, now: u64)
         if !first && (now - s.next_wave) / RETRY == (was - s.next_wave) / RETRY {
             return false;
         }
-        if raids::send_sized(camp, w, true, None, Size::Share(wave_strength(s.wave))) != Start::Started {
+        if raids::send_sized(camp, w, true, None, Size::Share(wave_strength(s.wave)), None) != Start::Started {
             if first {
-                camp.rt.jail.notes.push(line!("message.foundry_settlements.ark_wave_held", "The Aether Reactor waits: the raiders its light drew have found no way here yet."));
+                camp.rt.jail.notes.push(wave_held());
             }
             return false;
         }
+        s.landing = camp.raids.active.as_ref().is_some_and(|r| r.landing.is_some());
         camp.rt.jail.notes.push(line!("message.foundry_settlements.ark_wave", "Raiders follow the reactor's light: wave %s.", s.wave + 1));
     }
     s.next_wave = now + wave_gap(s.wave);
