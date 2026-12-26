@@ -101,8 +101,11 @@ if ($part -eq '1') {
     Run-Group '48 a player-built golem joins the colony' {
         foreach ($at in '10 100 8', '10 101 8', '9 101 8', '11 101 8') { Cmd "setblock $at minecraft:iron_block" | Out-Null }
         Cmd 'item replace entity @s weapon.mainhand with minecraft:carved_pumpkin' | Out-Null
-        Go 10.5 101 5.5 0 10
+        # Stand on a block: the top face of the middle iron block is only seen from above it.
+        Cmd 'setblock 10 101 5 minecraft:stone' | Out-Null
+        Go 10.5 102 5.5 0 28
         Ctl interact 10 101 8 up | Out-Null
+        Cmd 'setblock 10 101 5 minecraft:air' | Out-Null
         $built = Wait-Until { (Count-Of '@e[type=minecraft:iron_golem]') -eq 1 } 200 10
         Ctl wait 40 | Out-Null
         $tags = if ($built) { Ask 'data get entity @e[type=minecraft:iron_golem,limit=1] Tags' } else { '' }
@@ -115,6 +118,7 @@ if ($part -eq '1') {
         Say 'foundry learn golemcraft' | Out-Null
         Cmd "item replace block $chest container.0 with minecraft:iron_block 4" | Out-Null
         Cmd "item replace block $chest container.1 with minecraft:carved_pumpkin 1" | Out-Null
+        $had = Count-Of '@e[type=minecraft:iron_golem]'
         Go 14.5 100 2.5 0 20
         Say 'foundry menu golems' | Out-Null
         Ctl wait 20 | Out-Null
@@ -126,7 +130,11 @@ if ($part -eq '1') {
         Say "foundry priority $($names[0]) build 1" | Out-Null
         Say "foundry priority $($names[0]) haul 1" | Out-Null
         Go 4.5 101 12.5 180 25
-        $second = Wait-Until { (Count-Of '@e[type=minecraft:iron_golem]') -eq 2 } 2400 40
+        Ctl wait 200 | Out-Null
+        Say 'foundry jobs' | Out-Null
+        Say "foundry debug pack $($names[0])" | Out-Null
+        $second = Wait-Until { (Count-Of '@e[type=minecraft:iron_golem]') -eq $had + 1 } 2400 40
+        if (-not $second) { Say 'foundry jobs' | Out-Null; Say "foundry debug pack $($names[0])" | Out-Null; Note "stock left: iron blocks $(Chest-Count 'minecraft:iron_block'), pumpkins $(Chest-Count 'minecraft:carved_pumpkin')" }
         $checks['48 an ordered golem is built from stock'] = $second -and (Chest-Count 'minecraft:iron_block') -eq 0 -and (Chest-Count 'minecraft:carved_pumpkin') -eq 0
         if ($second) { Ctl wait 40 | Out-Null; Evidence-Shot '13-two-golems' }
     }
@@ -170,22 +178,23 @@ if ($part -eq '1') {
         Evidence-Shot '21-piglin-trade-window'
         $checks['48 a piglin opens its trade window only for a friend'] = $refused -and $open
         if ($open) {
-            Cmd 'item replace entity @s inventory.0 with foundry_settlements:silver 64' | Out-Null
-            Cmd 'item replace entity @s inventory.1 with foundry_settlements:silver 64' | Out-Null
-            $before = Say 'clear @s foundry_settlements:silver 0'
+            # Piglins trade in gold, not in the colony's silver.
+            Cmd 'item replace entity @s inventory.0 with minecraft:gold_ingot 64' | Out-Null
+            Cmd 'item replace entity @s inventory.1 with minecraft:gold_ingot 64' | Out-Null
+            $before = Say 'clear @s minecraft:gold_ingot 0'
             $held = Ask 'data get entity @s Inventory'
             # One more of the first two goods: the "+" buttons are at GUI x 424, rows 20 apart.
             foreach ($row in 218, 238) { Ctl click-at 424 $row | Out-Null; Ctl wait 10 | Out-Null }
             Evidence-Shot '22-piglin-trade-picked'
             Say 'foundry debug press Accept' | Out-Null
             Ctl wait 20 | Out-Null
-            $after = Say 'clear @s foundry_settlements:silver 0'
+            $after = Say 'clear @s minecraft:gold_ingot 0'
             $now = Ask 'data get entity @s Inventory'
             Note "inventory before: $held"
             Note "inventory after: $now"
             $new = @(Item-Ids $now | Where-Object { @(Item-Ids $held) -notcontains $_ })
             Note "bought: $($new -join ', ')"
-            $checks['48 a trade with the piglin takes silver and gives goods'] = $before -ne $after -and $new.Count -ge 1
+            $checks['48 a trade with the piglin takes gold and gives goods'] = $before -ne $after -and $new.Count -ge 1
         }
         Close-Screen
 
@@ -346,8 +355,10 @@ if ($part -eq '3') {
         # A colony golem: the one a player builds is adopted.
         foreach ($at in '8 100 -8', '8 101 -8', '7 101 -8', '9 101 -8') { Cmd "setblock $at minecraft:iron_block" | Out-Null }
         Cmd 'item replace entity @s weapon.mainhand with minecraft:carved_pumpkin' | Out-Null
-        Go 8.5 101 -10.5 0 10
+        Cmd 'setblock 8 101 -11 minecraft:stone' | Out-Null
+        Go 8.5 102 -10.5 0 28
         Ctl interact 8 101 -8 up | Out-Null
+        Cmd 'setblock 8 101 -11 minecraft:air' | Out-Null
         Ctl wait 40 | Out-Null
         Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
         Try-Cmd 'data merge entity @e[type=minecraft:iron_golem,limit=1,sort=nearest,x=8,y=100,z=-8] {NoAI:1b}'

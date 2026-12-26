@@ -199,6 +199,11 @@ pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -
     Flow::Continue
 }
 
+/// A hive's insects change no blocks. Sunrise sends no change-block event when a silverfish hides in stone, it only asks this.
+pub fn griefing(event: &mut EntityMobGriefingEvent) {
+    event.can_grief = core::may_grief(table::get(event.entity.id().get()).hive, event.can_grief);
+}
+
 pub fn change_block_pre(_host: &mut dyn ServerHost, event: &mut EntityChangeBlockPreEvent<'_>) -> Flow {
     let Some(id) = event.entity else {
         return Flow::Continue;

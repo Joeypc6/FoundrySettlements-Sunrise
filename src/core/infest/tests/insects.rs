@@ -131,3 +131,14 @@ fn only_hive_link_tags_are_shed_on_taming() {
     assert!(!is_hive_link_tag("foundry.hive_locked"));
     assert!(!is_hive_link_tag("foundry.tamed"));
 }
+
+#[test]
+fn only_a_hives_own_insect_is_refused_mob_griefing() {
+    use crate::core::animals::Flags;
+    use crate::core::mobs::traits::sync_flags;
+    let hive = |tags: &[String]| sync_flags(Flags::default(), "minecraft:silverfish", None, tags, None, None, false).hive;
+    let (ordinary, ours) = (hive(&[]), hive(&[crate::core::infest::TAG_HIVE.to_owned()]));
+    assert!(may_grief(ordinary, true), "an ordinary silverfish may still hide");
+    assert!(!may_grief(ours, true));
+    assert!(!may_grief(ordinary, false), "a world with mob griefing off stays off");
+}

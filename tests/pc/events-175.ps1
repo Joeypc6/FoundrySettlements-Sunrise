@@ -1,7 +1,7 @@
 # Hard random events proof (#175), dot-sourced by the maintainer's game driver. Fresh creative superflat
 # world, English locale. One run per part, set EVENTS175_PART to 1, 2, 3 or 4:
 #   1: fallen war machine (both effects, waking, destroyed), field fortress
-#   2: siege camp, curse stone, sealed crypt
+#   2: curse stone, sealed crypt, siege camp
 #   3: faction politics, the three narrator styles
 #   4: caravan ambush
 # Every effect is read from the world or from the saved data, never from the event command's reply.
@@ -169,47 +169,6 @@ if ($part -eq '1') {
     Try-Cmd 'fill -40 92 -40 0 98 40 minecraft:stone'
     Try-Cmd 'fill 1 92 -40 40 98 40 minecraft:stone'
 
-    Event-Block 'siege_camp' @('the camp stands with barrels and crew', 'its mortars damage the colony', 'a broken barrel costs morale', 'breaking the supplies ends the siege') {
-        Finish-Hut 'medievaloak.prison1' 24 100 16 0 -1 100 0 | Out-Null
-        Ctl wait 40 | Out-Null
-        Try-Cmd 'difficulty easy'
-        Say 'foundry event fire siege_camp' | Out-Null
-        $camp = Read-Camp
-        $siege = $camp.trade.events.siege
-        if (-not $siege) { throw 'no siege camp in the save' }
-        $barrels = @($siege.supplies)
-        $there = @($barrels | Where-Object { Is-Block (At-Text $_) 'minecraft:barrel' }).Count
-        Note "siege camp of faction $($siege.faction) at $(At-Text $siege.origin): $there of $($barrels.Count) barrels, crew $(@($siege.crew).Count), morale $($siege.morale)"
-        $checks['siege_camp the camp stands with barrels and crew'] = $there -ge 1 -and $there -eq $barrels.Count -and @($siege.crew).Count -ge 1 -and (Has-Marker $camp 'event-siege_camp') -and (Told 'pitching a siege camp')
-        $cx = $siege.origin[0] + [math]::Floor($siege.size[0] / 2); $cz = $siege.origin[2] + [math]::Floor($siege.size[2] / 2)
-        Aim ($cx + 0.5) 114 ($cz - 18.5) @(($cx + 0.5), 101, ($cz + 0.5))
-        Ctl wait 40 | Out-Null
-        Clean-Shot '2-siege-camp'
-        $boxes = @(@(19, 99, 9, 29, 112, 19), @(-4, 99, 2, 4, 110, 10))
-        $before = @($boxes | ForEach-Object { Block-Counts $_ }) -join ' '
-        Go 0.5 100 -6.5 0 25
-        foreach ($volley in 1..3) { Sprint 620 }
-        $after = @($boxes | ForEach-Object { Block-Counts $_ }) -join ' '
-        $camp = Read-Camp
-        Note "shells fired $($camp.trade.events.siege.shells); blocks before $before after $after"
-        $checks['siege_camp its mortars damage the colony'] = $camp.trade.events.siege.shells -ge 1 -and $before -ne $after -and (Told 'mortars are shelling')
-        Aim 24.5 112 -2.5 @(24.5, 101, 14.5)
-        Clean-Shot '2-siege-damage'
-        $barrels = @($camp.trade.events.siege.supplies)
-        $morale = $camp.trade.events.siege.morale
-        Air $barrels[0]
-        $camp = Read-Camp
-        Note "morale $morale -> $($camp.trade.events.siege.morale) after one barrel"
-        $checks['siege_camp a broken barrel costs morale'] = $barrels.Count -eq 1 -or $morale - $camp.trade.events.siege.morale -ge 20
-        foreach ($p in $barrels) { try { Air $p } catch { } }
-        $over = Wait-Until { Told 'The siege is over' } 100 10
-        $camp = Read-Camp
-        $checks['siege_camp breaking the supplies ends the siege'] = $over -and -not $camp.trade.events.siege -and -not (Has-Marker $camp 'event-siege_camp')
-        foreach ($d in @($siege.crew)) { Try-Cmd "kill $(Uuid-Text $d.uuid)" }
-        Try-Cmd 'difficulty peaceful'
-        Try-Cmd 'kill @e[type=item]'
-    }
-
     Event-Block 'curse_stone' @('the stone stands far out', 'its effect is on the colony', 'breaking it lifts the curse') {
         Try-Cmd 'difficulty easy'
         Say 'foundry event fire curse_stone' | Out-Null
@@ -292,6 +251,49 @@ if ($part -eq '1') {
         if ($crypt.survivor) { $checks['sealed_crypt a frozen survivor is inside'] = $frozen.Count -ge 1 -and (Told 'was frozen in the crypt') }
         Try-Cmd 'kill @e[type=minecraft:skeleton]'
         Try-Cmd 'difficulty peaceful'
+    }
+
+    # The siege goes last: it can kill every colonist, and a colony with only a prisoner left runs no
+    # event pass, so nothing fired after it would start.
+    Event-Block 'siege_camp' @('the camp stands with barrels and crew', 'its mortars damage the colony', 'a broken barrel costs morale', 'breaking the supplies ends the siege') {
+        Finish-Hut 'medievaloak.prison1' 24 100 16 0 -1 100 0 | Out-Null
+        Ctl wait 40 | Out-Null
+        Try-Cmd 'difficulty easy'
+        Say 'foundry event fire siege_camp' | Out-Null
+        $camp = Read-Camp
+        $siege = $camp.trade.events.siege
+        if (-not $siege) { throw 'no siege camp in the save' }
+        $barrels = @($siege.supplies)
+        $there = @($barrels | Where-Object { Is-Block (At-Text $_) 'minecraft:barrel' }).Count
+        Note "siege camp of faction $($siege.faction) at $(At-Text $siege.origin): $there of $($barrels.Count) barrels, crew $(@($siege.crew).Count), morale $($siege.morale)"
+        $checks['siege_camp the camp stands with barrels and crew'] = $there -ge 1 -and $there -eq $barrels.Count -and @($siege.crew).Count -ge 1 -and (Has-Marker $camp 'event-siege_camp') -and (Told 'pitching a siege camp')
+        $cx = $siege.origin[0] + [math]::Floor($siege.size[0] / 2); $cz = $siege.origin[2] + [math]::Floor($siege.size[2] / 2)
+        Aim ($cx + 0.5) 114 ($cz - 18.5) @(($cx + 0.5), 101, ($cz + 0.5))
+        Ctl wait 40 | Out-Null
+        Clean-Shot '2-siege-camp'
+        $boxes = @(@(19, 99, 9, 29, 112, 19), @(-4, 99, 2, 4, 110, 10))
+        $before = @($boxes | ForEach-Object { Block-Counts $_ }) -join ' '
+        Go 0.5 100 -6.5 0 25
+        foreach ($volley in 1..3) { Sprint 620 }
+        $after = @($boxes | ForEach-Object { Block-Counts $_ }) -join ' '
+        $camp = Read-Camp
+        Note "shells fired $($camp.trade.events.siege.shells); blocks before $before after $after"
+        $checks['siege_camp its mortars damage the colony'] = $camp.trade.events.siege.shells -ge 1 -and $before -ne $after -and (Told 'mortars are shelling')
+        Aim 24.5 112 -2.5 @(24.5, 101, 14.5)
+        Clean-Shot '2-siege-damage'
+        $barrels = @($camp.trade.events.siege.supplies)
+        $morale = $camp.trade.events.siege.morale
+        Air $barrels[0]
+        $camp = Read-Camp
+        Note "morale $morale -> $($camp.trade.events.siege.morale) after one barrel"
+        $checks['siege_camp a broken barrel costs morale'] = $barrels.Count -eq 1 -or $morale - $camp.trade.events.siege.morale -ge 20
+        foreach ($p in $barrels) { try { Air $p } catch { } }
+        $over = Wait-Until { Told 'The siege is over' } 100 10
+        $camp = Read-Camp
+        $checks['siege_camp breaking the supplies ends the siege'] = $over -and -not $camp.trade.events.siege -and -not (Has-Marker $camp 'event-siege_camp')
+        foreach ($d in @($siege.crew)) { Try-Cmd "kill $(Uuid-Text $d.uuid)" }
+        Try-Cmd 'difficulty peaceful'
+        Try-Cmd 'kill @e[type=item]'
     }
 } elseif ($part -eq '3') {
     function World-File { Get-Content -Raw "$instance\saves\$world\foundry_settlements\world.json" }

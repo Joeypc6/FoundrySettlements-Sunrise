@@ -674,3 +674,15 @@ fn a_mine_site_saved_without_a_shaft_column_loads() {
     let site: mine_site::SiteState = serde_json::from_str(r#"{"workplace":3,"chosen":2}"#).unwrap();
     assert_eq!((site.workplace, site.chosen, site.column), (3, 2, None));
 }
+
+#[test]
+fn stone_in_the_miners_packs_counts_toward_the_target() {
+    let (mut camp, mut m, _) = setup(1, 1);
+    supplies(&mut m);
+    camp.mining.keep_cobblestone = 16;
+    camp.mining.skip_ores = true;
+    assert!(!digs(&board(&mut camp, &m)).is_empty());
+    let id = camp.colonists[0].id;
+    add(m.cargo.entry(id).or_default(), "minecraft:cobblestone", 16);
+    assert!(digs(&board(&mut camp, &m)).is_empty());
+}
