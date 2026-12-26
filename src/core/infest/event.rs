@@ -335,7 +335,7 @@ pub fn record_outbreak(camp: &mut Camp, hives: &[Pos], now: u64) -> u32 {
 }
 
 pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
-    if camp.infest.checked_day == now / DAY + 1 {
+    if !camp.has_free_colonist() || camp.infest.checked_day == now / DAY + 1 {
         return;
     }
     let rules = camp.rt.infest_rules;

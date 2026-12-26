@@ -1285,27 +1285,50 @@ pub fn flush(host: &mut dyn ServerHost, time: u64) {
 /// A player's menu closed: forget their screen (unless it was replaced by a newer one).
 pub fn closed(host: &dyn Host, player: PlayerRef, menu: Option<MenuRef>) {
     let uuid = player.uuid();
-    let window = menu.and_then(|m| m.container_id(host));
-    let _ = closed_core(uuid, window);
+    // Sunrise takes a menu away before it tells of its closing, so a real close names no window: a tick
+    // later, what the player has open says whether their screen is gone.
+    let Some(window) = menu.and_then(|m| m.container_id(host)) else {
+        return super::state::defer(Deferred::ScreenClosed { player: uuid, window: None });
+    };
+    let _ = closed_core(uuid, Some(window));
 }
 
 /// The state half of [`closed`]. The close hook is fired synchronously by `close_container` and by an
 /// opening that replaces a menu; where the state is held, forgetting waits for the next tick (`false`).
 pub(crate) fn closed_core(uuid: u128, window: Option<i32>) -> bool {
     let done = try_with_state(|s| {
-        if let Some(open) = s.screens.get(&uuid) {
-            // Only the menu the screen is in: a redraw closes the old window after the new one is
-            // recorded, and that close must not forget the new screen.
-            if open.window == window {
-                s.screens.remove(&uuid);
-                activity_cache(|m| m.remove(&uuid));
-            }
+        // Only the menu the screen is in: a redraw closes the old window after the new one is
+        // recorded, and that close must not forget the new screen.
+        if s.screens.get(&uuid).is_some_and(|open| open.window == window) {
+            forget(s, uuid);
         }
     });
     if done.is_none() {
         super::state::defer(Deferred::ScreenClosed { player: uuid, window });
     }
     done.is_some()
+}
+
+/// A close that named no window, a tick after it.
+pub(crate) fn closed_unnamed(host: &dyn ServerHost, uuid: u128) {
+    let open_now = host.player(uuid).and_then(|p| p.container_menu(host)).and_then(|m| m.container_id(host));
+    with_state(|s| unnamed_close(s, uuid, open_now));
+}
+
+/// The screen goes unless its window is still the open one (it was a redraw's old window that closed).
+fn unnamed_close(s: &mut State, uuid: u128, open_now: Option<i32>) {
+    if s.screens.get(&uuid).is_some_and(|open| open_now.is_none() || open.window != open_now) {
+        forget(s, uuid);
+    }
+}
+
+fn forget(s: &mut State, uuid: u128) {
+    s.screens.remove(&uuid);
+    activity_cache(|m| m.remove(&uuid));
+    // A report stays open no longer than its window.
+    for camp in &mut s.camps {
+        camp.caravan_report.remove(&uuid);
+    }
 }
 
 pub fn register(r: &mut dyn Registrar) {
@@ -1421,6 +1444,19 @@ mod window_tests {
         }
         s.camps.push(c);
         (s, key, owner)
+    }
+
+    #[test]
+    fn a_close_that_names_no_window_forgets_the_screen_unless_its_window_is_still_open() {
+        let (mut s, _, owner) = state();
+        s.camps[0].caravan_report.insert(owner, 1);
+        unnamed_close(&mut s, owner, Some(3));
+        assert!(s.screens.contains_key(&owner), "a redraw's old window closed");
+        assert!(s.camps[0].caravan_report.contains_key(&owner));
+        unnamed_close(&mut s, owner, Some(0));
+        assert!(!s.screens.contains_key(&owner));
+        assert!(!s.camps[0].caravan_report.contains_key(&owner));
+        assert!(s.screens.contains_key(&FRIEND), "only their own screen");
     }
 
     /// The order of the first prisoner, as the window shows it.

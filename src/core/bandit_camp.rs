@@ -40,7 +40,7 @@ impl Camp {
         seed: u64,
     ) -> bool {
         if self.trade.events.bandit.is_some()
-            || self.rt.trade.structures.iter().any(|p| matches!(p.then, Then::BanditCamp))
+            || self.trade.events.structures.iter().any(|p| matches!(p.then, Then::BanditCamp))
         {
             return false;
         }

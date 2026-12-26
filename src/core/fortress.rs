@@ -156,7 +156,7 @@ impl Camp {
         seed: u64,
     ) -> bool {
         if self.trade.events.fortress.is_some()
-            || self.rt.trade.structures.iter().any(|p| matches!(p.then, Then::Fortress(_)))
+            || self.trade.events.structures.iter().any(|p| matches!(p.then, Then::Fortress(_)))
         {
             return false;
         }

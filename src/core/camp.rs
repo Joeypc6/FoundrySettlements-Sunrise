@@ -804,6 +804,8 @@ pub struct Runtime {
     /// Why an open Install bill (patient, bill) has no job: its part is missing or rotten.
     pub op_gaps: HashMap<(u32, u32), Reason>,
     pub stockpiles: Vec<Pos>,
+    /// The last scan saw every place a store could be, so `stockpiles` is the whole list.
+    pub stores_seen: bool,
     pub beds: Vec<Pos>,
     pub home_beds: Vec<Pos>,
     pub legacy_bed_claims: Vec<Pos>,
@@ -1509,8 +1511,9 @@ pub struct Camp {
     pub next_caravan_id: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caravan_draft: Option<super::caravan::CaravanDraft>,
+    /// The expedition report each player has open in the caravan window.
     #[serde(skip)]
-    pub caravan_report: Option<super::caravan::CaravanId>,
+    pub caravan_report: std::collections::BTreeMap<u128, super::caravan::CaravanId>,
     /// NET10: the colony's building terminals.
     #[serde(default, skip_serializing_if = "super::net_hub::NetHub::is_empty")]
     pub net: super::net_hub::NetHub,
@@ -1735,7 +1738,7 @@ impl Camp {
             caravans: Vec::new(),
             next_caravan_id: 0,
             caravan_draft: None,
-            caravan_report: None,
+            caravan_report: Default::default(),
             net: Default::default(),
             areas: Default::default(),
             ai: None,
@@ -3523,6 +3526,7 @@ impl Camp {
         // Staging containers, machines and views of other containers are not stock for others to draw on.
         stockpiles.retain(|p| !self.is_open_staging(*p) && !self.machines.iter().any(|m| m.at == *p) && !w.block_in_tag(*p, super::colony_chests::STOCK_VIEW));
         self.rt.stockpiles = stockpiles;
+        self.rt.stores_seen = super::caravan_travel::stores_loaded(self, w);
         let wanted = super::event_ground::wanted_blocks(&self.event_registry());
         let mut seen = std::collections::BTreeSet::new();
         let (c, r) = (self.center, self.radius.min(16));

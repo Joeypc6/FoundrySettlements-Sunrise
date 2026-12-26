@@ -34,6 +34,7 @@ fn founded_colony(epoch: u32, n: u8, pos: [i32; 2], style: &str) -> Site {
         ruined_at: None,
         built: 0,
         looted: Vec::new(),
+        rechecked: 0,
     }
 }
 
@@ -53,15 +54,16 @@ fn founded_camp(epoch: u32, n: u8, pos: [i32; 2], faction: u8, style: &str) -> S
         ruined_at: None,
         built: 0,
         looted: Vec::new(),
+        rechecked: 0,
     }
 }
 
 #[test]
 fn growth_threshold_and_cap() {
     assert_eq!(growth_threshold(0), 4.0);
-    assert_eq!(growth_threshold(1), 8.0);
-    assert_eq!(growth_threshold(2), 12.0);
-    assert_eq!(growth_threshold(9), 40.0);
+    assert_eq!(growth_threshold(1), 7.0);
+    assert_eq!(growth_threshold(2), 10.0);
+    assert_eq!(growth_threshold(9), 31.0);
 
     let mut site = founded_colony(1, 0, [500, 500], "medieval_oak");
     assert!(needs_build(&site));
@@ -71,16 +73,16 @@ fn growth_threshold_and_cap() {
     assert_eq!(site.built, 1);
     assert_eq!(site.y, Some(64));
 
-    // Population 7.9 < 4 + 4*1 = 8.0 -> no growth yet.
-    site.population = 7.9;
+    // Population 6.9 < 4 + 3*1 = 7.0 -> no growth yet.
+    site.population = 6.9;
     assert!(!needs_build(&site));
 
-    // Population 8.0 -> ready for piece 1.
-    site.population = 8.0;
+    // Population 7.0 -> ready for piece 1.
+    site.population = 7.0;
     assert!(needs_build(&site));
 
     // At MAX_COLONY_PIECES (10), never grows further.
-    site.built = MAX_COLONY_PIECES;
+    (site.built, site.rechecked) = (MAX_COLONY_PIECES, MAX_COLONY_PIECES);
     site.population = 100.0;
     assert!(!needs_build(&site));
 }
@@ -232,4 +234,47 @@ fn all_faction_piece_templates_exist_on_disk() {
         check_id(&id);
         assert!(template_id(&site, 1).is_none(), "camps only place one piece");
     }
+}
+
+#[test]
+fn an_older_saves_skipped_growth_slots_are_tried_once_more_before_new_ones() {
+    let mut site = founded_colony(1, 0, [300, 0], COLONY_STYLES[0]);
+    let mut saved = serde_json::to_value(&site).unwrap();
+    saved.as_object_mut().unwrap().remove("rechecked");
+    site = serde_json::from_value(saved).unwrap();
+    (site.state, site.built, site.population) = (SiteState::Inhabited, 4, 3.0);
+
+    for slot in 1..4 {
+        let jobs = plan_queue(&[([0, 0], site.clone())], &[[0, 64, 0]]);
+        assert_eq!((jobs[0].piece_index, jobs[0].retry), (slot, true));
+        if slot == 2 {
+            skip_growth_slot(&mut site, slot);
+        } else {
+            apply_placed(&mut site, slot, 64);
+        }
+        assert_eq!(site.built, 4, "trying again adds no slot");
+    }
+    assert!(plan_queue(&[([0, 0], site.clone())], &[[0, 64, 0]]).is_empty(), "once each");
+    site.population = growth_threshold(4);
+    let jobs = plan_queue(&[([0, 0], site)], &[[0, 64, 0]]);
+    assert_eq!((jobs[0].piece_index, jobs[0].retry), (4, false));
+}
+
+#[test]
+fn a_tier_zero_colony_grows_to_a_third_piece_in_sixty_days() {
+    // A resettled colony starts at a quarter of its cap of 12.
+    let mut site = founded_colony(1, 0, [500, 500], "medieval_oak");
+    (site.state, site.built, site.rechecked) = (SiteState::Inhabited, 2, 2);
+    assert!(!needs_build(&site));
+    crate::core::sites::advance(&mut site, 60 * crate::core::traders::DAY, 0.0);
+    assert_eq!(site.tier, 0);
+    assert!(needs_build(&site), "population {}", site.population);
+}
+
+#[test]
+fn a_turned_template_is_centred_on_its_spot() {
+    // Turned a quarter, a 19x13 template grows toward negative x from its anchor.
+    let cells: Vec<[i32; 3]> = (-12..=0).flat_map(|x| (0..19).map(move |z| [x, 64, z])).collect();
+    let by = centring(&cells, [100, 200]);
+    assert_eq!(by, [106, 191]);
 }
