@@ -5,10 +5,13 @@
 use super::body::Rng;
 use super::camp::Camp;
 use super::claims::Claim;
-use super::raids::{self, Active, Phase, Spawn};
-use super::{BlockView, Pos, World, raid_move, raid_run, raiders};
+use super::raid_tactics::Tactic;
+use super::raids::{self, Active, Horde, Phase, Spawn};
+use super::raiders::{self, RAVAGER, Unit};
+use super::{BlockView, Pos, World, hazard, raid_move, raid_run};
 use crate::line;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// From the warning to the landing: half a minute.
 pub const WARNING_TICKS: u64 = 600;
@@ -18,6 +21,10 @@ const MOST_SPOTS: u32 = 8;
 /// Tries for each landing spot.
 const TRIES: u32 = 12;
 const SPREAD: u64 = 10;
+/// How far around its spot a group comes down.
+const GROUP: i32 = 3;
+/// Raiders on one block at most, far below what the game crushes.
+const PER_CELL: u32 = 4;
 /// How far up a roof is looked for.
 const CLEARANCE: i32 = 40;
 
@@ -27,6 +34,8 @@ pub struct Landing {
     /// The tick they come down.
     pub at: u64,
     pub spots: Vec<Pos>,
+    /// The size was not an operator's, so only [`Tactic::share`] of them come down.
+    pub thinned: bool,
 }
 
 /// What is over the standing place `p`: `None` when it is too thick to come through, else the one block that
@@ -45,9 +54,66 @@ pub fn cover(w: &dyn World, p: Pos) -> Option<Option<Pos>> {
     w.open_sky([p[0], p[1] + CLEARANCE + 1, p[2]]).then_some(thin)
 }
 
+/// The clearance a unit needs: blocks to each side of its own, and upwards. A ravager is two wide, its rider sits on top.
+fn size(unit: &Unit) -> (i32, i32) {
+    match (unit.kind == RAVAGER, unit.rider.is_some()) {
+        (true, true) => (1, 4),
+        (true, false) => (1, 3),
+        (false, true) => (0, 4),
+        (false, false) => (0, 2),
+    }
+}
+
+/// Whether a unit of this size stands free and unharmed at `p`, on a floor and off fire, lava, cactus and the like.
+pub(super) fn fits(w: &dyn World, p: Pos, (side, tall): (i32, i32)) -> bool {
+    let harmless = |q: Pos| !w.block(q).id().is_some_and(hazard);
+    matches!(w.block([p[0], p[1] - 1, p[2]]), BlockView::Block { .. })
+        && (-side..=side).all(|dx| {
+            (-side..=side).all(|dz| harmless([p[0] + dx, p[1] - 1, p[2] + dz]) && (0..tall).all(|up| w.block([p[0] + dx, p[1] + up, p[2] + dz]) == BlockView::Air))
+        })
+}
+
+/// Whether the way from `a` to `b` is open at head height, so that nobody ends up in a closed room next door.
+fn open_between(w: &dyn World, a: Pos, b: Pos) -> bool {
+    let n = (b[0] - a[0]).abs().max((b[2] - a[2]).abs()).max(1);
+    let along = |from: i32, to: i32, i: i32| from + (f64::from((to - from) * i) / f64::from(n)).round() as i32;
+    (0..=n).all(|i| w.block([along(a[0], b[0], i), a[1].max(b[1]) + 1, along(a[2], b[2], i)]) == BlockView::Air)
+}
+
+/// Where the group of `spot` comes down: its own land around it, in the same room, in a random order.
+fn cells(camp: &Camp, w: &dyn World, spot: Pos, rng: &mut Rng) -> Vec<Pos> {
+    let (claim, own) = (Claim::of(camp), camp.hall.unwrap_or(camp.center));
+    let around = (-GROUP..=GROUP).flat_map(|dx| (-GROUP..=GROUP).map(move |dz| [spot[0] + dx, spot[1], spot[2] + dz]));
+    let mut out: Vec<Pos> = around
+        .filter_map(|p| raids::floor_near(w, p, 0, 1))
+        .filter(|&p| claim.holds(p) && !w.foreign_claim(p, own) && fits(w, p, (0, 2)) && open_between(w, spot, p))
+        .collect();
+    for i in (1..out.len()).rev() {
+        out.swap(i, (rng.next_u64() % (i as u64 + 1)) as usize);
+    }
+    out
+}
+
+/// A place for the `i`th unit: the emptiest that fits it around its own spot, else around the next ones.
+fn place(w: &dyn World, groups: &[Vec<Pos>], used: &mut HashMap<Pos, u32>, i: usize, unit: &Unit) -> Option<Pos> {
+    let first = i / PER_SPOT as usize;
+    let at = (0..groups.len()).find_map(|k| {
+        let free = |p: &&Pos| used.get(*p).copied().unwrap_or(0) < PER_CELL && fits(w, **p, size(unit));
+        groups[(first + k) % groups.len()].iter().filter(free).min_by_key(|p| used.get(*p).copied().unwrap_or(0)).copied()
+    })?;
+    *used.entry(at).or_default() += 1;
+    Some(at)
+}
+
+/// A place at the edge of the settlement for who found none inside, spread as at the camp fires.
+fn at_edge(w: &dyn World, edge: Pos, unit: &Unit, rng: &mut Rng) -> Pos {
+    (0..TRIES).map(|_| raid_run::muster(w, edge, &[], rng)).find(|&p| fits(w, p, size(unit))).unwrap_or(edge)
+}
+
 /// Whether raiders may come down at `p`: the settlement's own land, under open sky or a roof that gives way.
 fn may_land(camp: &Camp, w: &dyn World, raid: &Active, p: Pos) -> bool {
     Claim::of(camp).holds(p)
+        && fits(w, p, (0, 2))
         && !w.foreign_claim(p, camp.hall.unwrap_or(camp.center))
         && match cover(w, p) {
             None => false,
@@ -86,13 +152,13 @@ pub(super) fn prepare(camp: &Camp, w: &dyn World, raid: &mut Active, rng: &mut R
     if spots.is_empty() {
         return false;
     }
-    raid.landing = Some(Landing { at: raid.started + WARNING_TICKS, spots });
+    raid.landing = Some(Landing { at: raid.started + WARNING_TICKS, spots, thinned: false });
     true
 }
 
 /// Smoke over the landing spots until the time has come, then the raiders; `raid.landing` is gone once they are down.
 pub(super) fn step(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) {
-    let Some(landing) = raid.landing.as_ref() else { return };
+    let Some(landing) = raid.landing.clone() else { return };
     let now = w.time();
     if now < landing.at {
         for &at in &landing.spots {
@@ -105,25 +171,36 @@ pub(super) fn step(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) {
         return;
     }
     let mut rng = Rng::new(raid.started ^ now.rotate_left(32) ^ 0x534b_5946);
-    let mut down: Vec<Pos> = landing.spots.iter().copied().filter(|&p| raids::floor_near(w, p, 0, 0).is_some() && may_land(camp, w, raid, p)).collect();
+    let mut down: Vec<Pos> = landing.spots.iter().copied().filter(|&p| may_land(camp, w, raid, p)).collect();
     if down.is_empty() {
         down = spots(camp, w, raid, wanted(raid), &mut rng);
     }
     let from_above = !down.is_empty();
-    if !from_above {
-        let Some(edge) = raid.points.first().map(|p| p.spawn).filter(|&p| w.block(p) != BlockView::Unloaded) else { return };
-        down.push(edge);
+    let Some(edge) = raid.points.first().map(|p| p.spawn) else { return };
+    if !from_above && w.block(edge) == BlockView::Unloaded {
+        return;
     }
-    let hordes: Vec<raids::Horde> = raid.points.iter().map(|p| p.horde).collect();
-    let units: Vec<raiders::Unit> = raiders::units(raid.culture, &hordes, raid.tier, raid.amount).into_iter().flatten().collect();
+    if from_above && landing.thinned {
+        raid.amount = (raid.amount * Tactic::Skyfall.share() / 100).max(1);
+        raid.points[0].horde = Horde::of(raid.amount);
+    }
+    let groups: Vec<Vec<Pos>> = down.iter().map(|&p| cells(camp, w, p, &mut rng)).collect();
+    let mut used = HashMap::new();
+    let hordes: Vec<Horde> = raid.points.iter().map(|p| p.horde).collect();
+    let units: Vec<Unit> = raiders::units(raid.culture, &hordes, raid.tier, raid.amount).into_iter().flatten().collect();
     let mut room = camp.rt.raid_settings.max_raiders.max(0) as usize + 1;
     for (i, unit) in units.into_iter().enumerate() {
         if 1 + usize::from(unit.rider.is_some()) > room {
             continue;
         }
-        let at = down[i / PER_SPOT as usize % down.len()];
+        let at = place(w, &groups, &mut used, i, &unit).unwrap_or_else(|| at_edge(w, edge, &unit, &mut rng));
         let spawn = Spawn { kind: unit.kind, at: raid_run::centred(at), level: raid.level, diff_mod: raid.diff_mod, tier: raid.tier, elite: unit.elite, rider: unit.rider };
         room -= raid_run::bring(w, &mut raid.points[0].members, &spawn);
+    }
+    raid.landing = None;
+    raid.initial = raid_run::alive(raid);
+    if raid.initial == 0 {
+        return;
     }
     if from_above {
         for &at in &down {
@@ -133,8 +210,6 @@ pub(super) fn step(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) {
         }
         w.mortar_burst(down[0]);
     }
-    raid.landing = None;
-    raid.initial = raid_run::alive(raid);
     raid.updated = now;
     raid.phase = Phase::Raiding;
     camp.rt.jail.notes.push(if from_above {

@@ -79,7 +79,7 @@ impl Tactic {
         }
     }
 
-    /// The share of the raiders that come, in percent: who lands behind the walls needs fewer.
+    /// The share of the planned raiders that come, in percent: who lands behind the walls needs fewer.
     pub fn share(self) -> u32 {
         if self == Tactic::Skyfall { 75 } else { 100 }
     }

@@ -31,6 +31,7 @@ struct Ground {
     /// (tick, block id) of every raid placement.
     set: Vec<(u64, String)>,
     filth: HashMap<Pos, (crate::core::filth::Kind, u8)>,
+    offhand: HashMap<u128, Option<String>>,
     /// Another settlement's blocks.
     foreign: HashSet<Pos>,
 }
@@ -144,6 +145,9 @@ impl World for Ground {
     }
     fn raider_foe(&self, uuid: u128) -> Option<Vec3> {
         self.foe.get(&uuid).copied()
+    }
+    fn raider_offhand(&mut self, uuid: u128, item: Option<&str>) {
+        self.offhand.insert(uuid, item.map(str::to_owned));
     }
     fn raider_hurt(&mut self, uuid: u128, amount: f32) {
         self.hurt.push((self.time, uuid, amount));
@@ -651,6 +655,7 @@ fn breachers_dig_through_the_wall_while_the_others_cover_them() {
     w.raiders.insert(digger, [26.5, 64.0, 0.5]);
     run(&mut camp, &mut w, THINK);
     assert!(w.broken.is_empty(), "digging takes time");
+    assert_eq!(w.offhand, HashMap::from([(digger, Some(raid_sappers::TOOL.to_owned()))]));
     for escort in 2..=6 {
         let at = to(&w, escort * u128::from(THINK)).expect("covers");
         assert!((at[0] - 26).abs() <= 6 && at[2].abs() <= 6, "{at:?}");
@@ -659,6 +664,8 @@ fn breachers_dig_through_the_wall_while_the_others_cover_them() {
     let gone: Vec<Pos> = w.broken.iter().map(|b| b.1).collect();
     assert_eq!(gone, [[25, 65, 0], [25, 64, 0]]);
     assert_eq!(camp.raids.active.as_ref().unwrap().breached, 2);
+    run(&mut camp, &mut w, THINK);
+    assert_eq!(w.offhand.get(&digger), Some(&None), "the way is open: the pickaxe is put away");
 }
 
 #[test]
@@ -687,7 +694,7 @@ fn breachers_dig_on_the_raided_land_only() {
     w.containers.insert(wall);
     assert!(!raid_sappers::may_dig(&camp, &w, &raid, wall), "a chest");
     w.containers.clear();
-    for id in ["minecraft:bedrock", "minecraft:obsidian"] {
+    for id in ["minecraft:bedrock", "minecraft:obsidian", "minecraft:ender_chest"] {
         w.set_block(wall, id, &[]);
         assert!(!raid_sappers::may_dig(&camp, &w, &raid, wall), "{id}");
     }

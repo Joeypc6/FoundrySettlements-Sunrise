@@ -1923,8 +1923,6 @@ pub trait World {
         let _ = uuid;
     }
     /// The sound of a mortar shell landing at `at`.
-    /// Smoke from the sky where raiders are about to land.
-    fn skyfall_smoke(&mut self, _at: Pos) {}
     fn mortar_burst(&mut self, at: Pos) {
         let _ = at;
     }
@@ -1964,6 +1962,8 @@ pub trait World {
     fn event_falling_crate(&mut self, from: Pos) {
         let _ = from;
     }
+    /// Smoke from the sky where raiders or their supplies are about to land.
+    fn skyfall_smoke(&mut self, _at: Pos) {}
     /// Marks a blighted crop for players to see.
     fn blight_mark(&mut self, at: Pos) {
         let _ = at;

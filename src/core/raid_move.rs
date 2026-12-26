@@ -63,6 +63,8 @@ struct Mover {
     door: Option<Door>,
     /// What a breacher digs at, and when it is through.
     dig: Option<(Vec<Pos>, u64)>,
+    /// It holds the breachers' pickaxe.
+    tool: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -245,7 +247,7 @@ pub(super) fn spared(camp: &Camp, w: &dyn World, p: Pos) -> bool {
         && w.raid_generators(camp.hall.unwrap_or(camp.center), camp.claim_radius).contains(&p);
     id.starts_with("foundry_settlements:") && !generator
         || blueprint::acts_as(&id).ends_with("_bed")
-        || matches!(id.as_str(), "minecraft:bedrock" | "minecraft:water" | "minecraft:lava")
+        || matches!(id.as_str(), "minecraft:ender_chest" | "minecraft:bedrock" | "minecraft:water" | "minecraft:lava")
         || (id.ends_with("_door") && !camp.rt.raid_settings.break_doors)
         || w.container(p).is_some()
         || w.hardness(p).is_none_or(|h| h < 0.0)
@@ -540,11 +542,11 @@ fn sap(camp: &mut Camp, rt: &mut MoveRt, mover: &mut Mover, w: &mut dyn World, r
     let (now, rules) = (w.time(), camp.rt.raid_settings);
     let foe = w.raider_foe(who.uuid).is_some_and(|f| engaged(w, &who.kind, who.at, f));
     if foe || !rules.break_blocks || raid.breached >= rules.breach_blocks {
-        mover.dig = None;
         return None;
     }
     let busy = |id| camp.raid_ai.fire.is_torch_carrier(id) || rt.held.contains(&id) || raid_fate::out_of_action(camp, id);
     if !raid_sappers::breachers(&raid.points[point], busy).contains(&who.uuid) {
+        put_tool_away(mover, w, who.uuid);
         let (at, _) = rt.fronts.get(&point).filter(|f| now <= f.1 + 3 * THINK)?;
         if mover.roam.is_none_or(|r| flat(centre(*at), r) > f64::from(INSIDE_ROAM) * 1.5) {
             mover.roam = Some(spot_near(w, *at, INSIDE_ROAM - 1, rng));
@@ -552,10 +554,7 @@ fn sap(camp: &mut Camp, rt: &mut MoveRt, mover: &mut Mover, w: &mut dyn World, r
         return mover.roam;
     }
     let front = raid_sappers::front(w, who.at, to).filter(|f| f.wall.iter().all(|&p| raid_sappers::may_dig(camp, w, raid, p)));
-    let Some(front) = front else {
-        mover.dig = None;
-        return None;
-    };
+    let front = front?;
     rt.fronts.insert(point, (front.stand, now));
     if flat(who.at, front.stand) > 1.5 {
         return Some(front.stand);
@@ -573,12 +572,22 @@ fn sap(camp: &mut Camp, rt: &mut MoveRt, mover: &mut Mover, w: &mut dyn World, r
             }
         }
         _ => {
-            w.raider_offhand(who.uuid, Some(raid_sappers::TOOL));
+            if !std::mem::replace(&mut mover.tool, true) {
+                w.raider_offhand(who.uuid, Some(raid_sappers::TOOL));
+            }
             defence::alert(camp, w, front.stand, front.stand, defence::DOOR_REACH);
             mover.dig = Some((front.wall.clone(), now + raid_sappers::dig_ticks(w, &front.wall)));
         }
     }
     Some(front.stand)
+}
+
+/// A breacher that stops digging puts its pickaxe away.
+fn put_tool_away(mover: &mut Mover, w: &mut dyn World, who: u128) {
+    mover.dig = None;
+    if std::mem::take(&mut mover.tool) {
+        w.raider_offhand(who, None);
+    }
 }
 
 fn think(camp: &mut Camp, rt: &mut MoveRt, w: &mut dyn World, raid: &mut Active, point: usize, who: &Raider, buildings: &[Pos]) {
@@ -626,12 +635,15 @@ fn think(camp: &mut Camp, rt: &mut MoveRt, w: &mut dyn World, raid: &mut Active,
                 rt.movers.insert(who.uuid, mover);
                 return;
             }
+            put_tool_away(&mut mover, w, who.uuid);
             watch_door(camp, rt, &mut mover, w, who, aim);
             if mover.linger_until.is_none() {
                 unstick(camp, w, raid, point, &mut mover, who, to, &mut rng);
             }
             let to = mover.detour.unwrap_or(to);
             order(&mut rt.paths, &mut mover, w, who, to, speed, false);
+        } else {
+            put_tool_away(&mut mover, w, who.uuid);
         }
     }
     mover.seen = who.at;

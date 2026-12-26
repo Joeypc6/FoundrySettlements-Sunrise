@@ -35,6 +35,8 @@ pub enum Ending {
     /// More than half the colony was lost.
     Mercy,
     Peaceful,
+    /// Nobody of it came: neither won nor lost.
+    CalledOff,
 }
 
 /// The raiders still in the raid, loaded or not.
@@ -149,7 +151,7 @@ fn between(rng: &mut Rng, low: i32, high: i32) -> i32 {
 }
 
 /// A standing cell within 3 blocks of `spawn`, off the camp fires.
-fn muster(w: &dyn World, spawn: Pos, fires: &[Pos], rng: &mut Rng) -> Pos {
+pub(super) fn muster(w: &dyn World, spawn: Pos, fires: &[Pos], rng: &mut Rng) -> Pos {
     let near = [spawn[0] + between(rng, -3, 3), spawn[1], spawn[2] + between(rng, -3, 3)];
     raids::floor_near(w, near, 1, 3).filter(|p| !fires.contains(&[p[0], p[1] - 1, p[2]])).unwrap_or(spawn)
 }
@@ -317,7 +319,7 @@ fn restore(camp: &mut Camp, w: &mut dyn World) {
 pub(super) fn put_back(w: &mut dyn World, replaced: &mut Vec<Replaced>) {
     replaced.retain(|r| {
         let Some((now, _)) = w.full_state(r.pos) else { return true };
-        let ours = now == r.placed || w.block(r.pos) == BlockView::Air;
+        let ours = r.is_placed(&now) || w.block(r.pos) == BlockView::Air;
         ours && now != r.block && !w.restore_block(r.pos, &r.block, &r.props)
     });
 }
@@ -329,6 +331,7 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
     }
     super::kidnap::free_all(camp, w);
     super::raid_fate::spill_all_loot(camp, w);
+    let fought = !matches!(why, Ending::Peaceful | Ending::CalledOff);
     let Some(raid) = camp.raids.active.as_mut() else { return };
     let mut blocks = Vec::new();
     let mut ship_blocks = Vec::new();
@@ -361,6 +364,8 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
     w.raid_bar_remove((camp.center, bar));
     if why == Ending::Peaceful {
         camp.rt.jail.notes.push(line!("message.foundry_settlements.raid_peace", "The raiders are gone: there are no raids on peaceful."));
+    } else if why == Ending::CalledOff {
+        camp.rt.jail.notes.push(line!("message.foundry_settlements.raid_called_off", "The raiders never came. The raid is off."));
     } else {
         if why == Ending::Defeated {
             let heart = colony_heart(camp);
@@ -379,8 +384,8 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
         w.raid_sound(&receivers(camp), victory(initial));
     }
     let average = raids::spacing(camp).1;
-    if let Some(outcome) = camp.raids.finish(average, why != Ending::Peaceful) {
-        if why != Ending::Peaceful {
+    if let Some(outcome) = camp.raids.finish(average, fought) {
+        if fought {
             let now = w.time();
             camp.story.raid_over(outcome, now);
             if outcome.mercy {
@@ -480,9 +485,16 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     }
     if raid.landing.is_some() {
         super::raid_pods::step(camp, w, &mut raid);
+        let nobody = raid.landing.is_none() && raid.initial == 0;
         w.raid_bar(&bar(camp, &raid));
         camp.raids.active = Some(raid);
+        if nobody {
+            end(camp, w, Ending::CalledOff);
+        }
         return;
+    }
+    if raid.tactic == Tactic::Siege {
+        super::raid_siege::settle(w, &mut raid);
     }
     if raid.siege.is_some() {
         super::raid_siege::step(camp, w, &mut raid);

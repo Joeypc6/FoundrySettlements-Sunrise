@@ -137,8 +137,8 @@ fn disarm(host: &mut dyn ServerHost, entity: EntityRef, wounds: &Wounds) {
         let Some(living) = host.living(entity) else { return };
         let Some(held) = living.with_equipment(&*host, slot, |v| v.project()).flatten() else { continue };
         let Some(item) = held.item().id(&*host).map(str::to_owned) else { continue };
-        // A torch carrier's torch is conjured (`raider_offhand`), so it is never loot.
-        if (core_slot == Slot::OffHand && item == TORCH_ITEM)
+        // Torches and breachers' pickaxes are conjured (`raider_offhand`), so they are never loot.
+        if (core_slot == Slot::OffHand && (item == TORCH_ITEM || item == crate::core::raid_sappers::TOOL))
             || wounds.may_hold(core_slot, two_handed(&*host, &held, &item), threshold)
         {
             continue;

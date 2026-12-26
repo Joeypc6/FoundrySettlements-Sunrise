@@ -217,7 +217,8 @@ impl Camp {
             siege.next_shell = now.saturating_add(SHELL_EVERY);
         } else if now >= siege.next_shell {
             siege.next_shell = now.saturating_add(SHELL_EVERY);
-            if self.mortar_shell(w, siege.shells, now) {
+            let targets = self.shell_targets(w);
+            if self.mortar_shell(w, &targets, siege.shells, now) {
                 if siege.shells == 0 {
                     self.rt.jail.notes.push(line!(
                         "message.foundry_settlements.siege_mortars",
@@ -244,15 +245,15 @@ impl Camp {
         true
     }
 
-    /// Lands one shell on a loaded colony building; the lost blocks are recorded for repair.
-    pub(super) fn mortar_shell(&mut self, w: &mut dyn World, shell: u32, now: u64) -> bool {
+    /// The loaded building blocks a shell may land on, never on a neighbour's land.
+    pub(super) fn shell_targets(&self, w: &dyn World) -> Vec<Pos> {
         let own = self.hall.unwrap_or(self.center);
-        let targets: Vec<Pos> = self
-            .footprint_cells()
-            .into_iter()
-            .map(|(p, _)| p)
-            .filter(|&p| !w.foreign_claim(p, own) && !raid_move::spared(self, w, p))
-            .collect();
+        self.footprint_cells().into_iter().map(|(p, _)| p).filter(|&p| !w.foreign_claim(p, own) && !raid_move::spared(self, w, p)).collect()
+    }
+
+    /// Lands one shell on one of `targets`; the lost blocks are recorded for repair. False without a target.
+    pub(super) fn mortar_shell(&mut self, w: &mut dyn World, targets: &[Pos], shell: u32, now: u64) -> bool {
+        let own = self.hall.unwrap_or(self.center);
         if targets.is_empty() {
             return false;
         }

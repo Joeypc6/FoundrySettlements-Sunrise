@@ -546,6 +546,13 @@ pub struct Replaced {
     pub placed: String,
 }
 
+impl Replaced {
+    /// Whether the block `now` standing there is the raid's: a filled cauldron is still its mortar.
+    pub fn is_placed(&self, now: &str) -> bool {
+        now == self.placed || (self.placed == super::raid_siege::MORTAR && super::raid_siege::is_mortar(now))
+    }
+}
+
 /// A raider in the raid.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Member {
@@ -909,11 +916,10 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
     // A command's count keeps to the open assault unless it names another way; the roll leaves the others alone.
     let mut plan_rng = Rng::new(seed(camp, now) ^ 0x5441_4354_4943);
     let mut way = tactic.unwrap_or_else(|| raid_tactics::choose(strength, plan_rng.next_u64(), |t| raid_tactics::allowed(camp, t, total)));
-    let total = if count.is_some() { total } else { (total * way.share() / 100).max(1) };
     let sites = buildings(camp);
     let heart = camp.hall.unwrap_or(camp.center);
     let mut spawns: Vec<Pos> = Vec::new();
-    let (wanted, mut retries) = (way.points_wanted(total), 0);
+    let (mut wanted, mut retries) = (way.points_wanted(total), 0);
     if way == Tactic::Split {
         for _ in 0..SPLIT_TRIES {
             if spawns.len() as u32 >= wanted {
@@ -925,6 +931,7 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
         }
         if spawns.len() < 2 {
             way = Tactic::Assault;
+            wanted = way.points_wanted(total);
         }
     }
     let mut tried = spawns.len() as u32;
@@ -1005,6 +1012,9 @@ pub(super) fn send(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Op
     };
     if !super::raid_run::launch(camp, w, &mut active) {
         return Start::NoSpawnPoint;
+    }
+    if let Some(landing) = active.landing.as_mut() {
+        landing.thinned = count.is_none();
     }
     camp.raids.spawn_adjust = adjust;
     camp.chronicle_add(super::chronicle::What::Raid, active.amount.to_string(), active.started);

@@ -2,10 +2,11 @@
 //! `raid_move_tests`, on a world with walls.
 
 use super::*;
+use crate::core::body::Rng;
 use crate::core::raid_tactics::{self, Tactic};
 use crate::core::raids::*;
 use crate::core::scheduler::Cap;
-use crate::core::{claims, raid_pods, raid_run, raid_sappers, raid_siege, rules, siege_camp};
+use crate::core::{claims, raid_pods, raid_run, raid_sappers, raid_siege, raiders, rules, siege_camp};
 
 const OWNER: u128 = 0xB0B;
 
@@ -165,11 +166,11 @@ fn a_siege_drops_supplies_builds_and_keeps_its_cadence() {
     assert!(!own.holds(works.site), "outside the settlement");
     assert_eq!((works.crates.len(), works.shells, works.next), (2, raid_siege::SALVOS, 1000 + raid_siege::SUPPLY_TICKS));
     assert_eq!(works.build.iter().filter(|p| p.mortar).count(), 2, "one for ten raiders");
-    assert_eq!((said(&camp, "raid_siege"), standing(&m, siege_camp::SUPPLY)), (1, 0), "still falling");
+    assert_eq!((said(&camp, "raid_siege"), standing(&m, raid_siege::CRATE)), (1, 0), "still falling");
     let pieces = works.build.len();
     let built = 1000 + raid_siege::SUPPLY_TICKS + raid_siege::BUILD_TICKS * pieces as u64;
     run_until(&mut camp, &mut m, built);
-    assert_eq!((standing(&m, siege_camp::SUPPLY), standing(&m, raid_siege::MORTAR), standing(&m, raid_siege::SANDBAG)), (2, 2, pieces - 2));
+    assert_eq!((standing(&m, raid_siege::CRATE), standing(&m, raid_siege::MORTAR), standing(&m, raid_siege::SANDBAG)), (2, 2, pieces - 2));
     let first = active(&camp).siege.as_ref().unwrap().next;
     assert_eq!(first, built + raid_siege::SALVO_TICKS);
     // One salvo each cadence: one to two a real minute.
@@ -187,7 +188,7 @@ fn a_siege_drops_supplies_builds_and_keeps_its_cadence() {
         let next = m.time + 100;
         run_at(&mut camp, &mut m, next);
     }
-    assert_eq!(standing(&m, siege_camp::SUPPLY) + standing(&m, raid_siege::MORTAR) + standing(&m, raid_siege::SANDBAG), 0);
+    assert_eq!(standing(&m, raid_siege::CRATE) + standing(&m, raid_siege::MORTAR) + standing(&m, raid_siege::SANDBAG), 0);
 }
 
 #[test]
@@ -204,7 +205,7 @@ fn a_broken_stormed_or_spent_siege_becomes_an_assault() {
         assert_eq!((active(camp).phase, said(camp, "raid_siege_over")), (Phase::Raiding, 1));
         assert!(active(camp).siege.is_none() && camp.sieges() == 0);
     };
-    for what in [siege_camp::SUPPLY, raid_siege::MORTAR] {
+    for what in [raid_siege::CRATE, raid_siege::MORTAR] {
         let (mut camp, mut m) = ready();
         m.blocks.retain(|_, b| b.id() != Some(what));
         charged(&mut camp, &mut m);
@@ -231,23 +232,264 @@ fn a_siege_holds_its_fire_while_nobody_is_home() {
 
 #[test]
 fn siege_works_stay_off_a_neighbours_land() {
+    let (camp, mut m) = colony();
+    let mut raid = sent(Tactic::Siege, 20).0.raids.active.unwrap();
+    let site = [120, 64, 0];
+    raid.siege = None;
+    raid.points[0] = Point { spawn: site, ..Point::default() };
+    let works = |raid: &Active| -> Vec<Pos> { raid.siege.iter().flat_map(|s| s.crates.iter().copied().chain(s.build.iter().map(|p| p.at))).collect() };
+    let mut free = raid.clone();
+    assert!(raid_siege::pitch(&camp, &mut m, &mut free, &mut Rng::new(1)));
+    let theirs = |p: &Pos| p[2] > 0;
+    assert!(works(&free).iter().any(theirs), "without a neighbour they would build there");
+    for x in 100..140 {
+        for z in 1..20 {
+            m.foreign_storage.extend((58..72).map(|y| [x, y, z]));
+        }
+    }
+    assert!(raid_siege::pitch(&camp, &mut m, &mut raid, &mut Rng::new(1)));
+    let built = works(&raid);
+    assert!(!built.is_empty() && !built.iter().any(theirs), "{built:?}");
+    let s = raid.siege.as_ref().unwrap();
+    assert!(!s.crates.is_empty() && s.build.iter().any(|p| p.mortar) && s.build.iter().any(|p| !p.mortar));
+}
+
+#[test]
+fn shells_land_on_the_raided_land_only() {
     let (mut camp, mut m) = colony();
-    let (plan, _) = plan(&camp, &m, true, Some(Culture::Barbarian), Some(20), Some(Tactic::Siege)).unwrap();
-    let site = plan.points[0].spawn;
-    for x in -12..=12 {
-        for z in -12..=12 {
-            for y in 60..70 {
-                m.foreign_storage.push([site[0] + x, y, site[2] + z]);
+    let hall = [0, 64, 0];
+    assert_eq!(camp.shell_targets(&m), [hall]);
+    m.foreign_storage.push(hall);
+    assert!(camp.shell_targets(&m).is_empty());
+    assert!(!camp.mortar_shell(&mut m, &[], 0, 1000), "nothing to shoot at");
+    // The blast around a hit checks each block again.
+    assert!(camp.mortar_shell(&mut m, &[hall], 0, 1000));
+    assert!(m.raid.broken.is_empty() && camp.damage.ghosts().is_empty());
+    m.foreign_storage.clear();
+    camp.mortar_shell(&mut m, &[hall], 0, 1000);
+    assert_eq!(m.raid.broken, [hall]);
+}
+
+/// A siege of 20 with everything raised.
+fn besieged() -> (Camp, Mock) {
+    let (mut camp, mut m) = sent(Tactic::Siege, 20);
+    run_until(&mut camp, &mut m, 1000 + raid_siege::SUPPLY_TICKS + raid_siege::BUILD_TICKS * 13);
+    assert!(active(&camp).siege.as_ref().unwrap().build.is_empty());
+    (camp, m)
+}
+
+fn works_standing(m: &Mock) -> usize {
+    m.blocks.values().filter(|b| b.id().is_some_and(|id| id == raid_siege::CRATE || id == raid_siege::SANDBAG || raid_siege::is_mortar(id))).count()
+}
+
+fn after(camp: &mut Camp, m: &mut Mock) {
+    let next = m.time + 100 - m.time % 100;
+    run_at(camp, m, next);
+}
+
+#[test]
+fn a_filled_mortar_stands_and_is_cleared_away() {
+    for filled in ["minecraft:water_cauldron", "minecraft:lava_cauldron", "minecraft:powder_snow_cauldron"] {
+        let (mut camp, mut m) = besieged();
+        let mortars = active(&camp).siege.as_ref().unwrap().mortars.clone();
+        for &at in &mortars {
+            block(&mut m, at, filled);
+        }
+        let next = m.time + 20;
+        run_at(&mut camp, &mut m, next);
+        assert_eq!(active(&camp).siege.as_ref().map(|s| s.mortars.clone()), Some(mortars), "{filled}");
+        raid_run::end(&mut camp, &mut m, raid_run::Ending::Defeated);
+        after(&mut camp, &mut m);
+        assert_eq!((works_standing(&m), camp.raids.restore.len()), (0, 0), "{filled}");
+    }
+}
+
+#[test]
+fn siege_works_in_unloaded_ground_are_cleared_once_it_loads() {
+    let (mut camp, mut m) = besieged();
+    let away: Vec<(Pos, BlockView)> = active(&camp).points[0].restore.iter().map(|r| (r.pos, m.block(r.pos))).collect();
+    for (at, _) in &away {
+        m.blocks.insert(*at, BlockView::Unloaded);
+    }
+    let next = m.time + 20;
+    run_at(&mut camp, &mut m, next);
+    assert!(active(&camp).siege.is_some(), "unseen is not broken");
+    raid_run::end(&mut camp, &mut m, raid_run::Ending::Defeated);
+    after(&mut camp, &mut m);
+    assert_eq!(camp.raids.restore.len(), away.len(), "waits for the ground");
+    for (at, was) in away {
+        m.blocks.insert(at, was);
+    }
+    assert!(works_standing(&m) > 0);
+    after(&mut camp, &mut m);
+    assert_eq!((works_standing(&m), camp.raids.restore.len()), (0, 0));
+}
+
+#[test]
+fn a_siege_goes_on_after_a_reload_and_is_still_cleared_away() {
+    let (mut camp, mut m) = besieged();
+    let text = serde_json::to_string(&camp.raids).unwrap();
+    let before = active(&camp).clone();
+    camp.raids = serde_json::from_str(&text).unwrap();
+    assert_eq!(active(&camp), &before);
+    let next = before.siege.as_ref().unwrap().next;
+    run_until(&mut camp, &mut m, next);
+    assert_eq!(active(&camp).siege.as_ref().unwrap().shells, raid_siege::SALVOS - 1);
+    raid_run::end(&mut camp, &mut m, raid_run::Ending::Defeated);
+    after(&mut camp, &mut m);
+    assert_eq!(works_standing(&m), 0);
+}
+
+#[test]
+fn what_players_put_in_place_of_siege_works_stays() {
+    let (mut camp, mut m) = besieged();
+    let s = active(&camp).siege.clone().unwrap();
+    let (chest, hay, pot) = (s.crates[0], s.crates[1], s.mortars[0]);
+    block(&mut m, chest, "minecraft:barrel");
+    m.blocks.remove(&hay);
+    m.blocks.remove(&pot);
+    let next = m.time + 20;
+    run_at(&mut camp, &mut m, next);
+    // Now the same blocks as the raiders', but the player's own.
+    block(&mut m, hay, raid_siege::CRATE);
+    block(&mut m, pot, "minecraft:water_cauldron");
+    raid_run::end(&mut camp, &mut m, raid_run::Ending::Defeated);
+    after(&mut camp, &mut m);
+    let left = |p: Pos| m.block(p).id().map(str::to_owned);
+    assert_eq!([left(chest), left(hay), left(pot)].map(|b| b.unwrap_or_default()), ["minecraft:barrel", raid_siege::CRATE, "minecraft:water_cauldron"]);
+    assert_eq!(works_standing(&m), 2, "the rest is gone");
+}
+
+#[test]
+fn a_block_on_a_supply_cell_is_left_alone() {
+    let (mut camp, mut m) = sent(Tactic::Siege, 20);
+    let crates = active(&camp).siege.as_ref().unwrap().crates.clone();
+    block(&mut m, crates[0], "minecraft:barrel");
+    run_until(&mut camp, &mut m, 1000 + raid_siege::SUPPLY_TICKS);
+    assert_eq!(active(&camp).siege.as_ref().unwrap().crates, [crates[1]]);
+    raid_run::end(&mut camp, &mut m, raid_run::Ending::Defeated);
+    after(&mut camp, &mut m);
+    assert_eq!(m.block(crates[0]).id(), Some("minecraft:barrel"));
+}
+
+#[test]
+fn hazards_and_tight_places_are_no_landing_ground() {
+    let (_, mut m) = colony();
+    let (p, small, ravager, ridden) = ([40, 64, 40], (0, 2), (1, 3), (1, 4));
+    assert!([small, ravager, ridden].into_iter().all(|size| raid_pods::fits(&m, p, size)));
+    for floor in ["magma_block", "lava", "campfire", "cactus", "pointed_dripstone"] {
+        block(&mut m, [40, 63, 40], &format!("minecraft:{floor}"));
+        assert!(!raid_pods::fits(&m, p, small), "{floor}");
+    }
+    m.blocks.remove(&[40, 63, 40]);
+    block(&mut m, [41, 64, 40], "minecraft:stone");
+    assert!(raid_pods::fits(&m, p, small) && !raid_pods::fits(&m, p, ravager), "a wall beside it");
+    m.blocks.remove(&[41, 64, 40]);
+    block(&mut m, [40, 67, 40], "minecraft:stone");
+    assert!(raid_pods::fits(&m, p, ravager) && !raid_pods::fits(&m, p, ridden), "the rider's head");
+    block(&mut m, [40, 66, 40], "minecraft:stone");
+    assert!(!raid_pods::fits(&m, p, ravager));
+}
+
+/// How many raiders came down on each block.
+fn crowd(m: &Mock) -> std::collections::BTreeMap<Pos, usize> {
+    let mut on = std::collections::BTreeMap::new();
+    for (_, at) in m.raid.raiders.values() {
+        *on.entry([at[0].floor() as i32, at[1] as i32, at[2].floor() as i32]).or_default() += 1;
+    }
+    on
+}
+
+#[test]
+fn landing_raiders_spread_out_and_ravagers_get_room() {
+    let (mut camp, mut m) = colony();
+    camp.rt.raid_settings.max_raiders = 80;
+    // Pillars every third block leave no room for a ravager but in the south.
+    for x in -80..=80 {
+        for z in -80..20 {
+            if x % 3 == 0 && z % 3 == 0 {
+                block(&mut m, [x, 64, z], "minecraft:stone");
+                block(&mut m, [x, 65, z], "minecraft:stone");
             }
         }
     }
-    assert_eq!(start_as(&mut camp, &mut m, true, Some(Culture::Barbarian), Some(20), Some(Tactic::Siege)), Start::Started);
-    let a = active(&camp);
-    if a.points[0].spawn == site {
-        assert!(a.siege.is_none() && a.tactic == Tactic::Assault, "no ground of their own: they attack at once");
+    assert_eq!(start_as(&mut camp, &mut m, true, Some(Culture::Illager), Some(60), Some(Tactic::Skyfall)), Start::Started);
+    let at = active(&camp).landing.as_ref().unwrap().at;
+    run_until(&mut camp, &mut m, at);
+    assert!(m.raid.raiders.len() >= 60, "{}", m.raid.raiders.len());
+    let on = crowd(&m);
+    assert!(on.values().all(|&n| n <= 8), "{on:?}");
+    assert!(on.len() >= 20, "{}", on.len());
+    let ravagers: Vec<Vec3> = m.raid.raiders.values().filter(|r| r.0 == raiders::RAVAGER).map(|r| r.1).collect();
+    assert!(!ravagers.is_empty());
+    for r in ravagers {
+        assert!(raid_pods::fits(&m, [r[0].floor() as i32, r[1] as i32, r[2].floor() as i32], (1, 3)), "{r:?}");
     }
-    let works = a.siege.iter().flat_map(|s| s.crates.iter().chain(s.build.iter().map(|p| &p.at)));
-    assert!(works.into_iter().all(|p| !m.foreign_storage.contains(p)));
+}
+
+#[test]
+fn raiders_kept_out_by_roofs_spread_at_the_edge() {
+    let (mut camp, mut m) = sent(Tactic::Skyfall, 40);
+    m.sky = false;
+    let (at, edge) = (active(&camp).landing.as_ref().unwrap().at, active(&camp).points[0].spawn);
+    run_until(&mut camp, &mut m, at);
+    let on = crowd(&m);
+    assert!(on.len() >= 10 && on.values().all(|&n| n <= 8), "{on:?}");
+    assert!(on.keys().all(|p| (p[0] - edge[0]).abs() <= 4 && (p[2] - edge[2]).abs() <= 4));
+}
+
+#[test]
+fn only_a_raid_that_lands_is_thinned() {
+    let landed = |thinned: bool, roofed: bool| {
+        let (mut camp, mut m) = sent(Tactic::Skyfall, 20);
+        assert!(!active(&camp).landing.as_ref().unwrap().thinned, "an operator's count stands");
+        camp.raids.active.as_mut().unwrap().landing.as_mut().unwrap().thinned = thinned;
+        m.sky = !roofed;
+        let at = active(&camp).landing.as_ref().unwrap().at;
+        run_until(&mut camp, &mut m, at);
+        active(&camp).initial
+    };
+    assert_eq!((landed(false, false), landed(true, false), landed(true, true)), (20, 15, 20));
+}
+
+#[test]
+fn a_landing_nobody_comes_to_is_called_off_without_a_victory() {
+    let (mut camp, mut m) = sent(Tactic::Skyfall, 12);
+    let at = active(&camp).landing.as_ref().unwrap().at;
+    run_until(&mut camp, &mut m, at - 20);
+    m.raid.on = false;
+    camp.rt.advancements.clear();
+    let horns = m.raid.horns.len();
+    run_until(&mut camp, &mut m, at + 40);
+    assert!(camp.raids.active.is_none() && m.raid.bars.is_empty() && camp.rt.advancements.is_empty());
+    assert_eq!((said(&camp, "raid_called_off"), said(&camp, "raid_skyfall_down"), m.raid.horns.len()), (1, 0, horns), "no victory fanfare");
+    assert!(["raid_won_0", "raid_won_1", "raid_won_2", "raid_beaten_barbarian"].iter().all(|k| said(&camp, k) == 0));
+}
+
+#[test]
+fn a_split_raid_with_one_way_in_is_a_plain_assault() {
+    let (camp, mut m) = colony();
+    // A neighbour owns every place but those in the east, so no two sides are left.
+    let (sites, east) = (buildings(&camp), [100, 64, 0]);
+    let mut rng = Rng::new(5);
+    loop {
+        let found: std::collections::BTreeSet<Pos> = (0..4_000).filter_map(|_| spawn_point(&m, [0, 64, 0], &sites, &mut rng)).filter(|&p| p[0] < 0 || p[2].abs() * 2 > p[0]).collect();
+        if found.is_empty() {
+            break;
+        }
+        m.foreign_storage.extend(found);
+    }
+    assert!((0..200).any(|_| spawn_point(&m, [0, 64, 0], &sites, &mut rng).is_some_and(|p| !raid_tactics::apart([0, 64, 0], p, east))));
+    let mut plain = 0;
+    for time in 1000..1040 {
+        m.time = time;
+        let Ok((a, _)) = plan(&camp, &m, true, Some(Culture::Barbarian), Some(9), Some(Tactic::Split)) else { continue };
+        if a.tactic == Tactic::Assault {
+            plain += 1;
+            assert_eq!((a.points.len() as u32, a.charge_at), (spawn_points_wanted(9), 0));
+        }
+    }
+    assert!(plain > 0, "the fallback was never taken");
 }
 
 #[test]
@@ -281,7 +523,7 @@ fn a_skyfall_raid_warns_waits_and_lands_inside() {
     run_until(&mut camp, &mut m, landing.at);
     let a = active(&camp);
     assert_eq!((m.raid.raiders.len(), a.initial, a.phase, a.landing.is_none()), (12, 12, Phase::Raiding, true));
-    let near = |at: Vec3| landing.spots.iter().any(|s| (at[0] - f64::from(s[0])).abs() < 1.0 && (at[2] - f64::from(s[2])).abs() < 1.0);
+    let near = |at: Vec3| landing.spots.iter().any(|s| (at[0] - f64::from(s[0])).abs() < 4.0 && (at[2] - f64::from(s[2])).abs() < 4.0);
     assert!(m.raid.raiders.values().all(|r| near(r.1)));
     assert_eq!(said(&camp, "raid_skyfall_down"), 1);
     raid_fate::tick(&mut camp, &mut m);
@@ -307,7 +549,7 @@ fn no_landing_on_a_neighbours_land_or_under_thick_roofs() {
     run_until(&mut camp, &mut m, at);
     let (a, edge) = (active(&camp), active(&camp).points[0].spawn);
     assert_eq!((a.initial, said(&camp, "raid_skyfall_edge")), (12, 1));
-    assert!(m.raid.raiders.values().all(|r| (r.1[0] - f64::from(edge[0])).abs() < 1.0));
+    assert!(m.raid.raiders.values().all(|r| (r.1[0] - f64::from(edge[0])).abs() <= 5.0));
 }
 
 #[test]
