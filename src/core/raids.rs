@@ -332,6 +332,11 @@ impl Horde {
         Horde { melee: n.saturating_sub(chiefs + archers), archers, chiefs }
     }
 
+    /// The make-up of `n` raiders of `culture`: the Remnant's squads have their own.
+    pub fn of_culture(culture: Culture, n: u32) -> Horde {
+        if culture == Culture::Construct { constructs::squad(n) } else { Horde::of(n) }
+    }
+
     /// At least one chief and one archer: a horde of one is two.
     pub fn total(&self) -> u32 {
         self.melee + self.archers + self.chiefs
@@ -1007,8 +1012,7 @@ pub fn plan_sized(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Cult
         .iter()
         .map(|&spawn| {
             let ship = way == Tactic::Assault && chosen.sails() && super::raid_ships::fits(w, spawn, chosen, each);
-            let horde = if remnant { constructs::squad(each) } else { Horde::of(each) };
-            Point { spawn, horde, ship, ship_amount: if ship { each } else { 0 }, ..Point::default() }
+            Point { spawn, horde: Horde::of_culture(chosen, each), ship, ship_amount: if ship { each } else { 0 }, ..Point::default() }
         })
         .collect();
     let nights_left = if points.iter().any(|p| p.ship) { super::raid_ships::SHIP_NIGHTS_LEFT } else { NIGHTS_LEFT };

@@ -11,7 +11,7 @@ use crate::core::raids::{self, Culture, Horde, Phase, Start};
 use crate::core::storyteller::POINTS_PER_RAIDER;
 use crate::core::timing::MC_DAY as DAY;
 use crate::core::wealth::SettlementWealth;
-use crate::core::{prison, raid_fate, raiders};
+use crate::core::{prison, raid_fate, raid_run, raiders};
 
 const OWNER: u128 = 0xB0B;
 const NOW: u64 = 1_000 * DAY;
@@ -71,7 +71,7 @@ fn a_planned_raid_buys_constructs_with_its_points_and_keeps_to_the_raider_cap() 
     let (mut camp, m) = (colony(8, 400_000.0), world());
     let points = camp.planned_points(NOW);
     let common = raids::amount_for_points(points, 0, 1.0);
-    let (raid, _) = raids::plan(&camp, &m, true, Some(Culture::Construct), None).unwrap();
+    let (raid, _) = raids::plan(&camp, &m, true, Some(Culture::Construct), None, None).unwrap();
     let paid = cx::squad_size(common * POINTS_PER_RAIDER);
     assert_eq!(raid.amount, paid.min(camp.rt.raid_settings.max_raiders as u32));
     assert!(raid.amount < common, "each costs more than a common raider");
@@ -79,9 +79,23 @@ fn a_planned_raid_buys_constructs_with_its_points_and_keeps_to_the_raider_cap() 
         assert_eq!(p.horde, cx::squad(p.horde.total()));
     }
     camp.rt.raid_settings.max_raiders = 5;
-    let (capped, adjust) = raids::plan(&camp, &m, true, Some(Culture::Construct), None).unwrap();
+    let (capped, adjust) = raids::plan(&camp, &m, true, Some(Culture::Construct), None, None).unwrap();
     assert_eq!(capped.amount, 5);
     assert!(adjust > 1.0, "what the cap keeps out makes the rest stronger");
+}
+
+#[test]
+fn a_thinned_skyfall_landing_keeps_the_remnants_make_up() {
+    use crate::core::raid_tactics::Tactic;
+    let (mut camp, mut m) = (colony(8, 0.0), world());
+    m.sky = true;
+    assert_eq!(raids::start_as(&mut camp, &mut m, true, Some(Culture::Construct), Some(16), Some(Tactic::Skyfall)), Start::Started);
+    let landing = camp.raids.active.as_mut().unwrap().landing.as_mut().unwrap();
+    landing.thinned = true;
+    m.time = landing.at;
+    raid_run::tick(&mut camp, &mut m);
+    let landed: Vec<String> = members(&camp).into_iter().map(|(_, kind)| kind).collect();
+    assert_eq!(landed, cx::members(&cx::squad(12)).collect::<Vec<_>>());
 }
 
 #[test]
@@ -107,7 +121,7 @@ fn a_raid_in_four_is_theirs_and_none_against_a_poor_settlement() {
     assert!((800..1_200).contains(&picked(&rich)), "{}", picked(&rich));
     assert_eq!(picked(&poor), 0);
     let mut m = world();
-    let culture = |c: &Camp, m: &Mock| raids::plan(c, m, true, None, None).unwrap().0;
+    let culture = |c: &Camp, m: &Mock| raids::plan(c, m, true, None, None, None).unwrap().0;
     let mut came = 0;
     for day in 0..60 {
         m.time = NOW + day * DAY;
@@ -125,7 +139,7 @@ fn a_raid_in_four_is_theirs_and_none_against_a_poor_settlement() {
 fn peace_stops_constructs_too() {
     let (camp, mut m) = (colony(8, 400_000.0), world());
     m.peaceful = true;
-    assert_eq!(raids::plan(&camp, &m, true, Some(Culture::Construct), None).unwrap_err(), Start::CannotRaid);
+    assert_eq!(raids::plan(&camp, &m, true, Some(Culture::Construct), None, None).unwrap_err(), Start::CannotRaid);
 }
 
 #[test]

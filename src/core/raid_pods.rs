@@ -156,7 +156,7 @@ pub(super) fn prepare(camp: &Camp, w: &dyn World, raid: &mut Active, rng: &mut R
 fn crew(camp: &Camp, raid: &mut Active, thinned: bool) -> Vec<Unit> {
     if thinned {
         raid.amount = (raid.amount * Tactic::Skyfall.share() / 100).max(1);
-        raid.points[0].horde = Horde::of(raid.amount);
+        raid.points[0].horde = Horde::of_culture(raid.culture, raid.amount);
     }
     let hordes: Vec<Horde> = raid.points.iter().map(|p| p.horde).collect();
     let mut units: Vec<Unit> = raiders::units(raid.culture, &hordes, raid.tier, raid.amount).into_iter().flatten().collect();
