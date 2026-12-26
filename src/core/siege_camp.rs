@@ -253,13 +253,19 @@ impl Camp {
 
     /// Lands one shell on one of `targets`; the lost blocks are recorded for repair. False without a target.
     pub(super) fn mortar_shell(&mut self, w: &mut dyn World, targets: &[Pos], shell: u32, now: u64) -> bool {
-        let own = self.hall.unwrap_or(self.center);
         if targets.is_empty() {
             return false;
         }
         let hit = targets[(roll(now ^ u64::from(shell)) % targets.len() as u64) as usize];
         w.mortar_burst(hit);
-        for off in BLAST {
+        self.blast_buildings(w, hit, BLAST.into_iter());
+        true
+    }
+
+    /// Breaks the colony's buildings at `cells` around `hit`; the lost blocks are recorded for repair.
+    pub(super) fn blast_buildings(&mut self, w: &mut dyn World, hit: Pos, cells: impl Iterator<Item = Pos>) {
+        let own = self.hall.unwrap_or(self.center);
+        for off in cells {
             let p = [hit[0] + off[0], hit[1] + off[1], hit[2] + off[2]];
             if self.footprint(p).is_none() || w.foreign_claim(p, own) || raid_move::spared(self, w, p) {
                 continue;
@@ -269,7 +275,6 @@ impl Camp {
                 self.add_filth(w, p, filth::Kind::Rubble, raid_move::BREAK_RUBBLE);
             }
         }
-        true
     }
 }
 

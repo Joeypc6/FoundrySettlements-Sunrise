@@ -426,6 +426,47 @@ fn a_pvp_raid_makes_the_two_sides_targets_and_nobody_else() {
 }
 
 #[test]
+fn gear_rockets_hurt_only_whom_the_weapon_rule_allows() {
+    use super::animals::Owner;
+    use super::event_scope::enemy_players;
+    use super::utility_gear::{Struck, rocket_hurts};
+    let mut camps = neighbours();
+    for (camp, uuid) in camps.iter_mut().zip([501, 502]) {
+        camp.enlist(uuid, "Ann", 0);
+    }
+    let here = [5, 64, 5];
+    let hurts = |camps: &[Camp], hostile, who| rocket_hurts(camps, 1, hostile, who, here);
+    let safe = [Struck::Player(A), Struck::Player(B), Struck::Player(GUEST), Struck::Colonist(501), Struck::Colonist(502), Struck::Colonist(9), Struck::Animal(Owner::Player(B)), Struck::Animal(Owner::Colony(2)), Struck::Faction(1), Struck::Guest];
+    for who in safe {
+        assert!(!hurts(&camps, false, who), "{who:?}");
+    }
+    assert!(hurts(&camps, false, Struck::Foe) && enemy_players(&camps, 0).is_empty());
+    for (who, hit) in [(Struck::Player(A), true), (Struck::Player(B), false), (Struck::Player(GUEST), false), (Struck::Colonist(501), true), (Struck::Colonist(502), false), (Struck::Guest, false)] {
+        assert_eq!(hurts(&camps, true, who), hit, "a raider's: {who:?}");
+    }
+    assert!(!rocket_hurts(&camps, 1, true, Struck::Player(A), [160, 64, 0]), "the neighbour's land is spared");
+    assert!(!rocket_hurts(&camps, 99, false, Struck::Foe, here), "no such settlement");
+
+    let target = reload(&camps[0]);
+    raid(&mut camps[1], &target, PvpPhase::default());
+    camps[0].permissions.set_rank(GUEST, Rank::Hostile);
+    camps.push(camp(GUEST, "Ash", 3, 5_000));
+    camps[0].pvp.pvp_opt_in = true;
+    let foes = [Struck::Player(B), Struck::Colonist(502), Struck::Player(GUEST)];
+    camps[2].pvp.pvp_opt_in = true;
+    assert_eq!(foes.map(|who| hurts(&camps, false, who)), [false; 3], "PvP is off on the server");
+    assert!(enemy_players(&camps, 0).is_empty());
+    allow_pvp(&mut camps, true);
+    camps[2].pvp.pvp_opt_in = false;
+    assert_eq!(foes.map(|who| hurts(&camps, false, who)), [true, true, false], "the marked guest did not opt in");
+    assert_eq!(enemy_players(&camps, 0), [B].into());
+    camps[2].pvp.pvp_opt_in = true;
+    assert_eq!(foes.map(|who| hurts(&camps, false, who)), [true; 3]);
+    assert_eq!(enemy_players(&camps, 0), [B, GUEST].into());
+    assert!(!hurts(&camps, false, Struck::Player(A)), "the owner");
+}
+
+#[test]
 fn a_mortar_never_lands_on_a_neighbour_at_peace() {
     let mut camps = neighbours();
     let there = [160, 64, 0];

@@ -259,7 +259,11 @@ impl Camp {
         }));
         s.all([&mut self.raid_ai.fates.raid, &mut self.raid_ai.fire.raid].into_iter().flatten());
         s.all(self.raid_ai.groups.iter_mut().map(|g| &mut g.started));
-        s.all(self.raid_ai.fates.downed.iter_mut().map(|d| &mut d.since));
+        s.all(self.raid_ai.fates.downed.iter_mut().flat_map(|d| [&mut d.since].into_iter().chain(&mut d.stunned)));
+        s.all(self.raid_ai.frenzied.iter_mut().map(|f| &mut f.until));
+        s.all(&mut self.raid_ai.rockets.raid);
+        s.all(self.raid_ai.rockets.list.iter_mut().filter_map(|r| r.aim.as_mut()).map(|a| &mut a.fire_at));
+        s.all(self.smoke.iter_mut().map(|x| &mut x.until));
         s.all(self.raid_ai.fire.torches.iter_mut().map(|t| &mut t.cooldown_until));
         for c in self.caravans.iter_mut().filter(|c| c.state.is_active()) {
             s.all([&mut c.formed_tick, &mut c.departed_tick, &mut c.eta_tick, &mut c.trip.hour_tick]);
@@ -350,6 +354,7 @@ fn shift_colonist(c: &mut Colonist, s: &Shift) {
     s.all(c.inspiration.iter_mut().map(|x| &mut x.until));
     c.tonics.shift(s);
     s.all(c.hand.iter_mut().map(|h| &mut h.stamp));
+    s.all(c.utility.iter_mut().map(|u| &mut u.ward.since));
     s.all(c.memory.recent.iter_mut().map(|e| &mut e.time));
     s.all(c.duty.iter_mut().flat_map(|d| d.stamps()));
     s.at(&mut c.recreation.last_mischief);

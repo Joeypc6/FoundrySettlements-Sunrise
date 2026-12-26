@@ -150,6 +150,9 @@ pub enum Click {
     PreventiveDoses,
     /// #347: edit a colonist's loadout or its work type's default (right click: back).
     Loadout { id: ColonistId, act: super::loadout::LoadoutAct },
+    /// GEAR: the next device a colonist should wear, and using the one worn.
+    Device { id: ColonistId },
+    UseDevice { id: ColonistId },
     /// Give or take an armour piece or weapon on a colonist's gear slot.
     GearSlot { id: ColonistId, slot: Slot },
     /// `hand_over` puts the stack in the player's inventory instead of dropping it.
@@ -690,6 +693,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             camp.edit_loadout(*id, *act, right);
             Some(screen)
         }
+        Click::Device { id } => {
+            camp.cycle_gear(*id, right);
+            Some(screen)
+        }
+        Click::UseDevice { id } => {
+            camp.ask_gear(player, *id);
+            Some(screen)
+        }
         Click::GearSlot { .. } | Click::BatterySlot { .. } => Some(screen),
         Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(screen),
         Click::Sew { kind, material } => {
@@ -833,7 +844,7 @@ pub fn hut_upgrade_gate(camp: &Camp, wp: u32) -> Result<(), Line> {
 /// What a click needs from the player's rank in the colony (checked on the server for every click).
 pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
-        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
+        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::UseDevice { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         Click::Schedule(_) => Some(Action::ManageSchedules),
         Click::PreventiveDoses | Click::Tonic(_) => Some(Action::ManageDrugs),

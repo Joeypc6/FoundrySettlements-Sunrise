@@ -441,6 +441,11 @@ pub struct Colonist {
     /// AP1-AP3: which garments it may wear and how it picks them (anything, worker, soldier).
     #[serde(default)]
     pub outfit: super::garments::Policy,
+    /// GEAR: the combat device worn, and which one it should be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utility: Option<super::utility_gear::Worn>,
+    #[serde(default, skip_serializing_if = "super::utility_gear::GearChoice::is_auto")]
+    pub gear_choice: super::utility_gear::GearChoice,
     /// MED: per-colonist medicine allowance rule (defaults to `Smart`).
     #[serde(default)]
     pub medicine_policy: super::medical_policy::MedicinePolicy,
@@ -935,6 +940,7 @@ pub struct Runtime {
     pub last_wear: Option<u64>,
     /// When each colonist last looked through the wardrobe and found nothing to change.
     pub outfit_checked: HashMap<ColonistId, u64>,
+    pub gear: super::utility_gear::GearRt,
     pub last_modules: Option<u64>,
     pub last_wealth: Option<u64>,
     /// Raids under way in the world's other settlements.
@@ -1157,6 +1163,11 @@ pub struct Camp {
     pub meal_target: u32,
     #[serde(default)]
     pub loadouts: super::loadout::Loadouts,
+    /// GEAR: smoke clouds, and the devices of the dead still to be laid down.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub smoke: Vec<super::utility_gear::Smoke>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gear_drops: Vec<super::utility_gear::GearDrop>,
     /// The Work window shows on/off boxes instead of priority numbers.
     #[serde(default)]
     pub simple_work: bool,
@@ -1570,6 +1581,8 @@ impl Camp {
             orders: Vec::new(),
             meal_target: 8,
             loadouts: Default::default(),
+            smoke: Vec::new(),
+            gear_drops: Vec::new(),
             simple_work: false,
             default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
@@ -1895,6 +1908,8 @@ impl Camp {
             mind: Default::default(),
             inspiration: None,
             tonics: Default::default(),
+            utility: None,
+            gear_choice: Default::default(),
             thoughts: Default::default(),
             room_mood: Default::default(),
             body: Default::default(),
@@ -1952,6 +1967,7 @@ impl Camp {
             _ => cause,
         };
         self.raid_lost(id);
+        self.drop_gear(i, at);
         if let Some(p) = self.colonists[i].prisoner.clone() {
             // A prisoner's death leaves no memorial (the prison has already dealt with it), but a corpse.
             let look = super::corpses::appearance_of_colonist(&self.colonists[i], "none", self.colonists[i].look_id());
@@ -2788,6 +2804,7 @@ impl Camp {
         super::raid_move::tick(self, w);
         super::raid_fate::tick(self, w);
         super::raid_fire::tick(self, w);
+        self.gear_tick(w, now);
         super::pvp::camp_tick(self, w);
         super::kidnap::tick(self, w);
         self.lap(Part::Raids);
@@ -2919,7 +2936,7 @@ impl Camp {
         );
         let mut finished = false;
         for hit in &hits {
-            if self.shield_blocks(i, w, hit, now) {
+            if self.gear_stops(i, w, hit, now) || self.shield_blocks(i, w, hit, now) {
                 continue;
             }
             let hit_kind = w.hit_kind(hit);
@@ -5575,6 +5592,7 @@ impl Camp {
                 let done = self.do_fabricate(i, w, *bill, recipe)?;
                 if done {
                     self.note_made(i, w, &recipe.output);
+                    self.device_crafted(i, w, &recipe.output, now);
                 }
                 Ok(done)
             }
@@ -5626,6 +5644,8 @@ impl Camp {
             Action::Deposit => Ok(true),
             Action::Dress { garment } => self.do_dress(i, w, *garment),
             Action::Undress { garment } => self.do_undress(i, w, *garment),
+            Action::WearGear { gear } => self.do_wear_gear(i, w, *gear, now),
+            Action::ShedGear => self.do_shed_gear(i, w),
             Action::Feed { patient, item } => self.serve_meal(i, w, ColonistId(*patient), item, now),
             Action::Carry { patient, to } => self.carry_downed(i, w, ColonistId(*patient), *to, now),
             Action::TakePart { pos } => self.do_take_part(i, w, *pos, now),
@@ -6545,6 +6565,11 @@ impl Camp {
         if let Some(task) = self.plan_tonic(i, w, now) {
             self.colonists[i].task = Some(task);
             self.colonists[i].status = line!("status.foundry_settlements.fetching_tonic", "Fetching a tonic");
+            return true;
+        }
+        if let Some(task) = self.plan_device(i, w, now) {
+            self.colonists[i].task = Some(task);
+            self.colonists[i].status = line!("status.foundry_settlements.gearing_up", "Gearing up");
             return true;
         }
         // Low on recreation (or broken down): play first; a colonist that refuses work waits.

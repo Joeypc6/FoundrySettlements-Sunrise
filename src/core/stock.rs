@@ -78,7 +78,8 @@ impl Category {
         {
             return Category::Apparel;
         }
-        if s.ends_with("_sword")
+        if super::utility_gear::Gear::of_item(item).is_some()
+            || s.ends_with("_sword")
             || matches!(s, "bow" | "crossbow" | "arrow" | "spectral_arrow" | "tipped_arrow" | "trident" | "shield" | "mace")
             || s.ends_with("_rifle")
             || s.ends_with("_pistol")

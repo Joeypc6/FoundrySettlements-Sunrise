@@ -413,7 +413,7 @@ fn each_kind_brings_its_own_goods() {
         assert!(offers.iter().all(|o| o.lot >= 1 && (1..=3).contains(&o.left) && traders::value(&o.item).is_some()));
     }
     let combat: Vec<_> = traders::make_offers(Tr::Combat, 7).into_iter().map(|o| o.item).collect();
-    assert!(combat.iter().all(|i| ["sword", "bow", "arrow", "helmet", "chestplate", "leggings", "boots", "shield", "crossbow", "apple", "axe", "beef"].iter().any(|k| i.contains(k))), "{combat:?}");
+    assert!(combat.iter().all(|i| ["sword", "bow", "arrow", "helmet", "chestplate", "leggings", "boots", "shield", "crossbow", "apple", "axe", "beef", "medicine", "ward_belt", "smoke_satchel"].iter().any(|k| i.contains(k))), "{combat:?}");
     let exotic: Vec<_> = traders::make_offers(Tr::Exotic, 7).into_iter().map(|o| o.item).collect();
     assert!(exotic.iter().all(|i| !i.contains("wheat") && !i.contains("cobble")), "{exotic:?}");
     assert!(Tr::Exotic.purse(5) > Tr::Combat.purse(5));

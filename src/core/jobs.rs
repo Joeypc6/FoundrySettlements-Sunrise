@@ -471,6 +471,9 @@ pub enum Action {
     Dress { garment: u32 },
     /// Take the worn garment `garment` off into cargo (the colonist's policy no longer allows it).
     Undress { garment: u32 },
+    /// Put on the carried device; what was worn goes into cargo.
+    WearGear { gear: super::utility_gear::Gear },
+    ShedGear,
     /// Carry the downed colonist `patient` to the bed at `to`: the first run lifts them, the second
     /// (at the bed) lays them down (C-downed-colonists).
     Carry { patient: u32, to: Pos },

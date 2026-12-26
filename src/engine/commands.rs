@@ -19,6 +19,7 @@ use crate::core::people;
 use crate::core::screens::Screen;
 use crate::core::ui::{body, social};
 use crate::core::sites;
+use crate::core::utility_gear::{GearChoice, GearRefusal};
 use crate::core::Face;
 use crate::core::sculpture::Size;
 use crate::core::{ColonistId, Work, short};
@@ -472,7 +473,8 @@ pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: im
             };
             f(camp, &mut w)
         });
-        if std::mem::take(&mut state.camps[i].rt.totem_spent) {
+        let rt = &mut state.camps[i].rt;
+        if std::mem::take(&mut rt.totem_spent) | std::mem::take(&mut rt.gear.changed) {
             super::state::persist(host, state);
         }
         Some(lines)
@@ -2218,6 +2220,41 @@ pub fn all() -> Vec<CommandRegistration> {
                     return fail(tr!("message.foundry_settlements.outfit_help", "Outfits: anything, worker or soldier."));
                 }
                 say(host, tr!("message.foundry_settlements.outfit_set", "%s wears %s clothes now.", name, policy.to_ascii_lowercase()));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry gear <colonist:word> <device:word>").executes(|host, source, cmd| {
+            // The combat device a colonist should wear; `use` has them use the one they wear.
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let what = word(cmd, "device").unwrap_or_default().to_owned();
+            let player = player_of(source)?.uuid();
+            if what.eq_ignore_ascii_case("use") {
+                let bypass = super::townhall::op_bypass(host, player);
+                let mut refused = None;
+                with_view(host, source, |camp, w| {
+                    let now = crate::core::World::time(w);
+                    let used = colonist(camp, &name).and_then(|id| camp.use_gear(w, player, id, bypass, now).map_err(|why| Box::new(text(&why.line()))));
+                    match used {
+                        Ok(()) => vec![tr!("message.foundry_settlements.gear_used", "%s uses their device.", name)],
+                        Err(why) => {
+                            refused = Some(why);
+                            Vec::new()
+                        }
+                    }
+                })?;
+                return refused.map_or(Ok(1), Err);
+            }
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let Some(choice) = GearChoice::parse(&what) else {
+                    let words: Vec<&str> = GearChoice::ALL.into_iter().map(GearChoice::word).collect();
+                    return fail(tr!("message.foundry_settlements.gear_help", "Devices: %s, or use.", words.join(", ")));
+                };
+                if !camp.can(player, Action::ManageHuts) {
+                    return Err(Box::new(text(&GearRefusal::NotAllowed.line())));
+                }
+                camp.choose_gear(id, choice).map_err(|why| Box::new(text(&why.line())))?;
+                say(host, trx!("message.foundry_settlements.gear_set", "%s should wear: %s.", lit(name.clone()), text(&choice.name())));
                 Ok(1)
             })
         }),

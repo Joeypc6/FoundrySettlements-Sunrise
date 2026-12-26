@@ -1639,7 +1639,11 @@ fn field_fortress_turrets_need_a_clear_line() {
     for p in &wall {
         world.blocks.remove(p);
     }
+    camp.smoke.push(crate::core::utility_gear::Smoke { at: [f64::from(x), f64::from(y), f64::from(z) + 5.0], until: u64::MAX });
     camp.events_step(&mut world, 200 + fortress::SHOT_TICKS);
+    assert_eq!(world.turret_shots, 0, "no lock through smoke");
+    camp.smoke.clear();
+    camp.events_step(&mut world, 200 + 2 * fortress::SHOT_TICKS);
     assert_eq!(world.turret_shots, 1);
 }
 
@@ -1916,7 +1920,7 @@ fn tax_collector_leaves_ordinary_caravans_alone() {
         assert!(!kind.trader_kinds().contains(&TaxCollector));
     }
     assert_eq!(FactionKind::CivilSettlement.trader_kinds(), [Bulk, Exotic, Slaver]);
-    assert_eq!(TraderKind::ALL.map(|k| k.pool().len()), [23, 14, 15, 6]);
+    assert_eq!(TraderKind::ALL.map(|k| k.pool().len()), [23, 16, 15, 6]);
     assert_eq!(TraderKind::ALL.map(TraderKind::accepts_prisoners), [false, false, false, true]);
     assert_eq!(TraderKind::ALL.map(|k| k.purse(0)), [800, 600, 1_600, 1_000]);
     for item in [GOLD, "minecraft:gold_nugget", "minecraft:gold_block", "minecraft:raw_gold"] {

@@ -315,6 +315,8 @@ pub mod vehicle;
 pub mod village_convert;
 pub mod village_rules;
 pub mod wardrobe;
+pub mod shield_belt;
+pub mod utility_gear;
 pub mod wealth;
 pub mod wood_permission;
 pub mod work;
@@ -1808,6 +1810,47 @@ pub trait World {
     fn give_quality(&mut self, c: ColonistId, item: &str, quality: garments::Quality, label: Option<&str>) -> Result<(), Reason> {
         let _ = quality;
         self.give(c, item, label)
+    }
+    /// Takes one combat device out of the colonist's cargo: its quality and the charges already used.
+    fn consume_gear(&mut self, c: ColonistId, item: &str) -> Result<(garments::Quality, u32), Reason> {
+        self.consume(c, item).map(|()| (garments::Quality::Normal, 0))
+    }
+    /// Puts a combat device back into the colonist's cargo.
+    fn give_gear(&mut self, c: ColonistId, item: &str, quality: garments::Quality, used: u32) -> Result<(), Reason> {
+        let _ = used;
+        self.give_quality(c, item, quality, None)
+    }
+    /// Drops a combat device at `at`.
+    fn spill_gear_item(&mut self, at: Pos, item: &str, quality: garments::Quality, used: u32) -> Result<(), Reason> {
+        let _ = (quality, used);
+        self.stock_spill(at, item, 1);
+        Ok(())
+    }
+    /// Shows and sounds a combat device at `at`.
+    fn gear_fx(&mut self, fx: utility_gear::GearFx, at: Vec3) {
+        let _ = (fx, at);
+    }
+    /// Sets off a rocket: it breaks no block and hurts only whom `utility_gear::rocket_hurts` allows.
+    fn rocket_burst(&mut self, blast: utility_gear::Blast) {
+        let _ = blast;
+    }
+    /// The players within `radius` of `at`, spectators aside.
+    fn players_around(&self, at: Vec3, radius: f64) -> Vec<u128> {
+        let _ = (at, radius);
+        Vec::new()
+    }
+    /// Whom the raider is going for, and where they are.
+    fn raider_mark(&self, uuid: u128) -> Option<(Vec3, utility_gear::Struck)> {
+        let _ = uuid;
+        None
+    }
+    /// Sets a frenzied raider on `foe`, or lets it come to its senses.
+    fn raider_turn_on(&mut self, uuid: u128, frenzied: bool, foe: Option<u128>) {
+        let _ = (uuid, frenzied, foe);
+    }
+    /// Burns the raider's brain a little.
+    fn raider_brain_burn(&mut self, uuid: u128) {
+        let _ = uuid;
     }
     /// Replaces one plain cargo garment with the same garment carrying `quality`.
     fn replace_garment_quality(&mut self, _c: ColonistId, _item: &str, _quality: garments::Quality) -> Result<(), Reason> {

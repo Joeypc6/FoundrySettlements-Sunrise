@@ -2,7 +2,7 @@
 
 use super::paper::{Row, Rows};
 use super::view::Txt;
-use super::{areas, bills, body, build_window, craft, event_log, graveyard, hut, loadout, medicine, power_section, power_tab, pvp, queue, recipe_tree, sheet, social, threat, tonics};
+use super::{areas, bills, body, build_window, craft, device, event_log, graveyard, hut, loadout, medicine, power_section, power_tab, pvp, queue, recipe_tree, sheet, social, threat, tonics};
 use crate::core::camp::{Camp, Colonist, Workplace};
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ColonistId;
@@ -49,7 +49,7 @@ pub static TABS: &[&TabDef] = &[
     &build_window::PLACED,
 ];
 
-pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &bills::ORDERS, &tonics::ORDERS, &bills::HUT, &areas::ORDERS, &areas::COLONIST, &craft::SECTION, &recipe_tree::SECTION, &medicine::DEFAULTS, &loadout::SECTION, &power_section::POWER, &pvp::SECTION];
+pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &bills::ORDERS, &tonics::ORDERS, &bills::HUT, &areas::ORDERS, &areas::COLONIST, &craft::SECTION, &recipe_tree::SECTION, &medicine::DEFAULTS, &loadout::SECTION, &device::SECTION, &power_section::POWER, &pvp::SECTION];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TabId(pub u16);

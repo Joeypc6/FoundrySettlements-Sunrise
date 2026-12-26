@@ -86,7 +86,8 @@ fn weather(env: &mut Env, now: u64, damage: f32, health: f32, max: f32) -> Optio
 /// `living_incoming_damage` of a raider: no friendly fire, harder player hits, a floor under the surroundings.
 pub fn incoming(level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
     let causing = u32::try_from(event.source.causing).ok().filter(|&c| c > 0);
-    if causing.is_some_and(raid_unit) {
+    let wild = |id| super::gear::frenzied(id);
+    if causing.is_some_and(|c| raid_unit(c) && !wild(c)) && !u32::try_from(event.entity).is_ok_and(wild) {
         return Flow::Cancel;
     }
     let damage = event.container.new_damage();
@@ -192,6 +193,7 @@ pub(super) fn worn_pieces(entity: u32) -> Option<Armour> {
 /// The raider left the level.
 pub fn forget(entity: u32) {
     super::raider_body::forget(entity);
+    super::gear::forget(entity);
     BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).retain(|q| q.victim != entity);
     ROLLED.lock().unwrap_or_else(|e| e.into_inner()).remove(&entity);
     WORN.lock().unwrap_or_else(|e| e.into_inner()).remove(&entity);
@@ -545,6 +547,7 @@ pub fn reset() {
     ROLLED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     super::weapon_profiles::reset_strikes();
     super::raider_body::reset();
+    super::gear::reset();
 }
 
 #[cfg(test)]

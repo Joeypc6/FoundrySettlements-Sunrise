@@ -41,6 +41,9 @@
     "minecraft:lightning_bolt":  {
                                      "profile":  "foundry_settlements:electric"
                                  },
+    "foundry_settlements:static_surge":  {
+        "profile":  "foundry_settlements:electric"
+    },
     "minecraft:fireball":  {
                                "profile":  "foundry_settlements:burn"
                            },

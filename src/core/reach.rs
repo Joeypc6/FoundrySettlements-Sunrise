@@ -555,7 +555,8 @@ impl Camp {
     pub(super) fn shootable(&self, i: usize, w: &dyn World, t: &Creature) -> bool {
         let c = &self.colonists[i];
         let Some(pos) = w.colonist_pos(c.id) else { return false };
-        super::ranged::weapon_for(w, c.id, &c.body, super::hand_use::threshold(&self.rt.rules)).is_some()
+        !self.warded(i, self.rt.last_tick.unwrap_or(0))
+            && super::ranged::weapon_for(w, c.id, &c.body, super::hand_use::threshold(&self.rt.rules)).is_some()
             && (w.crossbow_loaded(c.id) || w.ranged_ammo(c.id).is_some())
             && apart2(pos, t.pos) <= SHOOT_RANGE * SHOOT_RANGE
             && w.sees(c.id, t.handle)

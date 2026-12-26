@@ -22,6 +22,7 @@ use super::recreation::roll;
 use super::stock::Category;
 use super::{BlockView, ColonistId, Counts, Line, Pos, Vec3, World, dist2, hazard, short};
 use crate::line;
+use super::utility_gear::Gear;
 use serde::{Deserialize, Serialize};
 
 /// One day in ticks.
@@ -142,6 +143,8 @@ impl Kind {
                 ("minecraft:diamond_sword", 1),
                 ("minecraft:cooked_beef", 8),
                 ("foundry_settlements:medicine", 2),
+                ("foundry_settlements:ward_belt", 1),
+                ("foundry_settlements:smoke_satchel", 1),
             ],
             Kind::Exotic | Kind::Airship => &[
                 ("minecraft:diamond", 1),
@@ -348,9 +351,18 @@ pub fn listed(item: &str) -> Option<u32> {
         // Revival serum: ~1400 silver to buy, rarer and pricier than relic parts.
         i if i == super::revival::SERUM_ITEM => REVIVAL_SERUM_VALUE,
         STARFALL_SHELL => STARFALL_VALUE,
+        "foundry_settlements:smoke_satchel" => 45,
+        "foundry_settlements:ward_belt" => 180,
+        "foundry_settlements:stun_arc_rod" | "foundry_settlements:frenzy_rod" => 420,
+        "foundry_settlements:triple_blast_launcher" | "foundry_settlements:siege_launcher" => 520,
         _ => return super::ores::trade_value(item),
     })
 }
+
+/// One exotic caravan in this many brings a rod.
+pub const ROD_ONE_IN: u64 = 10;
+/// One combat supplier in this many brings a launcher.
+pub const LAUNCHER_ONE_IN: u64 = 10;
 
 /// What a relic part is worth, in value units.
 const RELIC_VALUE: u32 = 640;
@@ -1727,6 +1739,13 @@ pub fn make_offers(kind: Kind, r: u64) -> Vec<Offer> {
             offers.push(Offer { item: STARFALL_SHELL.to_owned(), lot: 1, left: 1 });
         }
     }
+    let gear = roll(r ^ 0x6EA2);
+    let device = match kind {
+        Kind::Exotic if gear % ROD_ONE_IN == 0 => Some([Gear::StunRod, Gear::FrenzyRod][(gear / ROD_ONE_IN % 2) as usize]),
+        Kind::Combat if gear % LAUNCHER_ONE_IN == 0 => Some([Gear::TripleLauncher, Gear::SiegeLauncher][(gear / LAUNCHER_ONE_IN % 2) as usize]),
+        _ => None,
+    };
+    offers.extend(device.map(|d| Offer { item: d.item().to_owned(), lot: 1, left: 1 }));
     offers
 }
 
