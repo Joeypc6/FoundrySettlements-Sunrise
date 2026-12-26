@@ -199,6 +199,7 @@ fn goods_wait_while_a_store_of_the_colony_is_not_loaded() {
 fn goods_wait_for_a_store_without_permitted_room_and_go_in_once_there_is() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
+    m.blocks.insert(STOCK, BlockView::Block { id: "minecraft:chest".into(), mature: false }); // a chest can be kept out
     camp.rt.stockpiles = vec![STOCK];
     camp.colony_chests.kept_out.insert(STOCK);
     let members = vec![camp.colonists[0].id];
@@ -227,6 +228,7 @@ fn goods_wait_for_a_store_without_permitted_room_and_go_in_once_there_is() {
 fn waiting_goods_come_out_at_the_hall_once_the_last_store_is_gone() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
+    m.blocks.insert(STOCK, BlockView::Block { id: "minecraft:chest".into(), mature: false }); // a chest can be kept out
     camp.rt.stockpiles = vec![STOCK];
     camp.colony_chests.kept_out.insert(STOCK);
     let members = vec![camp.colonists[0].id];
@@ -237,6 +239,7 @@ fn waiting_goods_come_out_at_the_hall_once_the_last_store_is_gone() {
     assert!(camp.caravan(id).unwrap().trip.waiting);
 
     m.containers.remove(&STOCK);
+    m.blocks.remove(&STOCK);
     camp.scan(&m);
     assert!(camp.rt.stockpiles.is_empty() && camp.rt.stores_seen);
     for now in [1_000_200, 1_000_400] {

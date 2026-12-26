@@ -563,6 +563,12 @@ fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
                     camp.ledger.put(p, &item, moved, now);
                 }
             }
+            // With no store at all the goods go on the ground; what the world refuses waits like the rest.
+            if left > 0 && !store {
+                let landed = w.stock_spill(hall, &item, left).min(left);
+                dropped += landed;
+                left -= landed;
+            }
             if left > 0 {
                 if perish::tracked_item(&item) {
                     lots.insert(item.clone(), held);
