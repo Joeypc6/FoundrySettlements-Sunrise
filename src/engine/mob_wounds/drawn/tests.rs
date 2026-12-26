@@ -2588,17 +2588,16 @@ fn a_mark_of_a_leg_is_drawn_on_that_leg_or_not_at_all() {
     }
 }
 
-/// A beast whose head, of one box or of three, has a slab before its upper half that is no part of the head.
-fn browed(boxes: usize) -> Vec<Solid> {
+/// A beast with a slab before the upper half of its head, which is one box or three; the slab is no part of the head.
+fn browed(boxes: usize, high: f32) -> Vec<Solid> {
     let mut all = if boxes == 1 { beast() } else { nested() };
     let head = if boxes == 1 { 1 } else { 3 };
     let front = all[head..head + boxes].iter().map(|s| s.high(2) * 16.0);
     let front = front.fold(f32::MIN, f32::max);
     let (top, half) = (all[head].high(1) * 16.0, all[head].reach(0) * 16.0);
-    // The slab is wider than the head and as high as a third of it.
     all.push(solid(
-        [-half - 2.0, top - 4.0, front],
-        [2.0 * half + 4.0, 5.0, 2.0],
+        [-half, top + 1.0 - high, front],
+        [2.0 * half, high, 2.0],
     ));
     all
 }
@@ -2655,7 +2654,9 @@ fn a_band_round_a_head_shows_in_front_under_a_slab_that_would_hide_it() {
         assert!(seen_ahead(&boxes).unwrap() > 0.9, "{name}");
     }
     for boxes in [1, 3] {
-        let share = seen_ahead(&browed(boxes)).unwrap();
-        assert!(share > 0.9, "{boxes}: {share}");
+        for high in [4.0, 5.0] {
+            let share = seen_ahead(&browed(boxes, high));
+            assert!(share.is_some_and(|s| s > 0.9), "{boxes} {high}: {share:?}");
+        }
     }
 }
