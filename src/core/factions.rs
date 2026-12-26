@@ -36,6 +36,7 @@ pub const RELEASE_TOWARD_NATURAL: f32 = 15.0;
 pub const REQUEST_FULFILLED: f32 = 12.0;
 pub const RESCUED_RETURNED: f32 = 16.0;
 pub const CALL_CARAVAN: f32 = -15.0;
+pub const CALL_AID: f32 = -20.0;
 pub const KILL_ALLIED_VISITOR: f32 = -5.0;
 pub const STRIP_DOWNED: f32 = -40.0;
 pub const TAKE_ORGANS: f32 = -20.0;
@@ -403,6 +404,8 @@ pub enum Why {
     Trade,
     Gift,
     CallCaravan,
+    /// #909: asked for fighters in a raid.
+    CallAid,
     Damage,
     KillVisitor,
     KillTrader,
@@ -434,6 +437,7 @@ impl Why {
             Why::RescuedReturned => RESCUED_RETURNED,
             Why::TradeRequest => REQUEST_FULFILLED,
             Why::CallCaravan => CALL_CARAVAN,
+            Why::CallAid => CALL_AID,
             Why::KillVisitor => KILL_ALLIED_VISITOR,
             Why::KillTrader => KILL_LEAD_TRADER,
             Why::KillLeader => KILL_LEADER,
@@ -462,6 +466,7 @@ impl Why {
             Why::Trade => line!("faction.foundry_settlements.why_trade", "traded"),
             Why::Gift => line!("faction.foundry_settlements.why_gift", "sent a gift"),
             Why::CallCaravan => line!("faction.foundry_settlements.why_call", "called a caravan"),
+            Why::CallAid => line!("faction.foundry_settlements.why_call_aid", "called for fighters"),
             Why::Damage => line!("faction.foundry_settlements.why_damage", "attacked a member"),
             Why::KillVisitor => line!("faction.foundry_settlements.why_kill_visitor", "killed a visitor"),
             Why::KillTrader => line!("faction.foundry_settlements.why_kill_trader", "killed their trader"),

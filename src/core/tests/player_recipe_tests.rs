@@ -134,7 +134,7 @@ fn power_recipes_are_reachable_from_survival_materials() {
     for name in ["transformer_ulv_lv", "transformer_lv_mv", "transformer_mv_hv", "ice_box",
         "combustion_generator_lv", "combustion_generator_mv", "steam_turbine_lv", "solar_panel_ulv",
         "rf_converter", "electric_freezer", "electric_furnace", "electric_light", "electric_workshop", "radio_telegraph",
-        "hydroponic_basin", "sun_lamp"] {
+        "hydroponic_basin", "sun_lamp", "trade_beacon", "launch_tube", "cargo_pod"] {
         names.push(name.to_owned());
     }
     let recipes: Vec<(String, Value)> = names.iter().map(|name| (name.clone(), load(name))).collect();

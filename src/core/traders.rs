@@ -82,7 +82,7 @@ impl Kind {
             Kind::Exotic => line!("trader.foundry_settlements.exotic", "Exotic merchant"),
             Kind::Slaver => line!("trader.foundry_settlements.slaver", "Slaver"),
             Kind::TaxCollector => line!("trader.foundry_settlements.tax_collector", "Tax collector"),
-            Kind::Airship => line!("trader.foundry_settlements.airship", "Airship trader"),
+            Kind::Airship => line!("trader.foundry_settlements.airship", "Sky-merchant"),
         }
     }
 
@@ -535,6 +535,9 @@ pub struct Captive {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Caravan {
     pub kind: Kind,
+    /// #910: a sky-merchant passing overhead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sky: bool,
     /// The lead trader's name and entity.
     pub name: String,
     pub uuid: u128,
@@ -703,6 +706,12 @@ pub struct TradeRt {
     pub despawn: Vec<u128>,
     /// Current page of the visitor list in the trade window.
     pub guest_page: usize,
+    /// Deals with a sky-merchant for the next pass.
+    pub sky_deals: Vec<super::orbital_trade::SkyDeal>,
+    /// Silver in all stores while `stock` holds only what the Trade Beacons list.
+    pub home_silver: u32,
+    /// Open trade windows show an older stock.
+    pub redraw: bool,
 }
 
 const NAMES: [&str; 24] = [
@@ -810,7 +819,7 @@ impl Camp {
         }
         let faction = car.faction;
         self.factions.add_trade(faction, price, now);
-        self.trade_stock(w);
+        self.trade_stock(w, now);
         true
     }
     /// The camp's seed: its leader and its place.
@@ -876,7 +885,7 @@ impl Camp {
         if self.trade.start.is_none() {
             self.trade.start = Some(now);
         }
-        self.trade_stock(w);
+        self.trade_stock(w, now);
         for id in std::mem::take(&mut self.rt.trade.dismiss_prisoners) {
             w.dismiss(id);
         }
@@ -912,7 +921,7 @@ impl Camp {
     }
 
     /// Collects all colony storage containers (stockpiles, ice boxes, freezers, huts) within the colony or near the trade spot.
-    fn trade_containers(&self) -> Vec<Pos> {
+    pub(super) fn trade_containers(&self) -> Vec<Pos> {
         let spot = self.trade.caravan.as_ref().map(|c| c.spot);
         let in_scope = |p: Pos| {
             let dx = (p[0] - self.center[0]).abs();
@@ -965,7 +974,7 @@ impl Camp {
     }
 
     /// Does the queued stockpile moves and re-reads what the colony holds of what is traded.
-    fn trade_stock(&mut self, w: &mut dyn World) {
+    fn trade_stock(&mut self, w: &mut dyn World, now: u64) {
         let stockpiles = self.rt.stockpiles.clone();
         let containers = self.trade_containers();
         self.exchange_treasury(w, &containers);
@@ -991,6 +1000,17 @@ impl Camp {
                 }
             }
         }
+        if self.airship_overhead() {
+            self.rt.trade.home_silver = containers.iter().map(|p| self.available(w, *p, SILVER)).fold(0, u32::saturating_add);
+            let listed = self.beacon_containers(w);
+            self.rt.trade.stock = super::orbital_trade::beacon_stock(self, w, &listed);
+            if !self.rt.trade.sky_deals.is_empty() {
+                super::orbital_trade::settle(self, w, &listed, now);
+                self.rt.trade.stock = super::orbital_trade::beacon_stock(self, w, &listed);
+            }
+            return;
+        }
+        self.rt.trade.sky_deals.clear();
         let wanted = self.trade.caravan.is_some() || self.trade.guests.iter().any(|g| g.role.hire_fee().is_some());
         let mut stock = Counts::new();
         if wanted {
@@ -1079,7 +1099,7 @@ impl Camp {
             self.caravan_due(w, now);
             return;
         };
-        if car.kind == Kind::Airship {
+        if car.airborne() {
             self.airship_step(car, now);
             return;
         }
@@ -1204,7 +1224,7 @@ impl Camp {
         }
         super::mobs::pack::scale_offers(&mut offers, pack_animals.len() as u8);
         let captives = if kind == Kind::Slaver { make_captives(self, r) } else { Vec::new() };
-        let car = Caravan { kind, name: name.clone(), uuid, arrived: now, leaves: now + STAY, purse, offers, captives, spot, edge, departing: false, met: false, missing: 0, faction, pack_animals };
+        let car = Caravan { kind, sky: false, name: name.clone(), uuid, arrived: now, leaves: now + STAY, purse, offers, captives, spot, edge, departing: false, met: false, missing: 0, faction, pack_animals };
         w.guest_walk(uuid, spot, 0.9);
         // Two hands to carry the goods, and now and then someone looking for work.
         for k in 0..1 + (r >> 20) % 2 {
@@ -1247,7 +1267,7 @@ impl Camp {
         let spot = self.meeting_spot();
         let r = roll(seed ^ 0x77);
         let offers = make_offers(kind, r);
-        let car = Caravan { kind, name: name.clone(), uuid, arrived: now, leaves: now + STAY, purse: kind.purse(r >> 8), offers, captives: Vec::new(), spot, edge, departing: false, met: false, missing: 0, faction, pack_animals: Vec::new() };
+        let car = Caravan { kind, sky: false, name: name.clone(), uuid, arrived: now, leaves: now + STAY, purse: kind.purse(r >> 8), offers, captives: Vec::new(), spot, edge, departing: false, met: false, missing: 0, faction, pack_animals: Vec::new() };
         w.guest_walk(uuid, spot, 0.9);
         for k in 0..1 + (r >> 20) % 2 {
             let escort = format!("{} (guard)", pick_name(self, roll(seed ^ 0xE5C0 ^ k)));
@@ -1349,12 +1369,11 @@ impl Camp {
             }
             _ => {}
         }
-        let cart = &self.rt.trade.cart;
-        let haggled = match act {
-            Act::Buy(_) | Act::Sell(_) => true,
-            Act::Accept => cart.items.values().any(|&n| n != 0) || !cart.sell_prisoners.is_empty() || !cart.sell_animals.is_empty(),
-            _ => false,
-        };
+        if self.airship_overhead() && !matches!(act, Act::Hire(_)) {
+            self.sky_ask(act, all);
+            return false;
+        }
+        let haggled = self.haggled(act);
         let inspired = self.inspired_trader().filter(|_| haggled).map(|i| self.colonists[i].id);
         let result = self.trade_act_inner(act, all, now);
         let ok = result.is_ok();
@@ -1365,6 +1384,16 @@ impl Camp {
             self.spend_inspiration(i);
         }
         ok
+    }
+
+    /// Whether `act` is a deal whose prices an inspired trader betters.
+    pub(super) fn haggled(&self, act: &Act) -> bool {
+        let cart = &self.rt.trade.cart;
+        match act {
+            Act::Buy(_) | Act::Sell(_) => true,
+            Act::Accept => cart.items.values().any(|&n| n != 0) || !cart.sell_prisoners.is_empty() || !cart.sell_animals.is_empty(),
+            _ => false,
+        }
     }
 
     fn cart_adjust_item(&mut self, item: &str, delta: i32) -> Result<(), Line> {
@@ -1390,7 +1419,7 @@ impl Camp {
 
     fn cart_toggle_prisoner(&mut self, id: ColonistId) -> Result<(), Line> {
         let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
-        if !car.kind.accepts_prisoners() {
+        if !car.accepts_prisoners() {
             return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
         }
         let is_prisoner = self.index(id).is_some_and(|i| self.colonists[i].prisoner.is_some());
@@ -1407,7 +1436,7 @@ impl Camp {
 
     fn cart_toggle_animal(&mut self, uuid: u128) -> Result<(), Line> {
         let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
-        if !car.kind.accepts_animals() {
+        if !car.accepts_animals() {
             return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
         }
         if !self.herd.iter().any(|a| a.uuid == uuid && a.data.corpse.is_none()) {
@@ -1437,9 +1466,9 @@ impl Camp {
         Ok(())
     }
 
-    fn trade_act_inner(&mut self, act: &Act, all: bool, now: u64) -> Result<Line, Line> {
-        if !matches!(act, Act::Hire(_)) && !self.airship_reachable() {
-            return Err(line!("message.foundry_settlements.airship_no_radio", "The airship can only be reached by a powered radio telegraph."));
+    pub(super) fn trade_act_inner(&mut self, act: &Act, all: bool, now: u64) -> Result<Line, Line> {
+        if let Some(why) = self.sky_refusal().filter(|_| !matches!(act, Act::Hire(_))) {
+            return Err(why);
         }
         let terms = self.trade_terms();
         let silver = self.rt.trade.stock.get(SILVER).copied().unwrap_or(0);
@@ -1516,6 +1545,8 @@ impl Camp {
                 let fee = g.role.hire_fee().ok_or_else(|| line!("message.foundry_settlements.no_hireling", "Nobody here is looking for work."))?;
                 let free = events::stay_done(&g, now);
                 let pay = if free { 0 } else { fee };
+                let overhead = self.airship_overhead();
+                let silver = if overhead { self.rt.trade.home_silver } else { silver };
                 if silver < pay {
                     return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s silver.", pay));
                 }
@@ -1525,7 +1556,11 @@ impl Camp {
                 // The roster entry exists now; the adapter renames the entity on its next pass.
                 self.join_guest(*uuid, now).ok_or_else(|| line!("message.foundry_settlements.camp_full", "The camp is full."))?;
                 if pay > 0 {
-                    self.rt.trade.stock.insert(SILVER.to_owned(), silver - pay);
+                    if overhead {
+                        self.rt.trade.home_silver = silver - pay;
+                    } else {
+                        self.rt.trade.stock.insert(SILVER.to_owned(), silver - pay);
+                    }
                     self.rt.trade.moves.push((SILVER.to_owned(), -i64::from(pay)));
                 }
                 Ok(line!("message.foundry_settlements.guest_hired", "%s will join the camp (%s silver).", g.name, pay))
@@ -1547,6 +1582,7 @@ impl Camp {
             return Err(line!("message.foundry_settlements.trade_empty", "Nothing selected to trade."));
         }
         let kind = car.kind;
+        let (takes_prisoners, takes_animals) = (car.accepts_prisoners(), car.accepts_animals());
         let faction = car.faction;
         let cart = self.rt.trade.cart.clone();
         // Server re-validates every item, prisoner, animal, and captive in the cart.
@@ -1565,7 +1601,7 @@ impl Camp {
                 }
             }
         }
-        if !cart.sell_prisoners.is_empty() && !kind.accepts_prisoners() {
+        if !cart.sell_prisoners.is_empty() && !takes_prisoners {
             return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
         }
         for &pid in &cart.sell_prisoners {
@@ -1573,7 +1609,7 @@ impl Camp {
                 return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
             }
         }
-        if !cart.sell_animals.is_empty() && !kind.accepts_animals() {
+        if !cart.sell_animals.is_empty() && !takes_animals {
             return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
         }
         for &aid in &cart.sell_animals {
@@ -1776,6 +1812,6 @@ impl Caravan {
     /// The `/foundry guests` row for this caravan and the faction that sent it.
     pub fn list_line(&self, sender: Option<&super::factions::Faction>) -> Line {
         let goodwill = super::line::signed(&format!("{:.0}", sender.map_or(0.0, |f| f.goodwill)));
-        line!("message.foundry_settlements.guests_caravan", "Caravan: %s (%s), purse %s, from %s, goodwill %s", &self.name, self.kind.key(), self.purse, sender.map(|f| f.name.clone()).unwrap_or_default(), goodwill)
+        line!("message.foundry_settlements.guests_caravan", "Caravan: %s (%s), purse %s, from %s, goodwill %s", &self.name, self.title(), self.purse, sender.map(|f| f.name.clone()).unwrap_or_default(), goodwill)
     }
 }

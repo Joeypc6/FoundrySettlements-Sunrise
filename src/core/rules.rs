@@ -376,6 +376,10 @@ pub struct Rules {
     pub caravan_speed_percent: i32,
     pub caravan_ambush_chance_percent: i32,
     pub max_active_caravans_per_camp: i32,
+    // COMMS3 (#911)
+    pub pods_enabled: bool,
+    pub pod_max_range: i32,
+    pub pod_max_flights: i32,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -709,6 +713,10 @@ impl Default for Rules {
             caravan_speed_percent: 100,
             caravan_ambush_chance_percent: 100,
             max_active_caravans_per_camp: 4,
+            // COMMS3 (#911)
+            pods_enabled: true,
+            pod_max_range: 4_000,
+            pod_max_flights: 4,
         }
     }
 }
@@ -720,7 +728,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 264] = [
+const KEYS: [(&str, Kind); 267] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -1012,6 +1020,10 @@ const KEYS: [(&str, Kind); 264] = [
     ("caravan_speed_percent", Kind::Int(10, 500)),
     ("caravan_ambush_chance_percent", Kind::Int(0, 500)),
     ("max_active_caravans_per_camp", Kind::Int(1, 16)),
+    // COMMS3 (#911)
+    ("pods_enabled", Kind::Bool),
+    ("pod_max_range", Kind::Int(100, 32_000)),
+    ("pod_max_flights", Kind::Int(1, 16)),
 ];
 
 impl Rules {
@@ -1173,12 +1185,15 @@ impl Rules {
             "caravan_speed_percent" => &mut self.caravan_speed_percent,
             "caravan_ambush_chance_percent" => &mut self.caravan_ambush_chance_percent,
             "max_active_caravans_per_camp" => &mut self.max_active_caravans_per_camp,
+            "pod_max_range" => &mut self.pod_max_range,
+            "pod_max_flights" => &mut self.pod_max_flights,
             _ => return None,
         })
     }
 
     fn bool_mut(&mut self, key: &str) -> Option<&mut bool> {
         Some(match key {
+            "pods_enabled" => &mut self.pods_enabled,
             "ghost_contribute" => &mut self.ghost_contribute,
             "seasonal_temperature" => &mut self.seasonal_temperature,
             "winter_crop_freeze" => &mut self.winter_crop_freeze,

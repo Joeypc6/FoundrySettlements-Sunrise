@@ -20,7 +20,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 264);
+    assert_eq!(r.list().len(), 267);
     assert_eq!((r.season_days, r.seasonal_temperature, r.winter_crop_freeze), (5, true, true));
     assert!(r.offline_pause);
     assert_eq!((r.cap_turrets, r.cap_sieges, r.cap_threats, r.cap_quests), (40, 1, 5, 2));
@@ -439,4 +439,13 @@ fn caravan_rules_validate_ranges_and_old_saves_keep_defaults() {
     }
     let old = Rules::decode(r#"{"research_speed":250}"#);
     assert_eq!((old.caravan_speed_percent, old.caravan_ambush_chance_percent, old.max_active_caravans_per_camp), (100, 100, 4));
+}
+
+#[test]
+fn comms_pod_rules_have_limits_and_old_saves_get_the_defaults() {
+    let mut r = Rules::decode("{}");
+    assert_eq!((r.pods_enabled, r.pod_max_range, r.pod_max_flights), (true, 4_000, 4));
+    assert!(r.set("pods_enabled", "false").is_ok() && r.set("pod_max_range", "100").is_ok() && r.set("pod_max_flights", "16").is_ok());
+    assert!(r.set("pod_max_range", "99").is_err() && r.set("pod_max_flights", "17").is_err());
+    assert_eq!((r.pods_enabled, r.pod_max_range, r.pod_max_flights), (false, 100, 16));
 }

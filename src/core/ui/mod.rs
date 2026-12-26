@@ -20,6 +20,7 @@ pub mod build;
 pub mod butcher;
 pub mod build_window;
 pub mod caravan;
+pub mod comms;
 pub mod compose;
 pub mod factions;
 pub mod craft;

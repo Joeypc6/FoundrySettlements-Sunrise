@@ -459,7 +459,12 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
                 ),
                 ConsumerKind::RadioTelegraph => tr!(
                     "message.foundry_settlements.power_meter_radio_telegraph",
-                    "Radio Telegraph (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
+                    "Signal Console (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
+                    tier, status, stored_eu, capacity_eu, draw_eu, voltage, amps
+                ),
+                ConsumerKind::TradeBeacon => tr!(
+                    "message.foundry_settlements.power_meter_trade_beacon",
+                    "Trade Beacon (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
                     tier, status, stored_eu, capacity_eu, draw_eu, voltage, amps
                 ),
                 ConsumerKind::HydroponicBasin => tr!(

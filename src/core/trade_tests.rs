@@ -42,7 +42,24 @@ struct M {
     storage: std::collections::HashSet<Pos>,
     foreign: std::collections::HashSet<Pos>,
     reject_destination: Option<Pos>,
+    /// COMMS: columns with no open sky, pods that landed or rose, chunks kept loaded and raiders.
+    roofs: std::collections::HashSet<[i32; 2]>,
+    pods: Vec<Pos>,
+    barrels: Vec<Pos>,
+    full: bool,
+    barrel_holds: Option<u32>,
+    placed: HashMap<Pos, &'static str>,
+    reads: std::cell::Cell<u32>,
+    no_guests: bool,
+    launched: Vec<Pos>,
+    far_unloaded: bool,
+    held: std::collections::HashSet<Pos>,
+    foes: HashMap<u128, Vec3>,
+    hurt: Vec<(u128, f32)>,
 }
+
+#[path = "tests/comms_tests.rs"]
+mod comms_tests;
 
 fn add(c: &mut Counts, item: &str, n: u32) {
     *c.entry(item.to_owned()).or_default() += n;
@@ -65,15 +82,29 @@ impl World for M {
         self.target.remove(&c);
     }
     fn block(&self, p: Pos) -> BlockView {
+        if let Some(id) = self.placed.get(&p) { return BlockView::Block { id: (*id).into(), mature: false }; }
         if self.bed && p == BED {
             return BlockView::Block { id: "minecraft:red_bed".into(), mature: false };
         }
         if p[1] < 64 { BlockView::Block { id: "minecraft:dirt".into(), mature: false } } else { BlockView::Air }
     }
     fn container(&self, p: Pos) -> Option<Counts> {
+        self.reads.set(self.reads.get() + 1);
         self.containers.get(&p).cloned()
     }
     fn is_colony_storage(&self, p: Pos) -> bool { self.storage.contains(&p) }
+    fn open_sky(&self, p: Pos) -> bool { p[1] >= 64 && !self.roofs.contains(&[p[0], p[2]]) }
+    fn chunk_ticking(&self, p: Pos) -> bool { !self.far_unloaded || p[0].abs().max(p[2].abs()) < 200 }
+    fn hold_chunk(&mut self, at: Pos, hold: bool) -> bool { if hold { self.held.insert(at) } else { self.held.remove(&at) } }
+    fn surface(&self, _x: i32, _z: i32) -> Option<i32> { Some(64) }
+    fn pod_land(&mut self, at: Pos) { self.pods.push(at); }
+    fn event_set_block(&mut self, at: Pos, id: &str) -> bool {
+        self.barrels.push(at);
+        id == "minecraft:barrel" && self.containers.insert(at, Counts::new()).is_none()
+    }
+    fn pod_launch(&mut self, tubes: &[Pos]) { self.launched.extend(tubes); }
+    fn raider_pos(&self, uuid: u128) -> Option<Vec3> { self.foes.get(&uuid).copied() }
+    fn raider_hurt(&mut self, uuid: u128, amount: f32) { self.hurt.push((uuid, amount)); }
     fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign.contains(&p) }
     fn cargo(&self, c: ColonistId) -> Counts {
         self.cargo.get(&c).cloned().unwrap_or_default()
@@ -115,6 +146,7 @@ impl World for M {
         Ok(7_000 + self.next)
     }
     fn guest_spawn(&mut self, name: &str, at: Vec3) -> Result<u128, Reason> {
+        if self.no_guests { return Err(Reason::Unloaded); }
         self.next += 1;
         let uuid = 1_000 + self.next;
         self.guests.insert(uuid, at);
@@ -160,6 +192,8 @@ impl World for M {
         got
     }
     fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        if self.full { return 0; }
+        let n = if self.barrels.contains(&at) { n.min(self.barrel_holds.unwrap_or(n)) } else { n };
         let Some(c) = self.containers.get_mut(&at) else { return 0 };
         add(c, item, n);
         n

@@ -201,7 +201,9 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
     let camp = b.camp;
     let terms = camp.trade_terms();
     let talker = camp.talker().map_or(String::new(), |t| t.0.to_owned());
-    let silver = camp.rt.trade.stock.get(SILVER).copied().unwrap_or_else(|| live.stock.get(SILVER).copied().unwrap_or(0));
+    // A ship takes only the silver its beacons list.
+    let elsewhere = if camp.airship_overhead() { 0 } else { live.stock.get(SILVER).copied().unwrap_or(0) };
+    let silver = camp.rt.trade.stock.get(SILVER).copied().unwrap_or(elsewhere);
     b.push(goods(
         SILVER,
         Txt::from(line!("screen.foundry_settlements.trade_treasury", "Treasury: %s silver", silver)),
@@ -214,7 +216,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
     let sub: Txt = match &camp.trade.caravan {
         Some(car) => {
             let purse = Txt::from(line!("screen.foundry_settlements.trade_purse", "Carries %s silver", car.purse));
-            let kind = Txt::Template { en: "%s - %s".into(), args: vec![Txt::from(car.kind.title()), purse] };
+            let kind = Txt::Template { en: "%s - %s".into(), args: vec![Txt::from(car.title()), purse] };
             b.push(goods("minecraft:villager_spawn_egg", lit(car.name.clone()), kind, lit("")));
             b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_talks", "%s talks for you (level %s)", talker.clone(), terms.level)), Tone::Muted));
             let sell_pct = format!("{}%", (SELL_MULT * terms.mult() * 100.0).round() as u32);
@@ -226,8 +228,10 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             if car.departing {
                 b.push(Row::text(Txt::key("ui.foundry_settlements.trade_leaving"), Tone::Bad));
             }
-            if !camp.airship_reachable() {
-                b.push(Row::text(Txt::key("message.foundry_settlements.airship_no_radio"), Tone::Bad));
+            if let Some(why) = camp.sky_refusal() {
+                b.push(Row::text(Txt::from(&why), Tone::Bad));
+            } else if car.airborne() {
+                b.push(Row::text(Txt::key("ui.foundry_settlements.trade_sky"), Tone::Muted));
             }
 
             let summary = camp.trade_cart_summary();
@@ -266,7 +270,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
 
             // Merge colony stock and caravan offers into one two-sided list.
             let mut merged: BTreeMap<String, (u32, u32)> = BTreeMap::new();
-            if !camp.rt.trade.stock.is_empty() {
+            if car.airborne() || !camp.rt.trade.stock.is_empty() {
                 for (item, &n) in &camp.rt.trade.stock {
                     if item != SILVER && n > 0 {
                         merged.entry(item.clone()).or_default().0 += n;
@@ -370,7 +374,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             let prisoners: Vec<_> = camp.colonists.iter().filter(|c| !camp.pvp.holds(c.id)).filter_map(|c| c.prisoner.as_ref().map(|p| (c.id, c.name.clone(), p.kind))).collect();
             let mut rejected_prisoners = Vec::new();
             if !prisoners.is_empty() {
-                if car.kind.accepts_prisoners() {
+                if car.accepts_prisoners() {
                     b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_prisoners")));
                     for (pid, name, pkind) in prisoners {
                         let price = prisoner_sell_price(pkind, terms);
@@ -401,7 +405,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             let animals: Vec<_> = camp.herd.iter().filter(|a| a.data.corpse.is_none() && !camp.animal_on_caravan(a.uuid)).collect();
             let mut rejected_animals = Vec::new();
             if !animals.is_empty() {
-                if car.kind.accepts_animals() {
+                if car.accepts_animals() {
                     b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_animals")));
                     for a in animals {
                         let price = animal_sell_price(&a.kind, terms);

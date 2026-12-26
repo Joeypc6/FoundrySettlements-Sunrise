@@ -64,7 +64,7 @@ pub(crate) fn fixture() -> Fixture {
     camp.add_zone(ZoneKind::Stockpile, [4, 64, 4], [8, 66, 8]).unwrap();
     camp.add_zone(ZoneKind::Farm, [10, 63, 10], [18, 63, 18]).unwrap();
     camp.trade.caravan = Some(Caravan {
-        kind: traders::Kind::Slaver,
+        kind: traders::Kind::Slaver, sky: false,
         name: "Oswin the Trader".into(),
         uuid: 900,
         arrived: 0,

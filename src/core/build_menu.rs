@@ -241,6 +241,8 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         super::airship_trader::RADIO_TELEGRAPH,
         power_machines::HYDROPONIC_BASIN,
         super::fertility::RICH_LOAM,
+        super::orbital_trade::TRADE_BEACON,
+        super::pod_launcher::LAUNCH_TUBE,
         rf_converter::RF_CONVERTER_BLOCK,
     ]).map(str::to_owned));
     prod_blocks.extend(super::power::ALL_CABLE_IDS.into_iter().map(str::to_owned));
@@ -554,6 +556,8 @@ mod tests {
             ("foundry_settlements:siege_mortar", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/siege_mortar.json"), include_str!("../../data/foundry_settlements/recipe/siege_mortar.json")),
             ("foundry_settlements:sandbag_barricade", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/sandbag_barricade.json"), include_str!("../../data/foundry_settlements/recipe/sandbag_barricade.json")),
             ("foundry_settlements:timber_barricade", Category::Defence, include_str!("../../data/foundry_settlements/sunrise/block/timber_barricade.json"), include_str!("../../data/foundry_settlements/recipe/timber_barricade.json")),
+            (super::super::orbital_trade::TRADE_BEACON, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/trade_beacon.json"), include_str!("../../data/foundry_settlements/recipe/trade_beacon.json")),
+            (super::super::pod_launcher::LAUNCH_TUBE, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/launch_tube.json"), include_str!("../../data/foundry_settlements/recipe/launch_tube.json")),
             (recreation::Venue::Billiards.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/billiards_table.json"), include_str!("../../data/foundry_settlements/recipe/billiards_table.json")),
             (recreation::Venue::Chess.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/chess_table.json"), include_str!("../../data/foundry_settlements/recipe/chess_table.json")),
             (recreation::Venue::Poker.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/poker_table.json"), include_str!("../../data/foundry_settlements/recipe/poker_table.json")),

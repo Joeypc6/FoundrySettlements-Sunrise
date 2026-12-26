@@ -6,10 +6,10 @@
   "dimensions": ["minecraft:overworld"],
   "letter": {
     "key": "message.foundry_settlements.event_airship_trader",
-    "fallback": "An airship is passing overhead. Call its trader with a powered radio telegraph.",
+    "fallback": "A sky-merchant is passing overhead. Hail it with a powered Signal Console.",
     "kind": "good"
   },
   "effects": [
-    { "type": "airship_trader", "duration_ticks": 12000 }
+    { "type": "airship_trader" }
   ]
 }

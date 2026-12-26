@@ -130,6 +130,8 @@ pub enum Role {
     // KIDNAP K7b (begin): rumour messenger walking in with a letter.
     Messenger,
     // KIDNAP K7b (end)
+    /// Sent by an allied faction to fight off a raid (`comms.rs`).
+    Fighter,
     /// Roams until tamed or knocked down (`wild.rs`).
     Wild { skill: Work, level: u32, next_try: u64 },
 }
@@ -139,7 +141,7 @@ impl Role {
     pub fn offers(&self) -> Option<(Work, u32)> {
         match *self {
             Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } | Role::Wild { skill, level, .. } => Some((skill, level)),
-            Role::Escort | Role::Cured | Role::Messenger => None,
+            Role::Escort | Role::Cured | Role::Messenger | Role::Fighter => None,
         }
     }
 
@@ -147,7 +149,7 @@ impl Role {
         match self {
             Role::Hireable { fee, .. } => Some(*fee),
             Role::Settler { .. } | Role::Cured => Some(0),
-            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger | Role::Wild { .. } => None,
+            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger | Role::Fighter | Role::Wild { .. } => None,
         }
     }
 }
@@ -1207,7 +1209,7 @@ impl Camp {
                 true
             }
             EffectStep::AirshipTrader { duration_ticks } => {
-                let span = duration_ticks.or(rolled_duration).unwrap_or(super::airship_trader::PASS_TICKS);
+                let span = duration_ticks.or(rolled_duration).unwrap_or_else(|| super::orbital_trade::pass_ticks(seed));
                 self.begin_airship(now, span, seed)
             }
             EffectStep::Drought { duration_ticks } => {
@@ -1629,6 +1631,7 @@ impl Camp {
                 }
             }
             // KIDNAP K7b (end)
+            Role::Fighter => g.leaving = now >= g.leaves || self.fighter_step(w, g.uuid, pos),
             Role::Wild { next_try, .. } => {
                 if now >= g.leaves {
                     g.leaving = true;

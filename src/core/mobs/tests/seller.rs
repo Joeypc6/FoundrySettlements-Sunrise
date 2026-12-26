@@ -300,7 +300,7 @@ fn the_caravan_window_and_accept_keep_the_colony_settlement() {
     f.camp.rt.trade.stock.insert(SILVER.into(), 1_000);
     let (view, targets) = crate::core::ui::build::view(&f.camp, Screen::Trade, f.camp.owner, &f.live, 0).unwrap();
     let hidden: Vec<_> = shown(Window::Colony, 0).filter(|(slot, _)| view.hidden_tabs & (1 << slot) != 0).map(|(_, tab)| tab.id).collect();
-    assert_eq!(hidden, ["foundry:colony/infestation", "foundry:colony/power"]);
+    assert_eq!(hidden, ["foundry:colony/infestation", "foundry:colony/power", "foundry:colony/comms"]);
     assert!(targets.rows.iter().all(|c| !matches!(c, Click::Seller(_))));
     let row = targets.rows.iter().position(|c| matches!(c, Click::Trade(Deal::AdjustItem { item, .. }) if item == "minecraft:bread")).unwrap() as u16;
     for (op, delta) in [(0, -1_000_000), (1, -10), (2, -1), (3, 1), (4, 10), (5, 1_000_000)] {

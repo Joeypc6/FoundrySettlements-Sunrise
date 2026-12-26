@@ -983,7 +983,7 @@ const ALARM_SPREAD: i32 = 8;
 fn building_alarm_lights(camp: &Camp) -> Vec<DynamicLight> {
     let rt = &camp.rt;
     let mut spots: Vec<Pos> = Vec::new();
-    for &p in [&rt.powered_lights, &rt.powered_workshops, &rt.powered_freezers, &rt.powered_furnaces, &rt.powered_telegraphs].into_iter().flatten() {
+    for &p in [&rt.powered_lights, &rt.powered_workshops, &rt.powered_freezers, &rt.powered_furnaces, &rt.powered_telegraphs, &rt.powered_beacons].into_iter().flatten() {
         if camp_contains_pos(camp, p) && !spots.iter().any(|s| (0..3).all(|k| (s[k] - p[k]).abs() < ALARM_SPREAD)) {
             spots.push(p);
         }

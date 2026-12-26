@@ -486,7 +486,7 @@ fn a_held_captive_cannot_be_sold_to_a_slaver_through_the_trade_window() {
     let cot = camps[0].jail_cells()[0].cot;
     let own = camps[0].add_prisoner(701, "Raider", PrisonKind::Raider, cot, now);
     camps[0].trade.caravan = Some(Caravan {
-        kind: Kind::Slaver,
+        kind: Kind::Slaver, sky: false,
         name: "Oswin".into(),
         uuid: 0x9999,
         arrived: 0,
