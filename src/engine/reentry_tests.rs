@@ -421,7 +421,7 @@ impl Hook {
                 assert_eq!(try_with_state(|s| super::graves::epitaph(s, POS)).is_none(), held());
                 assert_eq!(super::comms::console_core(PLAYER, None, POS).is_none(), held());
                 assert_eq!(super::pod_launcher::tube_core(PLAYER, None).is_none(), held());
-                assert_eq!(try_with_state(|s| super::endgame::touch(s, PLAYER, None, POS, true, None)).is_none(), held());
+                assert_eq!(try_with_state(|s| super::endgame::touch(s, PLAYER, None, POS, true, None, |_| true)).is_none(), held());
             }
             // MOBS G6: only queues for the tick.
             Hook::VaultState => super::mobs::dangers::vault_change_state(super::DIMENSION, POS, "unlocking"),

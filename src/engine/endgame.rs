@@ -30,8 +30,9 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
     let at = body.and_then(|b| b.position(&*host));
     let uuid = player.uuid();
     let pos = [pos[0], pos[1], pos[2]];
-    let found = if helm { endgame::survey_by(|p| level.block_state(&*host, p).map(|b| b.block().id(&*host).and_then(Part::of)), pos) } else { None };
-    let known = try_with_state(|s| touch(s, uuid, at, pos, helm, found)).flatten();
+    let part_at = |p: Pos| level.block_state(&*host, p).map(|b| b.block().id(&*host).and_then(Part::of));
+    let found = if helm { endgame::survey_by(part_at, pos) } else { None };
+    let known = try_with_state(|s| touch(s, uuid, at, pos, helm, found, |old| part_at(old).is_none_or(|p| p == Some(Part::Helm)))).flatten();
     let refusal = match (known, ark::screen()) {
         (None, _) => Some(tr!("message.foundry_settlements.no_camp", "You have no camp.")),
         (Some(Touch::Opens), Some(screen)) => screens::open(host, player, screen).err(),
@@ -56,14 +57,15 @@ pub(super) enum Touch {
 }
 
 /// A player used the block at `pos`; a helm the settlement's people use becomes their ark's, with the parts `found`.
-pub(super) fn touch(s: &mut State, player: u128, at: Option<[f64; 3]>, pos: Pos, helm: bool, found: Option<Survey>) -> Option<Touch> {
+/// `stands` says whether a helm used before may still be there.
+pub(super) fn touch(s: &mut State, player: u128, at: Option<[f64; 3]>, pos: Pos, helm: bool, found: Option<Survey>, stands: impl Fn(Pos) -> bool) -> Option<Touch> {
     let i = camp_of(s, player, at)?;
     let camp = &mut s.camps[i];
     if !Claim::of(camp).holds(pos) || !camp.admits(player) {
         return Some(Touch::Silent);
     }
     if helm && camp.is_manager(player) {
-        if camp.endgame.startup.is_some() && camp.endgame.helm != Some(pos) {
+        if camp.endgame.startup.is_some() && camp.endgame.helm.is_some_and(|old| old != pos && stands(old)) {
             return Some(Touch::Busy);
         }
         camp.endgame.helm = Some(pos);
@@ -158,7 +160,7 @@ mod tests {
     #[test]
     fn the_first_use_of_a_helm_opens_a_page_that_knows_the_ark() {
         let mut s = state();
-        assert_eq!(touch(&mut s, OWNER, None, HELM, true, found(HELM)), Some(Touch::Opens));
+        assert_eq!(touch(&mut s, OWNER, None, HELM, true, found(HELM), |_| true), Some(Touch::Opens));
         let (view, targets) = crate::core::ui::build::view(&s.camps[0], ark::screen().unwrap(), OWNER, &Live::default(), 0).unwrap();
         let Body::Zones(page) = view.body else { panic!() };
         let start = targets.rows.iter().position(|c| matches!(c, Click::Custom { code: 1, .. })).expect("a start button");
@@ -168,12 +170,14 @@ mod tests {
     #[test]
     fn a_running_startup_keeps_its_helm() {
         let mut s = state();
-        touch(&mut s, OWNER, None, HELM, true, found(HELM));
+        touch(&mut s, OWNER, None, HELM, true, found(HELM), |_| true);
         s.camps[0].endgame.startup = Some(Default::default());
         let survey = s.camps[0].rt.endgame.survey.clone();
-        assert_eq!(touch(&mut s, OWNER, None, [30, 81, 0], true, None), Some(Touch::Busy));
+        assert_eq!(touch(&mut s, OWNER, None, [30, 81, 0], true, None, |_| true), Some(Touch::Busy));
         assert_eq!((s.camps[0].endgame.helm, &s.camps[0].rt.endgame.survey), (Some(HELM), &survey));
-        assert_eq!(touch(&mut s, OWNER, None, HELM, true, found(HELM)), Some(Touch::Opens), "its own helm still opens");
+        assert_eq!(touch(&mut s, OWNER, None, HELM, true, found(HELM), |_| true), Some(Touch::Opens), "its own helm still opens");
+        assert_eq!(touch(&mut s, OWNER, None, [7, 82, 0], true, None, |_| false), Some(Touch::Opens), "a destroyed helm is replaced");
+        assert_eq!(s.camps[0].endgame.helm, Some([7, 82, 0]));
     }
 
     #[test]
