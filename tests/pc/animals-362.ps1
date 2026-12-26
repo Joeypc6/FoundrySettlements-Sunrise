@@ -772,7 +772,10 @@ if ($part -eq '3') {
     function Game-Time { [long] (Cmd 'time query gametime').result }
     function Beside-Mob {
         if ((Tagged 't_mob' 'Pos') -notmatch '\[(-?[0-9.]+)d, (-?[0-9.]+)d, (-?[0-9.]+)d\]') { throw 'No zombie position' }
-        Cmd "tp @s $($Matches[1]) 100 $([double] $Matches[3] - 1.5)" | Out-Null
+        $z = [double] $Matches[3] - 1.5
+        # The platform ends at z -30.
+        if ($z -lt -29) { $z += 3 }
+        Cmd "tp @s $($Matches[1]) 100 $z" | Out-Null
         Ctl wait 5 | Out-Null
     }
     function Punch {
@@ -897,6 +900,7 @@ if ($part -eq '3') {
             Summon 'zombie' 20 -22 't_sun' ',NoAI:1b'
             Ctl wait 80 | Out-Null
             $checks['T1 a tamed zombie does not burn'] = (Fire 't_sun') -gt 0 -and (Fire 't_dead') -le 0
+            Note "tamed zombie after 80 ticks in the sun: health $(Tagged 't_dead' 'Health')"
             Say 'foundry config tamed_undead_burn true' | Out-Null
             Ctl wait 80 | Out-Null
             $checks['T1 tamed_undead_burn lets it burn'] = (Fire 't_dead') -gt 0
@@ -998,8 +1002,8 @@ if ($part -eq '3') {
         Cmd 'damage @e[tag=t_body,limit=1] 100' | Out-Null
         Ctl wait 40 | Out-Null
         # A downed or dead cow's box is 0.5 high, a standing one's 1.4: only a standing one reaches y 100.7.
-        function Over([string] $tag, [int] $z) { Count "@e[tag=$tag,x=-26,y=100.7,z=$z,dx=0,dy=0,dz=0]" }
-        function Lies([string] $tag, [int] $z) { (Count "@e[tag=$tag]") -eq 1 -and (Over $tag $z) -eq 0 }
+        function Over([string] $tag, [int] $z) { Count-Of "@e[tag=$tag,x=-26,y=100.7,z=$z,dx=0,dy=0,dz=0]" }
+        function Lies([string] $tag, [int] $z) { (Count-Of "@e[tag=$tag]") -eq 1 -and (Over $tag $z) -eq 0 }
         $laid = (Over 't_keep' 12) -eq 1 -and (Lies 't_reload' 24) -and (Tagged 't_body' 'Tags') -match 'foundry\.corpse' -and (Lies 't_body' 18)
         Note "before the reload: standing cow over 100.7 $(Over 't_keep' 12), downed $(Over 't_reload' 24), body $(Over 't_body' 18)"
         $lay = (Tagged 't_reload' 'Pos') -replace '^.*data: '
