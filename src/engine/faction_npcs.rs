@@ -158,6 +158,11 @@ fn read_entity_tags(host: &dyn Host, entity: EntityRef) -> Option<ParsedTags> {
     parse_tags(strings.iter().map(String::as_str))
 }
 
+/// The faction one of its people at a site or on a visit belongs to.
+pub(crate) fn faction_of(host: &dyn Host, entity: EntityRef) -> Option<u8> {
+    read_entity_tags(host, entity).map(|t| t.faction)
+}
+
 /// Queues a faction-presence hook note for the next tick (safe while `STATE` is held).
 pub fn note(note: Note) {
     state::defer(Deferred::FactionNpc(note));

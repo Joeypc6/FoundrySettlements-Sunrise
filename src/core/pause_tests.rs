@@ -7,6 +7,8 @@ use super::infest::{Hive, hive};
 use super::inspirations::{Inspiration, Kind};
 use super::jail::Duty;
 use super::part_spoil::HeldPart;
+use super::shield_belt::Ward;
+use super::utility_gear::{Frenzy, Gear, RocketAim, Rocketeer, Rocketeers, Smoke, Worn};
 use super::storyteller::{Major, MajorKind, StoryState};
 use super::timing::MC_DAY;
 use super::tonics::Tonic;
@@ -86,6 +88,7 @@ fn clocks(c: &mut Colonist) {
     c.mind.orders = vec![NOW - 40];
     c.inspiration = Some(Inspiration { kind: Kind::GoFrenzy, until: NOW + 900 });
     c.tonics.dose(Tonic::SparkTonic, 1.0, [0.0; 3], NOW - 200);
+    c.utility = Some(Worn { gear: Gear::WardBelt, quality: Default::default(), used: 0, ward: Ward { energy: 4.0, since: NOW + 60, broken: true } });
 }
 
 /// A settlement with something running in every part of its save that keeps a clock of its own.
@@ -157,6 +160,10 @@ fn full() -> Camp {
     c.mob_events.next_at = NOW + 800;
     c.infest.last_outbreak = NOW - 900;
     c.raids.active = Some(raids::Active { started: NOW - 200, updated: NOW - 25, charge_at: NOW + 28, siege: Some(super::raid_siege::Works { next: NOW + 29, ..Default::default() }), landing: Some(super::raid_pods::Landing { at: NOW + 31, ..Default::default() }), ..Default::default() });
+    c.smoke.push(Smoke { at: [0.0; 3], until: NOW + 61 });
+    c.raid_ai.fates.downed.push(super::raid_fate::Down { uuid: 3, kind: "x".into(), faction: None, since: NOW - 62, turned_record: None, stunned: Some(NOW + 63) });
+    c.raid_ai.frenzied.push(Frenzy { uuid: 3, until: NOW + 64 });
+    c.raid_ai.rockets = Rocketeers { raid: Some(NOW - 200), list: vec![Rocketeer { uuid: 4, gear: Gear::SiegeLauncher, aim: Some(RocketAim { to: [0.0; 3], fire_at: NOW + 65 }) }] };
     c.trade.events.next_at = NOW + 1_000;
     c.story = StoryState {
         since: NOW - 2_000,
@@ -270,6 +277,12 @@ fn every_saved_stamp_waits_or_is_history() {
         "raids.active.charge_at",
         "raids.active.siege.next",
         "raids.active.landing.at",
+        "colonists[].utility.ward.since",
+        "smoke[].until",
+        "raid_ai.fates.downed[].stunned",
+        "raid_ai.frenzied[].until",
+        "raid_ai.rockets.raid",
+        "raid_ai.rockets.list[].aim.fire_at",
         "story.since",
         "story.planned_from",
         "story.last",

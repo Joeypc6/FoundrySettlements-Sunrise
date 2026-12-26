@@ -132,6 +132,9 @@
 //! SCALE1 (#864): `living_incoming_damage` (`timing::shielded`), the animals' hunger tick and the hive's clock ask only
 //! `engine/timing.rs`'s published snapshot, never the state.
 //!
+//! GEAR (#853): the frenzied half of `living_incoming_damage` reads only `engine/gear.rs`'s own set; a rocket's blast is
+//! queued by the tick and set off at the server tick end under `try_with_state`, with the state released.
+//!
 //! DRAFT (#192): `right_click_block`, `use_item_on_block` and `entity_interact` of `engine/draft.rs` use `try_with_state` and
 //! give no order while it is held; the draft key's payload handler is network input, never inside a host op.
 //!
@@ -1320,6 +1323,12 @@ fn turned_raider_hooks_never_reenter_state() {
 #[test]
 fn raider_armour_hooks_never_reenter_state() {
     with_state(|_| super::raid_damage::armour_probe(0x0004_2800));
+}
+
+/// GEAR (#853): the frenzied check and the rocket queue keep their own locks; a rocket's `explosion_detonate` only tries for the state.
+#[test]
+fn gear_hooks_never_reenter_state() {
+    with_state(|_| super::gear::held_probe(0x0008_5300));
 }
 
 /// FOOD1 / FOOD2 / FOOD3: player food rebalance, crop growth/drop/grass-seed snapshots, and Jade

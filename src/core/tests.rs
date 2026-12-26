@@ -230,6 +230,13 @@ struct Mock {
     // KIDNAP (end)
     /// RAIDS R2: the raid runtime's side of the world.
     raid: RaidMock,
+    /// GEAR: device components by item, what was shown, rockets that went off, foes of raiders and of the frenzied.
+    gear_data: HashMap<String, (garments::Quality, u32)>,
+    gear_fx: Vec<(utility_gear::GearFx, Vec3)>,
+    blasts: Vec<utility_gear::Blast>,
+    foes: HashMap<u128, (Vec3, utility_gear::Struck)>,
+    bystanders: Vec<(u128, Vec3)>,
+    turned: HashMap<u128, Option<u128>>,
     /// EV15: who stands in the world, and what was done to them.
     living: Vec<(u128, Vec3)>,
     crushed: Vec<(u128, f32)>,
@@ -404,6 +411,7 @@ impl World for Mock {
         match self.block(pos).id()? {
             "minecraft:stone" => Some(1.5),
             "minecraft:obsidian" => Some(50.0),
+            "minecraft:ender_chest" => Some(22.5),
             "minecraft:oak_wood" => Some(10.0),
             "minecraft:test_door" => Some(3.0),
             _ => None,
@@ -509,6 +517,33 @@ impl World for Mock {
     fn raider_remove(&mut self, uuid: u128) {
         self.raid.raiders.remove(&uuid);
         self.raid.removed.push(uuid);
+    }
+    fn consume_gear(&mut self, c: ColonistId, item: &str) -> Result<(garments::Quality, u32), Reason> {
+        self.consume(c, item)?;
+        Ok(self.gear_data.get(item).copied().unwrap_or_default())
+    }
+    fn give_gear(&mut self, c: ColonistId, item: &str, quality: garments::Quality, used: u32) -> Result<(), Reason> {
+        self.gear_data.insert(item.to_owned(), (quality, used));
+        self.give(c, item, None)
+    }
+    fn gear_fx(&mut self, fx: utility_gear::GearFx, at: Vec3) {
+        self.gear_fx.push((fx, at));
+    }
+    fn rocket_burst(&mut self, blast: utility_gear::Blast) {
+        self.blasts.push(blast);
+    }
+    fn players_around(&self, at: Vec3, radius: f64) -> Vec<u128> {
+        self.bystanders.iter().filter(|b| (0..3).map(|k| (b.1[k] - at[k]).powi(2)).sum::<f64>().sqrt() <= radius).map(|b| b.0).collect()
+    }
+    fn raider_turn_on(&mut self, uuid: u128, frenzied: bool, foe: Option<u128>) {
+        if frenzied {
+            self.turned.insert(uuid, foe);
+        } else {
+            self.turned.remove(&uuid);
+        }
+    }
+    fn raider_mark(&self, uuid: u128) -> Option<(Vec3, utility_gear::Struck)> {
+        self.foes.get(&uuid).copied()
     }
     fn raider_glow(&mut self, uuid: u128) {
         self.raid.glowing.insert(uuid);
@@ -5200,6 +5235,7 @@ mod decor_tests;
 mod downed_fate_tests;
 mod downed_camp_tests;
 mod shield_tests;
+mod gear_tests;
 mod crawl_tests;
 mod escape_tests;
 mod carried_tests;

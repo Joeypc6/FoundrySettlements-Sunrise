@@ -495,7 +495,7 @@ fn out_of_action_raiders_are_not_moved() {
     let (mut camp, mut w) = raid(2, [60.5, 64.0, 0.5]);
     let downed = u128::from(THINK);
     let fleeing = 2 * u128::from(THINK);
-    camp.raid_ai.fates.downed.push(raid_fate::Down { uuid: downed, kind: "foundry_settlements:barbarian".into(), faction: None, since: 0, turned_record: None });
+    camp.raid_ai.fates.downed.push(raid_fate::Down { uuid: downed, kind: "foundry_settlements:barbarian".into(), faction: None, since: 0, turned_record: None, stunned: None });
     camp.raid_ai.register(0, 0, vec![raid_fate::handle(fleeing)], 0, 1);
     camp.raid_ai.groups[0].fleeing = true;
     assert!(raid_fate::out_of_action(&camp, downed) && raid_fate::out_of_action(&camp, fleeing));

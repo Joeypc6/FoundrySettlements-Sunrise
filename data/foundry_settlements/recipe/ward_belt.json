@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "ARA",
+    "LPL",
+    "ARA"
+  ],
+  "key": {
+    "A": "minecraft:amethyst_shard",
+    "R": "minecraft:redstone_block",
+    "L": "minecraft:leather",
+    "P": "foundry_settlements:plasteel"
+  },
+  "result": {
+    "id": "foundry_settlements:ward_belt",
+    "count": 1
+  }
+}

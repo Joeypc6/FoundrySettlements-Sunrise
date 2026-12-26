@@ -116,9 +116,33 @@ const fn tonic(id: &'static str, ingredients: &'static [(&'static str, u32)], wo
     Product { id, ingredients, work_secs, skill, research, requires: None, craftable: true, makes: None }
 }
 
+/// GEAR: the combat devices a smith can make.
+const DEVICES: [Product; 2] = [
+    Product {
+        id: "foundry_settlements:ward_belt",
+        ingredients: &[("foundry_settlements:plasteel", 2), ("minecraft:amethyst_shard", 4), ("minecraft:redstone", 8), ("minecraft:leather", 2)],
+        work_secs: 180,
+        skill: 5,
+        research: "foundry/metallurgy",
+        requires: None,
+        craftable: true,
+        makes: None,
+    },
+    Product {
+        id: "foundry_settlements:smoke_satchel",
+        ingredients: &[("minecraft:leather", 1), ("minecraft:gunpowder", 2), ("minecraft:charcoal", 2)],
+        work_secs: 40,
+        skill: 2,
+        research: "",
+        requires: None,
+        craftable: true,
+        makes: None,
+    },
+];
+
 /// Every product; `Click::Fabricate` indexes this order (body parts first, so only append).
 pub fn products() -> impl Iterator<Item = Product> {
-    bionics::DEFS.iter().map(Product::from).chain(MEDICINES).chain(BUILDING).chain(LATE).chain(TONICS)
+    bionics::DEFS.iter().map(Product::from).chain(MEDICINES).chain(BUILDING).chain(LATE).chain(TONICS).chain(DEVICES)
 }
 
 /// The product behind an item id.

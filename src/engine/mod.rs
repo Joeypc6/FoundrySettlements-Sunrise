@@ -36,6 +36,7 @@ mod crossbow;
 mod hand_release;
 pub(crate) use crossbow::projectile_joined as crossbow_arrow_joined;
 pub mod shots;
+pub mod gear;
 pub mod bow_identity;
 mod limp;
 pub mod citizens;
@@ -637,6 +638,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             })
             .collect();
         let mut allies = crate::core::caravan_trade::allies(&camps).into_iter();
+        for i in 0..camps.len() {
+            let enemies = if camps[i].carries_launcher() { crate::core::event_scope::enemy_players(&camps, i) } else { Default::default() };
+            camps[i].rt.gear.enemies = enemies;
+        }
         let lands: Vec<(u32, crate::core::Pos, i32)> = camps.iter().map(|c| (c.colony_id, c.hall.unwrap_or(c.center), c.claim_radius)).collect();
         // FIRE-F2: what the fire hooks queued, by the camp whose ground it is.
         let mut fire_asks = fire::take(&camps).into_iter();
@@ -800,6 +805,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state.dirty |= std::mem::take(&mut camp.rt.escape.repair_dirty);
             state.dirty |= std::mem::take(&mut camp.rt.totem_spent);
             state.dirty |= std::mem::take(&mut camp.rt.drops_landed);
+            state.dirty |= std::mem::take(&mut camp.rt.gear.changed);
+            camp_notices.append(&mut camp.rt.gear.answers);
             fire_records += camp.fires.fires.len();
             // FILTH-FL1: commands between ticks write unlimited.
             filth_writes = camp.rt.filth.allowance.take().unwrap_or(0);

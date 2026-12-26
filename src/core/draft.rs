@@ -166,6 +166,8 @@ impl Camp {
 
     fn draft_order(&mut self, i: usize, order: DraftOrder) {
         self.abort(i);
+        let (id, target) = (self.colonists[i].id, if let DraftOrder::Attack { uuid, .. } = order { Some(uuid) } else { None });
+        self.rt.gear.aims.retain(|a| a.who != id || Some(a.target) == target);
         self.colonists[i].draft_order = Some(order);
     }
 
@@ -243,6 +245,10 @@ impl Camp {
             let _ = w.sleep(id, None);
             self.abort(i);
         }
+        if self.gear_aiming(id) {
+            w.stop(id);
+            return;
+        }
         let here = block_of(pos);
         let mut order = *self.colonists[i].draft_order.get_or_insert(DraftOrder::Hold(here));
         let done = match order {
@@ -300,6 +306,7 @@ impl Camp {
     pub(crate) fn hold(&mut self, i: usize, w: &mut dyn World, pos: Vec3, post: Pos, now: u64) {
         let colonist = &self.colonists[i];
         let reach = ranged::weapon_for(&*w, colonist.id, &colonist.body, super::hand_use::threshold(&self.rt.rules))
+            .filter(|_| !self.warded(i, now))
             .map(|bow| ranged::ShotSpec::for_weapon(ranged::is_crossbow(&*w, &bow)).range)
             .unwrap_or(DANGER);
         if let Some(target) = self.fighting(i) {

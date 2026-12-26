@@ -160,6 +160,14 @@ pub enum Target {
     Settlement(u32),
 }
 
+/// The players [`may_target`] lets settlement `shooter`'s weapons hit.
+pub fn enemy_players(camps: &[Camp], shooter: usize) -> std::collections::BTreeSet<u128> {
+    let me = &camps[shooter];
+    let ranked = me.permissions.players.iter().filter(|(_, r)| *r == Rank::Hostile).map(|(p, _)| *p);
+    let raiding = camps.iter().filter(|c| super::pvp::at_war(me, c)).flat_map(|c| c.permissions.residents(c.owner));
+    ranked.chain(raiding).filter(|&p| may_target(camps, shooter, Weapon::Turret, Target::Player(p), me.center)).collect()
+}
+
 /// Whether settlement `shooter`'s `weapon` may hit `target` at `at`: foes always, other settlements only during
 /// a PvP raid between the two, players only as [`player_is_fair_game`] says. Own people, allies and guests never.
 pub fn may_target(camps: &[Camp], shooter: usize, weapon: Weapon, target: Target, at: Pos) -> bool {

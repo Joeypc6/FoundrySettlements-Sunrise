@@ -53,6 +53,7 @@ pub mod stock;
 pub mod queue;
 pub mod recipe_tree;
 mod loadout;
+mod device;
 mod medicine;
 pub mod pvp;
 pub mod threat;

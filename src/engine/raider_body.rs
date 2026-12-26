@@ -350,6 +350,17 @@ fn settle(host: &mut dyn ServerHost, entity: EntityRef, wounds: &mut Wounds, was
     }
 }
 
+/// GEAR: a stun rod's arc burns the unit's brain a little.
+pub(super) fn burn_brain(host: &mut dyn ServerHost, entity: EntityRef) {
+    if !has_body(&super::kind_of(&*host, entity), entity.id().get()) {
+        return;
+    }
+    let was_down = is_down(host, entity);
+    let mut wounds = read(host, entity).unwrap_or_default();
+    wounds.burn_brain();
+    settle(host, entity, &mut wounds, was_down);
+}
+
 /// `entity_tick_post`: a hurt raid unit bleeds and heals.
 pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
     let HostSide::Server(host) = host else { return };

@@ -1853,7 +1853,7 @@ pub fn damage_kind(source: &str, weapon: Option<&str>, attacker: Option<&str>) -
             })
         }
         "arrow" | "trident" | "thrown" | "spit" | "mob_projectile" => HitKind::Wound(Damage::Stab),
-        "lightning_bolt" => HitKind::Wound(Damage::Electric),
+        "lightning_bolt" | "static_surge" => HitKind::Wound(Damage::Electric),
         "freeze" => HitKind::Wound(Damage::Frostbite),
         "explosion" | "player_explosion" => HitKind::Wound(Damage::Bomb),
         "in_fire" | "on_fire" | "lava" | "hot_floor" | "fireball" | "unattributed_fireball" | "campfire" => HitKind::Wound(Damage::Burn),

@@ -1369,6 +1369,12 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         ItemStack::new(key, n)
     }
 
+    fn gear_stack(&self, item: &str, quality: Quality, used: u32) -> Result<ItemStack, Reason> {
+        let unknown = || Reason::Refused("unknown item".into());
+        let stack = self.stack_of(item, 1).ok_or_else(unknown)?;
+        super::gear::dress(&**self.host.borrow(), stack, quality, used).ok_or_else(unknown)
+    }
+
     fn craft_with_output(&mut self, c: ColonistId, recipe: &Recipe, output: ItemStack) -> Result<(), Reason> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
@@ -4005,6 +4011,70 @@ impl World for SunriseWorld<'_, '_> {
             stack = stack_quality::with_quality(&**host, stack, quality);
         }
         self.retain_output(c, stack, true)
+    }
+    fn consume_gear(&mut self, c: ColonistId, item: &str) -> Result<(Quality, u32), Reason> {
+        let host = self.host.borrow();
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let stack = self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(&**host, item)).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        Ok((stack_quality::resource_quality(&ItemResource::of(&stack)), super::gear::used(&stack)))
+    }
+    fn give_gear(&mut self, c: ColonistId, item: &str, quality: Quality, used: u32) -> Result<(), Reason> {
+        let stack = self.gear_stack(item, quality, used)?;
+        self.retain_output(c, stack, true)
+    }
+    fn spill_gear_item(&mut self, at: Pos, item: &str, quality: Quality, used: u32) -> Result<(), Reason> {
+        if self.block(at) == BlockView::Unloaded {
+            return Err(Reason::Unloaded);
+        }
+        if !self.can_drop() {
+            return Err(Reason::Refused("inside a transaction".into()));
+        }
+        let stack = self.gear_stack(item, quality, used)?;
+        let level = self.level;
+        match level.spawn_item(&mut **self.host.get_mut(), f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5, stack, 10) {
+            Ok(Some(_)) => {
+                self.save_soon();
+                Ok(())
+            }
+            _ => Err(Reason::Refused("no room".into())),
+        }
+    }
+    fn gear_fx(&mut self, fx: crate::core::utility_gear::GearFx, at: Vec3) {
+        let level = self.level;
+        super::gear::fx(&mut **self.host.get_mut(), level, fx, at);
+    }
+    fn rocket_burst(&mut self, blast: crate::core::utility_gear::Blast) {
+        super::gear::queue_blast(blast);
+    }
+    fn players_around(&self, at: Vec3, radius: f64) -> Vec<u128> {
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        let near = |p: Vec3| (0..3).map(|k| (p[k] - at[k]).powi(2)).sum::<f64>() <= radius * radius;
+        host.players()
+            .server_players()
+            .into_iter()
+            .filter(|p| p.level(host) == Some(self.level) && p.game_mode(host) != Some(GameMode::Spectator))
+            .filter(|p| p.body(host).and_then(|b| b.entity().position(host)).is_some_and(near))
+            .map(|p| p.uuid())
+            .collect()
+    }
+    fn raider_mark(&self, uuid: u128) -> Option<(Vec3, crate::core::utility_gear::Struck)> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let raider = self.level.entity_by_uuid(&*host, EntityUuid(uuid))?;
+        let target = host.mob(raider)?.target(&*host)?.entity();
+        Some((target.position(&*host)?, super::gear::struck(host, target)?))
+    }
+    fn raider_turn_on(&mut self, uuid: u128, frenzied: bool, foe: Option<u128>) {
+        let level = self.level;
+        super::gear::turn_on(&mut **self.host.get_mut(), level, uuid, frenzied, foe);
+    }
+    fn raider_brain_burn(&mut self, uuid: u128) {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+            super::raider_body::burn_brain(host, entity);
+        }
     }
     fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, Quality, bool, u32)> {
         let mut tally: BTreeMap<(String, Quality, bool), u32> = BTreeMap::new();

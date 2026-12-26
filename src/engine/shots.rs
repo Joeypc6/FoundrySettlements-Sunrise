@@ -78,6 +78,7 @@ pub(crate) fn fire_queued(host: &mut dyn ServerHost) {
     let Some(level) = host.level(DIMENSION) else { return };
     let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
     fire_turrets(host, level, time);
+    super::gear::fire_blasts(host, level);
     let shots = take(time);
     if shots.is_empty() {
         return;

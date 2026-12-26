@@ -25,7 +25,7 @@ pub(crate) fn drop_pending(host: &mut dyn ServerHost) {
         } = &mut *state;
         for camp in camps
             .iter_mut()
-            .filter(|c| c.pending_drops.iter().any(|d| d.next_try <= time))
+            .filter(|c| c.pending_drops.iter().any(|d| d.next_try <= time) || time % 10 == 0 && !c.gear_drops.is_empty())
         {
             let mut w = world::SunriseWorld {
                 traversal: Default::default(),
@@ -41,7 +41,8 @@ pub(crate) fn drop_pending(host: &mut dyn ServerHost) {
                 power: None,
             };
             camp.retry_drops(&mut w);
-            landed |= std::mem::take(&mut camp.rt.drops_landed);
+            camp.land_gear(&mut w);
+            landed |= std::mem::take(&mut camp.rt.drops_landed) | std::mem::take(&mut camp.rt.gear.changed);
         }
         if landed {
             state.dirty = true;

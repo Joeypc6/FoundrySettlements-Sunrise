@@ -247,7 +247,7 @@ pub(super) fn spared(camp: &Camp, w: &dyn World, p: Pos) -> bool {
         && w.raid_generators(camp.hall.unwrap_or(camp.center), camp.claim_radius).contains(&p);
     id.starts_with("foundry_settlements:") && !generator
         || blueprint::acts_as(&id).ends_with("_bed")
-        || matches!(id.as_str(), "minecraft:ender_chest" | "minecraft:bedrock" | "minecraft:water" | "minecraft:lava")
+        || matches!(id.as_str(), "minecraft:obsidian" | "minecraft:ender_chest" | "minecraft:bedrock" | "minecraft:water" | "minecraft:lava")
         || (id.ends_with("_door") && !camp.rt.raid_settings.break_doors)
         || w.container(p).is_some()
         || w.hardness(p).is_none_or(|h| h < 0.0)

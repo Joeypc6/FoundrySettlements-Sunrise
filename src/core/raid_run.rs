@@ -331,6 +331,7 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
     }
     super::kidnap::free_all(camp, w);
     super::raid_fate::spill_all_loot(camp, w);
+    super::raid_fate::drop_stunned(camp, w);
     let fought = !matches!(why, Ending::Peaceful | Ending::CalledOff);
     let Some(raid) = camp.raids.active.as_mut() else { return };
     let mut blocks = Vec::new();

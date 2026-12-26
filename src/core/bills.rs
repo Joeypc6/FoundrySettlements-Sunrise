@@ -1039,6 +1039,7 @@ impl Camp {
         self.note_made(i, w, &recipe.output);
         for _ in 0..recipe.count * made {
             self.garment_crafted(i, w, &recipe.output, now);
+            self.device_crafted(i, w, &recipe.output, now);
         }
         self.tool_made(&recipe.output);
         if let Some(BillMode::DoXTimes(n)) = self.bills.get_mut(id).map(|b| &mut b.mode) {
