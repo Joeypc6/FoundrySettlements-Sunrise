@@ -904,7 +904,8 @@ if ($part -eq '3') {
             # Sunrise's AI tick repeats the despawn check without the MobDespawn hook, so the mod's Deny is lost on Peaceful.
             Note 'ANIMALS T1 a tamed zombie does not despawn: NOT RUN, named as a Sunrise bug (MISSING-APIS)'
         } finally {
-            Cmd 'difficulty easy' | Out-Null
+            # "Already set to Easy" is an error too.
+            Try-Cmd 'difficulty easy'
             Try-Cmd 'kill @e[type=minecraft:zombie]'
             Try-Cmd 'time set 1000'
         }
@@ -964,9 +965,11 @@ if ($part -eq '3') {
             Note "punch: $before -> $(Tagged 't_mob' 'Health')"
             $checks['M1 a hit provokes it'] = (Lowest 100) -lt 20
             Note "after the punch: player $(Health), zombie $(Tagged 't_mob' 'Pos'), difficulty $((Cmd 'difficulty').chat -join ' ')"
-            Cmd 'setblock 0 104 -26 minecraft:stone' | Out-Null
-            Cmd 'tp @s 0.5 105 -25.5' | Out-Null
+            # Out of reach for the wait: a zombie does not target a creative player, and on a pillar the
+            # player was knocked off and died. The provocation itself runs on.
+            Cmd 'gamemode creative' | Out-Null
             Ctl wait 700 | Out-Null
+            Cmd 'gamemode survival' | Out-Null
             Cmd 'effect give @s minecraft:instant_health 1 4' | Out-Null
             Beside-Mob
             $checks['M1 the provocation expires'] = $checks['M1 a hit provokes it'] -and (Lowest 200) -ge 20
@@ -999,8 +1002,11 @@ if ($part -eq '3') {
         Ctl open $world | Out-Null
         Ctl wait-ready 90 | Out-Null
         Note "after the reload +0: $(Tagged 't_reload' 'Pos')"
+        function Held { "tags $(Tagged 't_reload' 'Tags') | saved $(Tagged 't_reload' '"sunrise:attachments".sunrise')" }
+        try { Note "after the reload +0: $(Held)" } catch { Note "after the reload +0: $_" }
         Cmd 'tp @s -26 100 21 0 30' | Out-Null
         foreach ($i in 1..5) { Ctl wait 40 | Out-Null; Note "after the reload +$($i * 40): $(Tagged 't_reload' 'Pos')" }
+        try { Note "after the reload +200: $(Held)" } catch { Note "after the reload +200: $_" }
         Evidence-Shot 'look-117-downed-after-reload'
         $checks['A1 downed survives a reload'] = (Downed 't_reload') -and ((Tagged 't_reload' 'Pos') -replace '^.*data: ') -eq $lay
         $checks['T1 tamed survives a reload'] = (Tagged 't_keep' 'Tags') -match 'foundry\.tamed' -and (Owner-Of 't_keep') -eq 'Colony'
