@@ -25,6 +25,7 @@ also needs Powah.
 | `infest-51.ps1` | a hive in a dark cave, its insects, jelly and spread, the window and map, guards clearing it; `INFEST51_PART` 1-2, Frontier and Jade as extra mods (#51) |
 | `caravans-86.ps1` | a trip alone with its report, a rescue, a led trip, a trading caravan; `CARAVANS86_PART` 1-3 (#86) |
 | `weapons-237.ps1` | a steel axe's cuts and bruises on an armoured raider, a smith's weapon in a guard's hand, a fletcher's bow in a hunter's (#237, #497) |
+| `tier1-846-850.ps1` | pasts and passions, inspirations, day plans, production bills, the storyteller; `TIER1_PART` passion, packs, fade, insp, insp2, sched, bills, story (#871, #874, #877, #880, #883) |
 
 ## Jade and kidnapping scenarios
 

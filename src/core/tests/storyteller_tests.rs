@@ -639,6 +639,16 @@ fn events_screen() -> Screen {
     Screen::Tab { window: registry::Window::Colony, target: 0, tab_id: registry::id_of(&event_log::TAB) }
 }
 
+/// #883: the sum of no goods or rooms is a negative zero, which the tab showed as "-0".
+#[test]
+fn a_bare_settlement_has_no_negative_wealth_on_the_events_tab() {
+    let mut camp = Camp::new(OWNER, "Bare", [0, 64, 0]);
+    camp.story.wealth = wealth::count(&camp, &world());
+    let (view, _) = crate::core::ui::build::view(&camp, events_screen(), OWNER, &Live::default(), 0).unwrap();
+    let rows = format!("{:?}", view.body);
+    assert!(rows.contains("wealth_items") && !rows.contains("\"-0\""), "{rows}");
+}
+
 #[test]
 fn the_events_tab_shows_threats_and_only_managers_choose() {
     let mut camp = colony(8);
