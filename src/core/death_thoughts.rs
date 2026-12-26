@@ -279,6 +279,7 @@ impl Camp {
             }
             let Some(i) = self.index(id) else { continue };
             let name = self.colonists[i].name.clone();
+            self.leave_goods(i, w);
             w.dismiss(id);
             self.remove(id);
             self.rt.last_pos.remove(&id);

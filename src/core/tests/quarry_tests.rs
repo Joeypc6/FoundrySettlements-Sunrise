@@ -632,3 +632,15 @@ fn the_miner_unloads_into_the_quarry_chest_and_a_hauler_empties_it() {
         == Some(&32)));
     assert_eq!(total(&m, "minecraft:dirt"), 32);
 }
+
+#[test]
+fn stone_in_the_miners_packs_counts_toward_the_target() {
+    let (mut camp, mut m, _) = setup(1);
+    supplies(&mut m);
+    camp.mining.keep_cobblestone = 16;
+    camp.mining.skip_ores = true;
+    assert!(!digs(&board(&mut camp, &m)).is_empty());
+    let id = camp.colonists[0].id;
+    add(m.cargo.entry(id).or_default(), "minecraft:cobblestone", 16);
+    assert!(digs(&board(&mut camp, &m)).is_empty());
+}

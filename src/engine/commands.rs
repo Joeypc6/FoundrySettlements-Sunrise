@@ -444,6 +444,33 @@ fn mutate_camp_view<R>(state: &mut State, i: usize, f: impl FnOnce(&mut Camp, &m
 }
 
 /// Runs `f` with the camp and a world view of it, marking state dirty for save.
+/// Fills `name`'s free pack slots with cobblestone; with `part`, one of them holds that item short of a full stack.
+fn fill_pack(host: &mut dyn ServerHost, source: &CommandSource, name: String, part: Option<(String, u32)>) -> Answer {
+    with_view(host, source, move |camp, w| {
+        let Some(uuid) = camp.by_name(&name).and_then(|id| camp.index(id)).map(|i| camp.colonists[i].uuid) else {
+            return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+        };
+        let Some(mut stack) = super::raiders::stack(&**w.host.borrow(), "minecraft:cobblestone") else {
+            return vec![lit("No cobblestone item.".to_owned())];
+        };
+        let _ = stack.set_count(64);
+        let part = match part {
+            Some((item, room)) => {
+                let Some(mut short) = super::raiders::stack(&**w.host.borrow(), &item) else {
+                    return vec![lit(format!("No item {item}."))];
+                };
+                let _ = short.set_count(64u32.saturating_sub(room));
+                Some(short)
+            }
+            None => None,
+        };
+        let cargo = w.cargo.entry(uuid).or_default();
+        let free = super::state::Cargo::SLOTS.saturating_sub(cargo.stacks.len());
+        cargo.stacks.extend(part.into_iter().chain(std::iter::repeat_n(stack, free)).take(free));
+        vec![lit(format!("{name}: {free} pack slot(s) filled."))]
+    })
+}
+
 pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut Camp, &mut world::SunriseWorld<'_, '_>) -> Vec<Text>) -> Answer {
     let player = player_of(source)?;
     let owner = player.uuid();
@@ -2753,20 +2780,12 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         // Debug (op): fills every free pack slot with cobblestone, for the full-inventory case (#582).
         Command::op("foundry debug fillpack <colonist:word>", 2).executes(|host, source, cmd| {
-            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
-            with_view(host, source, move |camp, w| {
-                let Some(uuid) = camp.by_name(&name).and_then(|id| camp.index(id)).map(|i| camp.colonists[i].uuid) else {
-                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
-                };
-                let Some(mut stack) = super::raiders::stack(&**w.host.borrow(), "minecraft:cobblestone") else {
-                    return vec![lit("No cobblestone item.".to_owned())];
-                };
-                let _ = stack.set_count(64);
-                let cargo = w.cargo.entry(uuid).or_default();
-                let free = super::state::Cargo::SLOTS.saturating_sub(cargo.stacks.len());
-                cargo.stacks.extend(std::iter::repeat_n(stack, free));
-                vec![lit(format!("{name}: {free} pack slot(s) filled."))]
-            })
+            fill_pack(host, source, word(cmd, "colonist").unwrap_or_default().to_owned(), None)
+        }),
+        // Debug (op): the same, but one slot holds `item` that many short of a full stack: the nearly-full case (#573).
+        Command::op("foundry debug fillpack <colonist:word> <item:word> <room:integer(1,63)>", 2).executes(|host, source, cmd| {
+            let part = word(cmd, "item").map(|item| (format!("minecraft:{item}"), int(cmd, "room").unwrap_or(1) as u32));
+            fill_pack(host, source, word(cmd, "colonist").unwrap_or_default().to_owned(), part)
         }),
         // Debug (op): lets a colonist's wounds bleed, clot and heal for so many game hours at once.
         Command::op("foundry body age <colonist:word> <hours:integer(1,240)>", 2).executes(|host, source, cmd| {
@@ -4733,7 +4752,7 @@ mod kidnap_k11_command_tests {
     #[test]
     fn pack_proof_commands_are_registered_for_ops() {
         let cmds = registered_commands();
-        for wanted in ["foundry debug pack <colonist:word>", "foundry debug fillpack <colonist:word>"] {
+        for wanted in ["foundry debug pack <colonist:word>", "foundry debug fillpack <colonist:word>", "foundry debug fillpack <colonist:word> <item:word> <room:integer(1,63)>"] {
             assert!(cmds.iter().any(|(usage, op)| usage == wanted && op.is_some_and(|lvl| lvl >= 2)), "{wanted}");
         }
     }
