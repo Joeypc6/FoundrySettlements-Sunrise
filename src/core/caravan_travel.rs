@@ -948,6 +948,18 @@ fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
         c.record(at, Event::Visited, String::new());
         return;
     }
+    if let Purpose::Delivery { quest } = c.purpose {
+        c.record(at, Event::Visited, String::new());
+        let due = super::quests::goods_due(camp, quest).filter(|(item, n)| c.cargo.get(item).is_some_and(|have| have >= n));
+        if let Some((item, n)) = due.filter(|_| !living(camp, c).is_empty()) {
+            take(&mut c.cargo, &item, n);
+            if let Some(lots) = c.perishables.get_mut(&item) {
+                perish::take_oldest(lots, n);
+            }
+            super::quests::delivered(camp, quest, at);
+        }
+        return;
+    }
     if let Purpose::Rescue { captive_id } = c.purpose {
         super::caravan_rescue::resolve(camp, c, captive_id, &mut rng, at);
         return;

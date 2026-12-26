@@ -21,18 +21,20 @@ const OWNER: u128 = 0xBB00_0001;
 const OUTSIDER: u128 = 0xBB00_0002;
 const STOCK: Pos = [2, 64, 0];
 
-struct QuestWorld {
-    time: u64,
+pub(crate) struct QuestWorld {
+    pub(crate) time: u64,
     seed: u64,
-    peaceful: bool,
+    pub(crate) peaceful: bool,
     online: Vec<u128>,
-    players: HashMap<u128, Vec3>,
-    stock: HashMap<Pos, Counts>,
-    blocks: HashMap<Pos, (String, Vec<(String, String)>)>,
+    pub(crate) players: HashMap<u128, Vec3>,
+    pub(crate) stock: HashMap<Pos, Counts>,
+    pub(crate) blocks: HashMap<Pos, (String, Vec<(String, String)>)>,
+    /// What lies on the ground after an event or a full stockpile.
+    pub(crate) dropped: Vec<(Pos, String, u32)>,
     unloaded_chunks: HashSet<[i32; 2]>,
     next_uuid: u128,
-    guards: HashMap<u128, Spawn>,
-    captives: HashMap<u128, (String, Vec3, bool)>,
+    pub(crate) guards: HashMap<u128, Spawn>,
+    pub(crate) captives: HashMap<u128, (String, Vec3, bool)>,
     renames: Vec<(u128, String)>,
     removed_raiders: Vec<u128>,
     removed_guests: Vec<u128>,
@@ -49,6 +51,7 @@ impl Default for QuestWorld {
             players: HashMap::new(),
             stock: HashMap::new(),
             blocks: HashMap::new(),
+            dropped: Vec::new(),
             unloaded_chunks: HashSet::new(),
             next_uuid: 0x8100_0000,
             guards: HashMap::new(),
@@ -165,6 +168,18 @@ impl World for QuestWorld {
             }
         }
         take
+    }
+    fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        let Some(c) = self.stock.get_mut(&at) else { return 0 };
+        *c.entry(item.to_owned()).or_default() += n;
+        n
+    }
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
+        self.dropped.push((at, item.to_owned(), n));
+    }
+    fn spawn_event_items(&mut self, at: Pos, _: Option<&str>, item: Option<&str>, count: u32, _: bool) -> u32 {
+        self.dropped.push((at, item.unwrap_or_default().to_owned(), count));
+        1
     }
     fn player_pos(&self, uuid: u128) -> Option<Vec3> {
         self.players.get(&uuid).copied()

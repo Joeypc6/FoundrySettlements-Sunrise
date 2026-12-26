@@ -285,6 +285,7 @@ impl Camp {
         s.all(self.comms.stamps());
         shift_events(&mut self.trade.events, &s);
         s.all(self.story.stamps());
+        s.all(self.quest_board.stamps());
     }
 
     /// The players slept `skipped` ticks away: the settlement lived them too. Nobody bleeds, sickens or breaks
@@ -325,6 +326,7 @@ impl Camp {
         self.casks.iter_mut().for_each(|c| nearer(&mut c.ready));
         nearer(&mut self.trade.events.next_at);
         nearer(&mut self.mob_events.next_at);
+        nearer(&mut self.quest_board.next_offer_at);
         if let Some(planned) = &mut self.trade.events.planned {
             nearer(&mut planned.at);
         }

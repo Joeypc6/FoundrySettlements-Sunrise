@@ -17,6 +17,7 @@ pub mod big_beds;
 mod area_commands;
 mod bill_commands;
 mod tonic_commands;
+mod quest_commands;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;
@@ -679,6 +680,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let mut crypt_found = crate::core::sealed_crypt::found(state.crypt_found, &camps);
         // STORY2: raids under way on the server, for its cap.
         let mut raids_on = camps.iter().filter(|c| !c.clock.paused() && c.raids.active.is_some()).count() as u32;
+        let mut quest_spots: Vec<(u32, Vec<crate::core::Pos>)> = camps.iter().map(|c| (c.colony_id, c.quest_board.spots())).collect();
         laps.lap(Part::Other);
         for mut camp in camps {
             if camp.clock.paused() {
@@ -703,6 +705,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.caravan.allies = allies.next().unwrap_or_default();
             camp.rt.caravan.friends = friends.next().unwrap_or_default();
             camp.rt.caravan.claims = lands.iter().filter(|l| l.0 != camp.colony_id).map(|l| (l.1, l.2)).collect();
+            camp.rt.quests.elsewhere.spots = quest_spots.iter().filter(|s| s.0 != camp.colony_id).flat_map(|s| s.1.iter().copied()).collect();
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();
             let mut uuids = HashMap::new();
@@ -793,6 +796,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             horse_nav::finish_camp(&camp);
             raids_on += u32::from(camp.raids.active.is_some());
             crypt_found |= camp.trade.events.crypt.is_some();
+            if let Some(own) = quest_spots.iter_mut().find(|s| s.0 == camp.colony_id) {
+                own.1 = camp.quest_board.spots();
+            }
             for note in std::mem::take(&mut camp.rt.notices) {
                 camp_notices.extend(online_managers.iter().filter(|(player, _)| camp.is_manager(*player)).map(|(player, _)| (*player, note.clone())));
             }

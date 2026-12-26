@@ -402,6 +402,8 @@ pub fn social_pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
     super::prison_camp::pass(camp, w, now);
     super::rumour::pass(camp, w, now);
     super::captive_quests::pass(camp, w, now);
+    super::quests::pass(camp, w, now);
+    super::quests::dread(camp, now);
     let today = now / DAY;
     if camp.rt.captivity.kin_day.is_none_or(|d| d != today) {
         let advance_day = camp.rt.captivity.kin_day.is_some_and(|d| today > d);

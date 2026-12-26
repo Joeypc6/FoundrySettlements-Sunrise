@@ -5363,7 +5363,8 @@ mod raid_fire_units_tests;
 mod infected_tests;
 // KIDNAP (begin)
 mod births_tests;
-mod captive_quests_tests;
+pub(crate) mod captive_quests_tests;
+mod quests_tests;
 mod captive_thoughts_tests;
 mod captivity_tests;
 mod kinship_tests;

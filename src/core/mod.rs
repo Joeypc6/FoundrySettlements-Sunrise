@@ -134,6 +134,8 @@ pub mod expansion;
 pub mod exposure;
 pub mod factions;
 pub mod peace_talks;
+pub mod quest_sites;
+pub mod quests;
 pub mod diet;
 pub mod food;
 pub mod goodwill;
@@ -366,7 +368,7 @@ mod cable_safety_tests;
 #[path = "tests/power_tab_tests.rs"]
 mod power_tab_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use line::{Arg, Line};
 use serde::{Deserialize, Serialize};

@@ -3,7 +3,7 @@
 //! (assets/foundry_settlements/lang), so the guide is translated with the rest of the mod.
 
 /// Pages in reading order, with how many lines each has.
-pub const PAGES: [(&str, usize); 61] = [
+pub const PAGES: [(&str, usize); 62] = [
     ("start", 4),
     ("tutorial", 4),
     ("zones", 4),
@@ -23,6 +23,7 @@ pub const PAGES: [(&str, usize); 61] = [
     ("research", 3),
     ("sites", 3),
     ("events", 6),
+    ("quests", 4),
     ("raids", 6),
     ("pvp", 5),
     ("captives", 6),
