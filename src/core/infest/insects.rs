@@ -110,6 +110,12 @@ pub fn blocks_block_change(kind: &str, hive: bool, tamed: bool) -> bool {
     hive || (tamed && kind == super::INSECTS[2])
 }
 
+/// The answer to one creature's mob griefing question: no for a hive's insect (a silverfish would hide
+/// in stone), and for every other creature what was already decided. The world's rule is not touched.
+pub fn may_grief(hive: bool, can_grief: bool) -> bool {
+    can_grief && !hive
+}
+
 pub fn needs_initial_stats(current_max_health: f32, target: Stats) -> bool {
     (current_max_health - target.max_health).abs() > 0.01
 }
