@@ -163,6 +163,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     let gone = || if matches!(screen, Screen::Room(_)) { tr!("message.foundry_settlements.room_gone", "That room is gone.") } else { tr!("message.foundry_settlements.screen_gone", "That screen is gone.") };
     let failed = |e: String| tr!("message.foundry_settlements.screen_failed", "The screen couldn't open: %s", e);
     super::tutorial::opening(host, player, screen);
+    with_state(|s| opening_window(s, uuid, &replace));
     if screen == Screen::Research {
         with_state(|s| {
             let entering = matches!(replace, MenuReplace::CloseFirst) || s.screens.get(&uuid).is_none_or(|open| open.screen != Screen::Research || open.camp != camp_id);
@@ -1322,6 +1323,16 @@ fn unnamed_close(s: &mut State, uuid: u128, open_now: Option<i32>) {
     }
 }
 
+/// A new window starts at the list of expedition reports, not on the one read before: the close event does not
+/// reach the mod on every close. Only a player's own request opens a window anew; a redraw is in place.
+fn opening_window(s: &mut State, uuid: u128, replace: &MenuReplace) {
+    if matches!(replace, MenuReplace::CloseFirst) {
+        for camp in &mut s.camps {
+            camp.caravan_report.remove(&uuid);
+        }
+    }
+}
+
 fn forget(s: &mut State, uuid: u128) {
     s.screens.remove(&uuid);
     activity_cache(|m| m.remove(&uuid));
@@ -1457,6 +1468,18 @@ mod window_tests {
         assert!(!s.screens.contains_key(&owner));
         assert!(!s.camps[0].caravan_report.contains_key(&owner));
         assert!(s.screens.contains_key(&FRIEND), "only their own screen");
+    }
+
+    #[test]
+    fn a_newly_opened_window_drops_the_open_report_and_a_redraw_keeps_it() {
+        let (mut s, _, owner) = state();
+        s.camps[0].caravan_report.insert(owner, 1);
+        s.camps[0].caravan_report.insert(FRIEND, 1);
+        opening_window(&mut s, owner, &MenuReplace::InPlace);
+        assert!(s.camps[0].caravan_report.contains_key(&owner), "a page change in the window");
+        opening_window(&mut s, owner, &MenuReplace::CloseFirst);
+        assert!(!s.camps[0].caravan_report.contains_key(&owner));
+        assert!(s.camps[0].caravan_report.contains_key(&FRIEND), "only their own report");
     }
 
     /// The order of the first prisoner, as the window shows it.

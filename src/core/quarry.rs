@@ -228,7 +228,7 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
         } else if !site.paused
             && !camp
                 .mining
-                .satisfied(camp.stock(w, "minecraft:cobblestone"))
+                .satisfied(camp.stock_and_packs(w, "minecraft:cobblestone"))
         {
             plan_layer(camp, w, &wp, &pit, &mut site, board);
         }
