@@ -7,6 +7,7 @@ $evidence = Join-Path $PSScriptRoot '../evidence/gather-573'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
 $chest = '4 100 4'
+$everyone = New-Object Collections.ArrayList
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Text([string] $c) { (Cmd $c).chat -join ' ' }
@@ -22,6 +23,7 @@ function Recruit([string] $work) {
     Say "foundry schedule $n day" | Out-Null
     foreach ($w in 'haul', 'doctor', 'build', 'farm', 'mine', 'ranch', 'cook', 'lumber') { Try-Cmd "foundry priority $n $w 0" }
     if ($work) { Say "foundry priority $n $work 1" | Out-Null }
+    [void] $everyone.Add($n)
     $n
 }
 # Dropped items of one kind near the player: the pieces, not the entities.
@@ -172,13 +174,22 @@ Run-Group 'nearly full pack' {
 Run-Group 'full pack' {
     $full = Recruit ''
     Say "foundry debug fillpack $full" | Out-Null
-    $before = Ground 'wheat'
+    # Others may pick a drop up once it is 10 seconds old, so every place a wheat can be is counted.
+    $others = { $sum = In-Chest 'wheat'; foreach ($n in $everyone) { if ($n -ne $full) { $sum += In-Pack $n 'wheat' } }; $sum }
+    $before = Ground 'wheat'; $heldBefore = & $others
     foreach ($x in -10, -9) { Cmd "setblock $x 100 8 minecraft:wheat[age=7]" | Out-Null }
     Say "foundry priority $full farm 1" | Out-Null
-    $done = Wait-Until { -not (Is '-10 100 8' 'minecraft:wheat[age=7]') -and -not (Is '-9 100 8' 'minecraft:wheat[age=7]') } 1600 5
-    $g = Ground 'wheat'; $a = In-Pack $full 'wheat'
-    Note "full pack: cut $done, pack wheat $a, ground wheat $before -> $g"
-    $checks['full pack: what does not fit stays on the ground'] = $done -and $a -eq 0 -and $g - $before -ge 2 -and $g - $before -le 4
+    $t = @{ lay = 0 }
+    $done = Wait-Until {
+        $t.lay = [Math]::Max($t.lay, (Ground 'wheat') - $before)
+        -not (Is '-10 100 8' 'minecraft:wheat[age=7]') -and -not (Is '-9 100 8' 'minecraft:wheat[age=7]')
+    } 1600 5
+    $g = Ground 'wheat'; $held = & $others; $a = In-Pack $full 'wheat'
+    $t.lay = [Math]::Max($t.lay, $g - $before)
+    Note "full pack: cut $done, full pack wheat $a, ground $before -> $g (most new $($t.lay)), others and chest $heldBefore -> $held"
+    $total = $g - $before + $held - $heldBefore
+    $checks['full pack: what does not fit stays on the ground'] = $done -and $a -eq 0 -and $t.lay -ge 1
+    $checks['full pack: ground, other packs and chest hold one or two wheat per cell cut'] = $done -and $total -ge 2 -and $total -le 4
     Go -8.5 101 4.5 0 30
     Evidence-Shot '50-full-pack'
 }
