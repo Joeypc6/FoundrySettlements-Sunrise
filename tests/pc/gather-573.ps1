@@ -31,11 +31,16 @@ function Recruit([string] $work, [string] $able) {
     }
     throw "No recruit can $able"
 }
-# Dropped items of one kind near the player: the pieces, not the entities.
+# Dropped items of one kind: the pieces, not the entities, as the server holds them (the client's copy of a
+# stack's count can trail a merge).
 function Ground([string] $item) {
-    $sum = 0
-    foreach ($e in ((Ctl entities 32 minecraft:item | ConvertFrom-Json).entities)) { if ($e.item.item -eq "minecraft:$item") { $sum += [int] $e.item.count } }
-    $sum
+    $query = "execute as @e[type=minecraft:item,nbt={Item:{id:`"minecraft:$item`"}}] run data get entity @s Item.count"
+    $server = 0
+    foreach ($line in (Ctl command $query | ConvertFrom-Json).chat) { if ($line -match 'entity data: (\d+)') { $server += [int] $Matches[1] } }
+    $client = 0
+    foreach ($e in ((Ctl entities 32 minecraft:item | ConvertFrom-Json).entities)) { if ($e.item.item -eq "minecraft:$item") { $client += [int] $e.item.count } }
+    if ($client -ne $server) { Note "ground $item`: server $server, client $client" }
+    $server
 }
 function In-Pack([string] $name, [string] $item) {
     $line = Text "foundry debug pack $name"
