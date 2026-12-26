@@ -1277,9 +1277,8 @@ fn no_bandit_camp_is_raised_against_a_colony_with_nobody_free() {
     let mut camp = test_camp(3);
     let def = camp.event_registry().get("bandit_camp").unwrap().clone();
     assert!(camp.event_def_ok(&def, 100 * DAY));
-    let ids: Vec<_> = camp.colonists.iter().map(|c| c.id).collect();
-    for (i, id) in ids.into_iter().enumerate() {
-        assert!(camp.imprison(id, [0, 64, 4 + i as i32], 120));
+    for i in 0..camp.colonists.len() {
+        assert!(camp.imprison(i, [0, 64, 4 + i as i32], 120));
     }
     assert!(!camp.event_def_ok(&def, 100 * DAY));
 }

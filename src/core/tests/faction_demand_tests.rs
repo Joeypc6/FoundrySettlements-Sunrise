@@ -160,9 +160,8 @@ fn a_refused_demand_sends_no_raid_while_nobody_is_free() {
         let (mut camp, mut m) = setup();
         demand(&mut camp, Want::Goods { item: SILVER.into(), count: 5 });
         if jailed {
-            let ids: Vec<_> = camp.colonists.iter().map(|c| c.id).collect();
-            for (i, id) in ids.into_iter().enumerate() {
-                assert!(camp.imprison(id, [0, 64, 4 + i as i32], 120));
+            for i in 0..camp.colonists.len() {
+                assert!(camp.imprison(i, [0, 64, 4 + i as i32], 120));
             }
         }
         camp.trade.events.demand.as_mut().unwrap().left = 10;
