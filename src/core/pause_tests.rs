@@ -153,7 +153,7 @@ fn full() -> Camp {
     c.illagers.patrol.insert(6, NOW - 24);
     c.mob_events.next_at = NOW + 800;
     c.infest.last_outbreak = NOW - 900;
-    c.raids.active = Some(raids::Active { started: NOW - 200, updated: NOW - 25, ..Default::default() });
+    c.raids.active = Some(raids::Active { started: NOW - 200, updated: NOW - 25, charge_at: NOW + 28, siege: Some(super::raid_siege::Works { next: NOW + 29, ..Default::default() }), landing: Some(super::raid_pods::Landing { at: NOW + 31, ..Default::default() }), ..Default::default() });
     c.trade.events.next_at = NOW + 1_000;
     c.story = StoryState {
         since: NOW - 2_000,
@@ -253,6 +253,9 @@ fn every_saved_stamp_waits_or_is_history() {
         "kidnapped[].colonist.child_until",
         "infected[].colonist.bitten",
         "raids.active.started",
+        "raids.active.charge_at",
+        "raids.active.siege.next",
+        "raids.active.landing.at",
         "story.since",
         "story.planned_from",
         "story.last",

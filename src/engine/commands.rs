@@ -736,8 +736,16 @@ fn raids_toggle(host: &mut dyn ServerHost, source: &CommandSource, on: bool) -> 
     Ok(1)
 }
 
+/// `foundry raid tactic <archetype> [amount]`: forces a raid that comes this way.
+fn raid_tactic(host: &mut dyn ServerHost, source: &CommandSource, tactic: Option<&str>, amount: Option<i32>) -> Answer {
+    match tactic.and_then(crate::core::raid_tactics::Tactic::from_key) {
+        Some(tactic) => raid_start(host, source, None, amount, Some(tactic)),
+        None => fail(tr!("message.foundry_settlements.raid_tactics", "Raid archetypes: assault, sappers, siege, skyfall, split.")),
+    }
+}
+
 /// `foundry raid [culture] [amount]`: forces a raid now, skipping schedule and level (refuses on peaceful).
-fn raid_start(host: &mut dyn ServerHost, source: &CommandSource, culture: Option<&str>, amount: Option<i32>) -> Answer {
+fn raid_start(host: &mut dyn ServerHost, source: &CommandSource, culture: Option<&str>, amount: Option<i32>, tactic: Option<crate::core::raid_tactics::Tactic>) -> Answer {
     use crate::core::raids::{self, Culture, Start};
     let culture = match culture {
         None => None,
@@ -748,11 +756,15 @@ fn raid_start(host: &mut dyn ServerHost, source: &CommandSource, culture: Option
     };
     let count = amount.map(|n| n.max(1) as u32);
     with_raid_view(host, source, true, move |camp, w| {
-        vec![match raids::start(camp, w, true, culture, count) {
+        let started = raids::start_as(camp, w, true, culture, count, tactic);
+        // The ground may not allow the way that was asked for.
+        let way = camp.raids.active.as_ref().filter(|_| tactic.is_some() && started == Start::Started).map(|a| trx!("message.foundry_settlements.raid_comes_as", "It comes as: %s.", text(&a.tactic.title())));
+        let answer = match started {
             Start::Started => {
                 let came = camp.raids.active.as_ref().map_or(0, |a| a.initial);
                 tr!("message.foundry_settlements.raid_started", "The raid started with %s raiders.", came)
             }
+            Start::NoSiegeRoom => tr!("message.foundry_settlements.raid_no_siege", "No raid: this settlement may not be besieged (again) now; see its cap on sieges."),
             Start::NoSpawnPoint => tr!("message.foundry_settlements.raid_no_spawn", "No raid: there is no loaded place for the raiders to start from."),
             Start::CannotRaid | Start::TooSmall => {
                 if crate::core::World::peaceful(w) {
@@ -761,7 +773,8 @@ fn raid_start(host: &mut dyn ServerHost, source: &CommandSource, culture: Option
                     tr!("message.foundry_settlements.raid_cannot", "No raid: one is already under way, or the world is on peaceful.")
                 }
             }
-        }]
+        };
+        std::iter::once(answer).chain(way).collect()
     })
 }
 
@@ -1137,14 +1150,14 @@ fn raid_now(host: &mut dyn ServerHost, source: &CommandSource, amount: Option<i3
                 tr!("message.foundry_settlements.raid_started", "The raid started with %s raiders.", came)
             }
             Start::NoSpawnPoint => tr!("message.foundry_settlements.raid_no_spawn", "No raid: there is no loaded place for the raiders to start from."),
-            Start::CannotRaid | Start::TooSmall => tr!("message.foundry_settlements.raid_cannot", "No raid: one is already under way, or the world is on peaceful."),
+            Start::CannotRaid | Start::TooSmall | Start::NoSiegeRoom => tr!("message.foundry_settlements.raid_cannot", "No raid: one is already under way, or the world is on peaceful."),
         }]
     })
 }
 
 /// `foundry debug raid state` (test aid): the running raid's roster, phase and nights.
 fn raid_state(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
-    with_view(host, source, |camp, _| {
+    with_view(host, source, |camp, w| {
         use crate::core::raid_run;
         use crate::core::raids::Phase;
         let Some(a) = camp.raids.active.as_ref() else {
@@ -1165,7 +1178,7 @@ fn raid_state(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
             lit(a.points.iter().map(|p| p.campfires.len()).sum::<usize>().to_string()),
             lit(a.nights_left.to_string()),
             text(&at)
-        )]
+        ), text(&crate::core::raid_tactics::status(a, crate::core::World::time(w)))]
     })
 }
 
@@ -3599,10 +3612,12 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry raids status", 2).executes(|host, source, _| raids_status(host, source)),
         Command::op("foundry raids on", 2).executes(|host, source, _| raids_toggle(host, source, true)),
         Command::op("foundry raids off", 2).executes(|host, source, _| raids_toggle(host, source, false)),
-        Command::op("foundry raid", 2).executes(|host, source, _| raid_start(host, source, None, None)),
+        Command::op("foundry raid", 2).executes(|host, source, _| raid_start(host, source, None, None, None)),
+        Command::op("foundry raid tactic <tactic:word>", 2).executes(|host, source, cmd| raid_tactic(host, source, word(cmd, "tactic"), None)),
+        Command::op("foundry raid tactic <tactic:word> <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_tactic(host, source, word(cmd, "tactic"), int(cmd, "amount"))),
         Command::op("foundry raid end", 2).executes(|host, source, _| raid_end(host, source)),
-        Command::op("foundry raid <culture:word>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), None)),
-        Command::op("foundry raid <culture:word> <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), int(cmd, "amount"))),
+        Command::op("foundry raid <culture:word>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), None, None)),
+        Command::op("foundry raid <culture:word> <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), int(cmd, "amount"), None)),
         Command::op("foundry rally", 2).executes(|host, source, _| raid_rally(host, source)),
         // R6 / K6: player command, checks ManageHuts and queues payment.
         Command::new("foundry wood").executes(|host, source, _| wood_cmd(host, source, None, None)),

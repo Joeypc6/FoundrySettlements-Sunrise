@@ -253,7 +253,7 @@ impl Camp {
         s.all(self.raids.active.iter_mut().flat_map(|r| {
             // Its bar keeps the name it was put up with.
             r.bar = r.bar_id();
-            [&mut r.started, &mut r.updated]
+            r.stamps()
         }));
         s.all([&mut self.raid_ai.fates.raid, &mut self.raid_ai.fire.raid].into_iter().flatten());
         s.all(self.raid_ai.groups.iter_mut().map(|g| &mut g.started));

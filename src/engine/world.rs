@@ -4949,6 +4949,10 @@ impl World for SunriseWorld<'_, '_> {
         super::raiders::hold_post(&mut **self.host.get_mut(), level, uuid);
     }
 
+    fn skyfall_smoke(&mut self, at: Pos) {
+        super::event_marks::skyfall(&mut **self.host.get_mut(), self.level, at);
+    }
+
     fn mortar_burst(&mut self, at: Pos) {
         let level = self.level;
         let from = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];

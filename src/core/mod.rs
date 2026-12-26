@@ -259,8 +259,12 @@ pub mod raid_fire;
 // RAIDS-R4B
 pub mod raid_fire_units;
 pub mod raid_move;
+pub mod raid_pods;
 pub mod raid_run;
+pub mod raid_sappers;
 pub mod raid_ships;
+pub mod raid_siege;
+pub mod raid_tactics;
 pub mod raiders;
 pub mod raids;
 pub mod recreation;
@@ -1958,6 +1962,8 @@ pub trait World {
     fn event_falling_crate(&mut self, from: Pos) {
         let _ = from;
     }
+    /// Smoke from the sky where raiders or their supplies are about to land.
+    fn skyfall_smoke(&mut self, _at: Pos) {}
     /// Marks a blighted crop for players to see.
     fn blight_mark(&mut self, at: Pos) {
         let _ = at;

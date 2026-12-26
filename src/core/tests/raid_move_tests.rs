@@ -31,6 +31,9 @@ struct Ground {
     /// (tick, block id) of every raid placement.
     set: Vec<(u64, String)>,
     filth: HashMap<Pos, (crate::core::filth::Kind, u8)>,
+    offhand: HashMap<u128, Option<String>>,
+    /// Another settlement's blocks.
+    foreign: HashSet<Pos>,
 }
 
 impl Ground {
@@ -124,8 +127,12 @@ impl World for Ground {
         Some(match self.id(p).as_str() {
             "minecraft:bedrock" | "minecraft:barrier" => -1.0,
             DOOR => 3.0,
+            "minecraft:obsidian" => 50.0,
             _ => 1.5,
         })
+    }
+    fn foreign_claim(&self, p: Pos, _own: Pos) -> bool {
+        self.foreign.contains(&p)
     }
     fn raider_pos(&self, uuid: u128) -> Option<Vec3> {
         self.raiders.get(&uuid).copied()
@@ -138,6 +145,9 @@ impl World for Ground {
     }
     fn raider_foe(&self, uuid: u128) -> Option<Vec3> {
         self.foe.get(&uuid).copied()
+    }
+    fn raider_offhand(&mut self, uuid: u128, item: Option<&str>) {
+        self.offhand.insert(uuid, item.map(str::to_owned));
     }
     fn raider_hurt(&mut self, uuid: u128, amount: f32) {
         self.hurt.push((self.time, uuid, amount));
@@ -590,4 +600,122 @@ fn only_live_claimed_generators_bypass_mod_block_protection() {
     active.points[0].restore.clear();
     w.set_block(generator, "foundry_settlements:hut_miner", &[]);
     assert!(!breakable(&camp, &w, &active, generator));
+}
+
+/// Sappers marching on the town hall at [`HOME`], a stone wall across their way.
+fn sappers(n: u128) -> (Camp, Ground) {
+    let (mut camp, mut w) = raid(n, [30.5, 64.0, 0.5]);
+    camp.hall = Some(HOME);
+    let raid = camp.raids.active.as_mut().unwrap();
+    raid.tactic = Tactic::Sappers;
+    raid.points[0].waypoints = vec![HOME];
+    w.wall(25, 3);
+    (camp, w)
+}
+
+/// Runs the raid with its raiders standing where they were last sent.
+fn follow(camp: &mut Camp, w: &mut Ground, ticks: u64) {
+    for _ in 0..ticks {
+        run(camp, w, 1);
+        for (_, uuid, at, _, _) in std::mem::take(&mut w.walks) {
+            w.raiders.insert(uuid, [f64::from(at[0]) + 0.5, f64::from(at[1]), f64::from(at[2]) + 0.5]);
+        }
+    }
+}
+
+#[test]
+fn the_first_wall_in_the_way_is_the_front() {
+    let (_, mut w) = sappers(1);
+    let front = |w: &Ground, at| raid_sappers::front(w, at, HOME);
+    let found = front(&w, [30.5, 64.0, 0.5]).unwrap();
+    assert_eq!((found.stand, found.wall), ([26, 64, 0], vec![[25, 65, 0], [25, 64, 0]]));
+    assert!(front(&w, [45.5, 64.0, 0.5]).is_none(), "too far ahead");
+    // A single step is climbed, a fence is not, an open door is walked through.
+    for z in -8..=8 {
+        for y in 64..67 {
+            w.blocks.remove(&[25, y, z]);
+        }
+        w.set_block([25, 64, z], STONE, &[]);
+    }
+    assert!(front(&w, [30.5, 64.0, 0.5]).is_none());
+    w.set_block([25, 64, 0], "minecraft:oak_fence", &[]);
+    assert_eq!(front(&w, [30.5, 64.0, 0.5]).unwrap().wall, [[25, 64, 0]]);
+    w.set_block([25, 64, 0], DOOR, &[("half", "lower"), ("open", "true")]);
+    w.set_block([25, 65, 0], DOOR, &[("half", "upper"), ("open", "true")]);
+    assert!(front(&w, [30.5, 64.0, 0.5]).is_none());
+}
+
+#[test]
+fn breachers_dig_through_the_wall_while_the_others_cover_them() {
+    let (mut camp, mut w) = sappers(6);
+    let digger = u128::from(THINK);
+    run(&mut camp, &mut w, THINK);
+    let to = |w: &Ground, id: u128| w.walks.iter().rev().find(|o| o.1 == id).map(|o| o.2);
+    assert_eq!(to(&w, digger), Some([26, 64, 0]));
+    w.raiders.insert(digger, [26.5, 64.0, 0.5]);
+    run(&mut camp, &mut w, THINK);
+    assert!(w.broken.is_empty(), "digging takes time");
+    assert_eq!(w.offhand, HashMap::from([(digger, Some(raid_sappers::TOOL.to_owned()))]));
+    for escort in 2..=6 {
+        let at = to(&w, escort * u128::from(THINK)).expect("covers");
+        assert!((at[0] - 26).abs() <= 6 && at[2].abs() <= 6, "{at:?}");
+    }
+    run(&mut camp, &mut w, 6 * THINK);
+    let gone: Vec<Pos> = w.broken.iter().map(|b| b.1).collect();
+    assert_eq!(gone, [[25, 65, 0], [25, 64, 0]]);
+    assert_eq!(camp.raids.active.as_ref().unwrap().breached, 2);
+    run(&mut camp, &mut w, THINK);
+    assert_eq!(w.offhand.get(&digger), Some(&None), "the way is open: the pickaxe is put away");
+}
+
+#[test]
+fn breaching_stops_at_the_server_limit() {
+    let (mut camp, mut w) = sappers(6);
+    w.wall(24, 3);
+    w.wall(23, 3);
+    camp.rt.raid_settings.breach_blocks = 3;
+    follow(&mut camp, &mut w, 600);
+    assert_eq!(camp.raids.active.as_ref().unwrap().breached, 3);
+    let (mut camp, mut w) = sappers(6);
+    camp.rt.raid_settings.break_blocks = false;
+    follow(&mut camp, &mut w, 600);
+    assert!(w.broken.is_empty() && camp.raids.active.as_ref().unwrap().breached == 0);
+}
+
+#[test]
+fn breachers_dig_on_the_raided_land_only() {
+    let wall: Pos = [25, 64, 0];
+    let (camp, mut w) = sappers(1);
+    let raid = camp.raids.active.clone().unwrap();
+    assert!(raid_sappers::may_dig(&camp, &w, &raid, wall));
+    w.foreign.insert(wall);
+    assert!(!raid_sappers::may_dig(&camp, &w, &raid, wall) && !breakable(&camp, &w, &raid, wall), "a neighbour's");
+    w.foreign.clear();
+    w.containers.insert(wall);
+    assert!(!raid_sappers::may_dig(&camp, &w, &raid, wall), "a chest");
+    w.containers.clear();
+    for id in ["minecraft:bedrock", "minecraft:obsidian", "minecraft:ender_chest"] {
+        w.set_block(wall, id, &[]);
+        assert!(!raid_sappers::may_dig(&camp, &w, &raid, wall), "{id}");
+    }
+    let far = [10_000, 64, 0];
+    w.set_block(far, STONE, &[]);
+    assert!(!raid_sappers::may_dig(&camp, &w, &raid, far), "wild land");
+    // A neighbour's wall stays whole for the whole raid.
+    let (mut camp, mut w) = sappers(6);
+    w.foreign.extend((-8..=8).flat_map(|z| (64..67).map(move |y| [25, y, z])));
+    follow(&mut camp, &mut w, 600);
+    assert!(w.broken.is_empty());
+}
+
+#[test]
+fn sappers_follow_their_detour_point_by_point() {
+    let (mut camp, mut w) = raid(1, [60.5, 64.0, 0.5]);
+    camp.hall = Some(HOME);
+    let active = camp.raids.active.as_mut().unwrap();
+    active.tactic = Tactic::Sappers;
+    active.points[0].waypoints = vec![[60, 64, 40], [0, 64, 40], HOME];
+    run(&mut camp, &mut w, THINK);
+    let first = w.walks.last().unwrap().2;
+    assert!(first[2] > 0, "away from the hall first: {first:?}");
 }
