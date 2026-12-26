@@ -159,6 +159,10 @@ fn a_refused_demand_sends_no_raid_while_nobody_is_free() {
     for jailed in [false, true] {
         let (mut camp, mut m) = setup();
         m.raid.on = true; // the mock can put a raid on the ground
+        // Big enough for a raid of its own size.
+        camp.rt.rules.storyteller = false;
+        camp.rt.beds = (0..8).map(|i| [i * 3, 64, 5]).collect();
+        camp.raids.beds = 8;
         demand(&mut camp, Want::Goods { item: SILVER.into(), count: 5 });
         if jailed {
             for i in 0..camp.colonists.len() {
