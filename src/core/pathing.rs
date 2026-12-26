@@ -390,6 +390,12 @@ const SAFE_PICKUP_RANGE2: f64 = 4.41;
 /// More than the worst detour plus heuristic slack (1.5 + 2.1 + 3.0), so open ground always reaches the safe core first.
 const RIM_PICKUP_PENALTY: f32 = 8.0;
 
+/// Within reach from `at`, or from the middle of the cell `at` is in, which is what the path search measured.
+pub fn pickup_reach(at: Vec3, loose: Vec3) -> bool {
+    let middle = [at[0].floor() + 0.5, at[1], at[2].floor() + 0.5];
+    [at, middle].iter().any(|p| (0..3).map(|k| (loose[k] - p[k]).powi(2)).sum::<f64>() <= PICKUP_RANGE2)
+}
+
 fn pickup_dist2(grid: &mut Grid<'_>, p: Pos, loose: Vec3) -> Option<f64> {
     grid.feet(p).map(|y| {
         (loose[0] - f64::from(p[0]) - 0.5).powi(2) + (loose[1] - y).powi(2)

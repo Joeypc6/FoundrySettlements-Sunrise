@@ -3390,7 +3390,7 @@ impl World for SunriseWorld<'_, '_> {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
             let at = e.position(host).ok_or(Reason::Refused("gone".into()))?;
-            if (0..3).map(|k| (at[k] - me[k]).powi(2)).sum::<f64>() > 9.0 {
+            if !crate::core::pathing::pickup_reach(me, at) {
                 return Err(Reason::NoPath);
             }
             host.item_entity(e).and_then(|i| i.with_stack(host, |v| v.project())).flatten().ok_or(Reason::Refused("gone".into()))?

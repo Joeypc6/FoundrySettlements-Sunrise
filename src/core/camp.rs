@@ -4800,7 +4800,9 @@ impl Camp {
                     w.stop(id);
                     return;
                 }
-                (at.map(|p| (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0), at)
+                // Standing at the edge of its cell after the step-asides: the search measured from the middle (#680).
+                let there = block_of(pos) == stage.at && task.stood >= STILL_ASIDE[1];
+                (at.map(|p| there || (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0), at)
             }
             _ => (None, None),
         };

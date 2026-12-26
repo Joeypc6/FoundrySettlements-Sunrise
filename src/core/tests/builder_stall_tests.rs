@@ -1891,6 +1891,35 @@ fn pickup_in_way_at_rim_cell_steps_closer_reversibly() {
     assert!(s.m.loose.is_empty());
 }
 
+#[test]
+fn pickup_at_the_edge_of_its_cell_with_nowhere_closer_is_taken() {
+    let mut s = site(false);
+    s.camp.rt.rules.task_queue = true;
+    for x in 4..=5 {
+        for z in 21..=25 {
+            for y in 100..=101 {
+                s.m.blocks.insert([x, y, z], BlockView::Block { id: "minecraft:dirt".into(), mature: false });
+            }
+        }
+    }
+    let spot = [3, 100, 23];
+    let key = JobKey::Collect { handle: 11 };
+    let loose = [6.4, 100., 23.5];
+    s.m.loose.push(Loose { handle: 11, pos: loose, count: 1, item: "minecraft:dirt".into() });
+    s.camp.rt.claims.insert(key.clone(), s.id);
+    let at = [3.3, 100., 23.5];
+    s.m.pos.insert(s.id, at);
+    s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key), vec![jobs::Stage::new(spot, jobs::Action::PickUp { handle: 11 })], vec![], s.m.time));
+    assert!(gap2(at, loose) > 9.0);
+    for now in 1_000_001..=1_000_030 {
+        s.camp.run_stage(0, &mut s.m, at, now);
+    }
+    assert!(s.m.loose.is_empty(), "taken from where it stands");
+    assert!(s.camp.rt.fails.is_empty());
+    assert!(pathing::pickup_reach(at, loose));
+    assert!(!pathing::pickup_reach(at, [6.7, 100., 23.5]));
+}
+
 /// A builder whose body reaches into the cell it is to fill from the side, its planned spot two blocks north.
 fn builder_in_the_cell(x: f64) -> (Site, Pos, Vec3) {
     let mut s = site(false);
