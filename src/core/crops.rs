@@ -171,6 +171,43 @@ pub const CROP_DEFS: &[CropDef] = &[
         max_temp_c: 38.0,
         raw_safe: false,
     },
+    // DRUGS1: brimleaf likes warmth and good soil, the calming herb grows nearly anywhere.
+    CropDef {
+        id: "foundry_settlements:brimleaf",
+        seed: "foundry_settlements:brimleaf_seeds",
+        produce: "foundry_settlements:brimleaf",
+        growth_days: 5.0,
+        max_age: 7,
+        yield_min: 1,
+        yield_max: 3,
+        seed_min: 1,
+        seed_max: 2,
+        fertility_sensitivity: 1.0,
+        min_light: 9,
+        min_temp_c: 8.0,
+        optimal_min_c: 18.0,
+        optimal_max_c: 32.0,
+        max_temp_c: 42.0,
+        raw_safe: false,
+    },
+    CropDef {
+        id: "foundry_settlements:calming_herb",
+        seed: "foundry_settlements:calming_herb_seeds",
+        produce: "foundry_settlements:calming_herb",
+        growth_days: 4.0,
+        max_age: 7,
+        yield_min: 1,
+        yield_max: 3,
+        seed_min: 1,
+        seed_max: 2,
+        fertility_sensitivity: 0.4,
+        min_light: 9,
+        min_temp_c: 0.0,
+        optimal_min_c: 10.0,
+        optimal_max_c: 28.0,
+        max_temp_c: 40.0,
+        raw_safe: false,
+    },
     // FOOD3: New survival crops.
     // Rice: fast ~3-day growth, high fertility sensitivity, low per-harvest yield (early survival).
     CropDef {
@@ -257,6 +294,8 @@ pub const SURVIVAL_SEEDS: &[&str] = &[
     "foundry_settlements:strawberry_seeds",
     "foundry_settlements:soybean_seeds",
     "foundry_settlements:healing_herb_seeds",
+    "foundry_settlements:brimleaf_seeds",
+    "foundry_settlements:calming_herb_seeds",
 ];
 
 /// Wild grass chance (8%) to drop one of the survival crop seeds when broken.

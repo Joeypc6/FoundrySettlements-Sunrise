@@ -241,6 +241,7 @@ impl Camp {
                 free(c)
                     && !is_ill(c)
                     && c.body.dosed_left <= 0.0
+                    && !c.guarded_from_illness(now)
                     && w.colonist_pos(c.id).is_some()
             })
             .collect();

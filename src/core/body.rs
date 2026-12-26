@@ -738,6 +738,15 @@ pub struct Body {
     pub dosed_left: f32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conditions: Vec<super::chronic::Condition>,
+    /// The share of pain a draught takes away, and the consciousness an overdose costs (`tonics`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub numb: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stupor: f32,
+}
+
+fn is_zero(x: &f32) -> bool {
+    *x == 0.0
 }
 
 #[derive(Deserialize)]
@@ -758,6 +767,10 @@ struct StoredBody {
     dosed_left: f32,
     #[serde(default)]
     conditions: Vec<super::chronic::Condition>,
+    #[serde(default)]
+    numb: f32,
+    #[serde(default)]
+    stupor: f32,
 }
 
 fn none_left(hours: &f32) -> bool {
@@ -776,6 +789,8 @@ impl From<StoredBody> for Body {
             disease: s.disease,
             dosed_left: s.dosed_left,
             conditions: s.conditions,
+            numb: s.numb,
+            stupor: s.stupor,
         };
         body.ensure_neck();
         body
@@ -872,7 +887,7 @@ impl Body {
         // BN2: the nose, last, so the indexes of every older body stay as they were.
         add(Kind::Nose, Side::Center, 0, Some(head), 0.04, false);
         add(Kind::Neck, Side::Center, 0, Some(torso), 0.05, false);
-        Body { parts, blood: 1.0, slain: false, revival_sickness: None, revival_effects: Vec::new(), heart_attack: None, disease: None, dosed_left: 0.0, conditions: Vec::new() }
+        Body { parts, blood: 1.0, slain: false, revival_sickness: None, revival_effects: Vec::new(), heart_attack: None, disease: None, dosed_left: 0.0, conditions: Vec::new(), numb: 0.0, stupor: 0.0 }
     }
 
     pub fn ensure_neck(&mut self) {
@@ -1410,7 +1425,20 @@ impl Body {
                 p += super::infection::PAIN * i.infection.map_or(0.0, |f| f.severity);
             }
         }
-        (p + self.condition_pain()).min(1.0)
+        (p + self.condition_pain()).min(1.0) * (1.0 - self.numb)
+    }
+
+    /// Wounds not infected yet stay clean.
+    pub fn ward_wounds(&mut self) {
+        self.parts.iter_mut().flat_map(|p| &mut p.injuries).for_each(|i| i.infect_in = None);
+    }
+
+    /// Closes the deepest scar of the living flesh.
+    pub fn heal_worst_scar(&mut self) {
+        let scarred = self.parts.iter_mut().filter(|p| p.scar > 0.0 && matches!(p.state, State::Natural));
+        if let Some(p) = scarred.max_by(|a, b| a.scar.total_cmp(&b.scar)) {
+            (p.scar, p.scar_marks) = (0.0, 0);
+        }
     }
 
     /// Blood lost per hour now.
@@ -1447,6 +1475,7 @@ impl Body {
         if let Some(d) = self.disease {
             consciousness = (consciousness - super::disease_outbreak::CONSCIOUSNESS_LOSS * d.severity.clamp(0.0, 1.0)).max(0.0);
         }
+        consciousness = (consciousness - self.stupor).max(0.0);
         if self.heart_attack.is_some() {
             consciousness = consciousness.min(super::heart_attack::CONSCIOUSNESS);
         }

@@ -383,6 +383,10 @@ impl Recreation {
 
     pub fn on_eat(&mut self, item: &str) {
         let bonus = super::infest::jelly::raw_recreation(item);
+        self.gain(bonus);
+    }
+
+    pub fn gain(&mut self, bonus: f32) {
         if bonus > 0.0 {
             self.level = (self.level + bonus).min(FULL);
             if self.level > RECOVERED {

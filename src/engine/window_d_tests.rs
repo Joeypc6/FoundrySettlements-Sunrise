@@ -187,6 +187,9 @@ fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
         Bench,
         Bills(None),
         BillAdd(crate::core::bills::Bench::Tailor),
+        Tonics,
+        TonicPolicy(1),
+        TonicRule(1, crate::core::tonics::Tonic::HearthAle),
         Butcher([0, 64, 0]),
         Activity,
         Corpse(corpse),
@@ -206,7 +209,7 @@ fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
     ];
     for s in all {
         match s {
-            Work | Schedule { .. } | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Bills(_) | BillAdd(_) | Butcher(_) | Activity | Corpse(_) | Memorials | CraftPermissions | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) | MakeList(_) | Infestation | Tab { .. } => {}
+            Work | Schedule { .. } | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Bills(_) | BillAdd(_) | Tonics | TonicPolicy(_) | TonicRule(..) | Butcher(_) | Activity | Corpse(_) | Memorials | CraftPermissions | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) | MakeList(_) | Infestation | Tab { .. } => {}
             // ANIMALS/MOBS/INFESTATION: these need live data or are covered by their own tests.
             Animals(_) | Animal(_) | HutAnimals(_) | Golems | Letter(_) | Asks | Caravans | Seller { .. } | BatteryBuffer { .. } | Recipe(_) | Bill(_) => {}
         }

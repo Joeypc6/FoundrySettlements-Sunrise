@@ -791,7 +791,7 @@ impl World for Mock {
     fn storage_members(&self, p: Pos) -> Vec<Pos> { self.storage_pairs.get(&p).cloned().unwrap_or_else(|| vec![p]) }
     fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign_storage.contains(&p) }
     fn is_colony_storage(&self, p: Pos) -> bool {
-        self.block(p).id() == Some("minecraft:chest")
+        matches!(self.block(p).id(), Some("minecraft:chest" | "minecraft:barrel"))
     }
     fn block_in_tag(&self, p: Pos, tag: &str) -> bool {
         matches!(self.blocks.get(&p), Some(BlockView::Block { id, .. }) if self.block_tags.contains(&(id.clone(), tag.to_owned())))
@@ -1073,6 +1073,15 @@ impl World for Mock {
             }
             None => 0,
         }
+    }
+    fn stock_exchange(&mut self, take: &[(Pos, String, u32)], give: &[(Pos, String, u32)]) -> bool {
+        let held = |(p, item, n): &(Pos, String, u32)| self.containers.get(p).and_then(|c| c.get(item)).is_some_and(|have| have >= n);
+        if !take.iter().all(held) || !give.iter().all(|(p, ..)| self.containers.contains_key(p)) {
+            return false;
+        }
+        take.iter().for_each(|(p, item, n)| { self.stock_take(*p, item, *n); });
+        give.iter().for_each(|(p, item, n)| { self.stock_give(*p, item, *n); });
+        true
     }
     fn break_with(&mut self, c: ColonistId, pos: Pos, tool: Option<&str>) -> Result<(), Reason> {
         if let Some(t) = tool {
@@ -5417,6 +5426,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
 mod task_queue_tests;
 mod inspiration_tests;
 mod social_events_tests;
+mod tonic_tests;
 mod caravan_field_tests;
 mod caravan_rescue_tests;
 mod caravan_tests;

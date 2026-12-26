@@ -212,6 +212,10 @@ pub mod people;
 pub mod perish;
 pub mod permissions;
 pub mod timing;
+pub mod tonic_casks;
+pub mod tonic_dependence;
+pub mod tonic_policy;
+pub mod tonics;
 pub mod scheduler;
 pub mod event_scope;
 #[cfg(test)]
@@ -2606,7 +2610,7 @@ pub const COOKABLE: [(&str, &str); 10] = [
 pub const FUELS: [&str; 5] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks", animals::volatile_oil::VOLATILE_OIL];
 
 /// Crops a grower plants: seed item, crop block.
-pub const CROPS: [(&str, &str); 9] = [
+pub const CROPS: [(&str, &str); 11] = [
     ("minecraft:wheat_seeds", "minecraft:wheat"),
     ("minecraft:potato", "minecraft:potatoes"),
     ("minecraft:carrot", "minecraft:carrots"),
@@ -2616,6 +2620,8 @@ pub const CROPS: [(&str, &str); 9] = [
     ("foundry_settlements:strawberry_seeds", "foundry_settlements:strawberry"),
     ("foundry_settlements:soybean_seeds", "foundry_settlements:soybean"),
     ("foundry_settlements:healing_herb_seeds", "foundry_settlements:healing_herb"),
+    ("foundry_settlements:brimleaf_seeds", "foundry_settlements:brimleaf"),
+    ("foundry_settlements:calming_herb_seeds", "foundry_settlements:calming_herb"),
 ];
 
 // RC2 traders and RC3 events.

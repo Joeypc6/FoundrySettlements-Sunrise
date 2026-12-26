@@ -479,7 +479,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 49, "expected 49 shipped events, got {count}");
+    assert_eq!(count, 50, "expected 50 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
@@ -1917,7 +1917,7 @@ fn tax_collector_leaves_ordinary_caravans_alone() {
         assert!(!kind.trader_kinds().contains(&TaxCollector));
     }
     assert_eq!(FactionKind::CivilSettlement.trader_kinds(), [Bulk, Exotic, Slaver]);
-    assert_eq!(TraderKind::ALL.map(|k| k.pool().len()), [20, 14, 13, 6]);
+    assert_eq!(TraderKind::ALL.map(|k| k.pool().len()), [23, 14, 15, 6]);
     assert_eq!(TraderKind::ALL.map(TraderKind::accepts_prisoners), [false, false, false, true]);
     assert_eq!(TraderKind::ALL.map(|k| k.purse(0)), [800, 600, 1_600, 1_000]);
     for item in [GOLD, "minecraft:gold_nugget", "minecraft:gold_block", "minecraft:raw_gold"] {

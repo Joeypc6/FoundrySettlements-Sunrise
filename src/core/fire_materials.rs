@@ -63,7 +63,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         "stone_single_bed" | "stone_double_bed_left" | "stone_double_bed_right" | "stone_royal_bed_left" | "stone_royal_bed_right" | "metal_single_bed" | "metal_double_bed_left" | "metal_double_bed_right" | "metal_royal_bed_left" | "metal_royal_bed_right" => BED,
         "feeding_spot" | "animal_sleeping_spot" => HAY,
         "wedding_spot" => CARPET,
-        "rice" | "corn" | "strawberry" | "soybean" | "healing_herb" => PLANT,
+        "rice" | "corn" | "strawberry" | "soybean" | "healing_herb" | "brimleaf" | "calming_herb" => PLANT,
         "hive" => m(1.0, 90.0),
         "corpse" => m(0.7, 40.0), // flam [wiki pawn]
         p if p.starts_with("placed_part_") => m(0.7, 40.0),

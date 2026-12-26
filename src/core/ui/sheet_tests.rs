@@ -111,6 +111,9 @@ impl Fixture {
             Screen::Bench,
             Screen::Bills(None),
             Screen::BillAdd(crate::core::bills::Bench::Fabrication),
+            Screen::Tonics,
+            Screen::TonicPolicy(2),
+            Screen::TonicRule(2, crate::core::tonics::Tonic::HearthAle),
             Screen::Operations(self.worker),
             Screen::Operations(self.captive),
             Screen::OperationPart(self.worker, part_of(&self.camp, self.worker, Kind::Arm, Side::Left)),
@@ -480,6 +483,7 @@ fn orders_and_zones_open_the_work_orders_and_every_hut() {
     want.extend([Click::MiningKeep, Click::MiningOres]);
     want.push(Click::Open(Screen::MakeList(None)));
     want.push(Click::Open(Screen::Bills(None)));
+    want.push(Click::Open(Screen::Tonics));
     want.push(Click::Open(Screen::CraftPermissions));
     want.extend(crate::core::medical_policy::MedGroup::ALL.map(|group| Click::MedicineDefault { group }));
     want.push(Click::PreventiveDoses);

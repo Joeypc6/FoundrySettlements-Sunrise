@@ -8,6 +8,7 @@
 use super::bionics::{self, Def};
 use super::body::{ADVANCED_MEDICINE, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE};
 use super::revival;
+use super::tonics::{BRIMLEAF, CALMING_HERB};
 use super::camp::{Camp, STORE_RETRY, TaskKind, block_of};
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::{Counts, Face, Line, Pos, Reason, Recipe, Work, World};
@@ -103,9 +104,21 @@ const fn silver(id: &'static str, ingredients: &'static [(&'static str, u32)], w
     Product { id, ingredients, work_secs, skill: 0, research: "", requires: None, craftable: true, makes: None }
 }
 
+/// DRUGS1: the draughts that need more than a kitchen.
+const TONICS: [Product; 4] = [
+    tonic("foundry_settlements:glimmer_dust", &[(BRIMLEAF, 6), ("minecraft:redstone", 2)], 40, 4, "foundry/medicine"),
+    tonic("foundry_settlements:spark_tonic", &[(BRIMLEAF, 2), ("minecraft:glowstone_dust", 2), ("minecraft:sugar", 2)], 40, 4, "foundry/medicine"),
+    tonic("foundry_settlements:vigor_draught", &[("foundry_settlements:glimmer_dust", 1), ("foundry_settlements:spark_tonic", 1), (HERBAL_MEDICINE, 1)], 60, 6, ADVANCED_MEDICINE_RESEARCH),
+    tonic("foundry_settlements:feverbane", &[(CALMING_HERB, 3), (HERBAL_MEDICINE, 1), ("minecraft:glowstone_dust", 1)], 40, 4, "foundry/medicine"),
+];
+
+const fn tonic(id: &'static str, ingredients: &'static [(&'static str, u32)], work_secs: u32, skill: u32, research: &'static str) -> Product {
+    Product { id, ingredients, work_secs, skill, research, requires: None, craftable: true, makes: None }
+}
+
 /// Every product; `Click::Fabricate` indexes this order (body parts first, so only append).
 pub fn products() -> impl Iterator<Item = Product> {
-    bionics::DEFS.iter().map(Product::from).chain(MEDICINES).chain(BUILDING).chain(LATE)
+    bionics::DEFS.iter().map(Product::from).chain(MEDICINES).chain(BUILDING).chain(LATE).chain(TONICS)
 }
 
 /// The product behind an item id.
