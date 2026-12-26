@@ -1138,10 +1138,10 @@ impl C<'_> {
         }
         self.fill([lx, 94.0, col_w, 1.0], 0x40000000);
         // A narrow page has the gift button under this list, so its rows sit closer.
-        let pitch = if page.narrow() { 8.0 } else { 10.0 };
+        let pitch = if page.narrow() { 8.0 } else { 9.0 };
         for (i, row) in f.factions.iter().take(crate::core::factions::FactionKind::ALL.len()).enumerate() {
             let y = 98.0 + pitch * i as f32;
-            let rect = [lx, y, col_w, pitch.min(9.0)];
+            let rect = [lx, y, col_w, pitch];
             let sel = usize::from(f.selected) == i;
             if sel {
                 self.fill(rect, 0x50B8860B);

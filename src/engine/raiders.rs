@@ -1,4 +1,4 @@
-//! RAIDS R1: the 15 raider entity types (data: `sunrise/entity_type`) in the world: spawned with
+//! RAIDS R1: the raider entity types (data: `sunrise/entity_type`) in the world: spawned with
 //! their stats and gear ([`crate::core::raiders`]), their goals, their experience, and the
 //! `living_conversion_pre` and `finalize_spawn` vetoes that keep the zombie and skeleton templates'
 //! own spawn rules off them (RAIDS 9).
@@ -25,7 +25,7 @@ static SPAWNER_BORN: Mutex<Vec<(&'static str, [f64; 3])>> = Mutex::new(Vec::new(
 const SPAWNER_BORN_CAP: usize = 64;
 
 /// The raiders whose type file copies the skeleton; the rest copy the zombie.
-const SKELETONS: [&str; 7] = [
+const SKELETONS: [&str; 9] = [
     "foundry_settlements:archerbarbarian",
     "foundry_settlements:archerpirate",
     "foundry_settlements:archermummy",
@@ -33,6 +33,8 @@ const SKELETONS: [&str; 7] = [
     "foundry_settlements:norsemenarcher",
     "foundry_settlements:amazon",
     "foundry_settlements:amazonchief",
+    crate::core::mobs::constructs::ARC_MARKSMAN,
+    crate::core::mobs::constructs::SIEGE_BOMBARD,
 ];
 
 fn template(kind: &str) -> &'static str {

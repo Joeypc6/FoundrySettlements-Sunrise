@@ -41,7 +41,8 @@ fn hostile(camp: &Camp) -> Vec<u8> {
     camp.factions
         .hostile_ids()
         .into_iter()
-        .filter(|&id| raids::culture_of_faction(id).is_some())
+        // Machines ask for nothing.
+        .filter(|&id| raids::culture_of_faction(id).is_some_and(|c| c != raids::Culture::Construct))
         .collect()
 }
 

@@ -1,0 +1,7 @@
+{
+  "entity": "foundry_settlements:siege_bombard",
+  "body": "foundry_settlements:golem",
+  "health_scale": 1.6,
+  "body_size": 1.4,
+  "corpse_hp": "auto"
+}

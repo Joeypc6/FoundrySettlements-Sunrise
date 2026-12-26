@@ -360,6 +360,7 @@ struct RaidMock {
     walks: std::collections::BTreeMap<u128, Pos>,
     carried: Vec<(u128, u128)>,
     dismounted: Vec<u128>,
+    halts: Vec<(u128, bool)>,
     sped: std::collections::BTreeSet<u128>,
     rules: std::collections::BTreeMap<u128, (bool, f32)>,
     spilled: Vec<(Pos, String, u32)>,
@@ -610,6 +611,9 @@ impl World for Mock {
         let uuid = 0x1000_0000 + self.raid.next;
         self.raid.spawned_colonists.push((uuid, name.to_owned(), at));
         Ok(uuid)
+    }
+    fn construct_halt(&mut self, uuid: u128, halt: bool) {
+        self.raid.halts.push((uuid, halt));
     }
     fn raider_dismount(&mut self, ally: u128) {
         self.raid.dismounted.push(ally);
@@ -5421,6 +5425,7 @@ mod mob_parity_tests;
 mod tool_tests;
 mod bills_tests;
 mod defences_tests;
+mod construct_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {

@@ -315,9 +315,10 @@ fn faction_sets_culture() {
 }
 
 #[test]
-fn raider_ids_cover_five_cultures_of_three() {
+fn raider_ids_cover_every_culture() {
     for c in Culture::ALL {
-        assert_eq!(RAIDERS.iter().chain(&crate::core::mobs::illagers::UNITS).filter(|r| r.1 == c).count(), 3, "{c:?}");
+        let types = if c == Culture::Construct { 4 } else { 3 };
+        assert_eq!(RAIDERS.iter().chain(&crate::core::mobs::illagers::UNITS).filter(|r| r.1 == c).count(), types, "{c:?}");
         assert_eq!(Culture::from_key(c.key()), Some(c));
     }
     assert_eq!(raider("foundry_settlements:pharao"), Some((Culture::Egyptian, Role::Chief)));

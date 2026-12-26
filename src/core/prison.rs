@@ -125,7 +125,11 @@ impl Kind {
             return Some(Kind::Raider);
         }
         if let Some((culture, _)) = super::raids::raider(entity) {
-            return Some(if culture == super::raids::Culture::Pirate { Kind::Raider } else { Kind::Barbarian });
+            return match culture {
+                super::raids::Culture::Construct => None,
+                super::raids::Culture::Pirate => Some(Kind::Raider),
+                _ => Some(Kind::Barbarian),
+            };
         }
         match super::short(entity) {
             "pillager" => Some(Kind::Pillager),

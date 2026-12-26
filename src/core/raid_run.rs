@@ -91,6 +91,7 @@ fn beaten(culture: Culture, from: Line) -> Line {
         Culture::Norsemen => line!("message.foundry_settlements.raid_beaten_norsemen", "The Norsemen from the %s have departed for Valhalla.", from),
         Culture::Amazon => line!("message.foundry_settlements.raid_beaten_amazon", "The Amazon warriors from the %s have been pushed back into the forest.", from),
         Culture::Illager => line!("message.foundry_settlements.raid_beaten_illager", "The Illagers from the %s have been driven off.", from),
+        Culture::Construct => line!("message.foundry_settlements.raid_beaten_construct", "The last machine from the %s has wound down.", from),
     }
 }
 
@@ -245,7 +246,7 @@ pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
             continue;
         }
         any_land = true;
-        let (fires, restore) = light_fires(w, point.spawn, point.horde.total(), &mut rng);
+        let (fires, restore) = if raid.culture == Culture::Construct { Default::default() } else { light_fires(w, point.spawn, point.horde.total(), &mut rng) };
         let replace_idx = turned_pending
             .and_then(|_| list.iter().rposition(|u| u.rider.is_none() && !u.elite).or_else(|| list.iter().position(|u| u.rider.is_none())));
         for (ui, unit) in list.into_iter().enumerate() {

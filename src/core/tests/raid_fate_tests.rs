@@ -78,8 +78,12 @@ fn env_floor() {
 #[test]
 fn raiders_are_captives() {
     for (kind, culture, _) in raids::RAIDERS {
-        let want = if culture == Culture::Pirate { Kind::Raider } else { Kind::Barbarian };
-        assert_eq!(Kind::of_entity(kind), Some(want), "{kind}");
+        let want = match culture {
+            Culture::Construct => None,
+            Culture::Pirate => Some(Kind::Raider),
+            _ => Some(Kind::Barbarian),
+        };
+        assert_eq!(Kind::of_entity(kind), want, "{kind}");
     }
     assert_eq!(Kind::of_entity("minecraft:ravager"), None);
 }

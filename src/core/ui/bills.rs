@@ -54,7 +54,7 @@ pub(super) fn page(mut b: Rows<'_>, only: Option<Bench>) -> Sheet<'_> {
 
 pub(super) fn add_page(mut b: Rows<'_>, bench: Bench) -> Sheet<'_> {
     for item in bench.catalog() {
-        let shown = if bench == Bench::Fabrication { crate::core::fabrication::product(item).map_or(item, |p| p.item()) } else { item };
+        let shown = if bench == Bench::Fabrication { crate::core::fabrication::product(item).map_or(item, |p| p.shown()) } else { item };
         let click = Click::Bill(BillClick::Add { bench, item: item.to_owned() });
         let add = RowButton { label: Txt::from(line!("bill.foundry_settlements.add_short", "Add")), tip: None, right: false, enabled: b.allowed(&click), marked: b.camp.bills.of(bench).any(|x| x.item == item) };
         let row = Row::Goods { icon: shown.to_owned(), title: Txt::item(shown), sub: Txt::lit(""), value: Txt::lit(""), tone: Tone::Muted, buttons: vec![add], tip: None };

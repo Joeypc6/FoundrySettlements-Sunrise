@@ -7,6 +7,7 @@ use super::body::Rng;
 use super::camp::Camp;
 use super::construction::{Class, classify};
 use super::damage::Cause;
+use super::mobs::constructs;
 use super::raid_tactics::Tactic;
 use super::raids::{self, Active, Phase, Point, Replaced, Role};
 use super::{BlockView, Pos, Vec3, World, blueprint, defence, raid_fate, raid_sappers, raiders};
@@ -223,6 +224,7 @@ pub(super) fn clear_ray(w: &dyn World, a: Vec3, b: Vec3) -> bool {
 /// Whether the raider is fighting where it stands.
 fn engaged(w: &dyn World, kind: &str, at: Vec3, foe: Vec3) -> bool {
     let reach = match raids::member(kind) {
+        Some((_, Role::Archer)) if constructs::is_construct(kind) => constructs::RANGE,
         Some((_, Role::Archer)) => BOW_REACH,
         _ => MELEE_REACH,
     };

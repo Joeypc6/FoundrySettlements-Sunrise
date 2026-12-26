@@ -2371,6 +2371,10 @@ pub trait World {
     fn raider_down(&mut self, uuid: u128, down: bool) {
         let _ = (uuid, down);
     }
+    /// MECHS: stops a shocked construct where it stands, or lets it go on.
+    fn construct_halt(&mut self, uuid: u128, halt: bool) {
+        let _ = (uuid, halt);
+    }
     /// R4: kills the raider (the death hook, corpse and drops follow).
     fn raider_kill(&mut self, uuid: u128) {
         let _ = uuid;

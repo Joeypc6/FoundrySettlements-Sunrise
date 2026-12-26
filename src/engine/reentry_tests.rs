@@ -1294,6 +1294,25 @@ fn rumour_betrayal_death_hook_defers_without_reentering_state() {
     assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01, at: Some([2.0, 64.0, 2.0]) }]);
 }
 
+/// MECHS: a construct's damage hook only notes, and its shots wait in their own queue, even while `with_state` is held.
+#[test]
+fn construct_hooks_never_reenter_state() {
+    use crate::core::mobs::constructs::{ARC_MARKSMAN, BLADE_STALKER};
+    use crate::core::raids::Note;
+    use mod_api::Flow;
+    let _q = queues();
+    let _ = state::take_deferred();
+    with_state(|_| {
+        super::mobs::constructs::queue_probe();
+        assert!(matches!(super::mobs::constructs::incoming(BLADE_STALKER, "minecraft:drown", 5), Flow::Cancel));
+        assert!(matches!(super::mobs::constructs::incoming(ARC_MARKSMAN, "minecraft:lightning_bolt", 6), Flow::Continue));
+        assert!(matches!(super::mobs::constructs::incoming("foundry_settlements:barbarian", "minecraft:drown", 7), Flow::Continue));
+    });
+    let notes = state::take_deferred();
+    assert_eq!(notes.len(), 1);
+    assert!(matches!(notes[0], state::Deferred::Raid(Note::Shocked { entity: 6 })));
+}
+
 /// KIDNAP K10: turned raider `finalize_spawn`, `entity_join_level`, and `living_death` hooks reuse
 /// the raid deferred queue and never touch `STATE`, even while `with_state` is held.
 #[test]

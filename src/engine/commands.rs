@@ -763,7 +763,7 @@ fn raid_start(host: &mut dyn ServerHost, source: &CommandSource, culture: Option
         None => None,
         Some(key) => match Culture::from_key(key) {
             Some(c) => Some(c),
-            None => return fail(tr!("message.foundry_settlements.raider_culture", "Cultures: barbarian, pirate, egyptian, norsemen, amazon, illager.")),
+            None => return fail(tr!("message.foundry_settlements.raider_culture", "Cultures: barbarian, pirate, egyptian, norsemen, amazon, illager, construct.")),
         },
     };
     let count = amount.map(|n| n.max(1) as u32);
@@ -1200,7 +1200,7 @@ fn debug_raider(host: &mut dyn ServerHost, source: &CommandSource, culture: Opti
     use crate::core::raids::{Culture, Role, Spawn};
     let player = player_of(source)?;
     let Some(culture) = culture.and_then(Culture::from_key) else {
-        return fail(tr!("message.foundry_settlements.raider_culture", "Cultures: barbarian, pirate, egyptian, norsemen, amazon, illager."));
+        return fail(tr!("message.foundry_settlements.raider_culture", "Cultures: barbarian, pirate, egyptian, norsemen, amazon, illager, construct."));
     };
     let role = match role.unwrap_or("melee") {
         "melee" => Role::Melee,
@@ -4265,7 +4265,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry fabricate", 2).executes(|host, source, _| {
             with_camp(host, source, |host, camp| {
                 for b in &camp.fabrication.bills {
-                    let made = crate::core::fabrication::product(&b.item).map_or(b.item.as_str(), |d| d.item());
+                    let made = crate::core::fabrication::product(&b.item).map_or(b.item.as_str(), |d| d.shown());
                     say(host, trx!("message.foundry_settlements.fabricate_row", "%s x%s", Text::translate(item_key(made), vec![]), lit(b.left.to_string())));
                 }
                 say(host, tr!("message.foundry_settlements.fabricate_head", "%s pieces on order, %s benches in reach.", camp.fabrication.total(), camp.rt.benches.len()));
