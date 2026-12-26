@@ -40,7 +40,14 @@ function Open-Window([string] $c) { Say $c | Out-Null; Ctl wait 30 | Out-Null }
 function Close-Window { Ctl close | Out-Null; Ctl wait 20 | Out-Null }
 function Press([string] $button) { Note (Say "foundry debug press $button"); Ctl wait 15 | Out-Null }
 # What a colonist carries: only its Inventory tab says.
-function Inventory-Shot([string] $name, [string] $label) { Open-Window "foundry menu $name inventory"; Evidence-Shot $label; Close-Window }
+# "foundry menu <who> <tab>" has no name for it, so it is clicked: the eighth of the colonist window's ten tabs (as tabs-183.ps1 does).
+function Inventory-Shot([string] $name, [string] $label) {
+    Open-Window "foundry menu $name"
+    Ctl click-at 119 ([int] [math]::Floor(58 + 10 + 7 * 23 + 23 / 2)) | Out-Null
+    Ctl wait 20 | Out-Null
+    Evidence-Shot $label
+    Close-Window
+}
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'time set 6000', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4 true', 'gamemode creative') { Try-Cmd $c }
 Cmd 'tp @s 0 101 0' | Out-Null
