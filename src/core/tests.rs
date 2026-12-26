@@ -182,6 +182,8 @@ struct Mock {
     ranged_loose: bool,
     /// A pickup finds no room in the colonist's cargo.
     pickup_full: bool,
+    /// The world takes no item entity.
+    spill_refused: bool,
     /// Items that stack below 64.
     stack_sizes: HashMap<String, u32>,
     installed: Vec<String>,
@@ -581,8 +583,12 @@ impl World for Mock {
         }
         items
     }
-    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        if self.spill_refused {
+            return 0;
+        }
         self.raid.spilled.push((at, item.to_owned(), n));
+        n
     }
     // RAIDS-R4B
     fn raider_offhand(&mut self, uuid: u128, item: Option<&str>) {

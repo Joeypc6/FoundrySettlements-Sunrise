@@ -760,6 +760,8 @@ pub struct Runtime {
     /// Why an open Install bill (patient, bill) has no job: its part is missing or rotten.
     pub op_gaps: HashMap<(u32, u32), Reason>,
     pub stockpiles: Vec<Pos>,
+    /// The last scan saw every place a store could be, so `stockpiles` is the whole list.
+    pub stores_seen: bool,
     pub beds: Vec<Pos>,
     pub home_beds: Vec<Pos>,
     pub legacy_bed_claims: Vec<Pos>,
@@ -3321,6 +3323,7 @@ impl Camp {
         // Staging containers, machines and views of other containers are not stock for others to draw on.
         stockpiles.retain(|p| !self.is_open_staging(*p) && !self.machines.iter().any(|m| m.at == *p) && !w.block_in_tag(*p, super::colony_chests::STOCK_VIEW));
         self.rt.stockpiles = stockpiles;
+        self.rt.stores_seen = super::caravan_travel::stores_loaded(self, w);
         let wanted = super::event_ground::wanted_blocks(&self.event_registry());
         let mut seen = std::collections::BTreeSet::new();
         let (c, r) = (self.center, self.radius.min(16));

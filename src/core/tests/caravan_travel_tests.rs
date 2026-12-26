@@ -108,7 +108,7 @@ fn a_party_is_home_without_a_stockpile_and_its_goods_lie_at_the_hall() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     camp.rt.stockpiles.clear();
-    camp.rt.planned_at = 1;
+    camp.rt.stores_seen = true;
     let members = vec![camp.colonists[0].id];
     let id = set_out(&mut camp, members, ExpeditionKind::Scout, 256);
     camp.caravans[0].cargo.insert("minecraft:stick".into(), 3);
@@ -119,6 +119,73 @@ fn a_party_is_home_without_a_stockpile_and_its_goods_lie_at_the_hall() {
     let hall = camp.hall.unwrap_or(camp.center);
     assert!(m.raid.spilled.contains(&(hall, "minecraft:stick".into(), 3)), "{:?}", m.raid.spilled);
     assert!(camp.rt.jail.notes.iter().any(|n| n.to_english().contains("could not be stored")));
+}
+
+#[test]
+fn goods_the_world_refuses_to_drop_stay_with_the_party_and_are_tried_again() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles.clear();
+    camp.rt.stores_seen = true;
+    m.spill_refused = true;
+    let members = vec![camp.colonists[0].id];
+    let id = set_out(&mut camp, members, ExpeditionKind::Scout, 256);
+    camp.caravans[0].cargo.insert("minecraft:iron_sword".into(), 4);
+
+    come_home(&mut camp, &mut m, id);
+    caravan_travel::lead(&mut camp, &mut m, 1_000_000);
+    let car = camp.caravan(id).unwrap();
+    assert_eq!(car.cargo.get("minecraft:iron_sword"), Some(&4));
+    assert!(car.trip.unload);
+    assert!(camp.rt.jail.notes.iter().all(|n| !n.to_english().contains("could not be stored")));
+    let loot: u32 = car.trip.loot.values().sum();
+
+    m.spill_refused = false;
+    caravan_travel::lead(&mut camp, &mut m, 1_000_000);
+    let hall = camp.hall.unwrap_or(camp.center);
+    assert!(m.raid.spilled.contains(&(hall, "minecraft:iron_sword".into(), 4)), "{:?}", m.raid.spilled);
+    assert_eq!(m.raid.spilled.iter().filter(|(_, i, _)| i != "minecraft:iron_sword").map(|s| s.2).sum::<u32>(), loot, "the loot once");
+    let car = camp.caravan(id).unwrap();
+    assert!(car.cargo.is_empty() && !car.trip.unload);
+}
+
+#[test]
+fn goods_wait_while_a_store_of_the_colony_is_not_loaded() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles.clear();
+    let far = [camp.center[0] + 200, camp.center[1], camp.center[2]];
+    camp.zones.push(crate::core::camp::Zone::new(9, crate::core::camp::ZoneKind::Stockpile, far, far));
+    m.blocks.insert(far, BlockView::Unloaded);
+    camp.scan(&m);
+    assert!(!camp.rt.stores_seen);
+    let members = vec![camp.colonists[0].id];
+    let id = set_out(&mut camp, members, ExpeditionKind::Scout, 256);
+    camp.caravans[0].cargo.insert("minecraft:stick".into(), 3);
+
+    come_home(&mut camp, &mut m, id);
+    caravan_travel::lead(&mut camp, &mut m, 1_000_000);
+    assert!(camp.caravan(id).unwrap().trip.unload);
+    assert!(m.raid.spilled.is_empty());
+
+    // Loaded and seen to hold no chest: now there is no stockpile, and the goods go to the hall.
+    m.blocks.remove(&far);
+    camp.scan(&m);
+    caravan_travel::lead(&mut camp, &mut m, 1_000_000);
+    assert!(!camp.caravan(id).unwrap().trip.unload);
+    assert!(m.raid.spilled.iter().any(|s| s.1 == "minecraft:stick" && s.2 == 3), "{:?}", m.raid.spilled);
+}
+
+#[test]
+fn a_refused_drop_waits_in_the_saved_queue() {
+    let mut m = Mock { spill_refused: true, ..Mock::default() };
+    let mut camp = camp_with(1, &mut m);
+    camp.drop_or_queue(&mut m, [1, 64, 1], "minecraft:iron_sword", 2);
+    assert_eq!(camp.raid_ai.fates.spill, [([1, 64, 1], "minecraft:iron_sword".to_owned(), 2)]);
+    m.spill_refused = false;
+    crate::core::raid_fate::tick(&mut camp, &mut m);
+    assert!(camp.raid_ai.fates.spill.is_empty());
+    assert!(m.raid.spilled.contains(&([1, 64, 1], "minecraft:iron_sword".into(), 2)));
 }
 
 #[test]

@@ -64,6 +64,8 @@ pub struct Trip {
     pub ambush: Option<Ambush>,
     /// The goods of a returned party still wait to go into the stockpile.
     pub unload: bool,
+    /// The loot has been added to those goods.
+    pub loot_unpacked: bool,
     /// Where each follower of a led party was last seen, by entity uuid.
     pub seen: Vec<(u128, Pos)>,
     /// Followers still to be brought home.
@@ -504,7 +506,8 @@ fn bring_home(camp: &Camp, c: &mut Caravan, w: &mut dyn World, now: u64) -> Vec<
     restored
 }
 
-/// Puts returned goods into the stockpile, each lot as old as it is; what cannot be stored is dropped at the town hall.
+/// Puts returned goods into the stockpile, each lot as old as it is; what cannot be stored is dropped at
+/// the town hall. What the world refuses to drop stays with the party for the next pass.
 fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
     let hall = camp.hall.unwrap_or(camp.center);
     if w.block(hall) == BlockView::Unloaded || !stores_known(camp, w) {
@@ -517,11 +520,15 @@ fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
             continue;
         }
         let mut goods = std::mem::take(&mut c.cargo);
-        for (item, &n) in &c.trip.loot {
-            *goods.entry(item.clone()).or_default() += n;
+        // The report keeps the loot list, so it is added to the goods only once.
+        if !std::mem::replace(&mut c.trip.loot_unpacked, true) {
+            for (item, &n) in &c.trip.loot {
+                *goods.entry(item.clone()).or_default() += n;
+            }
         }
         let mut lots = std::mem::take(&mut c.perishables);
         let (id, mut dropped) = (c.id, 0);
+        let (mut kept, mut kept_lots) = (BTreeMap::new(), std::collections::BTreeMap::new());
         for (item, n) in goods {
             let mut held = lots.remove(&item).unwrap_or_default();
             let aged: u32 = held.iter().map(|l| l.n).sum();
@@ -540,11 +547,23 @@ fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
                     left -= given;
                 }
             }
+            // Nothing goes on the ground while a store of this colony is not loaded to take it.
+            if left > 0 && camp.rt.stores_seen {
+                let landed = w.stock_spill(hall, &item, left).min(left);
+                dropped += landed;
+                left -= landed;
+            }
             if left > 0 {
-                w.stock_spill(hall, &item, left);
-                dropped += left;
+                if perish::tracked_item(&item) {
+                    kept_lots.insert(item.clone(), held);
+                }
+                kept.insert(item, left);
             }
         }
+        let c = &mut camp.caravans[idx];
+        c.trip.unload = !kept.is_empty();
+        c.cargo = kept;
+        c.perishables = kept_lots;
         if dropped > 0 {
             camp.rt.jail.notes.push(line!(
                 "message.foundry_settlements.expedition_goods_dropped",
@@ -633,19 +652,29 @@ fn send_home(camp: &mut Camp, c: &mut Caravan, now: u64) {
     }
 }
 
-/// Whether the goods' fate can be settled: the stockpile found is loaded, or a look was taken and found none,
-/// with no ground still unloaded where one could be.
+/// Whether the goods can be moved: every stockpile the last scan found is loaded, or it found none and
+/// every place where one could be was loaded then.
 fn stores_known(camp: &Camp, w: &dyn World) -> bool {
-    if let Some(&p) = camp.rt.stockpiles.first() {
-        return w.container(p).is_some();
+    if camp.rt.stockpiles.is_empty() {
+        return camp.rt.stores_seen;
     }
-    camp.rt.planned_at > 0
+    camp.rt.stockpiles.iter().all(|&p| w.container(p).is_some())
+}
+
+/// Whether every place a store of this camp could be is loaded: stockpile zones, warehouses, ice boxes
+/// and the ground round the hall that the scan looks through.
+pub(super) fn stores_loaded(camp: &Camp, w: &dyn World) -> bool {
+    let loaded = |p: Pos| w.block(p) != BlockView::Unloaded;
+    let (c, r) = (camp.center, camp.radius.min(16));
+    [-r, 0, r].iter().all(|&x| [-r, 0, r].iter().all(|&z| loaded([c[0] + x, c[1], c[2] + z])))
+        && camp.zones.iter().filter(|z| z.kind == ZoneKind::Stockpile).all(|z| z.cells().all(loaded))
+        && camp.workplaces.iter().filter(|wp| wp.building_id() == "warehouse").all(|wp| loaded(wp.station))
         && camp
-            .zones
+            .orders
             .iter()
-            .filter(|z| z.kind == ZoneKind::Stockpile)
-            .flat_map(|z| [z.min, z.max])
-            .all(|p| w.block(p) != BlockView::Unloaded)
+            .filter(|o| o.done && o.blueprint.building_id().as_deref() == Some("warehouse"))
+            .all(|o| (0..o.blueprint.parts.len()).all(|k| loaded(o.part_pos(k))))
+        && camp.freezer.boxes.iter().all(|b| loaded(b.pos))
 }
 
 fn muster(camp: &Camp, c: &mut Caravan) {

@@ -183,3 +183,52 @@ mod tests {
         assert!(limits.clamped().iter().any(|l| l.starts_with("#a:big: 500 is held to 99")));
     }
 }
+
+/// Drops `n` items as stacks of at most `max` through `spawn`, which says whether a stack landed. A
+/// refused stack is tried once more as single items, in case `max` was read too high. Returns how many
+/// landed.
+pub fn spill_in_stacks(n: u32, max: u32, mut spawn: impl FnMut(u32) -> bool) -> u32 {
+    let mut max = max.clamp(1, 64);
+    let mut landed = 0;
+    while landed < n {
+        let k = (n - landed).min(max);
+        if spawn(k) {
+            landed += k;
+        } else if k > 1 {
+            max = 1;
+        } else {
+            break;
+        }
+    }
+    landed
+}
+
+#[cfg(test)]
+mod spill_tests {
+    use super::spill_in_stacks;
+
+    fn stacks(n: u32, max: u32, allowed: u32) -> (u32, Vec<u32>) {
+        let mut seen = Vec::new();
+        let landed = spill_in_stacks(n, max, |k| {
+            let fits = k <= allowed;
+            if fits {
+                seen.push(k);
+            }
+            fits
+        });
+        (landed, seen)
+    }
+
+    #[test]
+    fn four_swords_drop_one_by_one() {
+        assert_eq!(stacks(4, 1, 1), (4, vec![1, 1, 1, 1]));
+        assert_eq!(stacks(40, 16, 16), (40, vec![16, 16, 8]));
+        assert_eq!(stacks(130, 99, 64), (130, vec![64, 64, 2]));
+    }
+
+    #[test]
+    fn a_refused_spawn_drops_nothing_and_a_too_high_limit_falls_back_to_singles() {
+        assert_eq!(stacks(4, 1, 0), (0, vec![]));
+        assert_eq!(stacks(3, 64, 1), (3, vec![1, 1, 1]));
+    }
+}

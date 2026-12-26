@@ -598,7 +598,11 @@ impl Camp {
                 left -= w.stock_give(p, &item, left).min(left);
             }
             if let (true, Some(&p)) = (left > 0, stockpiles.first()) {
-                w.stock_spill(p, &item, left);
+                left = left.saturating_sub(w.stock_spill(p, &item, left));
+            }
+            // Refunded again at the next pass: no stockpile, or the drop was refused.
+            if left > 0 {
+                *self.rt.refunds.entry(item).or_default() += left;
             }
         }
     }

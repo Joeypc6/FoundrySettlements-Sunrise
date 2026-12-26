@@ -912,9 +912,11 @@ impl Camp {
         let partial = done != def.effects.len();
         let queued = self.trade.events.structures.len() - waiting;
         // A queued structure is told about once it stands.
-        match self.trade.events.structures.get_mut(waiting) {
-            Some(p) => p.announce = Some(super::event_structures::Announce { def: def.id.clone(), partial, others: done > queued }),
-            None => self.announce_event(w, now, def, partial),
+        if queued == 0 {
+            self.announce_event(w, now, def, partial);
+        }
+        for p in &mut self.trade.events.structures[waiting..] {
+            p.announce = Some(super::event_structures::Announce { def: def.id.clone(), partial, others: done > queued });
         }
         true
     }
@@ -1391,6 +1393,12 @@ impl Camp {
     }
 
     fn announce_structure(&mut self, w: &mut dyn World, now: u64, a: &super::event_structures::Announce, failed: bool) {
+        // Told once, by whichever of the event's structures gets there first.
+        for p in &mut self.trade.events.structures {
+            if p.announce.as_ref().is_some_and(|o| o.def == a.def) {
+                p.announce = None;
+            }
+        }
         if let Some(def) = self.event_registry().get(&a.def).cloned() {
             self.announce_event(w, now, &def, a.partial || failed);
         }

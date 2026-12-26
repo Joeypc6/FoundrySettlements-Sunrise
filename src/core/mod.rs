@@ -1806,8 +1806,10 @@ pub trait World {
         true
     }
     fn spill_part(&mut self, at: Pos, item: &str, _data: part_items::PartData) -> Result<(), Reason> {
-        self.stock_spill(at, item, 1);
-        Ok(())
+        match self.stock_spill(at, item, 1) {
+            0 => Err(Reason::Refused("no room".into())),
+            _ => Ok(()),
+        }
     }
     /// Drops a body item (`item`: `colonist_body` or `stranger_body`) carrying `data` at `at`.
     fn spawn_body_item(&mut self, at: Vec3, item: &str, data: &part_items::BodyData) -> Result<(), Reason> {
@@ -2046,9 +2048,11 @@ pub trait World {
     fn merchant_trade(&mut self, _merchant: u128, _deal: &village_trade::Deal, _take: &[(Pos, String, u32)], _into: &[Pos]) -> bool {
         false
     }
-    /// Drops what no stockpile container had room for at `at` (nothing traded for is lost).
-    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
-        let _ = (at, item, n);
+    /// Drops what no stockpile container had room for at `at`, in stacks the item allows. Returns how
+    /// many landed; the rest is still the caller's to keep.
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        let _ = (at, item);
+        n
     }
     // ---- AE2 network (NET11); a world without AE2 has none
     /// Whether the terminal at `at` is on a powered network.

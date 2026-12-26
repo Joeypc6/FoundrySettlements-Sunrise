@@ -5253,16 +5253,15 @@ impl World for SunriseWorld<'_, '_> {
         super::village_trade::trade(&mut **self.host.get_mut(), level, merchant, deal, take, into, now)
     }
 
-    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
-        let mut left = n;
-        while left > 0 {
-            let k = left.min(64);
-            let Some(stack) = self.trade_stack(item, k) else { return };
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        // A book move is one enchanted book, whatever its id claims.
+        let max = if crate::core::traders::parse_book_move(item).is_some() { 1 } else { self.max_stack(item) };
+        crate::core::stack_limits::spill_in_stacks(n, max, |k| {
+            let Some(stack) = self.trade_stack(item, k) else { return false };
             let level = self.level;
             let host = &mut **self.host.get_mut();
-            let _ = level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5, stack, 10);
-            left -= k;
-        }
+            matches!(level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5, stack, 10), Ok(Some(_)))
+        })
     }
 }
 

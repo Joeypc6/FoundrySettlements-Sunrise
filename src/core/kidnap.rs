@@ -422,13 +422,13 @@ pub(crate) fn drop_belongings(camp: &mut Camp, w: &mut dyn World, id: ColonistId
     }
     for (item, n) in w.cargo(id) {
         if n > 0 {
-            w.stock_spill(at, &item, n);
+            camp.drop_or_queue(w, at, &item, n);
         }
     }
     camp.rt.carry.remove(&id);
     if let Some(i) = camp.index(id) {
         if let Some(hp) = camp.colonists[i].hand.take() {
-            w.stock_spill(at, &hp.item, 1);
+            camp.drop_or_queue(w, at, &hp.item, 1);
         }
     }
 }
