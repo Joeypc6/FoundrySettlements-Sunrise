@@ -925,6 +925,7 @@ fn run_deferred(host: &mut dyn ServerHost) {
             Deferred::HallBroken { player, pos } => townhall::hall_broken(host, player, pos),
             Deferred::HutPlaced { player, building, facing, pos, level, item } => huts::order_hut(host, player, building, facing, pos, level, item),
             Deferred::HallPlaced { player, level, pos } => townhall::found(host, player, level, pos),
+            Deferred::ScreenClosed { player, window: None } => screens::closed_unnamed(&*host, player),
             Deferred::ScreenClosed { player, window } => {
                 let _ = screens::closed_core(player, window);
             }
