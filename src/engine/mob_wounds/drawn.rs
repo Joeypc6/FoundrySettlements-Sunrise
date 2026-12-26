@@ -675,14 +675,14 @@ impl Frames {
                         .then(b.1.total_cmp(&a.1))
                 };
                 bands.sort_by(better);
-                // How much of it is behind what stands out in front and is not of the part, and what that is.
+                // How much of it is behind what is not of the part, and what that is; one half hidden, as by a beak, stays.
                 let behind =
                     |slab: [f32; 2]| self.behind(fixed.solid, stack, long, slab, &ends, &bounds);
                 let first = bands.first().map(|b| behind(b.4)).unwrap_or_default();
                 fixed.band = Some(if bands.is_empty() {
                     "too low for a band"
-                } else if first.0 < 0.25 {
-                    "at the top, free in front"
+                } else if first.0 < 0.6 {
+                    "at the top, seen in front"
                 } else {
                     let under = first.1.iter().filter_map(|&i| {
                         let [low, high] = ends(i, None)?;
@@ -699,8 +699,7 @@ impl Frames {
                     let before = shown(&bands[0]);
                     let mut all: Vec<(f32, Band)> = bands.iter().map(|b| (shown(b), *b)).collect();
                     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(better(&a.1, &b.1)));
-                    // Half a band in front is seen as one; it moves for a whole one, or when there is next to none.
-                    let freer = all[0].0 < 1.0 || (before > 2.0 && all[0].0 < before);
+                    let freer = all[0].0 < before;
                     bands = all.into_iter().map(|(_, band)| band).collect();
                     if freer {
                         UNDER
