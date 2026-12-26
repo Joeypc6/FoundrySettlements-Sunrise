@@ -7085,7 +7085,7 @@ impl Camp {
             }
             Detail::CookUnload { output, count } | Detail::SmeltUnload { output, count } => {
                 let station = job.at;
-                let dest = self.product_store(self.colonists[i].id, output, station).ok_or(Reason::NoStorageSpace)?;
+                let dest = self.product_store(w, self.colonists[i].id, output, station).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(station, Action::Take { from: station, face: Face::Down, item: output.clone(), count: *count, plain: false }));
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: output.clone(), count: *count }));
             }

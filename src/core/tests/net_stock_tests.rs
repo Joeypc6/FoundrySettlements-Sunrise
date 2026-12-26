@@ -153,7 +153,20 @@ fn a_networked_worker_stores_into_its_hut_terminal() {
     assert!(run(&mut camp, &mut m, 1000, |_, m| m.net_items.get(COBBLE)
         == Some(&10)));
     assert!(m.containers[&STOCK].is_empty());
-    assert_eq!(camp.product_store(id, BREAD, STOCK), Some(TERMINAL));
+    assert_eq!(camp.product_store(&m, id, BREAD, STOCK), Some(TERMINAL));
+}
+
+#[test]
+fn what_was_made_goes_past_a_full_chest_to_one_with_room() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let far: Pos = [STOCK[0] + 4, STOCK[1], STOCK[2]];
+    camp.rt.stockpiles = vec![STOCK, far];
+    let id = camp.colonists[0].id;
+    m.full.push(STOCK);
+    assert_eq!(camp.product_store(&m, id, BREAD, STOCK), Some(far));
+    m.full.push(far);
+    assert_eq!(camp.product_store(&m, id, BREAD, STOCK), Some(STOCK), "all full: the nearest, as before");
 }
 
 #[test]
