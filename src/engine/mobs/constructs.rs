@@ -114,10 +114,11 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, camps: &[Camp], now: u64
         if current.is_some_and(|c| foes.iter().any(|f| f.id == c)) {
             continue;
         }
-        // Another hook may refuse one, such as a captive being carried: then the next nearest.
+        // Only one in sight is taken on. Another hook may refuse it, such as a captive being carried: then the next nearest.
         let hunts = foes.iter().any(|f| {
             let Some(foe) = host.entity(f.id).and_then(|e| host.living(e)) else { return false };
-            mob.set_target(host, Some(foe)) && held(&*host) == Some(f.id)
+            let sees = host.living(mob.entity()).and_then(|me| me.has_line_of_sight(&*host, foe.entity())) == Some(true);
+            sees && mob.set_target(host, Some(foe)) && held(&*host) == Some(f.id)
         });
         if !hunts && current.is_some() {
             let _ = mob.set_target(host, None);
