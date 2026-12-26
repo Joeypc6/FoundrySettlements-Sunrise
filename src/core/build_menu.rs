@@ -257,6 +257,10 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         };
         push(block_entry(Category::Production, &block, props::prop_cost(&block), lock));
     }
+    for part in super::endgame::Part::ALL {
+        let lock = (!camp.research.has(part.research())).then(|| LockReason::Research(super::research_text::node_by_id(part.research())));
+        push(block_entry(Category::Production, part.block(), props::prop_cost(part.block()), lock));
+    }
     for m in MOD_BLOCKS {
         if is_storage_vanilla(m.vanilla) || !installed(m.block) {
             continue;

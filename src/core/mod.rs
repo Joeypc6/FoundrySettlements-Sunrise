@@ -105,6 +105,7 @@ pub mod craft_orders;
 pub mod furnace_orders;
 pub mod craft_permission;
 pub mod crawl;
+pub mod endgame;
 pub mod escape;
 pub mod crops;
 pub mod death_thoughts;

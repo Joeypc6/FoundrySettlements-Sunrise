@@ -126,6 +126,8 @@
 //! remembered main hands under `try_with_state` (skipping the pass when held), releases the lock before `set_equipment`,
 //! and takes a second `try_with_state` only to stash a tool the hand could not take.
 //!
+//! ENDGAME (#863): `right_click_block` of `engine/endgame.rs` (a Helm Console, a Victory Plaque) uses `try_with_state`.
+//!
 //! CAR3 (#412): `entity_interact` of `engine/caravan_commands.rs` (hand-loading a led pack animal) uses
 //! `try_with_state`; its `set_inventory_slot` runs with the state released.
 //!
@@ -419,6 +421,7 @@ impl Hook {
                 assert_eq!(try_with_state(|s| super::graves::epitaph(s, POS)).is_none(), held());
                 assert_eq!(super::comms::console_core(PLAYER, None, POS).is_none(), held());
                 assert_eq!(super::pod_launcher::tube_core(PLAYER, None).is_none(), held());
+                assert_eq!(try_with_state(|s| super::endgame::touch(s, PLAYER, None, POS, true)).is_none(), held());
             }
             // MOBS G6: only queues for the tick.
             Hook::VaultState => super::mobs::dangers::vault_change_state(super::DIMENSION, POS, "unlocking"),

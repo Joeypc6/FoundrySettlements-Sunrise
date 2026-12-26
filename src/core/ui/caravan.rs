@@ -56,6 +56,8 @@ pub enum CaravanClick {
     Target(usize),
     /// A held colonist to bring home, by record.
     Rescue(u32),
+    /// The dormant ark.
+    DormantArk,
     /// The destination moves east (or south); a right press moves it back.
     Shift { east: bool },
 }
@@ -89,6 +91,7 @@ fn purpose_key(p: Purpose) -> &'static str {
         Purpose::Travel { .. } => "screen.foundry_settlements.caravan_purpose_travel",
         Purpose::Delivery { .. } => "screen.foundry_settlements.caravan_purpose_delivery",
         Purpose::PeaceTalks { .. } => "screen.foundry_settlements.caravan_purpose_peace_talks",
+        Purpose::DormantArk => "screen.foundry_settlements.caravan_purpose_dormant_ark",
     }
 }
 
@@ -289,6 +292,18 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
             );
         }
     }
+    if camp.endgame.vessel.is_some() {
+        b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_dormant_ark")));
+        let selected = draft.purpose == Purpose::DormantArk;
+        b.button(
+            Some(Txt::key("screen.foundry_settlements.caravan_dormant_ark_note")),
+            Txt::key(if selected { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" }),
+            None,
+            Click::Caravan(CaravanClick::DormantArk),
+            camp.can(viewer, Action::StartReactor),
+            selected,
+        );
+    }
     let trading = draft.purpose.is_trade();
     let markets: Vec<Market> = if trading { caravan_trade::markets(camp) } else { Vec::new() };
     let settlements = markets.iter().filter(|m| m.faction.is_some()).take(MAX_MARKET_ROWS);
@@ -430,7 +445,9 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
     }
 
     let no_market = trading && market.is_none();
-    let refused = caravan_route::check_draft(camp, &draft, now).err();
+    let refused = caravan_route::check_draft(camp, &draft, now)
+        .err()
+        .or_else(|| (draft.purpose == Purpose::DormantArk && !camp.can(viewer, Action::StartReactor)).then_some(crate::core::caravan::CaravanError::OwnerOnly));
     let can_form = !draft.members.is_empty() && !summary.overweight && active.len() < max_active && !no_market && refused.is_none();
     let tip = if draft.members.is_empty() {
         Some(Txt::key("error.foundry_settlements.caravan_no_members"))
@@ -694,6 +711,7 @@ fn event_key(kind: Event) -> &'static str {
         Event::NoDeal => "screen.foundry_settlements.caravan_log_no_deal",
         Event::Rescued => "screen.foundry_settlements.caravan_log_rescued",
         Event::Missed => "screen.foundry_settlements.caravan_log_missed",
+        Event::Boarded => "screen.foundry_settlements.caravan_log_boarded",
     }
 }
 
@@ -772,7 +790,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                 Purpose::Trade { .. } | Purpose::AllyTrade { .. } => {
                     draft.purpose = Purpose::Travel { target: draft.destination };
                 }
-                Purpose::Travel { .. } | Purpose::Rescue { .. } | Purpose::PeaceTalks { .. } | Purpose::Delivery { .. } => {
+                Purpose::Travel { .. } | Purpose::Rescue { .. } | Purpose::PeaceTalks { .. } | Purpose::Delivery { .. } | Purpose::DormantArk => {
                     draft.purpose = Purpose::Expedition { site: None, kind: ExpeditionKind::Scout };
                 }
             }
@@ -835,7 +853,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
         }
         CaravanClick::Form => {
             let draft = camp.caravan_draft.clone().unwrap_or_else(|| default_draft(camp));
-            if camp.dispatch_caravan(draft, now).is_ok() {
+            if camp.dispatch_caravan_by(player, draft, now).is_ok() {
                 camp.caravan_draft = None;
             }
         }
@@ -886,6 +904,13 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
         }
         CaravanClick::Target(index) => {
             caravan_route::pick_target(camp, *index, now);
+        }
+        CaravanClick::DormantArk => {
+            if let Some(at) = camp.endgame.vessel {
+                let draft = draft_mut(camp);
+                draft.purpose = Purpose::DormantArk;
+                draft.destination = at;
+            }
         }
         CaravanClick::Rescue(record) => {
             caravan_rescue::pick(camp, *record);

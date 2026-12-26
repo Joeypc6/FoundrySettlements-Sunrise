@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PBP",
+    "PRP",
+    "S S"
+  ],
+  "key": {
+    "P": "foundry_settlements:plasteel",
+    "B": "minecraft:blaze_rod",
+    "R": "minecraft:redstone_block",
+    "S": "foundry_settlements:steel"
+  },
+  "result": {
+    "id": "foundry_settlements:sky_thruster",
+    "count": 1
+  }
+}

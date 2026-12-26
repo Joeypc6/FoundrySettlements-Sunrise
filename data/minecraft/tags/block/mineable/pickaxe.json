@@ -91,6 +91,12 @@
     "foundry_settlements:metal_royal_bed_left",
     "foundry_settlements:metal_royal_bed_right",
     "foundry_settlements:hydroponic_basin",
-    "foundry_settlements:sun_lamp"
+    "foundry_settlements:sun_lamp",
+    "foundry_settlements:structural_keel",
+    "foundry_settlements:aether_reactor",
+    "foundry_settlements:helm_console",
+    "foundry_settlements:sky_thruster",
+    "foundry_settlements:stasis_berth",
+    "foundry_settlements:victory_plaque"
   ]
 }

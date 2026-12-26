@@ -8,9 +8,11 @@ use super::{area_commands, bill_commands};
 use super::tonic_commands;
 use super::defence_commands;
 use super::quest_commands;
+use super::endgame as ark;
 use super::{COLONIST, DIMENSION, camp_of, named, world};
 use crate::core::blueprint::Blueprint;
 use crate::core::permissions::{Action, Rank};
+use crate::core::endgame::Ask;
 use crate::core::camp::{Camp, DirectOrder, ZoneKind, describe};
 use crate::core::schedule::{Change, HourKind, Preset};
 use crate::core::Line;
@@ -3717,6 +3719,12 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry mortar hold").executes(|host, source, _| defence_commands::run(host, source, defence_commands::Order::Hold)),
         Command::new("foundry mortar fire <at:block_pos> <rounds:integer(1,64)>").executes(mortar_fire),
         Command::new("foundry mortar fire <at:block_pos> <rounds:integer(1,64)> <shell:word>").executes(mortar_fire),
+        Command::new("foundry ark").executes(|host, source, _| ark::run(host, source, ark::Order::Status)),
+        Command::new("foundry ark start").executes(|host, source, _| ark::run(host, source, ark::Order::Do(Ask::Start))),
+        Command::new("foundry ark stop").executes(|host, source, _| ark::run(host, source, ark::Order::Do(Ask::Stop))),
+        Command::new("foundry ark launch").executes(|host, source, _| ark::run(host, source, ark::Order::Do(Ask::Launch))),
+        Command::new("foundry ark board <colonist:word>").executes(|host, source, cmd| ark::run(host, source, ark::Order::Board(word(cmd, "colonist").unwrap_or_default()))),
+        Command::new("foundry ark chronicle").executes(|host, source, _| ark::run(host, source, ark::Order::Chronicle)),
         Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
         Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::op("foundry machine run <recipe:id> <runs:integer(1,64)>", 2).executes(|host, source, cmd| {

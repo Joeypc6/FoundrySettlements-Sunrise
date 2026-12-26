@@ -57,6 +57,8 @@ struct Mock {
     /// DEF: what stands about, and the cells no sight passes through.
     bodies: Vec<defences::Body>,
     opaque: Vec<Pos>,
+    /// Whether `event_set_block` writes to `blocks`.
+    sets_blocks: bool,
     /// How often a block was read, and what was put one item to a slot.
     block_reads: std::cell::Cell<u64>,
     clock_reads: std::cell::Cell<u64>,
@@ -623,6 +625,12 @@ impl World for Mock {
             sub(held, item, *n);
         }
         items
+    }
+    fn event_set_block(&mut self, at: Pos, id: &str) -> bool {
+        if self.sets_blocks {
+            self.blocks.insert(at, BlockView::Block { id: id.into(), mature: false });
+        }
+        self.sets_blocks
     }
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
         self.raid.spilled.push((at, item.to_owned(), n));
@@ -5360,6 +5368,8 @@ mod raids_tests;
 mod raid_tactics_tests;
 #[path = "tests/storyteller_tests.rs"]
 mod storyteller_tests;
+#[path = "tests/endgame_tests.rs"]
+mod endgame_tests;
 #[path = "tests/faction_demand_tests.rs"]
 mod faction_demand_tests;
 mod defence_tests;
