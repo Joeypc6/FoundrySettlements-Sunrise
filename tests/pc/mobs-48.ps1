@@ -223,15 +223,14 @@ if ($part -eq '1') {
 }
 
 if ($part -eq '2') {
-    Try-Cmd 'difficulty peaceful'
-    Cmd 'tp @s 0 101 0' | Out-Null
-    Ctl wait 40 | Out-Null
-    Flat-Site
-    # The events come in from the claim's edge: a wider floor keeps them in sight.
-    foreach ($c in 'fill -62 98 -62 62 98 62 minecraft:dirt', 'fill -62 99 -62 62 99 62 minecraft:grass_block', 'fill -62 100 -62 62 101 62 minecraft:air') { Try-Cmd $c }
-    Go 0.5 100 0.5 0 0
+    # On the flat world's own ground: the events and the raid come from up to 150 blocks out.
+    foreach ($c in 'gamerule spawn_mobs false', 'time set noon', 'gamerule advance_time false', 'weather clear', 'difficulty peaceful') { Try-Cmd $c }
+    Go 0.5 -60 0.5 0 0
     Say 'foundry found MobTest' | Out-Null
     Recruit 2 | Out-Null
+    # The arrivals are placed past the buildings.
+    Finish-Hut 'guard_hut' -12 -61 10 0 -1 -60 0 | Out-Null
+    function Out-From-Heart($at) { [math]::Sqrt($at[0] * $at[0] + $at[2] * $at[2]) }
     $event = '@e[tag=foundry.event]'
     $one = '@e[tag=foundry.event,limit=1]'
 
@@ -242,6 +241,8 @@ if ($part -eq '2') {
         Note "migration: $said; $count marked"
         $checks['48 a herd migration brings animals'] = $said -match 'Started mob event migration' -and $count -ge 3
         $from = Pos-Of $one
+        Note "the herd arrived $([int] (Out-From-Heart $from)) blocks from the hall"
+        $checks['48 the herd arrives from outside the camp'] = (Out-From-Heart $from) -gt 40
         Face $one 7
         Evidence-Shot '30-migration'
         Ctl wait 200 | Out-Null
@@ -260,6 +261,9 @@ if ($part -eq '2') {
         $frenzied = Count-Of '@e[tag=foundry.frenzy]'
         Note "rampage: $said; $count marked, $frenzied frenzied"
         $checks['48 a rampaging pack arrives frenzied'] = $said -match 'Started mob event rampage' -and $count -ge 3 -and $frenzied -eq $count
+        $at = Pos-Of $one
+        Note "the pack arrived $([int] (Out-From-Heart $at)) blocks from the hall"
+        $checks['48 a rampaging pack arrives from outside the camp'] = (Out-From-Heart $at) -gt 40
         Face $one 7
         Evidence-Shot '31-rampage'
         Say 'foundry mobs' | Out-Null
@@ -267,8 +271,6 @@ if ($part -eq '2') {
     }
 
     Run-Group '48 Illager raid' {
-        # A raid comes for a finished building.
-        Finish-Hut 'guard_hut' -12 99 10 0 -1 100 0 | Out-Null
         $said = Say 'foundry raid illager 8'
         [void] (Wait-Until { (Count-Of '@e[type=minecraft:pillager]') + (Count-Of '@e[type=minecraft:vindicator]') -ge 3 } 600 20)
         $pillagers = Count-Of '@e[type=minecraft:pillager]'
