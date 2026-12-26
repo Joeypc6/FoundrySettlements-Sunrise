@@ -97,11 +97,12 @@ try {
         (Friend-Of 't_ele') -eq '' -and (Friend-Of 't_vul') -eq ''
 } catch { Note "wild check: $_" }
 
-# A selector's box also catches a body that only overlaps the pen: the animal is in when its centre is.
-function In-Pen([string] $tag) {
+# A selector's box also catches a body that only overlaps the pen: the animal is in when its whole width is past the gates.
+function In-Pen([string] $tag, [double] $half = 2.0) {
     if ((Text "data get entity @e[tag=$tag,limit=1] Pos") -notmatch '\[(-?[\d.]+)d, -?[\d.]+d, (-?[\d.]+)d\]') { return $false }
     $x = [double] $Matches[1]; $z = [double] $Matches[2]
-    $x -ge -21 -and $x -lt -11 -and $z -ge -7 -and $z -lt 4
+    # The gates' middle is at x -10.5.
+    $x -ge -21 -and $x -le (-10.7 - $half) -and $z -ge -7 -and $z -lt 4
 }
 Run-Group 'elephant' 150 {
     if (Count-Of "@e[tag=t_ele,$pen]") { throw 'The elephant already stands in the pasture' }
@@ -142,7 +143,7 @@ Run-Group 'elephant' 150 {
         Cmd 'execute at @e[tag=t_ctl,limit=1] run tp @s ~ ~ ~1' | Out-Null
         Say 'foundry animal tame' | Out-Null
         Cmd 'tp @s 0 101 0' | Out-Null
-        $ctl = Wait-Until { In-Pen 't_ctl' } 1600 20
+        $ctl = Wait-Until { In-Pen 't_ctl' 0.45 } 1600 20
         Note "control cow arrived: $ctl, at $((Text 'data get entity @e[tag=t_ctl,limit=1] Pos') -replace '.*data: ')"
         Try-Cmd 'kill @e[tag=t_ctl]'
     }
@@ -228,7 +229,7 @@ if ($scorpions) { Run-Group 'scorpion' 130 {
 # A cow is the control: it is in the Wild and hunting lists where the butterflies are not.
 Run-Group 'butterflies' 40 {
     Cmd "tp @e[type=foundry_settlements:colonist] 0 100 -14" | Out-Null
-    foreach ($kind in 'elephant:elephant', 'vulture:vulture', 'scorpions:scorpion') { Try-Cmd "kill @e[type=$kind]" }
+    foreach ($kind in 'elephant:elephant', 'vulture:vulture', 'scorpions:scorpion', 'minecraft:spider') { Try-Cmd "kill @e[type=$kind]" }
     Cmd 'tp @s 0 101 0' | Out-Null
     Cmd 'summon minecraft:cow -6 100 14 {Tags:["t_cow"],NoAI:1b}' | Out-Null
     Cmd 'summon butterflies:butterfly 18 101 16 {Tags:["t_bf"],NoAI:1b,PersistenceRequired:1b}' | Out-Null

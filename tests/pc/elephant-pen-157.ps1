@@ -9,11 +9,12 @@ function Count-Of([string] $selector) {
     [int] $Matches[1]
 }
 function Where-Is { (Text 'data get entity @e[tag=t_ele,limit=1] Pos') -replace '.*data: ' }
-# A selector's box also catches a body that only overlaps the pen: the animal is in when its centre is.
-function In-Pen([string] $tag) {
+# A selector's box also catches a body that only overlaps the pen: the animal is in when its whole width is past the gates.
+function In-Pen([string] $tag, [double] $half = 2.0) {
     if ((Text "data get entity @e[tag=$tag,limit=1] Pos") -notmatch '\[(-?[\d.]+)d, -?[\d.]+d, (-?[\d.]+)d\]') { return $false }
     $x = [double] $Matches[1]; $z = [double] $Matches[2]
-    $x -ge -21 -and $x -lt -11 -and $z -ge -7 -and $z -lt 4
+    # The gates' middle is at x -10.5.
+    $x -ge -21 -and $x -le (-10.7 - $half) -and $z -ge -7 -and $z -lt 4
 }
 function Gates-Open {
     @(-4, -3, -2, -1, 0 | Where-Object { try { (Text "execute if block -11 100 $_ minecraft:oak_fence_gate[open=true]") -match 'passed' } catch { if ("$_" -notmatch 'Test failed') { throw }; $false } }) -join ','
