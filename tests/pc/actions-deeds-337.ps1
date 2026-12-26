@@ -69,6 +69,13 @@ function At([string] $n) {
 function Arrive([string] $n, [int] $x, [int] $z) {
     Until 30 { $p = At $n; [math]::Abs($p[0] - $x - 0.5) -lt 1.5 -and [math]::Abs($p[1] - $z - 0.5) -lt 1.5 }
 }
+# At the colonist's right side, so what the main hand holds shows.
+function Side-Camera([string] $n) {
+    $p = At $n
+    if ((Text "data get entity $(Sel $n) Rotation") -notmatch '\[([-\d.E]+)f') { throw "No rotation of $n" }
+    $yaw = [double] $Matches[1]; $r = $yaw * [math]::PI / 180
+    Go ($p[0] - 3 * [math]::Cos($r)) 100 ($p[1] - 3 * [math]::Sin($r)) ($yaw - 90) 15
+}
 # The draft key on the colonist the player stands before.
 function Draft([string] $n) {
     # The list names no colonist, so take the one standing where the server says this one does; it may be walking.
@@ -119,7 +126,7 @@ Part 'potion' {
     $ua = Uuid $a; $ub = Uuid $b
     $p = At $b
     # A vanilla mob beside the companion: the engine's splash reaches it, and no mod mob (the companion).
-    Cmd "summon minecraft:pig $($p[0]) 100 $($p[1] + 1.2) {NoAI:1b,Tags:['foundry_potion_pig']}" | Out-Null
+    Cmd "summon minecraft:pig $($p[0] + 1.4) 100 $($p[1]) {NoAI:1b,Tags:['foundry_potion_pig']}" | Out-Null
     $queued = $false
     foreach ($slot in 0..14) { if ((Text "foundry potion $ua $ub $slot") -match 'queued') { $queued = $true; break } }
     $pig = 'data get entity @e[tag=foundry_potion_pig,limit=1] active_effects'
@@ -189,8 +196,10 @@ Part 'eat' {
     Say "foundry needs $e 10 100" | Out-Null
     $before = Food $e
     $took = Until 60 { (Chest-Count 'bread') -lt 8 }
-    if ($took) { Ctl wait 20 | Out-Null }
+    Try-Cmd 'tick freeze'
+    Side-Camera $e
     Evidence-Shot 'd3-eating'
+    Try-Cmd 'tick unfreeze'
     $fed = $took -and (Until 20 { (Food $e) -gt 40 })
     Note "eat: food $before -> $(Food $e), bread left $(Chest-Count 'bread')"
     $checks['8 takes bread from stock and eats it when hungry'] = $took -and $fed
@@ -211,9 +220,10 @@ Part 'crossbow' {
     Cmd "tp $foe 19.5 100 -7.5 90 0" | Out-Null
     Camera 12.5 -5.5
     $loaded = Until 40 { (Text "data get entity $(Sel $g) equipment.mainhand") -match 'charged_projectiles.*arrow' }
-    $p = At $g
-    Camera $p[0] $p[1]
+    Try-Cmd 'tick freeze'
+    Side-Camera $g
     Evidence-Shot 'd2-crossbow-loaded'
+    Try-Cmd 'tick unfreeze'
     $unhurt = (Text "data get entity $foe Health") -match 'data: 1000'
     foreach ($wall in $walls) { Cmd "fill $wall minecraft:air" | Out-Null }
     $hit = Until 30 { (Text "data get entity $foe Health") -match 'data: (\d+)' -and [int] $Matches[1] -lt 1000 }
