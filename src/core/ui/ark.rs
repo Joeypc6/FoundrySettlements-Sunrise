@@ -18,7 +18,7 @@ const STOP: u16 = 2;
 const LAUNCH: u16 = 3;
 const PASSENGER: u16 = 4;
 
-pub const TAB: TabDef = TabDef::rows(Window::Colony, ID, "stats", "ui.foundry_settlements.ark_tab", 992, 17, build)
+pub const TAB: TabDef = TabDef::rows(Window::Colony, ID, "stats", "ui.foundry_settlements.ark_tab", 1005, 17, build)
     .visible(|ctx| endgame::discovered(ctx.camp))
     .on_click(press);
 
