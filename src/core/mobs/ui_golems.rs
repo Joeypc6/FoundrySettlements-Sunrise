@@ -5,8 +5,8 @@ use crate::core::claims::Claim;
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ui::build::Targets;
-use crate::core::ui::paper::{PaperView, Row, RowButton, Rows, Tone, targets};
-use crate::core::ui::sheet::NO_TAB;
+use crate::core::ui::paper::{Opt, PaperView, Row, Rows, Tile, Tone, targets};
+use crate::core::ui::sheet::tab_of;
 use crate::core::ui::view::{Body, Txt, View};
 
 pub(crate) fn view(camp: &Camp, player: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
@@ -14,14 +14,7 @@ pub(crate) fn view(camp: &Camp, player: u128, live: &Live, scroll: u16) -> Optio
         return None;
     }
     let mut b = Rows::new(camp, player);
-    for (to, key) in [
-        (Screen::Animals(0), "screen.foundry_settlements.animals_herd"),
-        (Screen::Animals(1), "screen.foundry_settlements.animals_wild"),
-        (Screen::Animals(2), "screen.foundry_settlements.animals_pens"),
-    ] {
-        b.button(None, Txt::key(key), None, Click::Open(to), true, false);
-    }
-    b.button(None, Txt::key("screen.foundry_settlements.mobs_golems"), None, Click::Open(Screen::Golems), true, true);
+    crate::core::animals::ui_tab::pages(&mut b, 3);
 
     let manage = camp.can(player, Action::ManageHuts);
     let researched = camp.research.has(golems::RESEARCH);
@@ -36,12 +29,20 @@ pub(crate) fn view(camp: &Camp, player: u128, live: &Live, scroll: u16) -> Optio
     } else {
         format!("{living}/{cap}")
     };
-    b.push(Row::pair(Txt::key("screen.foundry_settlements.mobs_golems"), Txt::lit(count_text)));
-    if !researched {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.mobs_golems_need_research"), Tone::Muted));
-    } else if !in_claim {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.mobs_golems_outside"), Tone::Muted));
-    }
+    b.tiles(2, vec![(Tile::new(golems::IRON_ICON, Txt::key("screen.foundry_settlements.mobs_golems"), Txt::lit(count_text)), Click::Nothing)]);
+    // The first thing in the way of an order.
+    let why = |kind: GolemKind| {
+        let key = if !researched {
+            "screen.foundry_settlements.mobs_golems_need_research"
+        } else if !in_claim {
+            "screen.foundry_settlements.mobs_golems_outside"
+        } else if !golems::can_order(camp, kind, living) {
+            "screen.foundry_settlements.mobs_golems_full"
+        } else {
+            return None;
+        };
+        Some(Txt::key(key))
+    };
 
     let iron_have = live.stock.get(golems::IRON_BLOCK).copied().unwrap_or(0);
     let snow_have = live.stock.get(golems::SNOW_BLOCK).copied().unwrap_or(0);
@@ -61,60 +62,32 @@ pub(crate) fn view(camp: &Camp, player: u128, live: &Live, scroll: u16) -> Optio
             format!("{snow_have}/2, {pumpkin_have}/1"),
         ),
     ] {
-        let enabled = manage && in_claim && golems::can_order(camp, kind, living);
-        let btn = RowButton {
-            label: Txt::key("screen.foundry_settlements.mobs_golems_order"),
-            tip: None,
-            right: false,
-            enabled,
-            marked: false,
-        };
-        let row = Row::Goods {
-            icon: icon.into(),
-            title: Txt::key(title_key),
-            sub: Txt::lit(sub),
-            value: Txt::lit(String::new()),
-            tone: Tone::Ink,
-            tip: None,
-            buttons: vec![btn],
-        };
-        b.act(row, Click::Mob(MobClick::OrderGolem { kind, pos: spot }));
+        let why = why(kind);
+        let order = Opt::new(Txt::key("screen.foundry_settlements.mobs_golems_order"), Click::Mob(MobClick::OrderGolem { kind, pos: spot }));
+        let sub = why.clone().unwrap_or_else(|| Txt::lit(sub));
+        b.entry(icon, Txt::key(title_key), sub, Tone::Muted, None, vec![order.ok_or(why.is_none(), why.unwrap_or_else(|| Txt::lit("")))]);
     }
 
     b.push(Row::Header(Txt::key("screen.foundry_settlements.mobs_golems_orders")));
     let open: Vec<_> = camp.golem_orders.iter().filter(|o| !o.done).collect();
     if open.is_empty() {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.nothing"), Tone::Muted));
+        b.empty(golems::IRON_ICON, "screen.foundry_settlements.mobs_golems_none", "screen.foundry_settlements.mobs_golems_none_hint");
     } else {
         for o in open {
             let (icon, title_key) = match o.kind {
                 GolemKind::Iron => (golems::IRON_ICON, "job.foundry_settlements.build_iron_golem"),
                 GolemKind::Snow => (golems::SNOW_ICON, "job.foundry_settlements.build_snow_golem"),
             };
-            let btn = RowButton {
-                label: Txt::key("screen.foundry_settlements.mobs_golems_cancel"),
-                tip: None,
-                right: false,
-                enabled: manage,
-                marked: false,
-            };
-            let row = Row::Goods {
-                icon: icon.into(),
-                title: Txt::key(title_key),
-                sub: Txt::lit(format!("{}, {}, {}", o.pos[0], o.pos[1], o.pos[2])),
-                value: Txt::lit(String::new()),
-                tone: Tone::Ink,
-                tip: None,
-                buttons: vec![btn],
-            };
-            b.act(row, Click::Mob(MobClick::CancelGolem { id: o.id }));
+            let cancel = Opt::new(Txt::key("screen.foundry_settlements.mobs_golems_cancel"), Click::Mob(MobClick::CancelGolem { id: o.id }));
+            let at = Txt::lit(format!("{}, {}, {}", o.pos[0], o.pos[1], o.pos[2]));
+            b.entry(icon, Txt::key(title_key), at, Tone::Muted, None, vec![cancel]);
         }
     }
 
     let title = Txt::key("screen.foundry_settlements.mobs_golems");
     let paper = PaperView {
         offer_base: 0,
-        tab: NO_TAB,
+        tab: tab_of(Screen::Golems),
         title: title.clone(),
         sub: Txt::lit(String::new()),
         row_h: 20,

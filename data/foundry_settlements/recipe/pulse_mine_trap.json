@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " T ",
+    "IXI"
+  ],
+  "key": {
+    "T": "minecraft:stone_pressure_plate",
+    "I": "minecraft:iron_ingot",
+    "X": "minecraft:copper_ingot"
+  },
+  "result": {
+    "id": "foundry_settlements:pulse_mine_trap",
+    "count": 1
+  }
+}

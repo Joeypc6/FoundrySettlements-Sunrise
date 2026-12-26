@@ -152,6 +152,7 @@ pub fn birth_from_couple(
     let until = now.saturating_add(child_duration_ticks(camp));
     if let Some(ic) = camp.index(child_id) {
         let c = &mut camp.colonists[ic];
+        c.begin_with(super::backstories::Backstory::of_newborn());
         c.child_until = Some(until);
         c.birth_day = Some((now / DAY % super::social_days::YEAR) as u32);
         c.bed = Some(bed);
@@ -161,6 +162,7 @@ pub fn birth_from_couple(
             let lvl = (avg as i32 + delta).clamp(1, people::MAX_LEVEL as i32) as u32;
             c.xp.0[work.index()] = people::xp_for(lvl);
         }
+        camp.bring_conditions(ic);
     }
 
     // Collect existing children of either parent before adding the new ParentOf ties.
@@ -208,6 +210,7 @@ pub fn grow_up_pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
         let effective = until.min(c.joined.saturating_add(max_span));
         if now >= effective {
             c.child_until = None;
+            c.backstory.adulthood.get_or_insert_with(|| super::backstories::COLONY_GROWN.to_owned());
             grown.push((c.id, c.name.clone()));
         } else {
             if effective != until {

@@ -65,7 +65,7 @@ impl Camp {
             for dx in -RADIUS..=RADIUS {
                 for dz in -RADIUS..=RADIUS {
                     let p = [anchor[0] + dx, anchor[1] + dy, anchor[2] + dz];
-                    if !standable(w, p) || self.on_building_site(p) || narrow(w, p) || self.burning_cell(p) {
+                    if !standable(w, p) || self.on_building_site(p) || narrow(w, p) || self.burning_cell(p) || super::infest::forbids(self, &self.colonists[i], p) {
                         continue;
                     }
                     let centre = [p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5];

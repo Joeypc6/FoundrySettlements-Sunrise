@@ -1,0 +1,8 @@
+{
+  "stage": "adulthood",
+  "title": "Field Medic",
+  "description": "Stitched up whoever the battle left breathing.",
+  "skills": {
+    "doctor": 3
+  }
+}

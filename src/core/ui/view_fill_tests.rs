@@ -159,7 +159,17 @@ fn lang_strings_render_as_before() {
         positional,
         [
             "en_us death.attack.foundry_settlements.creeper_burst",
+            "en_us death.attack.foundry_settlements.defence_blast",
+            "en_us death.attack.foundry_settlements.spike_trap",
+            "en_us death.attack.foundry_settlements.static_surge",
+            "en_us death.attack.foundry_settlements.turret_round",
+            "en_us death.attack.foundry_settlements.turret_slug",
             "de_de death.attack.foundry_settlements.creeper_burst",
+            "de_de death.attack.foundry_settlements.defence_blast",
+            "de_de death.attack.foundry_settlements.spike_trap",
+            "de_de death.attack.foundry_settlements.static_surge",
+            "de_de death.attack.foundry_settlements.turret_round",
+            "de_de death.attack.foundry_settlements.turret_slug",
             "de_de message.foundry_settlements.traveller_came",
         ]
     );

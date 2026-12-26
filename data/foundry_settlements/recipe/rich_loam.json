@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BDB",
+    "DDD",
+    "BDB"
+  ],
+  "key": {
+    "B": "minecraft:bone_meal",
+    "D": "minecraft:dirt"
+  },
+  "result": {
+    "id": "foundry_settlements:rich_loam",
+    "count": 4
+  }
+}

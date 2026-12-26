@@ -15,21 +15,35 @@ fn root() -> std::path::PathBuf {
 }
 
 fn frame(view: &View) -> Frame {
-    let tr = english();
-    let measure = |s: &str| s.chars().count() as f32 * 6.0;
-    compose(view, 0, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None })
+    frame_at(view, 0)
 }
 
-/// The strip's presses, top to bottom: (action, slot, the hit's top edge).
-fn strip(view: &View) -> Vec<(Act, u16, f32)> {
+fn frame_at(view: &View, scroll: usize) -> Frame {
+    let tr = english();
+    let measure = |s: &str| s.chars().count() as f32 * 6.0;
+    compose(view, scroll, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None })
+}
+
+/// The presses of the rail (`true`) and of the header's chips: (which, slot, the hit). A card below them may open a page too.
+fn tab_hits(view: &View) -> Vec<(bool, u16, [f32; 4])> {
     frame(view)
         .hits
         .iter()
         .filter_map(|h| match h.target {
-            Target::Send(id) if matches!(id.act, Act::PaperTab | Act::SheetTab) => Some((id.act, id.row, h.rect[1])),
+            Target::Send(id) if matches!(id.act, Act::PaperTab | Act::SheetTab) && (h.rect[0] <= 6.0 || h.rect[1] < 30.0) => Some((h.rect[0] <= 6.0, id.row, h.rect)),
             _ => None,
         })
         .collect()
+}
+
+/// The rail's presses, top to bottom: (slot, the hit's top edge).
+fn rail(view: &View) -> Vec<(u16, f32)> {
+    tab_hits(view).into_iter().filter(|h| h.0).map(|(_, slot, rect)| (slot, rect[1])).collect()
+}
+
+/// The header's chips, left to right.
+fn chips(view: &View) -> Vec<u16> {
+    tab_hits(view).into_iter().filter(|h| !h.0).map(|(_, slot, _)| slot).collect()
 }
 
 const WINDOWS: [Window; 4] = [Window::Hut, Window::Body, Window::Colony, Window::Build];
@@ -71,11 +85,12 @@ fn the_town_hall_overview_takes_sections_and_carries_the_power_readout() {
     camp.rt.power.capacity_eu = 1000;
     let (rows, view, t) = overview(&camp);
     assert!(matches!(&rows[0], Row::Header(t) if en(t) == "Power"), "{rows:?}");
-    assert_eq!(rows.len(), 2);
-    let f = frame(&view);
-    let drawn: Vec<&str> = f.cmds.iter().filter_map(|c| match c { Cmd::Text { text, .. } => Some(text.as_str()), _ => None }).collect();
-    assert!(drawn.iter().any(|s| s.starts_with("Power: 100/40")), "{drawn:?}");
-    assert_eq!(build::resolve(&t, Id::new(Act::SheetRow, 0)), None, "a text row is no button");
+    assert!(rows[1..].iter().any(|r| matches!(r, Row::Tiles(tiles) if tiles.iter().any(|t| t.pct.is_some()))), "{rows:?}");
+    let max = frame(&view).list.map_or(0, |l| l.geom.max_scroll());
+    let frames: Vec<Frame> = (0..=max).map(|scroll| frame_at(&view, scroll)).collect();
+    let drawn: Vec<&str> = frames.iter().flat_map(|f| &f.cmds).filter_map(|c| match c { Cmd::Text { text, .. } => Some(text.as_str()), _ => None }).collect();
+    assert!(drawn.iter().any(|s| s.contains("100")) && drawn.iter().any(|s| s.contains("40")), "{drawn:?}");
+    assert_eq!(build::resolve(&t, Id::new(Act::SheetRow, 0)), None, "a header is no button");
     assert_eq!(build::resolve(&t, Id::new(Act::SheetRow, 99)), None);
 }
 
@@ -100,8 +115,20 @@ fn every_registered_name_is_in_english_and_german_and_every_icon_ships() {
         }
     }
     let dir = root().join("assets/foundry_settlements/textures/gui/window");
-    for tab in TABS {
-        assert!(layout::texture_size(tab.icon).is_some() && dir.join(format!("{}.png", tab.icon)).is_file(), "{}: {}", tab.id, tab.icon);
+    for group in Group::ALL {
+        for (name, file) in [("en_us", &en), ("de_de", &de)] {
+            assert!(file.get(group.title()).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()), "{} is not in {name}", group.title());
+        }
+    }
+    // An icon with a namespace is an item, which the game draws: one of its own or one this mod ships.
+    let item_ships = |space: &str, item: &str| match space {
+        "minecraft" => !item.is_empty(),
+        "foundry_settlements" => root().join(format!("assets/foundry_settlements/items/{item}.json")).is_file(),
+        _ => false,
+    };
+    for (id, icon) in TABS.iter().map(|t| (t.id, t.icon)).chain(Group::ALL.iter().map(|g| (g.title(), g.icon()))) {
+        let ships = icon.split_once(':').is_some_and(|(space, item)| item_ships(space, item)) || layout::texture_size(icon).is_some() && dir.join(format!("{icon}.png")).is_file();
+        assert!(ships, "{id}: {icon}");
     }
 }
 
@@ -150,16 +177,23 @@ fn a_hidden_slot_is_neither_drawn_nor_pressed() {
     let (camp, wp, worker) = camp();
     for (screen, window, act) in [(Screen::Hut(wp), Window::Hut, Act::PaperTab), (Screen::Stock, Window::Colony, Act::SheetTab)] {
         let (mut view, mut t): (View, Targets) = build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap();
-        let all = strip(&view);
+        let shown = |view: &View| -> Vec<u16> {
+            let nav = nav(window, view.hidden_tabs, &view.extra_tabs);
+            assert_eq!(rail(view).iter().map(|h| h.0).collect::<Vec<_>>(), nav.iter().map(|g| u16::from(g.tabs[0].slot)).collect::<Vec<_>>(), "{window:?}");
+            nav.iter().flat_map(|g| g.tabs.iter().map(|t| u16::from(t.slot))).collect()
+        };
+        let all = shown(&view);
         assert_eq!(all.len(), tabs(window).len() - view.hidden_tabs.count_ones() as usize, "{window:?}");
+        let first = rail(&view)[0].1;
         view.hidden_tabs |= 0b10;
         t.ext.hidden_tabs |= 0b10;
-        let left = strip(&view);
-        assert_eq!(left.iter().map(|s| s.1).collect::<Vec<_>>(), all.iter().map(|s| s.1).filter(|slot| *slot != 1).collect::<Vec<_>>(), "{window:?}");
-        // The tabs below move up into the gap: the same first place, then even steps with no hole.
-        assert_eq!(left[0].2, all[0].2, "{window:?}");
-        let step = left[1].2 - left[0].2;
-        assert!(step > 0.0 && left.windows(2).all(|w| (w[1].2 - w[0].2 - step).abs() < 0.01), "{window:?}: {left:?}");
+        assert_eq!(shown(&view), all.iter().copied().filter(|slot| *slot != 1).collect::<Vec<_>>(), "{window:?}");
+        assert!(!chips(&view).contains(&1), "{window:?}");
+        // The entries below move up into the gap: the same first place, then even steps with no hole.
+        let left = rail(&view);
+        assert_eq!(left[0].1, first, "{window:?}");
+        let step = left[1].1 - left[0].1;
+        assert!(step > 0.0 && left.windows(2).all(|w| (w[1].1 - w[0].1 - step).abs() < 0.01), "{window:?}: {left:?}");
         assert_eq!(build::resolve(&t, Id::new(act, 1)), None, "{window:?}");
         assert!(build::resolve(&t, Id::new(act, 2)).is_some(), "{window:?}");
         assert_eq!(View::decode(&view.encode()), Some(view));
@@ -208,7 +242,7 @@ fn the_graveyards_section_follows_the_hut_pages_own_rows_once() {
     let shown = texts_of(&built(&camp, Screen::Hut(wp), &live).0);
     let at: Vec<usize> = shown.iter().enumerate().filter(|(_, s)| *s == "Resting citizens").map(|(i, _)| i).collect();
     assert_eq!(at.len(), 1, "{shown:?}");
-    assert_eq!(&shown[at[0] + 1..], ["No one rests here yet"], "{shown:?}");
+    assert_eq!(&shown[at[0] + 1..], ["No one rests here yet", "Undertakers bring the dead here."], "{shown:?}");
     assert!(!texts_of(&built(&camp, Screen::HutTab(wp, 1), &live).0).iter().any(|s| s == "Resting citizens"));
 }
 

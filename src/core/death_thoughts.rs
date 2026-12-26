@@ -70,7 +70,7 @@ impl Camp {
         self.give_raw(id, def, def.raw, None, now);
     }
 
-    fn give_raw(&mut self, id: ColonistId, def: &ThoughtDef, raw: i32, source: Option<u32>, now: u64) {
+    pub(crate) fn give_raw(&mut self, id: ColonistId, def: &ThoughtDef, raw: i32, source: Option<u32>, now: u64) {
         if let Some(i) = self.index(id) {
             let traits = self.colonists[i].traits.clone();
             self.colonists[i].thoughts.add_def(def, raw, now, &traits, source);
@@ -136,13 +136,15 @@ impl Camp {
             })
             .collect();
         for (id, score, rel, pos) in observers {
-            self.give(id, &COLONIST_DIED, now);
+            // Named after the dead, so that their funeral can ease it.
+            let about = Some(dead.0);
+            self.give_raw(id, &COLONIST_DIED, COLONIST_DIED.raw, about, now);
             if let (Some(at), Some(p)) = (witness_at, pos) {
                 if near(p, at) {
                     if matches!(rel, Some(super::kinship::Relation::Parent | super::kinship::Relation::Child | super::kinship::Relation::Sibling)) {
-                        self.give(id, &WITNESSED_FAMILY_DEATH, now);
+                        self.give_raw(id, &WITNESSED_FAMILY_DEATH, WITNESSED_FAMILY_DEATH.raw, about, now);
                     } else {
-                        self.give(id, &WITNESSED_ALLY_DEATH, now);
+                        self.give_raw(id, &WITNESSED_ALLY_DEATH, WITNESSED_ALLY_DEATH.raw, about, now);
                     }
                 }
             }
@@ -153,7 +155,7 @@ impl Camp {
                 }
                 None => match people::standing(score) {
                     people::Standing::Friend | people::Standing::Friendly => {
-                        self.give(id, &MY_FRIEND_DIED, now);
+                        self.give_raw(id, &MY_FRIEND_DIED, MY_FRIEND_DIED.raw, about, now);
                         if let Some(name) = &dead_name {
                             self.note_friend_lost(id, dead, name, now);
                         }

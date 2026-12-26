@@ -1,0 +1,33 @@
+{
+  "template": "minecraft:oak_planks",
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 6.0,
+    "sounds": "minecraft:oak_planks",
+    "occludes": false
+  },
+  "shapes": {
+    "default": [
+      [
+        0,
+        0,
+        0.3125,
+        1,
+        0.875,
+        0.6875
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0,
+        0,
+        0.3125,
+        1,
+        0.875,
+        0.6875
+      ]
+    ]
+  }
+}

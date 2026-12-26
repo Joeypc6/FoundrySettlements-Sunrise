@@ -32,6 +32,42 @@ pub const MAX_VOLUME: usize = 1600;
 pub const DEBOUNCE: u64 = 60;
 /// Ticks between the safety rescans of every building.
 pub const RESCAN_ALL: u64 = 12_000;
+/// Block changes kept for settlements that have not read them yet (the oldest go first; [`RESCAN_ALL`]
+/// covers what is lost).
+pub const MAX_CHANGES: usize = 4096;
+
+/// The blocks that changed lately, for any number of readers: each settlement keeps its own place in the
+/// log, so one that reads first takes nothing from the others.
+#[derive(Debug, Default)]
+pub struct ChangeLog {
+    /// How many changes went into the log before `kept`.
+    gone: u64,
+    kept: std::collections::VecDeque<Pos>,
+}
+
+impl ChangeLog {
+    pub const fn new() -> Self {
+        Self { gone: 0, kept: std::collections::VecDeque::new() }
+    }
+
+    pub fn push(&mut self, p: Pos) {
+        if self.kept.len() == MAX_CHANGES {
+            self.kept.pop_front();
+            self.gone += 1;
+        }
+        self.kept.push_back(p);
+    }
+
+    /// What came in since `read`, and moves `read` to the end.
+    pub fn since(&self, read: &mut u64) -> Vec<Pos> {
+        let end = self.gone + self.kept.len() as u64;
+        // A place past the end is from another run of the game.
+        let from = if *read > end { 0 } else { read.saturating_sub(self.gone) as usize };
+        *read = end;
+        self.kept.iter().skip(from).copied().collect()
+    }
+}
+
 /// Most pasted buildings remembered (oldest dropped).
 pub const MAX_EXTRA: usize = 64;
 /// Buildings rescanned per [`RoomBook::update`].
@@ -290,7 +326,7 @@ pub struct Room {
     pub building: u32,
     pub role: Role,
     /// Every open cell: floor to ceiling.
-    pub cells: HashSet<Pos>,
+    pub cells: std::sync::Arc<HashSet<Pos>>,
     /// Floor cells: its area.
     pub floor: u32,
     /// Door blocks on its boundary.
@@ -505,7 +541,7 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
     let mut room = Room {
         building,
         role: Role::Room,
-        cells: HashSet::new(),
+        cells: Default::default(),
         floor,
         doors: doors.into_iter().collect(),
         beds: vec![],
@@ -614,7 +650,7 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
     let beauty_room = beauty_sum / weighted;
     room.stats = Stats { wealth, beauty: beauty_room, space, cleanliness, impressiveness: impressiveness(wealth, beauty_room, space, cleanliness) };
     room.thermal = super::temperature::collect(&cells, &room.doors, &mut |p| cache.get(p).map(|(c, id)| super::temperature::Probe { solid: c == Cls::Wall, id: id.map(str::to_owned) }).map_err(|_| ())).map_err(|_| Unloaded)?;
-    room.cells = cells;
+    room.cells = cells.into();
     room.hint.hospital |= hospital_bed_cells > 0 && other_bed_cells == 0 && !room.hint.prison;
     room.role = role_of(&room);
     Ok(room)
@@ -825,7 +861,7 @@ impl super::camp::Camp {
         let now = w.time();
         let buildings = self.room_buildings();
         self.rt.rooms.sync(&buildings, now);
-        for p in w.block_changes() {
+        for p in w.block_changes(&mut self.rt.changes_read) {
             self.rt.reach.touch(p);
             self.rt.rooms.touch(p, now);
             if self.rt.roof_dirty.len() < 256 {

@@ -181,7 +181,7 @@ fn every_order_is_listed_and_the_orders_page_links_to_the_window() {
     orders(&mut camp, 17);
     assert_eq!(rows(&camp).len(), 17);
     let (_, hub) = crate::core::ui::build::view(&camp, Screen::Orders, camp.owner, &Live::default(), 0).unwrap();
-    assert_eq!(hub.rows[0], Click::Open(Screen::WorkOrders(0)));
+    assert_eq!(hub.clicks().next(), Some(&Click::Open(Screen::WorkOrders(0))));
 }
 
 #[test]

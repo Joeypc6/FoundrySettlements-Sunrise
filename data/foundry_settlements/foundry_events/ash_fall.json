@@ -1,13 +1,13 @@
 {
   "category": "weather",
   "weight": 0.5,
-  "cooldown_days": 90,
+  "cooldown_days": 25,
   "min_colonists": 2,
   "dimensions": ["minecraft:overworld"],
-  "duration": { "ticks": [60000, 240000] },
+  "duration": { "ticks": [36000, 72000] },
   "letter": {
     "key": "message.foundry_settlements.event_ash_fall",
-    "fallback": "Ash is falling: it is miserable outside, unroofed crops wither, and breathing it makes people sick.",
+    "fallback": "Toxic ash is falling on the settlement. Keep people and animals under a roof: breathing it makes them sick and in time kills, and unroofed crops wither.",
     "kind": "bad"
   },
   "effects": [

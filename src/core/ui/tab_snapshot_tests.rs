@@ -2,6 +2,7 @@
 
 use super::build::{self, Targets};
 use super::compose::{Cmd, Env, Frame, Target, compose};
+use super::ids::Act;
 use super::paper_tests::{camp, english};
 use super::view::{Body, View};
 use crate::core::body::{Kind, Side};
@@ -68,17 +69,18 @@ fn click_of(t: &Targets, target: &Target) -> Option<Click> {
     }
 }
 
-/// The side strip as drawn: its textures, then each tab's place, name and what pressing it opens.
+/// The navigation as drawn: the rail's textures, then the place, name and page of each of its entries and of the
+/// header's tabs.
 fn strip(_view: &View, f: &Frame, t: &Targets, out: &mut String) {
     for c in &f.cmds {
         let Cmd::Sprite { tex, dst } = c else { continue };
-        // A paper page starts at x 20; its strip is what sticks out left of it.
+        // A paper page starts at x 20; its rail is what sticks out left of it.
         if dst[0] < 20.0 {
             writeln!(out, "  sprite {tex} {dst:?}").unwrap();
         }
     }
     for h in &f.hits {
-        if h.rect[0] < 20.0 {
+        if matches!(h.target, Target::Send(id) if matches!(id.act, Act::PaperTab | Act::SheetTab)) {
             writeln!(out, "  tab {:?} {:?} -> {:?}", h.rect, h.tip, click_of(t, &h.target)).unwrap();
         }
     }
@@ -125,9 +127,7 @@ fn every_tab_builds_the_same_strip_rows_and_clicks() {
     if let Some(full) = std::env::var_os("FOUNDRY_UI_FULL") {
         std::fs::write(full, dump(&f, true)).unwrap();
     }
-    if std::env::var_os("FOUNDRY_UI_SNAPSHOT").is_some() {
-        std::fs::write(&path, &now).unwrap();
-    }
+    super::paper_tests::rewrite("src/core/ui/tab_snapshot.txt", "FOUNDRY_UI_SNAPSHOT", &now);
     let want = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
     for (n, (got, want)) in now.lines().zip(want.lines()).enumerate() {
         assert_eq!(got, want, "line {} of tab_snapshot.txt", n + 1);

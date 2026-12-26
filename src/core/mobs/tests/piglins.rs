@@ -36,22 +36,23 @@ fn creature(kind: &str) -> Creature {
 #[test]
 fn faction_ids_are_appended_and_stable() {
     let keys: Vec<_> = FactionKind::ALL.iter().map(|k| k.key()).collect();
-    assert_eq!(keys, ["settlement", "guild", "union", "pirates", "gentle_tribe", "fierce_tribe", "barbarians", "desert_raiders", "norsemen", "piglins", "illagers"]);
+    assert_eq!(keys, ["settlement", "guild", "union", "pirates", "gentle_tribe", "fierce_tribe", "barbarians", "desert_raiders", "norsemen", "piglins", "illagers", "clockwork"]);
     assert_eq!(FactionKind::ALL.map(FactionKind::slot), std::array::from_fn(|i| i as u8));
-    assert_eq!((FactionKind::from_id(9), FactionKind::from_id(10), FactionKind::from_id(11)), (Some(FactionKind::Piglins), Some(FactionKind::Illagers), None));
+    assert_eq!((FactionKind::from_id(9), FactionKind::from_id(10), FactionKind::from_id(11), FactionKind::from_id(12)), (Some(FactionKind::Piglins), Some(FactionKind::Illagers), Some(FactionKind::Clockwork), None));
 }
 
 #[test]
 fn capability_table() {
-    use FactionKind::{Illagers, Piglins};
+    use FactionKind::{Clockwork, Illagers, Piglins};
     for k in FactionKind::ALL {
-        assert_eq!(k.settles_overworld(), !matches!(k, Piglins | Illagers), "{k:?}");
+        assert_eq!(k.settles_overworld(), !matches!(k, Piglins | Illagers | Clockwork), "{k:?}");
     }
     assert_eq!((Piglins.faction_type(), Piglins.start(), Piglins.currency()), (FactionType::Outlanders, -20.0, Some("minecraft:gold_ingot")));
     assert_eq!((Illagers.faction_type(), Illagers.start(), Illagers.currency()), (FactionType::Enemy, -100.0, None));
     assert_eq!(FactionKind::CivilGuild.currency(), Some(crate::core::silver::SILVER));
-    assert!(Illagers.locked() && !Piglins.locked());
-    for k in [Piglins, Illagers] {
+    assert_eq!((Clockwork.faction_type(), Clockwork.start(), Clockwork.currency()), (FactionType::Enemy, -100.0, None));
+    assert!(Clockwork.locked() && Illagers.locked() && !Piglins.locked());
+    for k in [Piglins, Illagers, Clockwork] {
         assert!(k.trader_kinds().is_empty() && k.culture().is_none(), "{k:?}");
     }
 }
@@ -77,7 +78,7 @@ fn old_nine_row_book_and_roster_gain_the_two() {
     let mut book: FactionBook = serde_json::from_str(&serde_json::to_string(&book).unwrap()).unwrap();
     book.ensure(7, 50);
     assert_eq!(book.list[..9], kept[..]);
-    assert_eq!(book.list.iter().map(|f| f.id).collect::<Vec<_>>(), (0..11).collect::<Vec<u8>>());
+    assert_eq!(book.list.iter().map(|f| f.id).collect::<Vec<_>>(), (0..12).collect::<Vec<u8>>());
     assert_eq!((book.get(9).unwrap().goodwill, book.get(10).unwrap().status), (-20.0, Status::Hostile));
 
     let mut roster = Roster::new(7);
@@ -95,7 +96,7 @@ fn old_camp_save_loads_with_the_two_new_rows() {
     camp.factions.list.truncate(9);
     let mut loaded = camp::decode_all(&camp::encode_all(&[camp])).unwrap().remove(0);
     loaded.factions.ensure(7, 50);
-    assert_eq!(loaded.factions.list.len(), 11);
+    assert_eq!(loaded.factions.list.len(), 12);
 }
 
 #[test]

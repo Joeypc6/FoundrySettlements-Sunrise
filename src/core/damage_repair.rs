@@ -1,5 +1,6 @@
 //! REPAIR-RP4 (`specs/REPAIR.md` 5.2): a damaged building's ghosts become a builder's repair order.
 
+use super::areas::HomeArea;
 use super::blueprint::{Blueprint, Part};
 use super::camp::{BuildOrder, Camp};
 use super::construction::Kind;
@@ -175,18 +176,19 @@ impl Camp {
         self.orders.iter().any(|o| !o.done && !o.ghosts && o.origin == building)
     }
 
-    /// The ghosts of `building` the open order has no part for yet, as parts.
-    fn new_parts(&self, building: Pos) -> Vec<Part> {
+    /// The ghosts of `building` the open order has no part for yet, as parts; `within` leaves out the rest.
+    fn new_parts(&self, building: Pos, within: Option<&HomeArea>) -> Vec<Part> {
         let planned: Vec<Pos> = self.ghost_order(building).map(|o| (0..o.blueprint.parts.len()).map(|i| o.part_pos(i)).collect()).unwrap_or_default();
-        self.damage.ghosts().iter().filter(|g| g.building == building && !planned.contains(&g.pos) && workable(self, g)).map(|g| part_of(building, g)).collect()
+        self.damage.ghosts().iter().filter(|g| g.building == building && !planned.contains(&g.pos) && within.is_none_or(|home| home.contains(g.pos)) && workable(self, g)).map(|g| part_of(building, g)).collect()
     }
 
     /// Adds the ghosts to the building's repair order, making one if there is none; whether an order was made.
-    fn order_ghosts(&mut self, building: Pos) -> bool {
+    /// The camp's own repairs (`home`) keep to the home area; a player's order does not.
+    fn order_ghosts(&mut self, building: Pos, home: Option<&HomeArea>) -> bool {
         if building == TERRAIN_KEY {
-            return self.order_terrain();
+            return self.order_terrain(home);
         }
-        let parts = self.new_parts(building);
+        let parts = self.new_parts(building, home);
         if parts.is_empty() {
             return false;
         }
@@ -205,13 +207,13 @@ impl Camp {
     }
 
     /// One order per taken block, standing at that block, behind new construction and building repairs.
-    fn order_terrain(&mut self) -> bool {
+    fn order_terrain(&mut self, home: Option<&HomeArea>) -> bool {
         let open = |pos: Pos| self.orders.iter().any(|o| o.ghosts && !o.done && o.origin == pos && order_key(o) == TERRAIN_KEY);
         let wanted: Vec<(Pos, Part)> = self
             .damage
             .ghosts()
             .iter()
-            .filter(|g| g.building == TERRAIN_KEY && !open(g.pos) && workable(self, g) && !(!self.fires.fires.is_empty() && self.fire_near((g.pos, g.pos))))
+            .filter(|g| g.building == TERRAIN_KEY && home.is_none_or(|home| home.contains(g.pos)) && !open(g.pos) && workable(self, g) && !(!self.fires.fires.is_empty() && self.fire_near((g.pos, g.pos))))
             .map(|g| (g.pos, part_of(g.pos, g)))
             .collect();
         let made = !wanted.is_empty();
@@ -256,7 +258,7 @@ impl Camp {
         if self.ghost_order(building).is_none() && self.repair_held(building) {
             return false;
         }
-        self.order_ghosts(building)
+        self.order_ghosts(building, None)
     }
 
     /// Orders every damaged building's repair now, pauses lifted, whatever the delay and `repair_auto` say; not past fire.
@@ -270,7 +272,7 @@ impl Camp {
             if self.ghost_order(building).is_none() && self.repair_held(building) {
                 done.held += 1;
             } else {
-                done.orders += u32::from(self.order_ghosts(building));
+                done.orders += u32::from(self.order_ghosts(building, None));
             }
         }
         done
@@ -283,6 +285,7 @@ impl Camp {
         }
         self.rt.damage.last_repair = Some(now);
         let damage::Settings { auto, delay, .. } = self.rt.damage.settings;
+        let home = self.home_area();
         for building in self.damaged_buildings() {
             if self.other_order_at(building) {
                 self.drop_ghost_order(building);
@@ -294,7 +297,7 @@ impl Camp {
                     continue;
                 }
             }
-            self.order_ghosts(building);
+            self.order_ghosts(building, Some(&*home));
         }
     }
 

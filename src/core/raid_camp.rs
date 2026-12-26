@@ -217,7 +217,7 @@ mod tests {
         )
         .unwrap();
 
-        for (kind, ..) in RAIDERS {
+        for (kind, ..) in RAIDERS.into_iter().filter(|r| !crate::core::mobs::constructs::is_construct(r.0)) {
             let short = kind.strip_prefix("foundry_settlements:").unwrap();
             let mc = format!("minecolonies:camp{short}");
             assert_eq!(spawner_raider(&mc), Some(kind), "{mc}");
@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn import_worldgen_raiders_map_holds_all_fifteen_foundry_raiders() {
         let script = std::fs::read_to_string(format!("{}/tools/import_worldgen.py", env!("CARGO_MANIFEST_DIR"))).unwrap();
-        for (kind, ..) in RAIDERS {
+        for (kind, ..) in RAIDERS.into_iter().filter(|r| !crate::core::mobs::constructs::is_construct(r.0)) {
             let short = kind.strip_prefix("foundry_settlements:").unwrap();
             let needle = format!("\"{short}\": f\"{{NS}}:{short}\"");
             assert!(script.contains(&needle), "tools/import_worldgen.py missing {needle}");

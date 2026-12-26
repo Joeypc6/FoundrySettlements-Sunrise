@@ -4,7 +4,8 @@ use super::super::{AnimalClick, AnimalData, HerdAnimal, Owner};
 use crate::core::camp::Camp;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ui::{build, view::Body};
-use crate::core::ui::paper::{Row, MAX_PAPER_ROWS};
+use crate::core::ui::paper::{MAX_PAPER_ROWS, Row};
+use crate::core::ui::paper_tests::control;
 
 #[test]
 fn herd_page_lists_colony_animals_and_registers_slaughter_actions() {
@@ -19,7 +20,7 @@ fn herd_page_lists_colony_animals_and_registers_slaughter_actions() {
     });
     let (view, targets) = build::view(&camp, Screen::Animals(0), camp.owner, &Live::default(), 0).expect("herd page");
     assert!(matches!(view.body, Body::Letter(_) | Body::Stock(_)));
-    assert!(targets.rows.contains(&Click::Animal(AnimalClick::Slaughter { uuid: 42 })));
+    assert!(targets.offers(&Click::Animal(AnimalClick::Slaughter { uuid: 42 })));
 }
 
 #[test]
@@ -29,8 +30,10 @@ fn unloaded_animals_remain_visible_but_controls_are_disabled() {
     camp.herd.push(HerdAnimal { uuid: 42, kind: "minecraft:cow".into(), name: "Daisy".into(), data: AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() }, ..Default::default() });
     let (view, _) = build::view(&camp, Screen::Animals(0), camp.owner, &Live::default(), 0).unwrap();
     let Body::Letter(paper) = view.body else { panic!("paper page") };
-    assert!(paper.rows.iter().any(|r| matches!(r, Row::Header(_))));
-    assert_eq!(paper.rows.iter().filter(|r| matches!(r, Row::Button { enabled: false, .. })).count(), 3);
+    let away = crate::core::ui::view::Txt::key("screen.foundry_settlements.herd_away");
+    let Some(Row::Choice { options, .. }) = paper.rows.iter().find(|r| matches!(r, Row::Choice { icon, .. } if icon == "minecraft:cow_spawn_egg")) else { panic!("{:?}", paper.rows) };
+    assert_eq!(options.len(), 3);
+    assert!(options.iter().all(|o| !o.enabled && o.tip.as_ref() == Some(&away)), "each says why: {options:?}");
 }
 
 #[test]
@@ -44,7 +47,7 @@ fn an_animal_with_a_caravan_cannot_be_marked_for_slaughter() {
     let disabled = |camp: &Camp| {
         let (view, _) = build::view(camp, Screen::Animals(0), camp.owner, &live, 0).expect("herd page");
         let Body::Letter(paper) = view.body else { panic!("paper page") };
-        paper.rows.iter().filter(|r| matches!(r, Row::Button { enabled: false, .. })).count()
+        paper.rows.iter().map(|r| if let Row::Choice { options, .. } = r { options.iter().filter(|o| !o.enabled).count() } else { 0 }).sum::<usize>()
     };
     let at_home = disabled(&camp);
     let mut car: crate::core::caravan::Caravan = serde_json::from_str(r#"{"id":3,"state":"Outbound"}"#).unwrap();
@@ -63,9 +66,9 @@ fn herd_pages_stay_within_wire_limit_and_reach_later_animals() {
     let (first, targets) = build::view(&camp, Screen::Animals(0), camp.owner, &Live::default(), 0).unwrap();
     let Body::Letter(first) = first.body else { panic!("paper page") };
     assert!(first.rows.len() < MAX_PAPER_ROWS);
-    assert!(targets.rows.contains(&Click::Open(Screen::Animals(3))));
+    assert!(targets.offers(&Click::Open(Screen::Animals(3))));
     let (_, next) = build::view(&camp, Screen::Animals(3), camp.owner, &Live::default(), 0).unwrap();
-    assert!(next.rows.contains(&Click::Animal(AnimalClick::Slaughter { uuid: 39 })));
+    assert!(next.offers(&Click::Animal(AnimalClick::Slaughter { uuid: 39 })));
 }
 
 #[test]
@@ -118,13 +121,13 @@ fn away_animal_shows_the_last_seen_age_and_health_and_old_saves_load() {
     let (view, _) = build::view(&camp, Screen::Animals(0), camp.owner, &Live::default(), 0).unwrap();
     let Body::Letter(paper) = view.body else { panic!("paper page") };
     let rows = format!("{:?}", paper.rows);
-    assert!(rows.contains("herd_away") && rows.contains("herd_young") && rows.contains("6.0/10.0"), "{rows}");
+    assert!(rows.contains("herd_away") && rows.contains("herd_young") && rows.contains("6/10 HP"), "{rows}");
 }
 
 fn paper_of(camp: &Camp, page: u8, live: &Live) -> (String, Vec<Click>) {
     let (view, targets) = build::view(camp, Screen::Animals(page), camp.owner, live, 0).expect("page");
     let Body::Letter(paper) = view.body else { panic!("paper page") };
-    (format!("{:?}", paper.rows), targets.rows)
+    (format!("{:?}", paper.rows), targets.clicks().cloned().collect())
 }
 
 #[test]
@@ -214,8 +217,7 @@ fn herd_row_opens_the_animal_window_only_while_loaded() {
     let enabled = |live: &Live| {
         let (view, targets) = build::view(&camp, Screen::Animals(0), camp.owner, live, 0).unwrap();
         let Body::Letter(paper) = view.body else { panic!("paper page") };
-        let at = targets.rows.iter().position(|c| *c == open).expect("open row");
-        matches!(paper.rows[at], Row::Button { enabled: true, .. })
+        control(&paper.rows, &targets, &open).expect("open button").on
     };
     assert!(!enabled(&Live::default()));
     assert!(enabled(&Live { herd: vec![HerdLive { uuid: 42, baby: None, health: None, data: data.clone(), hunger: None }], ..Default::default() }));
@@ -239,10 +241,10 @@ fn herd_and_pens_pages_show_who_is_hungry() {
     assert!(herd.contains("animals_starving") && herd.contains("animals_fed"), "{herd}");
     let (view, _) = build::view(&camp, Screen::Animals(2), camp.owner, &live, 0).unwrap();
     let Body::Letter(paper) = view.body else { panic!("paper page") };
-    let pair = |key: &str, value: &str| Row::pair(crate::core::ui::view::Txt::key(key), crate::core::ui::view::Txt::lit(value));
-    for row in [pair("screen.foundry_settlements.pen_mouths", "2"), pair("screen.foundry_settlements.pen_hungry", "1"), pair("screen.foundry_settlements.pen_grass", "12")] {
-        assert!(paper.rows.iter().any(|r| format!("{r:?}") == format!("{row:?}")), "{:?}", paper.rows);
-    }
+    let Some(Row::Tiles(cards)) = paper.rows.iter().find(|r| matches!(r, Row::Tiles(_))) else { panic!("{:?}", paper.rows) };
+    let shown: Vec<_> = cards.iter().map(|c| (c.label.clone(), c.value.clone())).collect();
+    use crate::core::ui::view::Txt;
+    assert_eq!(shown, [("pen_mouths", "2"), ("pen_hungry", "1"), ("pen_grass", "12")].map(|(key, n)| (Txt::key(&format!("screen.foundry_settlements.{key}")), Txt::lit(n))));
 }
 
 #[test]
@@ -284,7 +286,7 @@ fn herd_open_reaches_the_window_of_a_cow_and_of_a_pack_animal() {
         let animal = AnimalLive { uuid, kind: kind.into(), name: kind.into(), data: data.clone(), def: AnimalDef::default(), ..Default::default() };
         let live = Live { animal: Some(animal), pack, ..Default::default() };
         let (_, window) = build::view(&camp, Screen::Animal(uuid), 7, &live, 0).expect(kind);
-        assert_eq!(window.rows.iter().any(|c| matches!(c, Click::Mob(crate::core::mobs::MobClick::PackUnload { .. }))), has_pack, "{kind}");
+        assert_eq!(window.clicks().any(|c| matches!(c, Click::Mob(crate::core::mobs::MobClick::PackUnload { .. }))), has_pack, "{kind}");
     }
 }
 

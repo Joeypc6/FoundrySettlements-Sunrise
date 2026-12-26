@@ -1,0 +1,193 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": {
+        "type": "minecraft:uniform",
+        "min": 3.0,
+        "max": 5.0
+      },
+      "bonus_rolls": 0.0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:plasteel",
+          "weight": 8,
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "min": 3.0,
+                "max": 9.0
+              }
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:steel",
+          "weight": 10,
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "min": 6.0,
+                "max": 16.0
+              }
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:silver",
+          "weight": 10,
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "min": 20.0,
+                "max": 60.0
+              }
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:uranium",
+          "weight": 4,
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "min": 1.0,
+                "max": 4.0
+              }
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:jade",
+          "weight": 4,
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "min": 2.0,
+                "max": 6.0
+              }
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:medicine",
+          "weight": 6,
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "min": 1.0,
+                "max": 4.0
+              }
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:advanced_medicine",
+          "weight": 4,
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "min": 1.0,
+                "max": 2.0
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rolls": 1.0,
+      "bonus_rolls": 0.0,
+      "entries": [
+        {
+          "type": "minecraft:empty",
+          "weight": 45
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:bionic_arm",
+          "weight": 8
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:bionic_leg",
+          "weight": 8
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:bionic_eye",
+          "weight": 8
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:cochlear_implant",
+          "weight": 8
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:advanced_bionic_arm",
+          "weight": 5
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:advanced_bionic_leg",
+          "weight": 5
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:advanced_bionic_eye",
+          "weight": 5
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:relic_arm",
+          "weight": 2
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:relic_leg",
+          "weight": 2
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:relic_eye",
+          "weight": 2
+        },
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:revival_serum",
+          "weight": 2
+        }
+      ]
+    }
+  ],
+  "random_sequence": "foundry_settlements:chests/ruin_vault"
+}

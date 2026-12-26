@@ -1,0 +1,7 @@
+{
+  "entity": "foundry_settlements:arc_marksman",
+  "body": "foundry_settlements:golem",
+  "health_scale": 0.9,
+  "body_size": 1.0,
+  "corpse_hp": "auto"
+}

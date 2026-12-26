@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "foundry_settlements:calming_herb"
+  ],
+  "result": {
+    "id": "foundry_settlements:calming_herb_seeds",
+    "count": 1
+  }
+}

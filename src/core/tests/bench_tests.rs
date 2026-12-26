@@ -351,10 +351,10 @@ fn the_window_orders_with_a_left_click_and_takes_off_with_a_right_one() {
     let Body::Bench(paper) = view.body else { panic!("not the bench window") };
     let texts = crate::core::ui::paper_tests::texts_of(&paper);
     assert!(texts.iter().any(|t| t == "Needs the Bionics research first"), "{texts:?}");
-    assert!(texts.iter().any(|t| t == "Peg Leg"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.starts_with("Peg Leg (") && t.ends_with("%)")), "{texts:?}");
     assert!(texts.iter().any(|t| t == "6 sticks, 1 leather | skill 0"), "{texts:?}");
     let peg = Click::Fabricate { def: 0 };
-    assert!(targets.rows.contains(&peg));
+    assert!(targets.offers(&peg));
     assert_eq!(screens::apply(&mut camp, Screen::Bench, &peg, false), Some(Screen::Bench));
     screens::apply(&mut camp, Screen::Bench, &peg, false);
     assert_eq!(camp.fabrication.queued(&id("peg_leg")), 2);

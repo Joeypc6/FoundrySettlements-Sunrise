@@ -16,4 +16,6 @@ pub(crate) const MEDICINE: Product = Product {
     requires: Some(BLOOD_MAGIC),
     craftable: true,
     makes: Some(INDUSTRIAL_MEDICINE),
+    count: 1,
+    also: &[],
 };

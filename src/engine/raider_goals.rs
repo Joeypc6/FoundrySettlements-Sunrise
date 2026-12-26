@@ -370,7 +370,8 @@ pub fn foe(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Option<Vec3> {
     let mob = host.mob(entity)?;
     let target = target_pos(host, mob);
     let aggressive = mob.is_aggressive(host) == Some(true);
-    let player = (target.is_none() && aggressive)
+    let hunts_all = !crate::core::mobs::constructs::is_construct(&super::kind_of(host, entity));
+    let player = (target.is_none() && aggressive && hunts_all)
         .then(|| entity.position(host).and_then(|at| nearest_player_pos(host, level, at, crate::core::raiders::FOLLOW_RANGE)))
         .flatten();
     pick_foe(target, aggressive, player)

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::engine::animals::lying_client;
-use crate::engine::mob_shapes::{self, Affine, Build, MAX_BOXES, Op, Size as Extent, Solid};
+use crate::engine::mob_shapes::{self, Affine, Build, MAX_BOXES, Op, Role, Size as Extent, Solid};
 use crate::engine::{action_poses, limp};
 
 /// The most kinds, models and mobs that are remembered at once.
@@ -15,12 +15,16 @@ const UP: [f32; 3] = [0.0, 1.0, 0.0];
 static MODELS: Mutex<Option<HashMap<u32, Model>>> = Mutex::new(None);
 static BAKED: Mutex<Option<HashMap<String, Option<Baked>>>> = Mutex::new(None);
 static WANTED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// The most that is kept of what learning did not show.
+const MISSES: usize = 4096;
 /// The kinds whose renderer is a mod's.
 static DRAWN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// The kinds whose effects panicked, which are drawn without them until the next resource load.
 static FAILED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// By kind, young or old, and the number of its boxes.
 static KNOWN: Mutex<Option<HashMap<(String, bool, usize), Known>>> = Mutex::new(None);
+/// What learning did not show, though it was drawn; it is not looked for again until the next resource load.
+static MISSED: Mutex<Option<HashMap<(String, bool, usize), ()>>> = Mutex::new(None);
 static RESTS: Mutex<Option<HashMap<(String, bool), Rest>>> = Mutex::new(None);
 
 fn insert<K: std::hash::Hash + Eq, V>(
@@ -101,6 +105,618 @@ fn spot_on(code: usize, found: bool, foot: bool, cube: &Cube) -> (Spot, Option<L
     (spot, if found { limb_of(part, cube) } else { None })
 }
 
+/// The most texels of a face that are looked at each way, and how far off a box still covers one.
+const CELLS: usize = 128;
+const SIGHT: f32 = 3.0;
+/// The most looks past turned boxes for one part, of up to five rays each; after that all a box may cover counts as covered.
+const LOOKS: usize = 200_000;
+
+/// Where a mark sits on a kind, chosen once.
+#[derive(Clone, Debug)]
+struct Fixed {
+    solid: usize,
+    cube: Cube,
+    spot: Spot,
+    limb: Option<Limb>,
+    at: Placement,
+    /// What a bandage goes round where the part is more than one box.
+    round: Option<Cube>,
+}
+
+/// A face of one box of a part, and which of its texels no other box covers.
+#[derive(Clone, Debug)]
+struct Side {
+    solid: usize,
+    normal: [f32; 3],
+    grid: Grid,
+    cells: [usize; 2],
+    /// How many texels are open above and to the left of each corner.
+    open: Vec<u32>,
+}
+
+impl Side {
+    /// The share of a rectangle that is open, as far as it lies on the face.
+    fn share(&self, [x, y, w, h]: [f32; 4]) -> f32 {
+        #[cfg(test)]
+        mob_shapes::work::note();
+        let span = |from: f32, long: f32, size: f32| {
+            let (from, to) = (from.max(0.0) + 0.01, (from + long).min(size) - 0.01);
+            (to > from).then(|| [from as usize, to as usize + 1])
+        };
+        let [wide, high] = self.grid.size;
+        let (Some(columns), Some(rows)) = (span(x, w, wide), span(y, h, high)) else {
+            return 0.0;
+        };
+        let all = (columns[1] - columns[0]) * (rows[1] - rows[0]);
+        let [columns, rows] =
+            [(columns, 0), (rows, 1)].map(|(span, i)| span.map(|v| v.min(self.cells[i])));
+        let sum = |row: usize, column: usize| self.open[row * (self.cells[0] + 1) + column];
+        let open = sum(rows[1], columns[1]) + sum(rows[0], columns[0])
+            - sum(rows[0], columns[1])
+            - sum(rows[1], columns[0]);
+        open as f32 / all as f32
+    }
+
+    /// Whether all of a mark shows; `whole`, also its blood and what is round it.
+    fn holds(&self, at: &Placement, limb: bool, whole: bool) -> bool {
+        use wound_layers::Shape::{Halo, Run};
+        let more = [Halo, Run]
+            .map(|shape| shape.frame(at.size))
+            .map(|(from, size)| [at.at[0] + from[0], at.at[1] + from[1], size[0], size[1]]);
+        self.share(at.canvas(limb)) > 0.999
+            && (!whole || more.into_iter().all(|rect| self.share(rect) > 0.999))
+    }
+}
+
+/// The boxes of a kind at rest, and each as marks see it; `None` when it cannot be found again.
+#[derive(Clone, Debug, Default)]
+struct Frames {
+    solids: Vec<Solid>,
+    cubes: Vec<Option<Cube>>,
+    build: Option<Build>,
+    /// By box, what it is wanted for, and whether it is marked as a limb; `None` for a part of one box.
+    looks: HashMap<(usize, Role, bool), Option<Look>>,
+}
+
+/// A part of several boxes and their faces.
+#[derive(Clone, Debug)]
+struct Look {
+    stack: mob_shapes::Stack,
+    sides: Vec<Side>,
+}
+
+/// How many texels of a box's cube a block along each of its sides is.
+fn texels(solid: &Solid, cube: &Cube) -> [f32; 3] {
+    let along = |k: usize| (cube.max[k] - cube.min[k]) / (2.0 * solid.half[k]).max(1e-6);
+    let thick = (0..3)
+        .max_by(|&a, &b| solid.half[a].total_cmp(&solid.half[b]))
+        .map_or(16.0, along);
+    // A side without length tells nothing.
+    std::array::from_fn(|k| {
+        if solid.half[k] > 1e-4 && cube.max[k] - cube.min[k] > 1e-3 {
+            along(k)
+        } else {
+            thick
+        }
+    })
+}
+
+fn middle_of(cube: &Cube) -> [f32; 3] {
+    std::array::from_fn(|k| (cube.min[k] + cube.max[k]) / 2.0)
+}
+
+/// Where a point of a box's cube is on the body.
+fn on_body(solid: &Solid, cube: &Cube, p: [f32; 3]) -> [f32; 3] {
+    let (mut at, by, middle) = (solid.at, texels(solid, cube), middle_of(cube));
+    for k in 0..3 {
+        for (i, v) in at.iter_mut().enumerate() {
+            *v += solid.axes[k][i] * (p[k] - middle[k]) / by[k];
+        }
+    }
+    at
+}
+
+impl Frames {
+    fn cube(&self, solid: usize) -> Option<&Cube> {
+        self.cubes.get(solid)?.as_ref()
+    }
+
+    /// Which texels of a face are open, all over each of them; `looks` is what is left of [`LOOKS`].
+    fn side(
+        &self,
+        solid: usize,
+        (normal, grid): ([f32; 3], Grid),
+        looks: &std::cell::Cell<usize>,
+    ) -> Option<Side> {
+        let (own, cube) = (self.solids.get(solid)?, self.cube(solid)?);
+        let (by, middle, k) = (texels(own, cube), middle_of(cube), grid.axis);
+        let face = if grid.sign < 0.0 {
+            cube.min[k]
+        } else {
+            cube.max[k]
+        };
+        let [near, far] =
+            [OFFSET / 2.0, SIGHT].map(|out| (face + grid.sign * out - middle[k]) / by[k]);
+        let cells = grid.size.map(|s| (s.ceil() as usize).clamp(1, CELLS));
+        // The texels a box may cover: from the first one on each axis to the last one.
+        let span = |[low, high]: [[f32; 3]; 2], (axis, sign): (usize, f32), cells: usize| {
+            let [low, high] = [low, high].map(|v| middle[axis] + v[axis] * by[axis]);
+            let (from, to) = if sign > 0.0 {
+                (low - cube.min[axis], high - cube.min[axis])
+            } else {
+                (cube.max[axis] - high, cube.max[axis] - low)
+            };
+            let first = (from - 0.98).ceil().max(0.0) as usize;
+            let end = ((to - 0.02).floor() + 1.0).max(0.0) as usize;
+            [first.min(cells), end.min(cells)]
+        };
+        let mut covers: Vec<(&Solid, [[usize; 2]; 2])> = self
+            .solids
+            .iter()
+            .enumerate()
+            .take(MAX_BOXES)
+            .filter(|(i, _)| *i != solid)
+            .filter_map(|(_, s)| {
+                let ends = s.extent(own, Some((k, [near.min(far), near.max(far)])))?;
+                let spans = [
+                    span(ends, grid.right, cells[0]),
+                    span(ends, grid.down, cells[1]),
+                ];
+                spans.iter().all(|s| s[0] < s[1]).then_some((s, spans))
+            })
+            .collect();
+        covers.sort_by_key(|(_, [x, y])| std::cmp::Reverse((x[1] - x[0]) * (y[1] - y[0])));
+        // Just off the face and as far as it is looked: the corner, a step to the right and one down.
+        let ways: [[[f32; 3]; 3]; 2] = [OFFSET / 2.0, SIGHT].map(|lift| {
+            let at = |p: [f32; 2]| on_body(own, cube, grid.point(p, lift));
+            let start = at([0.0; 2]);
+            let step = |to: [f32; 3]| std::array::from_fn(|i| to[i] - start[i]);
+            [start, step(at([1.0, 0.0])), step(at([0.0, 1.0]))]
+        });
+        let mut open = vec![true; cells[0] * cells[1]];
+        let mut left = open.len();
+        for (other, [columns, rows]) in covers {
+            if left == 0 {
+                break;
+            }
+            let whole = mob_shapes::aligned(own, other);
+            for row in rows[0]..rows[1] {
+                for column in columns[0]..columns[1] {
+                    let cell = &mut open[row * cells[0] + column];
+                    if !*cell {
+                        continue;
+                    }
+                    let hits = |by: &[f32; 2]| {
+                        let p = [column as f32 + by[0], row as f32 + by[1]];
+                        let p: [f32; 2] = std::array::from_fn(|i| p[i].min(grid.size[i] - 0.02));
+                        let [from, to] = ways.map(|[start, right, down]| {
+                            std::array::from_fn(|i| start[i] + right[i] * p[0] + down[i] * p[1])
+                        });
+                        other.crosses(from, to)
+                    };
+                    let covered = whole || looks.get() == 0 || {
+                        looks.set(looks.get() - 1);
+                        [
+                            [0.5, 0.5],
+                            [0.02, 0.02],
+                            [0.98, 0.02],
+                            [0.02, 0.98],
+                            [0.98, 0.98],
+                        ]
+                        .iter()
+                        .any(hits)
+                    };
+                    if covered {
+                        *cell = false;
+                        left -= 1;
+                    }
+                }
+            }
+        }
+        let wide = cells[0] + 1;
+        let mut sums = vec![0; wide * (cells[1] + 1)];
+        for row in 0..cells[1] {
+            let mut own = 0;
+            for column in 0..cells[0] {
+                own += u32::from(open[row * cells[0] + column]);
+                sums[(row + 1) * wide + column + 1] = sums[row * wide + column + 1] + own;
+            }
+        }
+        Some(Side {
+            solid,
+            normal,
+            grid,
+            cells,
+            open: sums,
+        })
+    }
+
+    /// Where a mark of the part `code` sits; first its own place, then one on each further box that frost lies on.
+    fn fix(&mut self, code: usize, host: mob_shapes::Host, plain: bool, seed: u8) -> Vec<Fixed> {
+        let settled = |cube: &Cube| {
+            let (spot, limb) = spot_on(code, host.found, host.foot, cube);
+            if plain {
+                (Spot::Any, None)
+            } else {
+                (spot, limb)
+            }
+        };
+        let part = PARTS[code].0;
+        let role = if plain || !host.found || part == "torso" {
+            Role::Trunk
+        } else if ["head", "eye", "ear"].iter().any(|p| part.ends_with(p)) {
+            Role::Head
+        } else {
+            Role::Other
+        };
+        let limbed = self
+            .cube(host.solid)
+            .is_some_and(|c| settled(c).1.is_some());
+        let key = (host.solid, role, limbed);
+        if !self.looks.contains_key(&key) {
+            let look = self.look(host.solid, role, &settled);
+            self.looks.insert(key, look);
+        }
+        if let Some(Some(look)) = self.looks.get(&key) {
+            let found = self.outermost(code, host.solid, look, seed, settled);
+            if !found.is_empty() {
+                return found;
+            }
+        }
+        let Some(cube) = self.cube(host.solid) else {
+            return Vec::new();
+        };
+        let (spot, limb) = settled(cube);
+        place(cube, code, spot, limb, false, seed)
+            .map(|at| Fixed {
+                solid: host.solid,
+                cube: cube.clone(),
+                spot,
+                limb,
+                at,
+                round: None,
+            })
+            .into_iter()
+            .collect()
+    }
+
+    fn look(
+        &self,
+        host: usize,
+        role: Role,
+        settled: impl Fn(&Cube) -> (Spot, Option<Limb>),
+    ) -> Option<Look> {
+        let stack = self.build.as_ref()?.stack(&self.solids, host, role)?;
+        let left = std::cell::Cell::new(LOOKS);
+        let mut sides = Vec::new();
+        for &i in &stack.boxes {
+            let Some(cube) = self.cube(i) else { continue };
+            for face in faces(cube, settled(cube).1) {
+                sides.extend(self.side(i, face, &left));
+            }
+        }
+        Some(Look { stack, sides })
+    }
+
+    fn outermost(
+        &self,
+        code: usize,
+        host: usize,
+        Look { stack, sides }: &Look,
+        seed: u8,
+        settled: impl Fn(&Cube) -> (Spot, Option<Limb>),
+    ) -> Vec<Fixed> {
+        let Some((spot, _)) = self.cube(host).map(&settled) else {
+            return Vec::new();
+        };
+        let fixed = |side: &Side, at: Placement| {
+            let cube = self.cube(side.solid)?.clone();
+            let (spot, limb) = settled(&cube);
+            Some(Fixed {
+                solid: side.solid,
+                cube,
+                spot,
+                limb,
+                at,
+                round: None,
+            })
+        };
+        if let Spot::Front(across, down) = spot {
+            let found = self.ahead(sides, across, down);
+            let first = found.and_then(|(side, at)| fixed(side, at));
+            return first
+                .map(|f| self.wrapped(f, stack, code))
+                .into_iter()
+                .collect();
+        }
+        let largest = match (spot, PARTS[code].0) {
+            (Spot::Any, "torso" | "thorax") => Size::Large,
+            (Spot::Any, _) => Size::Small,
+            _ => Size::Tiny,
+        };
+        let limb_on = |side: &Side| self.cube(side.solid).and_then(|c| settled(c).1);
+        let shown: Vec<&Side> = sides
+            .iter()
+            .filter(|s| shows(s.normal, &s.grid, limb_on(s)))
+            .collect();
+        // The rows of a limb that its body or another box hides all round.
+        let hidden = |solid: usize| {
+            let own = || shown.iter().filter(|s| s.solid == solid);
+            let height = own().map(|s| s.grid.size[1] as usize).min().unwrap_or(0);
+            let seen =
+                |row: &usize| own().any(|s| s.share([0.0, *row as f32, s.grid.size[0], 1.0]) > 0.5);
+            (0..height).find(seen).unwrap_or(0) as f32
+        };
+        let room = |side: &Side, size: Size| {
+            let (limb, [wide, high]) = (limb_on(side).is_some(), side.grid.size);
+            let under = if limb { hidden(side.solid) } else { 0.0 };
+            let [top, bottom] = rows(spot, limb, false, high, under);
+            let area = [0.0, top, wide, bottom - top];
+            let size = size.fitting([area[2], area[3]]);
+            Room::new(0, side.grid, size, area, spot == Spot::Tip, false)
+        };
+        let sizes = || {
+            [Size::Large, Size::Small, Size::Tiny]
+                .into_iter()
+                .filter(|s| *s as u8 <= largest as u8)
+        };
+        // A face too narrow for a mark and its blood takes one only where no face is wide enough.
+        let mut open: Vec<(&Side, Placement)> = Vec::new();
+        for whole in [true, false] {
+            if !open.is_empty() {
+                break;
+            }
+            for side in &shown {
+                if side.open.last() == Some(&0) {
+                    continue;
+                }
+                let limb = limb_on(side).is_some();
+                let places = |size: Size| {
+                    let room = room(side, size);
+                    let all = (0..room.total).map(|n| room.at(n));
+                    all.filter(|at| side.holds(at, limb, whole))
+                        .collect::<Vec<_>>()
+                };
+                let found = sizes().map(places).find(|found| !found.is_empty());
+                open.extend(found.into_iter().flatten().map(|at| (*side, at)));
+            }
+        }
+        let chosen = if open.is_empty() {
+            let all = shown.iter().flat_map(|side| {
+                let (room, limb) = (room(side, Size::Tiny), limb_on(side).is_some());
+                (0..room.total).map(move |n| {
+                    let at = room.at(n);
+                    (side.share(at.canvas(limb)), *side, at)
+                })
+            });
+            all.max_by(|a, b| a.0.total_cmp(&b.0))
+                .filter(|best| best.0 > 0.0)
+                .map(|(_, side, at)| (side, at))
+        } else {
+            Some(open[pick(open.len(), seed, code as u8)])
+        };
+        let Some(first) = chosen.and_then(|(side, at)| fixed(side, at)) else {
+            return Vec::new();
+        };
+        let mut rest: Vec<Fixed> = Vec::new();
+        for side in &shown {
+            if side.solid != first.solid && !rest.iter().any(|f| f.solid == side.solid) {
+                let room = room(side, Size::Tiny);
+                rest.extend((room.total > 0).then(|| fixed(side, room.at(0))).flatten());
+            }
+        }
+        let mut all = vec![self.wrapped(first, stack, code)];
+        all.extend(rest);
+        all
+    }
+
+    /// The open place on what looks ahead that is nearest to where the part's own box has an eye, an ear or a mouth.
+    fn ahead<'a>(
+        &self,
+        sides: &'a [Side],
+        across: f32,
+        down: f32,
+    ) -> Option<(&'a Side, Placement)> {
+        let mut fronts: Vec<&Side> = Vec::new();
+        for side in sides {
+            match fronts.iter_mut().find(|f| f.solid == side.solid) {
+                Some(front) if side.normal[2] < front.normal[2] => *front = side,
+                Some(_) => {}
+                None => fronts.push(side),
+            }
+        }
+        let [w, h] = Size::Tiny.canvas();
+        let room = |side: &Side| {
+            let [wide, high] = side.grid.size;
+            [(wide - w).max(0.0), (high - h).max(0.0)]
+        };
+        let middle = |side: &Side, [x, y]: [f32; 2]| {
+            let p = side.grid.point([x + w / 2.0, y + h / 2.0], 0.0);
+            Some(on_body(
+                self.solids.get(side.solid)?,
+                self.cube(side.solid)?,
+                p,
+            ))
+        };
+        let own = fronts.first()?;
+        let [wide, high] = room(own);
+        let aim = [(across * wide + 1e-3).floor(), (down * high + 1e-3).floor()];
+        let aim = middle(own, aim)?;
+        let mut best: Option<(bool, f32, &Side, [f32; 2])> = None;
+        for side in fronts {
+            let [columns, rows] = room(side).map(|span| (span as usize).min(CELLS));
+            for n in 0..(columns + 1) * (rows + 1) {
+                let at = [(n % (columns + 1)) as f32, (n / (columns + 1)) as f32];
+                let share = side.share([at[0], at[1], w, h]);
+                if share < ENOUGH {
+                    continue;
+                }
+                let Some(p) = middle(side, at) else { continue };
+                let (part, far) = (share < 0.999, (p[0] - aim[0]).hypot(p[1] - aim[1]));
+                let better = best
+                    .as_ref()
+                    .is_none_or(|b| (part, far + 1e-4) < (b.0, b.1));
+                if better {
+                    best = Some((part, far, side, at));
+                }
+            }
+        }
+        best.map(|(_, _, side, [x, y])| {
+            let [wide, high] = side.grid.size;
+            let area = [x, y, w.min(wide - x), h.min(high - y)];
+            let at = Placement {
+                nth: 0,
+                grid: side.grid,
+                at: [x, y],
+                size: Size::Tiny,
+                area,
+                mirror: false,
+                only: false,
+            };
+            (side, at)
+        })
+    }
+
+    /// Lays its bandage round all of the part at that height.
+    fn wrapped(&self, mut fixed: Fixed, stack: &mob_shapes::Stack, code: usize) -> Fixed {
+        let Some(frame) = self.solids.get(fixed.solid) else {
+            return fixed;
+        };
+        let own = &fixed.cube;
+        let (by, middle) = (texels(frame, own), middle_of(own));
+        let ends = |i: usize, slab: Option<(usize, [f32; 2])>| {
+            let slab = slab.map(|(k, ends)| (k, ends.map(|v| (v - middle[k]) / by[k])));
+            let ends = self.solids.get(i)?.extent(frame, slab)?;
+            Some(ends.map(|end| std::array::from_fn(|k| middle[k] + end[k] * by[k])))
+        };
+        let bounds = |slab: Option<(usize, [f32; 2])>| -> Option<[[f32; 3]; 2]> {
+            let found = stack.round.iter().filter_map(|&i| ends(i, slab));
+            found.reduce(|[a, b], [low, high]| {
+                [
+                    std::array::from_fn(|k| a[k].min(low[k])),
+                    std::array::from_fn(|k| b[k].max(high[k])),
+                ]
+            })
+        };
+        let mut cube = own.clone();
+        if let Some([min, max]) = bounds(None) {
+            (cube.min, cube.max) = (min, max);
+        }
+        let site = Site {
+            cube: &cube,
+            code,
+            spot: fixed.spot,
+            limb: fixed.limb,
+            at: fixed.at,
+            over: None,
+            skin: 0.0,
+        };
+        let cloths = dressing(&site, 0.0);
+        if cloths.len() >= 4 {
+            let (long, [_, y, _, h]) = (cloths[0].grid.down.0, cloths[0].rect);
+            let mut slab = [y, y + h].map(|v| cube.min[long] + v);
+            if on_head(PARTS[code].0) {
+                let below = y < 2.0;
+                let bands = stack.boxes.iter().enumerate().filter_map(|(nth, &i)| {
+                    let [low, high] = ends(i, None)?;
+                    let (top, slab) = if below {
+                        (low[long], [low[long] + 1.0, low[long] + 3.0])
+                    } else {
+                        (high[long], [high[long] - 3.0, high[long] - 1.0])
+                    };
+                    let left = if below {
+                        cube.max[long] - top
+                    } else {
+                        top - cube.min[long]
+                    };
+                    let (gap, area) = snug(&bounds, long, slab)?;
+                    (left >= 6.0).then_some((gap, area, nth == 0, top, slab))
+                });
+                let mut bands: Vec<_> = bands.collect();
+                // On the head's own box if the cloth lies on the skin there, else on the widest box where it does.
+                bands.sort_by(|a, b| {
+                    let loose = |gap: f32| if gap < 0.25 { 0.0 } else { gap };
+                    loose(a.0)
+                        .total_cmp(&loose(b.0))
+                        .then(b.2.cmp(&a.2))
+                        .then(b.1.total_cmp(&a.1))
+                });
+                if let Some(&(_, _, _, top, band)) = bands.first() {
+                    slab = band;
+                    if below {
+                        cube.min[long] = top;
+                    } else {
+                        cube.max[long] = top;
+                    }
+                }
+            }
+            if let Some([min, max]) = bounds(Some((long, slab))) {
+                for k in (0..3).filter(|k| *k != long) {
+                    (cube.min[k], cube.max[k]) = (min[k], max[k]);
+                }
+            }
+        }
+        fixed.round = Some(cube);
+        fixed
+    }
+}
+
+/// How far cloth round a slab hangs off the narrowest height of it, and how much room it goes round.
+fn snug(
+    bounds: &impl Fn(Option<(usize, [f32; 2])>) -> Option<[[f32; 3]; 2]>,
+    long: usize,
+    [low, high]: [f32; 2],
+) -> Option<(f32, f32)> {
+    let across = [(long + 1) % 3, (long + 2) % 3];
+    let [min, max] = bounds(Some((long, [low, high])))?;
+    let mut gap = 0.0_f32;
+    for n in 0..4 {
+        let at = |v: f32| low + (high - low) * (n as f32 + v) / 4.0;
+        let [a, b] = bounds(Some((long, [at(0.05), at(0.95)])))?;
+        for k in across {
+            gap = gap.max(a[k] - min[k]).max(max[k] - b[k]);
+        }
+    }
+    Some((gap, across.map(|k| max[k] - min[k]).iter().product()))
+}
+
+/// Draws the marks of a mob where `find` says each one is; frost on every box of its part.
+fn draw_fixed<'a>(
+    draw: &mut dyn BlockEntityDrawContext,
+    mob: &Marked<'_>,
+    find: impl Fn(Mark) -> Option<&'a [Fixed]>,
+    poses: impl Fn(&Fixed) -> Option<Vec<PartPose>>,
+) {
+    let marks = mob.seen.marks.iter().filter_map(|&raw| Mark::decode(raw));
+    let layers = marks
+        .filter(|m| m.kind == WireKind::Frostbite)
+        .filter_map(|m| Some(find(m)?.len()))
+        .fold(1, usize::max);
+    for nth in 0..layers {
+        draw_seen(draw, mob, |mark| {
+            let frost = mark.kind == WireKind::Frostbite;
+            let fixed = find(mark)?.get(nth).filter(|_| frost || nth == 0)?;
+            Some(Shown {
+                site: Site {
+                    cube: fixed
+                        .round
+                        .as_ref()
+                        .filter(|_| !frost)
+                        .unwrap_or(&fixed.cube),
+                    code: mark.part,
+                    spot: fixed.spot,
+                    limb: fixed.limb,
+                    at: fixed.at,
+                    over: None,
+                    skin: 0.0,
+                },
+                poses: poses(fixed)?,
+                open: true,
+            })
+        });
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Another mod's kind on a model
 // ---------------------------------------------------------------------------------------------
@@ -145,17 +761,45 @@ pub(super) fn note_model(id: u32, layer: &str) {
     insert(&MODELS, MODEL_CAP, id, model);
 }
 
-/// A model of a mod's own, with a box for each body plan part.
+/// Which boxes of a model a frame shows, one bit for each.
+type Showing = [u64; MAX_BOXES / 64];
+
+/// The most sets of shown boxes that are kept of one model.
+const VIEWS: usize = 64;
+
+/// A model of a mod's own.
 #[derive(Clone, Debug, Default)]
 struct Baked {
-    parts: HashMap<&'static str, (Cube, Spot, Option<Limb>)>,
-    places: HashMap<(usize, bool, u8), Option<Placement>>,
+    nodes: Vec<Node>,
+    /// The box each body plan part has on the whole model.
+    homes: HashMap<&'static str, Home>,
+    /// The one used last is at the end.
+    views: Vec<(Showing, View)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Home {
+    node: usize,
+    named: bool,
+    /// Without it the part is marked on the body, not on the next limb.
+    limb: bool,
+}
+
+/// What is known of a model while it shows some of its boxes.
+#[derive(Clone, Debug, Default)]
+struct View {
+    frames: Frames,
+    parts: HashMap<&'static str, mob_shapes::Host>,
+    places: HashMap<(usize, bool, u8), Vec<Fixed>>,
 }
 
 /// One box of a baked model: in the body's frame, and in its part's own.
+#[derive(Clone, Debug)]
 struct Node {
     solid: Solid,
     part: String,
+    /// No other part has its name, so a mark can find it.
+    sole: bool,
     nth: u8,
     bounds: Bounds,
     rest: Vec<[f32; 3]>,
@@ -195,6 +839,7 @@ fn nodes(
             out.push(Node {
                 solid,
                 part: name.to_owned(),
+                sole: false,
                 nth: nth as u8,
                 bounds,
                 rest: rest.clone(),
@@ -240,12 +885,14 @@ impl Baked {
         let (mut all, mut count) = (Vec::new(), HashMap::new());
         nodes(root, "", &frame, &[], 0, &mut all);
         names(root, 0, &mut count);
-        // A mark finds its part by name, so the name must be its own.
         let sole = |name: &str| count.get(name) == Some(&1);
+        for node in &mut all {
+            node.sole = sole(&node.part);
+        }
         let solids: Vec<Solid> = all.iter().map(|n| n.solid).collect();
         let (build, shape) = (Build::new(&solids), shape_of(&count));
-        let mut parts = HashMap::new();
-        for (code, &(part, _)) in PARTS.iter().enumerate() {
+        let mut homes = HashMap::new();
+        for &(part, _) in PARTS {
             // A place on the skull is known of the game's own skins alone.
             let whole = |name: &&'static str| match name.split_once(':') {
                 None => Some(*name),
@@ -255,31 +902,67 @@ impl Baked {
                 .iter()
                 .filter_map(whole)
                 .filter_map(|name| cube_of(root, name, &mob_face::PERSON))
-                .find(|cube| sole(&cube.part));
-            let read = || {
-                let host = build.as_ref()?.host(&solids, part);
-                let node = all.get(host.solid).filter(|n| sole(&n.part))?;
-                let (min, max) = node.bounds;
-                let cube = Cube {
-                    part: node.part.clone(),
-                    nth: node.nth,
-                    skin: &mob_face::PERSON,
-                    min,
-                    max,
-                    rest: node.rest.clone(),
-                    planes: Vec::new(),
-                };
-                Some((cube, host.found, host.foot))
+                .find(|cube| sole(&cube.part))
+                .and_then(|cube| {
+                    let own = |n: &Node| n.part == cube.part && n.nth == cube.nth;
+                    all.iter().position(own)
+                });
+            let read = build.as_ref().map(|b| b.host(&solids, part).solid);
+            let is_limb = |node: usize| {
+                build.as_ref().is_some_and(|b| {
+                    b.arms.contains(&Some(node)) || b.legs.iter().any(|l| l.boxes.contains(&node))
+                })
             };
-            if let Some((cube, found, foot)) = named.map(|cube| (cube, true, false)).or_else(read) {
-                let (spot, limb) = spot_on(code, found, foot, &cube);
-                parts.insert(part, (cube, spot, limb));
-            }
+            homes.extend(named.or(read).map(|node| {
+                let home = Home {
+                    node,
+                    named: named.is_some(),
+                    limb: is_limb(node),
+                };
+                (part, home)
+            }));
         }
         Baked {
-            parts,
-            places: HashMap::new(),
+            nodes: all,
+            homes,
+            views: Vec::new(),
         }
+    }
+
+    /// The boxes a frame shows; a hidden parent hides those below it.
+    fn showing(&self, model: &dyn FrameModel) -> Showing {
+        let mut shown = Showing::default();
+        let mut last: Option<(&str, bool)> = None;
+        for (i, node) in self.nodes.iter().enumerate() {
+            let seen = match last {
+                Some((name, seen)) if name == node.part => seen,
+                // The root has no name.
+                _ if node.part.is_empty() => model.root().visible,
+                _ => model.part(&node.part).is_some_and(|p| p.visible),
+            };
+            last = Some((&node.part, seen));
+            shown[i / 64] |= u64::from(seen) << (i % 64);
+        }
+        shown
+    }
+
+    /// What is known of the model while it shows these boxes, learnt when that is new; the same set gives the same view.
+    fn view(&mut self, shown: Showing) -> &mut View {
+        let Baked {
+            nodes,
+            homes,
+            views,
+        } = self;
+        if let Some(at) = views.iter().rposition(|(set, _)| *set == shown) {
+            views[at..].rotate_left(1);
+        } else {
+            if views.len() >= VIEWS {
+                views.remove(0);
+            }
+            views.push((shown, View::new(nodes, homes, shown)));
+        }
+        let last = views.len() - 1;
+        &mut views[last].1
     }
 
     fn draw(
@@ -288,39 +971,91 @@ impl Baked {
         model: &dyn FrameModel,
         draw: &mut dyn BlockEntityDrawContext,
     ) {
-        let Baked { parts, places } = self;
-        let parts = &*parts;
-        draw_seen(draw, mob, |mark| {
-            // What the frame hides or the model lacks is marked on the body.
-            [PARTS[mark.part].0, "torso"]
+        let shown = self.showing(model);
+        let View {
+            frames,
+            parts,
+            places,
+        } = self.view(shown);
+        // What the frame hides or the model lacks is marked on the body.
+        let shown = |fixed: &[Fixed]| {
+            fixed
+                .first()
+                .is_some_and(|f| chain(model, &f.cube.part).is_some())
+        };
+        for mark in mob.seen.marks.iter().filter_map(|&raw| Mark::decode(raw)) {
+            for (part, own) in [(PARTS[mark.part].0, true), ("torso", false)] {
+                let Some(&host) = parts.get(part) else {
+                    continue;
+                };
+                let fixed = places
+                    .entry((mark.part, own, mark.seed))
+                    .or_insert_with(|| frames.fix(mark.part, host, !own, mark.seed));
+                if shown(fixed) {
+                    break;
+                }
+            }
+        }
+        let places = &*places;
+        let find = |mark: Mark| {
+            [true, false]
                 .into_iter()
-                .enumerate()
-                .find_map(|(nth, part)| {
-                    let (cube, spot, limb) = parts.get(part)?;
-                    let (spot, limb) = if nth == 0 {
-                        (*spot, *limb)
-                    } else {
-                        (Spot::Any, None)
-                    };
-                    let poses = chain(model, &cube.part)?;
-                    let at = (*places
-                        .entry((mark.part, nth == 0, mark.seed))
-                        .or_insert_with(|| place(cube, mark.part, spot, limb, false, mark.seed)))?;
-                    Some(Shown {
-                        site: Site {
-                            cube,
-                            code: mark.part,
-                            spot,
-                            limb,
-                            at,
-                            over: None,
-                            skin: 0.0,
-                        },
-                        poses,
-                        open: true,
-                    })
+                .filter_map(|own| places.get(&(mark.part, own, mark.seed)))
+                .map(Vec::as_slice)
+                .find(|fixed| shown(fixed))
+        };
+        draw_fixed(draw, mob, find, |fixed| chain(model, &fixed.cube.part));
+    }
+}
+
+impl View {
+    fn new(nodes: &[Node], homes: &HashMap<&'static str, Home>, shown: Showing) -> View {
+        let numbers: Vec<usize> = (0..nodes.len())
+            .filter(|i| (shown[i / 64] >> (i % 64)) & 1 == 1)
+            .collect();
+        let solids: Vec<Solid> = numbers.iter().map(|&i| nodes[i].solid).collect();
+        let cubes: Vec<Option<Cube>> = numbers
+            .iter()
+            .map(|&i| {
+                let node = &nodes[i];
+                node.sole.then(|| Cube {
+                    part: node.part.clone(),
+                    nth: node.nth,
+                    skin: &mob_face::PERSON,
+                    min: node.bounds.0,
+                    max: node.bounds.1,
+                    rest: node.rest.clone(),
+                    planes: Vec::new(),
                 })
-        });
+            })
+            .collect();
+        let build = Build::new(&solids);
+        let mut parts = HashMap::new();
+        for (&part, home) in homes {
+            let at = numbers.iter().position(|&i| i == home.node);
+            let read = || Some(build.as_ref()?.host(&solids, part));
+            let host = match at {
+                Some(solid) if home.named => Some(mob_shapes::Host {
+                    solid,
+                    found: true,
+                    foot: false,
+                }),
+                None if part != "torso" && (home.named || home.limb) => None,
+                _ => read(),
+            };
+            let host = host.filter(|h| cubes.get(h.solid).is_some_and(Option::is_some));
+            parts.extend(host.map(|host| (part, host)));
+        }
+        View {
+            frames: Frames {
+                solids,
+                cubes,
+                build,
+                looks: HashMap::new(),
+            },
+            parts,
+            places: HashMap::new(),
+        }
     }
 }
 
@@ -405,6 +1140,7 @@ pub(super) fn register_layers(layers: &mut dyn EntityLayers) {
     forget(&BAKED);
     forget(&WANTED);
     forget(&KNOWN);
+    forget(&MISSED);
     forget(&RESTS);
     forget(&FAILED);
     // What a mod's renderer draws is marked as it is drawn: a layer is given no model there.
@@ -892,10 +1628,10 @@ struct Known {
     build: Build,
     /// How far forward each leg stands at rest.
     swings: Vec<f32>,
-    cubes: HashMap<usize, Cube>,
+    frames: Frames,
     /// How many blocks sixteen texels of its marks are.
     unit: f32,
-    places: HashMap<(usize, usize, u8), Option<Placement>>,
+    places: HashMap<(usize, u8), Vec<Fixed>>,
 }
 
 /// How a kind stands at rest.
@@ -908,27 +1644,32 @@ struct Rest {
 }
 
 impl Known {
+    #[cfg(test)]
     fn new(solids: &[Solid], scale: f32) -> Option<Known> {
-        let build = Build::new(solids)?;
+        Known::of(Build::new(solids)?, solids, scale)
+    }
+
+    fn of(build: Build, solids: &[Solid], scale: f32) -> Option<Known> {
         let mut sides = solids.get(build.body)?.half.map(|h| h * 32.0 / scale);
         sides.sort_by(f32::total_cmp);
         // On a body thinner than a wound the texels shrink with it.
         let unit = scale * (sides[1] / 4.0).clamp(0.2, 1.0);
-        let mut cubes = HashMap::new();
-        for host in PARTS.iter().map(|p| build.host(solids, p.0)) {
-            if let Some(solid) = solids.get(host.solid) {
-                cubes
-                    .entry(host.solid)
-                    .or_insert_with(|| cube_of_solid(solid, unit));
-            }
-        }
+        let cubes = solids
+            .iter()
+            .map(|solid| Some(cube_of_solid(solid, unit)))
+            .collect();
         let swings = (0..build.legs.len())
             .map(|leg| build.swing(solids, leg).map_or(0.0, |s| s.1))
             .collect();
         Some(Known {
-            build,
             swings,
-            cubes,
+            frames: Frames {
+                solids: solids.to_vec(),
+                cubes,
+                build: Some(build.clone()),
+                looks: HashMap::new(),
+            },
+            build,
             unit,
             places: HashMap::new(),
         })
@@ -944,41 +1685,33 @@ impl Known {
     fn draw(&mut self, mob: &Marked<'_>, solids: &[Solid], draw: &mut dyn BlockEntityDrawContext) {
         let Known {
             build,
-            cubes,
+            frames,
             unit,
             places,
             ..
         } = self;
-        let (build, cubes, unit) = (&*build, &*cubes, *unit);
-        draw_seen(draw, mob, |mark| {
-            let host = build.host(solids, PARTS[mark.part].0);
-            let body = mob_shapes::Host {
-                solid: build.body,
-                found: false,
-                foot: false,
-            };
-            [host, body].into_iter().find_map(|host| {
-                let (cube, solid) = (cubes.get(&host.solid)?, solids.get(host.solid)?);
-                let (spot, limb) = spot_on(mark.part, host.found, host.foot, cube);
-                let at = (*places
-                    .entry((mark.part, host.solid, mark.seed))
-                    .or_insert_with(|| place(cube, mark.part, spot, limb, false, mark.seed)))?;
-                let site = Site {
-                    cube,
-                    code: mark.part,
-                    spot,
-                    limb,
-                    at,
-                    over: None,
-                    skin: 0.0,
+        for mark in mob.seen.marks.iter().filter_map(|&raw| Mark::decode(raw)) {
+            places.entry((mark.part, mark.seed)).or_insert_with(|| {
+                let own = build.host(&frames.solids, PARTS[mark.part].0);
+                let body = mob_shapes::Host {
+                    solid: build.body,
+                    found: false,
+                    foot: false,
                 };
-                Some(Shown {
-                    site,
-                    poses: vec![pose_of(solid, cube, unit)],
-                    open: true,
-                })
-            })
-        });
+                [own, body]
+                    .into_iter()
+                    .map(|host| frames.fix(mark.part, host, false, mark.seed))
+                    .find(|fixed| !fixed.is_empty())
+                    .unwrap_or_default()
+            });
+        }
+        let (places, unit) = (&*places, *unit);
+        draw_fixed(
+            draw,
+            mob,
+            |mark| places.get(&(mark.part, mark.seed)).map(Vec::as_slice),
+            |fixed| Some(vec![pose_of(solids.get(fixed.solid)?, &fixed.cube, unit)]),
+        );
     }
 }
 
@@ -1075,6 +1808,9 @@ impl Steps {
     }
 }
 
+/// The ages a kind is looked at: what flaps or swings by itself is in another place at most of them.
+const AGES: [f32; 5] = [40.0, 47.0, 57.0, 71.0, 92.0];
+
 /// The state of a mob that stands still and looks ahead.
 fn at_rest(entity: &EntityRenderState) -> EntityRenderState {
     let mut state = entity.clone();
@@ -1086,6 +1822,12 @@ fn at_rest(entity: &EntityRenderState) -> EntityRenderState {
         (living.has_red_overlay, living.is_upside_down) = (false, false);
         (living.pose, living.bed_orientation) = (Pose::Standing, None);
     }
+    state
+}
+
+fn aged(state: &EntityRenderState, age: f32) -> EntityRenderState {
+    let mut state = state.clone();
+    (state.age, state.partial) = (age, 0.0);
     state
 }
 
@@ -1109,9 +1851,29 @@ impl Subject<'_> {
         }
     }
 
-    fn learn(&self, state: &EntityRenderState, draw: &mut dyn BlockEntityDrawContext) -> Rest {
-        let solids: Vec<Solid> = self.look(state, draw).iter().map(|d| d.solid).collect();
-        let known = Known::new(&solids, self.scale);
+    /// Reads the kind off some poses of a mob.
+    fn learn(
+        &self,
+        states: impl Iterator<Item = EntityRenderState>,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Rest {
+        let mut poses: Vec<Vec<Solid>> = states
+            .map(|state| self.look(&state, draw).iter().map(|d| d.solid).collect())
+            .collect();
+        let found = Build::agreed(&poses);
+        let (solids, build) = match found {
+            Some((nth, build)) => (poses.swap_remove(nth), Some(build)),
+            None => (Vec::new(), None),
+        };
+        if let Some(build) = build
+            .as_ref()
+            .filter(|_| log::log_enabled!(log::Level::Debug))
+        {
+            // For a picture that shows a mark in the wrong place.
+            let boxes: Vec<_> = solids.iter().map(|s| (s.at, s.half)).collect();
+            log::debug!("foundry: {} is read as {build:?} from {boxes:?}", self.kind);
+        }
+        let known = build.and_then(|b| Known::of(b, &solids, self.scale));
         let rest = Rest {
             size: known.as_ref().map(|k| k.build.size(&solids)),
             biped: known.as_ref().is_some_and(|k| k.build.is_biped()),
@@ -1141,7 +1903,8 @@ impl Subject<'_> {
     }
 
     fn learn_rest(&self, draw: &mut dyn BlockEntityDrawContext) -> Rest {
-        let rest = self.learn(&at_rest(self.entity), draw);
+        let rest = at_rest(self.entity);
+        let rest = self.learn(AGES.iter().map(|&age| aged(&rest, age)), draw);
         // A renderer may draw nothing until its model is there.
         if rest.size.is_some() {
             let key = (self.kind.to_owned(), self.living.is_baby);
@@ -1168,11 +1931,20 @@ impl Subject<'_> {
             return None;
         }
         if new(&key) {
+            let missed = MISSED.lock();
+            if missed.is_ok_and(|g| g.as_ref().is_some_and(|m| m.contains_key(&key))) {
+                return None;
+            }
             self.learn_rest(draw);
         }
         // It draws another number of boxes than at rest.
         if new(&key) {
-            self.learn(state, draw);
+            let ages = AGES.iter().map(|&age| aged(state, age));
+            self.learn(std::iter::once(state.clone()).chain(ages), draw);
+            if new(&key) {
+                insert(&MISSED, MISSES, key, ());
+                return None;
+            }
         }
         let mut guard = KNOWN.lock().ok()?;
         Some(f(guard.as_mut()?.get_mut(&key)?, draw))

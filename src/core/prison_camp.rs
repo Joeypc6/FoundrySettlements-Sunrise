@@ -18,7 +18,7 @@ use crate::line;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{PI, TAU};
 
-pub const RUINS_CAP: usize = 4;
+pub const RUINS_CAP: usize = 12;
 pub const RUINS_BLOCKS_CAP: usize = 256;
 
 /// Outpost distance band from the town hall (`KIDNAP.md` §6.2).
@@ -331,12 +331,12 @@ pub fn is_replaceable_natural(block_id: &str) -> bool {
     )
 }
 
-fn is_foliage(block_id: &str) -> bool {
+pub(crate) fn is_foliage(block_id: &str) -> bool {
     block_id.ends_with("_leaves")
 }
 
 /// Solid natural terrain that a camp digs out to level its site.
-fn is_natural_ground(block_id: &str) -> bool {
+pub(crate) fn is_natural_ground(block_id: &str) -> bool {
     matches!(
         block_id,
         "minecraft:snow_block"
@@ -388,7 +388,7 @@ fn surface_y(w: &dyn World, x: i32, z: i32, hint_y: i32) -> Option<i32> {
 }
 
 /// Checks whether `(x, z)` is dry, loaded, and has slope <= `MAX_SLOPE` across the 9x9 footprint.
-fn valid_surface(w: &dyn World, pos: Pos) -> Option<Pos> {
+pub(crate) fn valid_surface(w: &dyn World, pos: Pos) -> Option<Pos> {
     let cy = surface_y(w, pos[0], pos[2], pos[1])?;
     let mut min_y = cy;
     let mut max_y = cy;
@@ -523,29 +523,20 @@ pub(crate) fn detach_site_to_ruins(camp: &mut Camp, record_id: u32) -> Option<Ou
     Some(site)
 }
 
-/// Places outpost blocks, guards, and captive entity at `origin`, returning the created `OutpostSite`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build_site_blocks_and_guards(
-    camp: &mut Camp,
+/// Places `layout` at `origin` on air and natural ground only, never over a block entity; `level_fence` digs out
+/// the rest of the fence line. Returns what stood there.
+pub(crate) fn place_layout(
     w: &mut dyn World,
-    site_id: u32,
-    faction: u8,
-    level: u32,
-    want_guards: u8,
-    display_name: &str,
-    downed: bool,
     origin: Pos,
-) -> OutpostSite {
-    let want_guards = if w.peaceful() { 0 } else { want_guards };
-
-    // Place blocks: only air and replaceable natural blocks, never a block entity.
+    layout: Vec<(Pos, &'static str, Vec<(String, String)>)>,
+    level_fence: bool,
+) -> Vec<SavedBlock> {
     let mut saved: Vec<SavedBlock> = Vec::new();
-    let layout = outpost_layout();
     let mut plan = layout.clone();
     // The rest of the fence line (the opening, and ground rising above the fence) is dug out.
     for dx in -HALF..=HALF {
         for dz in -HALF..=HALF {
-            if dx.abs().max(dz.abs()) != HALF {
+            if !level_fence || dx.abs().max(dz.abs()) != HALF {
                 continue;
             }
             for dy in 0..=MAX_SLOPE {
@@ -582,7 +573,12 @@ pub(crate) fn build_site_blocks_and_guards(
     for sb in saved.iter().filter(|sb| super::joins_neighbours(&sb.placed)) {
         w.join_block(sb.pos);
     }
+    saved
+}
 
+/// Spawns `want` guards of `faction`'s culture around `origin`; none on peaceful.
+pub(crate) fn spawn_guards(camp: &Camp, w: &mut dyn World, site_id: u32, faction: u8, level: u32, want: u8, origin: Pos) -> Vec<u128> {
+    let want_guards = if w.peaceful() { 0 } else { want };
     // Spawn guards of the captor's culture with `raid_mods` gear.
     let culture = raids::culture_of_faction(faction).unwrap_or(Culture::Barbarian);
     let mut guard_entities = Vec::with_capacity(usize::from(want_guards));
@@ -600,6 +596,24 @@ pub(crate) fn build_site_blocks_and_guards(
             guard_entities.push(uuid);
         }
     }
+    guard_entities
+}
+
+/// Places outpost blocks, guards, and captive entity at `origin`, returning the created `OutpostSite`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_site_blocks_and_guards(
+    camp: &mut Camp,
+    w: &mut dyn World,
+    site_id: u32,
+    faction: u8,
+    level: u32,
+    want_guards: u8,
+    display_name: &str,
+    downed: bool,
+    origin: Pos,
+) -> OutpostSite {
+    let saved = place_layout(w, origin, outpost_layout(), true);
+    let guard_entities = spawn_guards(camp, w, site_id, faction, level, want_guards, origin);
 
     // Spawn captive entity inside the cage.
     let cage_at = [
@@ -1087,6 +1101,9 @@ pub fn is_known_entity(camps: &[Camp], uuid: u128) -> bool {
             let matches_guard = site.guard_entities.contains(&uuid);
             if !matches_captive && !matches_guard {
                 continue;
+            }
+            if matches_guard && camp.quest_board.owns_site(site.record_id) {
+                return true;
             }
             if super::captive_quests::is_known_entity(camp, site, matches_captive, matches_guard) {
                 return true;

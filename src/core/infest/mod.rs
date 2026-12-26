@@ -267,10 +267,11 @@ pub(crate) fn describe(job: &Job) -> Line {
 }
 
 pub(crate) fn civilian_keep_out(camp: &Camp, c: &Colonist, job: &Job) -> bool {
-    keeps_out(camp, c, job.at) || matches!(job.detail, Detail::Rescue { to } if keeps_out(camp, c, to))
+    let out = |at| if crate::core::areas::anywhere(camp, &job.key) { clear::hive_keeps_out(camp, c, at) } else { keeps_out(camp, c, at) };
+    out(job.at) || matches!(job.detail, Detail::Rescue { to } if out(to))
 }
 
-pub(crate) use clear::{barred, civil_walk, forbids, hive_free, lacking, near_hive, shortage};
+pub(crate) use clear::{barred, civil_walk, forbids, hive_barred, hive_free, hive_keeps_out, lacking, near_hive, shortage};
 
 pub(crate) fn keeps_out(camp: &Camp, c: &Colonist, at: Pos) -> bool {
     clear::keeps_out(camp, c, at)

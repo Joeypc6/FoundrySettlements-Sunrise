@@ -3,7 +3,6 @@
 
 use super::camp::{Camp, block_of};
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
-use super::camp::ZoneKind;
 use super::craft_permission::Station;
 use super::recipes::jobs::StepKind;
 use super::{BlockView, Counts, Pos, Reason, Recipe, Slot, ToolKind, Work, World, manhattan, nutrition};
@@ -31,6 +30,11 @@ const CLOTHES: [(Slot, &str, [&str; 9]); 4] = [
     (Slot::Feet, "minecraft:leather_boots", ["L", "", "L", "L", "", "L", "", "", ""]),
 ];
 
+/// Whether what `id` lies on decides if it is litter.
+pub fn litters_by_floor(id: &str) -> bool {
+    id == "minecraft:snow"
+}
+
 /// Whether block `id` (on top of `below`) is litter a cleaner clears: cobwebs, and snow lying on a
 /// built floor (snow on grass and dirt is weather, not mess).
 pub fn is_litter(id: &str, below: Option<&str>) -> bool {
@@ -48,19 +52,15 @@ pub fn is_litter(id: &str, below: Option<&str>) -> bool {
 
 /// Ranks up to this are rooms: their filth is urgent (it goes ahead of the colonist's other work).
 const CLEAN_ROOMS: u8 = 4;
-/// [`clean_rank`] of the rest of the claim near the camp: only when everywhere else is clean.
-const CLEAN_REST: u8 = 6;
-/// How far from the camp's centre the rest of the claim is still cleaned.
-const REST_RADIUS: i32 = 32;
-/// The home area reaches this far around finished buildings.
-const HOME_MARGIN: i32 = 2;
+/// [`clean_rank`] of the home area outside its rooms.
+const CLEAN_OPEN: u8 = 5;
 /// Cleaning jobs on the board at once.
 pub const CLEAN_BOARD: usize = 12;
 /// Ticks a cleaner takes for a cobweb or snow on a floor.
 pub const CLEAN_TICKS: u32 = 30;
 
-/// How early a cleaner goes to litter (smaller is sooner): hospital, kitchen, dining, sleeping, other rooms, home, rest.
-pub fn clean_rank(role: Option<super::rooms::Role>, home: bool) -> u8 {
+/// How early a cleaner goes to litter (smaller is sooner): hospital, kitchen, dining, sleeping, other rooms, open ground.
+pub fn clean_rank(role: Option<super::rooms::Role>) -> u8 {
     use super::rooms::Role;
     match role {
         Some(Role::Hospital) => 0,
@@ -68,8 +68,7 @@ pub fn clean_rank(role: Option<super::rooms::Role>, home: bool) -> u8 {
         Some(Role::Dining) => 2,
         Some(Role::Bedroom | Role::Barracks | Role::PrisonCell | Role::PrisonBarracks) => 3,
         Some(_) => CLEAN_ROOMS,
-        None if home => 5,
-        None => CLEAN_REST,
+        None => CLEAN_OPEN,
     }
 }
 
@@ -114,7 +113,7 @@ impl Camp {
     }
 
     /// The station of the first hut of `work`, else a crafting table, else a stockpile.
-    fn bench(&self, work: Work) -> Option<Pos> {
+    pub(crate) fn bench(&self, work: Work) -> Option<Pos> {
         self.workplaces
             .iter()
             .find(|p| p.work == work)
@@ -140,22 +139,14 @@ impl Camp {
         self.plan_furnish(w, board);
     }
 
-    /// FILTH-FL4: ranks known filthy cells (and cobwebs/snow) by place, reading blocks only until the board is full.
+    /// FILTH-FL4: ranks known filthy cells (and cobwebs/snow) of the home area by place, reading blocks only until the board is full.
     fn plan_cleaning(&mut self, w: &dyn World, board: &mut Vec<Job>) {
-        let home: Vec<(Pos, Pos)> = self.orders.iter().filter(|o| o.done).map(|o| {
-            let (min, max) = o.bounds();
-            (min.map(|v| v - HOME_MARGIN), max.map(|v| v + HOME_MARGIN))
-        }).collect();
+        let home = self.home_area();
         let place = |p: Pos| {
-            if self.restricted(p) || !self.filth_claim(p) {
+            if !home.contains(p) || self.restricted(p) || !self.filth_claim(p) {
                 return None;
             }
-            let role = self.rt.rooms.room_at(p).map(|r| r.role);
-            let at_home = home.iter().any(|(min, max)| (0..3).all(|k| (min[k]..=max[k]).contains(&p[k])))
-                || self.zones.iter().any(|z| z.kind == ZoneKind::Stockpile && z.contains(p));
-            let rank = clean_rank(role, at_home);
-            let (dx, dz) = (p[0] - self.center[0], p[2] - self.center[2]);
-            (rank < CLEAN_REST || dx * dx + dz * dz <= REST_RADIUS * REST_RADIUS).then_some(rank)
+            Some(clean_rank(self.rt.rooms.room_at(p).map(|r| r.role)))
         };
         let seen = self.rt.litter.iter().filter(|(p, _)| !self.filth.contains(*p)).map(|(p, id)| (*p, Some(id.as_str())));
         let mut found: Vec<(u8, u32, Pos, Option<String>)> = self
@@ -166,9 +157,9 @@ impl Camp {
             .filter_map(|(p, litter)| Some((place(p)?, manhattan(p, self.center), p, litter.filter(|id| !super::beauty::is_filth_block(id)).map(str::to_owned))))
             .collect();
         found.sort_unstable();
-        let (mut jobs, mut homely) = (0, false);
+        let mut jobs = 0;
         for (rank, _, pos, litter) in found {
-            if jobs == CLEAN_BOARD || rank == CLEAN_REST && homely {
+            if jobs == CLEAN_BOARD {
                 break;
             }
             let filth = litter.is_none();
@@ -185,7 +176,6 @@ impl Camp {
                 },
             };
             jobs += 1;
-            homely |= rank < CLEAN_REST;
             board.push(Job { key: JobKey::Tidy { pos }, at: pos, urgent: filth && rank <= CLEAN_ROOMS, detail: Detail::Tidy { block, rank } });
         }
     }
@@ -448,6 +438,9 @@ impl Camp {
             }
             (JobKey::Fabricate { bench }, Detail::Fabricate { bill, .. }) => {
                 self.stage_fabricate(i, *bill, *bench, w, cargo, stages, reserved)?;
+            }
+            (JobKey::Bill { bill, .. }, Detail::Bill { work }) => {
+                self.stage_bill(i, *bill, at, work, w, cargo, stages, reserved)?;
             }
             (JobKey::Sculpt { order }, Detail::Sculpt { table, .. }) => {
                 self.stage_sculpt(i, *order, *table, w, cargo, stages, reserved)?;

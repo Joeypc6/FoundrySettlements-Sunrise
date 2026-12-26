@@ -1,8 +1,9 @@
 //! Side tabs and their sections: each is one definition in its own module and one line in [`TABS`] or [`SECTIONS`].
 
+use super::data_tabs::StripTab;
 use super::paper::{Row, Rows};
 use super::view::Txt;
-use super::{body, build_window, craft, event_log, graveyard, hut, loadout, medicine, power_section, power_tab, pvp, queue, recipe_tree, sheet, social, threat};
+use super::{areas, ark, bills, body, build_window, craft, device, event_log, graveyard, hut, loadout, medicine, power_section, power_tab, pvp, queue, quests, recipe_tree, sheet, social, threat, tonics};
 use crate::core::camp::{Camp, Colonist, Workplace};
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ColonistId;
@@ -27,16 +28,29 @@ pub static TABS: &[&TabDef] = &[
     &sheet::CITIZENS,
     &sheet::WORK,
     &sheet::ORDERS,
+    &sheet::WORK_ORDERS,
     &sheet::STOCK,
+    &sheet::TRADE,
+    &sheet::BILLS,
+    &sheet::TONICS,
     &sheet::REQUESTS,
     &sheet::RESEARCH,
     &sheet::ROOMS,
+    &sheet::AREAS,
     &sheet::PERMISSIONS,
     &sheet::ACTIVITY,
+    &sheet::SCHEDULE,
+    &sheet::ASKS,
+    &sheet::PRISON,
+    &sheet::FACTIONS,
+    &sheet::CARAVANS,
     &power_tab::TAB,
     &sheet::INFESTATION,
     &crate::core::animals::ui_tab::TAB,
     &event_log::TAB,
+    &quests::TAB,
+    &super::comms::TAB,
+    &ark::TAB,
     &super::tutorial::TAB,
     &build_window::STRUCTURE,
     &build_window::PRODUCTION,
@@ -48,7 +62,7 @@ pub static TABS: &[&TabDef] = &[
     &build_window::PLACED,
 ];
 
-pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &craft::SECTION, &recipe_tree::SECTION, &medicine::DEFAULTS, &loadout::SECTION, &power_section::POWER, &pvp::SECTION];
+pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &bills::ORDERS, &tonics::ORDERS, &bills::HUT, &areas::ORDERS, &areas::COLONIST, &craft::SECTION, &recipe_tree::SECTION, &medicine::DEFAULTS, &loadout::SECTION, &device::SECTION, &power_section::POWER, &pvp::SECTION];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TabId(pub u16);
@@ -81,6 +95,70 @@ pub enum Window {
     /// The colony sheets (`sheet.rs`).
     Colony,
     Build,
+}
+
+/// Where a tab belongs: a window's side rail shows one entry per group, and the header strip the tabs of the open one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Group {
+    /// The tab stands in the rail by itself, with its own icon and name.
+    Own,
+    // The colony window.
+    Home,
+    People,
+    Build,
+    Stores,
+    Research,
+    World,
+    // The colonist window.
+    Summary,
+    Health,
+    Mind,
+    Work,
+    Gear,
+    /// The tabs datapacks add.
+    More,
+}
+
+impl Group {
+    /// The rail's icon: a window texture, or an item id (it has a `:`).
+    pub const fn icon(self) -> &'static str {
+        match self {
+            Group::Own | Group::Home | Group::Summary => "main",
+            Group::People => "family",
+            Group::Build => "settings",
+            Group::Stores => "inventory",
+            Group::Research => "stats",
+            Group::World => "minecraft:filled_map",
+            Group::Health => "minecraft:golden_apple",
+            Group::Mind => "happiness",
+            Group::Work => "stats",
+            Group::Gear => "inventory",
+            Group::More => "minecraft:writable_book",
+        }
+    }
+
+    /// The lang key of its name.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Group::Own | Group::Home => "ui.foundry_settlements.group_home",
+            Group::People => "ui.foundry_settlements.group_people",
+            Group::Build => "ui.foundry_settlements.group_build",
+            Group::Stores => "ui.foundry_settlements.group_stores",
+            Group::Research => "ui.foundry_settlements.group_research",
+            Group::World => "ui.foundry_settlements.group_world",
+            Group::Summary => "ui.foundry_settlements.group_summary",
+            Group::Health => "ui.foundry_settlements.group_health",
+            Group::Mind => "ui.foundry_settlements.group_mind",
+            Group::Work => "ui.foundry_settlements.group_work",
+            Group::Gear => "ui.foundry_settlements.group_gear",
+            Group::More => "ui.foundry_settlements.group_more",
+        }
+    }
+
+    pub const ALL: [Group; 13] = [
+        Group::Own, Group::Home, Group::People, Group::Build, Group::Stores, Group::Research, Group::World,
+        Group::Summary, Group::Health, Group::Mind, Group::Work, Group::Gear, Group::More,
+    ];
 }
 
 /// What a window is about.
@@ -158,6 +236,8 @@ pub struct TabDef {
     pub title: &'static str,
     /// Sort key in the strip; leave gaps.
     pub order: u16,
+    /// The rail entry the tab is under.
+    pub group: Group,
     /// Whether the strip shows the tab; a hidden one can still be opened by a button.
     pub visible: Visible,
     pub page: Page,
@@ -167,11 +247,25 @@ pub struct TabDef {
 
 impl TabDef {
     pub const fn rows(window: Window, id: &'static str, icon: &'static str, title: &'static str, order: u16, row_h: u8, build: Build) -> TabDef {
-        TabDef { id, window, icon, title, order, visible: always, page: Page::Rows { row_h, build }, click: None }
+        TabDef { id, window, icon, title, order, group: Self::default_group(window), visible: always, page: Page::Rows { row_h, build }, click: None }
     }
 
     pub const fn opens(window: Window, id: &'static str, icon: &'static str, title: &'static str, order: u16, screen: Screen) -> TabDef {
-        TabDef { id, window, icon, title, order, visible: always, page: Page::Screen(screen), click: None }
+        TabDef { id, window, icon, title, order, group: Self::default_group(window), visible: always, page: Page::Screen(screen), click: None }
+    }
+
+    /// A colony tab that names no group is about the world outside; a hut or build tab stands by itself.
+    const fn default_group(window: Window) -> Group {
+        match window {
+            Window::Colony => Group::World,
+            Window::Hut | Window::Body | Window::Build => Group::Own,
+        }
+    }
+
+    /// Puts the tab under `group` in the rail.
+    pub const fn group(mut self, group: Group) -> TabDef {
+        self.group = group;
+        self
     }
 
     pub const fn on_click(mut self, click: Handle) -> TabDef {
@@ -238,6 +332,55 @@ pub fn shown(window: Window, hidden: u32) -> impl Iterator<Item = (u8, &'static 
     tabs(window).into_iter().enumerate().filter(move |(slot, _)| hidden & (1 << slot) == 0).map(|(slot, t)| (slot as u8, t))
 }
 
+/// One tab as the rail and the header strip show it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NavTab {
+    pub slot: u8,
+    pub icon: String,
+    pub title: Txt,
+}
+
+/// One entry of the side rail with the tabs under it, in strip order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NavGroup {
+    pub group: Group,
+    pub icon: String,
+    pub title: Txt,
+    pub tabs: Vec<NavTab>,
+}
+
+impl NavGroup {
+    pub fn has(&self, slot: u8) -> bool {
+        self.tabs.iter().any(|t| t.slot == slot)
+    }
+}
+
+/// The rail of a window, top to bottom: a group stands where its first tab does, shown or not, so the rail keeps
+/// its order when a tab hides. The slots of `extra` (the datapack tabs) follow the registry's.
+pub fn nav(window: Window, hidden: u32, extra: &[StripTab]) -> Vec<NavGroup> {
+    let defs = tabs(window);
+    let base = defs.len();
+    let place = |t: &TabDef| if t.group == Group::Own { t.order } else { defs.iter().filter(|d| d.group == t.group).map(|d| d.order).min().unwrap_or(t.order) };
+    let own = shown(window, hidden).map(|(slot, t)| (place(t), t.group, NavTab { slot, icon: t.icon.to_owned(), title: Txt::key(t.title) }));
+    let data = extra.iter().enumerate().map(|(i, t)| (t.order, Group::More, NavTab { slot: (base + i) as u8, icon: t.icon.clone(), title: t.title.clone() }));
+    let mut all: Vec<_> = own.chain(data).collect();
+    // The datapack tabs come last; a stable sort keeps the registry's order.
+    all.sort_by_key(|(order, group, _)| (*group == Group::More, *order));
+    let mut groups: Vec<NavGroup> = Vec::new();
+    for (_, group, tab) in all {
+        match groups.iter_mut().find(|g| g.group == group && group != Group::Own) {
+            Some(found) => found.tabs.push(tab),
+            None => groups.push(NavGroup { group, icon: group.icon().to_owned(), title: Txt::key(group.title()), tabs: vec![tab] }),
+        }
+    }
+    for g in &mut groups {
+        if matches!(g.group, Group::Own | Group::More) && g.tabs.len() == 1 {
+            (g.icon, g.title) = (g.tabs[0].icon.clone(), g.tabs[0].title.clone());
+        }
+    }
+    groups
+}
+
 /// The tab a strip press names; `None` for a slot the strip doesn't show.
 pub fn pressed(window: Window, row: u16, hidden: u32) -> Option<(u8, &'static TabDef)> {
     shown(window, hidden).find(|(slot, _)| u16::from(*slot) == row)
@@ -293,7 +436,10 @@ pub fn tab_of_screen(screen: Screen) -> Option<&'static TabDef> {
         Screen::ColonistTab(_, slot) => tabs(Window::Body).into_iter().nth(usize::from(slot)),
         Screen::Build(slot) => tabs(Window::Build).into_iter().nth(usize::from(slot)),
         Screen::Permissions(_) => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Permissions(_)))),
+        Screen::Schedule { .. } => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Schedule { .. }))),
         Screen::Animals(_) => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Animals(_)))),
+        Screen::WorkOrders(_) => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::WorkOrders(_)))),
+        Screen::Factions { .. } => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Factions { .. }))),
         other => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(s) if s == other)),
     }
 }

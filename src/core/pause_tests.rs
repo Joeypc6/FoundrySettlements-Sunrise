@@ -7,8 +7,11 @@ use super::infest::{Hive, hive};
 use super::inspirations::{Inspiration, Kind};
 use super::jail::Duty;
 use super::part_spoil::HeldPart;
+use super::shield_belt::Ward;
+use super::utility_gear::{Frenzy, Gear, RocketAim, Rocketeer, Rocketeers, Smoke, Worn};
 use super::storyteller::{Major, MajorKind, StoryState};
 use super::timing::MC_DAY;
+use super::tonics::Tonic;
 use super::{ColonistId, corpses, mobs, raids};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,7 +23,7 @@ const PAUSE: u64 = 3 * MC_DAY + 500;
 const NEAR: u64 = 1_000_000;
 
 /// Saved stamps that tell when something happened and never run out: they keep the time they had.
-const HISTORY: &[&str] = &["chronicle[].at"];
+const HISTORY: &[&str] = &["chronicle[].at", "endgame.victories[].at"];
 
 fn camp() -> Camp {
     let mut c = Camp::new(0xA1, "Oak", [0, 64, 0]);
@@ -84,12 +87,19 @@ fn clocks(c: &mut Colonist) {
     c.mind.last_check = NOW - 1;
     c.mind.orders = vec![NOW - 40];
     c.inspiration = Some(Inspiration { kind: Kind::GoFrenzy, until: NOW + 900 });
+    c.tonics.dose(Tonic::SparkTonic, 1.0, [0.0; 3], NOW - 200);
+    c.utility = Some(Worn { gear: Gear::WardBelt, quality: Default::default(), used: 0, ward: Ward { energy: 4.0, since: NOW + 60, broken: true } });
 }
 
 /// A settlement with something running in every part of its save that keeps a clock of its own.
 fn full() -> Camp {
     let mut c = camp();
     c.colonists.iter_mut().for_each(clocks);
+    for ill in ["plague", "gut_parasites", "asthma"] {
+        assert!(super::wound_debug::sicken(&mut c.colonists[0].body, ill));
+    }
+    c.colonists[1].body.dosed_left = 30.0;
+    c.casks.push(super::tonic_casks::Cask { pos: [4, 64, 4], count: 3, ready: NOW + 1_500 });
     let mut taken = c.colonists[0].clone();
     taken.id = ColonistId(90);
     let body = c.died(c.colonists[2].id, "minecraft:zombie", [1, 64, 1], NOW - 600).unwrap();
@@ -147,10 +157,19 @@ fn full() -> Camp {
     c.cures.push(mobs::cure::Treatment { zombie: 1, bed: [0; 3], started: NOW - 23, progress: 5 });
     c.illagers.quiet_until = NOW + 600;
     c.illagers.patrol.insert(6, NOW - 24);
+    c.shocked.push(mobs::constructs::Shocked { uuid: 9, until: NOW + 40, adapted_until: NOW + 640 });
     c.mob_events.next_at = NOW + 800;
     c.infest.last_outbreak = NOW - 900;
-    c.raids.active = Some(raids::Active { started: NOW - 200, updated: NOW - 25, ..Default::default() });
+    c.raids.active = Some(raids::Active { started: NOW - 200, updated: NOW - 25, charge_at: NOW + 28, siege: Some(super::raid_siege::Works { next: NOW + 29, ..Default::default() }), landing: Some(super::raid_pods::Landing { at: NOW + 31, ..Default::default() }), ..Default::default() });
+    c.smoke.push(Smoke { at: [0.0; 3], until: NOW + 61 });
+    c.raid_ai.fates.downed.push(super::raid_fate::Down { uuid: 3, kind: "x".into(), faction: None, since: NOW - 62, turned_record: None, stunned: Some(NOW + 63) });
+    c.raid_ai.frenzied.push(Frenzy { uuid: 3, until: NOW + 64 });
+    c.raid_ai.rockets = Rocketeers { raid: Some(NOW - 200), list: vec![Rocketeer { uuid: 4, gear: Gear::SiegeLauncher, aim: Some(RocketAim { to: [0.0; 3], fire_at: NOW + 65 }) }] };
     c.trade.events.next_at = NOW + 1_000;
+    c.trade.events.ash = super::ash_fall::AshState { until: NOW + 1_400, last: NOW - 28, next_wither: NOW + 1_500, row: 0, next_sweep: NOW + 1_600 };
+    c.trade.events.hums.push(super::hazards::Hum { kind: super::hazards::HumKind::Dread, tier: super::hazards::HumTier::Low, until: NOW + 1_700 });
+    c.trade.events.storms.push(super::weather_events::StormEffect { id: "storm".into(), pos: [0; 3], radius: 9, until: NOW + 1_800, next: NOW + 1_900, seed: 1 });
+    c.trade.events.war_machine = Some(of(serde_json::json!({"at": [20, 64, 0], "phase": "awake", "intact": [0], "landed": NOW - 29, "guards_retry_at": NOW + 2_000})));
     c.story = StoryState {
         since: NOW - 2_000,
         planned_from: NOW - 1_500,
@@ -161,7 +180,48 @@ fn full() -> Camp {
         next: Some(Major { at: NOW + 1_300, kind: MajorKind::Raid, strength: 1.0 }),
         ..Default::default()
     };
+    let (a, b) = (ColonistId(1), ColonistId(2));
+    c.social = super::social_days::SocialDays {
+        couples: vec![super::social_days::Couple { engaged: Some(NOW - 30), ask_after: NOW + 31, next_tender: NOW + 32, ..super::social_days::Couple::new(a, b, 0) }],
+        gathering: Some(of(serde_json::json!({"kind": "party", "at": [0, 64, 0], "began": true, "until": NOW + 33}))),
+        funerals: vec![super::social_events::Funeral { name: "P9".into(), person: 9, grave: [1, 64, 1], lapses: NOW + 34 }],
+        next_ceremony: NOW + 35,
+        next_party: NOW + 36,
+        brawl: Some(super::social_events::Brawl { a, b, until: NOW + 37, swing: [NOW + 38, NOW + 39], flees: false }),
+        next_brawl: NOW + 40,
+        ..Default::default()
+    };
+    c.defences.track([1, 64, 2], super::defences::Device::Trap(super::traps::TrapKind::BlastMine));
+    c.defences.track([1, 64, 3], super::defences::Device::Turret(super::turrets::TurretKind::Sentry));
+    c.defences.track([1, 64, 4], super::defences::Device::Mortar);
+    (c.defences.traps[0].cool_until, c.defences.turrets[0].next_shot, c.defences.mortars[0].next_shot) = (NOW + 28, NOW + 29, NOW + 30);
+    c.defences.flights.push(super::mortars::Flight { at: [60, 64, 0], shell: super::mortars::Shell::Blast, lands_at: NOW + 31 });
+    c.quest_board.next_offer_at = NOW + 1_400;
+    c.quest_board.list.push(super::quests::Quest {
+        id: 1,
+        kind: super::quests::Kind::Refugee { guest: None },
+        state: super::quests::State::Active,
+        until: NOW + 1_500,
+        seed: 1,
+        points: 0,
+        asker: None,
+        site: None,
+        rewards: Vec::new(),
+    });
     c.chronicle_add(super::chronicle::What::Built, "a hut", NOW - 26);
+    c.comms = super::comms::Comms {
+        next_id: 1,
+        aid: Some(super::comms::Aid { faction: 1, at: NOW + 610, count: 3, paid: 20.0 }),
+        aid_calls: [(1, NOW - 28)].into(),
+        proposals: vec![super::comms::Proposal { id: 1, to: 9, deal: super::comms::Deal::Pact, expires: NOW + 620, held: false }],
+        pacts: vec![super::comms::Pact { with: 9, name: "Elm".into(), ends: Some(NOW + 630) }],
+        payments: Vec::new(),
+        deliveries: vec![super::comms::Delivery { at: NOW + 640, goods: [("minecraft:dirt".to_owned(), 1)].into(), told: false, landed: false }],
+        flights: vec![super::pod_launcher::Flight { dest: super::pod_launcher::Dest::Faction(1), goods: [("minecraft:dirt".to_owned(), 1)].into(), lands: NOW + 650, held: false }],
+    };
+    c.endgame.founded = NOW - 3_000;
+    c.endgame.startup = Some(super::endgame::Startup { reactor: [0; 3], ready: NOW + 1_400, next_wave: NOW + 1_500, wave: 1, landing: true, seen: NOW - 28 });
+    c.endgame.victories.push(super::chronicle::Victory { at: NOW - 29, ..Default::default() });
     c
 }
 
@@ -235,9 +295,24 @@ fn every_saved_stamp_waits_or_is_history() {
         "colonists[].joined",
         "colonists[].hand.stamp",
         "colonists[].inspiration.until",
+        "colonists[].tonics.doses[].until",
+        "colonists[].tonics.habits[].last",
+        "colonists[].tonics.overdose.until",
+        "colonists[].tonics.seen",
+        "kidnapped[].colonist.tonics.habits[].last",
+        "casks[].ready",
         "kidnapped[].colonist.child_until",
         "infected[].colonist.bitten",
         "raids.active.started",
+        "raids.active.charge_at",
+        "raids.active.siege.next",
+        "raids.active.landing.at",
+        "colonists[].utility.ward.since",
+        "smoke[].until",
+        "raid_ai.fates.downed[].stunned",
+        "raid_ai.frenzied[].until",
+        "raid_ai.rockets.raid",
+        "raid_ai.rockets.list[].aim.fire_at",
         "story.since",
         "story.planned_from",
         "story.last",
@@ -245,6 +320,41 @@ fn every_saved_stamp_waits_or_is_history() {
         "story.calm_from",
         "story.quiet_until",
         "story.next.at",
+        "social.couples[].engaged",
+        "social.couples[].ask_after",
+        "social.couples[].next_tender",
+        "social.gathering.until",
+        "social.funerals[].lapses",
+        "social.next_ceremony",
+        "social.next_party",
+        "social.brawl.until",
+        "social.brawl.swing[]",
+        "social.next_brawl",
+        "defences.traps[].cool_until",
+        "defences.turrets[].next_shot",
+        "defences.mortars[].next_shot",
+        "defences.flights[].lands_at",
+        "comms.aid.at",
+        "comms.aid_calls[]",
+        "comms.proposals[].expires",
+        "comms.pacts[].ends",
+        "comms.deliveries[].at",
+        "comms.flights[].lands",
+        "quest_board.next_offer_at",
+        "quest_board.list[].until",
+        "trade.events.ash.until",
+        "trade.events.ash.last",
+        "trade.events.hums[].until",
+        "trade.events.storms[].until",
+        "trade.events.storms[].next",
+        "trade.events.war_machine.landed",
+        "trade.events.war_machine.guards_retry_at",
+        "endgame.founded",
+        "endgame.startup.ready",
+        "endgame.startup.next_wave",
+        "endgame.startup.seen",
+        "shocked[].until",
+        "shocked[].adapted_until",
     ] {
         assert!(moved.contains(path), "{path} is not in {moved:#?}");
     }
@@ -278,7 +388,7 @@ fn a_carriers_duty_and_a_game_wait_too() {
 fn couples_marry_by_the_days_the_settlement_lived() {
     let mut c = camp();
     let day = NOW / MC_DAY;
-    c.social.couples.push(super::social_days::Couple { a: ColonistId(1), b: ColonistId(2), since: day, married: false });
+    c.social.couples.push(super::social_days::Couple::new(ColonistId(1), ColonistId(2), day));
     c.set_running(false, NOW);
     for t in 1..=(PAUSE / 20) {
         c.tick_paused(NOW + t * 20);

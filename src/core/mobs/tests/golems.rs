@@ -208,7 +208,7 @@ fn golems_page_navigation_permissions_and_clicks_work() {
     let mut camp = Camp::new(7, "Foundry", [0, 64, 0]);
     camp.colony_id = 1;
     let (_, animals_targets) = build::view(&camp, Screen::Animals(0), camp.owner, &Live::default(), 0).expect("animals tab");
-    assert!(animals_targets.rows.contains(&Click::Open(Screen::Golems)));
+    assert!(animals_targets.offers(&Click::Open(Screen::Golems)));
 
     let live = Live { viewer_pos: Some([2, 64, 2]), ..Default::default() };
     assert!(build::view(&camp, Screen::Golems, 99, &live, 0).is_none());
@@ -217,7 +217,7 @@ fn golems_page_navigation_permissions_and_clicks_work() {
     let (friend_view, _) = build::view(&camp, Screen::Golems, 99, &live, 0).expect("friend sees page");
     let Body::Letter(paper) = friend_view.body else { panic!("paper") };
     assert!(paper.rows.iter().all(|r| match r {
-        Row::Goods { buttons, .. } => buttons.iter().all(|b| !b.enabled),
+        Row::Choice { icon, options, .. } if !icon.is_empty() => options.iter().all(|o| !o.enabled && o.tip.is_some()),
         _ => true,
     }));
 
@@ -225,11 +225,10 @@ fn golems_page_navigation_permissions_and_clicks_work() {
     let (owner_view, targets) = build::view(&camp, Screen::Golems, camp.owner, &live, 0).expect("owner page");
     assert_eq!(build::resolve(&targets, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Animals(0))));
     let Body::Letter(paper) = owner_view.body else { panic!("paper") };
-    assert!(paper.rows.iter().any(|r| matches!(r, Row::Goods { buttons, .. } if buttons.iter().any(|b| b.enabled))));
-    let icons: Vec<&str> = paper.rows.iter().filter_map(|r| match r { Row::Goods { icon, .. } => Some(icon.as_str()), _ => None }).collect();
+    let icons: Vec<&str> = paper.rows.iter().filter_map(|r| match r { Row::Choice { icon, .. } if !icon.is_empty() => Some(icon.as_str()), _ => None }).collect();
     assert_eq!(icons, [golems::IRON_ICON, golems::SNOW_ICON]);
     let order_click = Click::Mob(MobClick::OrderGolem { kind: GolemKind::Iron, pos: [2, 64, 2] });
-    assert!(targets.rows.contains(&order_click));
+    assert!(crate::core::ui::paper_tests::control(&paper.rows, &targets, &order_click).expect("order button").on);
 
     assert_eq!(apply(&mut camp, Screen::Golems, &order_click, false), Some(Screen::Golems));
     assert_eq!(camp.golem_orders.len(), 1);

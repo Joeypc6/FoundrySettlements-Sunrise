@@ -9,6 +9,8 @@ use crate::core::recreation::roll;
 use crate::core::thoughts::{DEFAULT_MULT, ThoughtDef};
 use crate::core::traders::DAY;
 use crate::core::ColonistId;
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// A signal older than this (3 minutes) no longer counts as a reason.
 pub const SIGNAL_TTL: u64 = 3_600;
@@ -79,6 +81,40 @@ pub struct RequestRt {
     pub suggest: Vec<(u128, crate::core::Work)>,
     /// Answers that could not do what they promised, for the player who gave them.
     pub failed: Vec<(u128, crate::core::Line)>,
+    /// The loaded kinds with a craft question for each of these items, and the kinds it was made from.
+    kinds: Option<(BTreeSet<String>, Arc<Registry>, Arc<Registry>)>,
+}
+
+/// The items `camp`'s signals, requests and answers name a craft question for.
+fn craft_items(camp: &Camp) -> BTreeSet<String> {
+    let signals = camp.rt.asks.signals.iter().map(|s| s.name.as_str());
+    let kinds = camp.asks.open.iter().map(|r| r.kind.as_str()).chain(camp.asks.log.iter().map(|r| r.kind.as_str()));
+    signals.chain(kinds).filter_map(super::def::craft_item).collect()
+}
+
+/// The `loaded` kinds and `camp`'s own craft questions. Made anew only when either changed.
+pub fn kinds_of(camp: &Camp, loaded: &Arc<Registry>) -> Arc<Registry> {
+    let items = craft_items(camp);
+    if items.is_empty() {
+        return Arc::clone(loaded);
+    }
+    if let Some((_, _, made)) = camp.rt.asks.kinds.as_ref().filter(|(of, from, _)| *of == items && Arc::ptr_eq(from, loaded)) {
+        return Arc::clone(made);
+    }
+    let mut all = Registry::clone(loaded);
+    for item in &items {
+        all.add_craft_item(item);
+    }
+    Arc::new(all)
+}
+
+/// [`kinds_of`], kept for the next look.
+pub fn keep_kinds(camp: &mut Camp, loaded: &Arc<Registry>) -> Arc<Registry> {
+    let made = kinds_of(camp, loaded);
+    if !Arc::ptr_eq(&made, loaded) && !camp.rt.asks.kinds.as_ref().is_some_and(|k| Arc::ptr_eq(&k.2, &made)) {
+        camp.rt.asks.kinds = Some((craft_items(camp), Arc::clone(loaded), Arc::clone(&made)));
+    }
+    made
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "foundry_settlements:grave"
+    "foundry_settlements:sandbag_barricade",
+    "foundry_settlements:grave",
+    "foundry_settlements:rich_loam"
   ]
 }

@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
+    "foundry_settlements:wood_spike_trap",
+    "foundry_settlements:timber_barricade",
     "foundry_settlements:radio_telegraph",
     "foundry_settlements:town_hall",
     "foundry_settlements:hut_art",
@@ -76,6 +78,7 @@
     "foundry_settlements:large_animal_bed",
     "foundry_settlements:animal_sleeping_spot",
     "foundry_settlements:feed_trough",
-    "foundry_settlements:feeding_spot"
+    "foundry_settlements:feeding_spot",
+    "foundry_settlements:wedding_spot"
   ]
 }

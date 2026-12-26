@@ -7,7 +7,7 @@ fn near(a: f32, b: f32, eps: f32) {
 }
 
 fn clim(t: f32, time: u64) -> Climate {
-    Climate { biome_t: t, frozen: false, raining: false, day_time: time, dim: Dim::Overworld, y: 64 }
+    Climate { biome_t: t, frozen: false, raining: false, day_time: time, dim: Dim::Overworld, y: 64, season_c: 0.0 }
 }
 
 /// The calibration room: sum w 92.8 (25 roof + 20 stone faces x 3.4 x 0.6 + 27 door), volume 75, all outdoor.
@@ -151,7 +151,7 @@ fn rm(cell: Pos, th: Thermal) -> Room {
     Room {
         building: 1,
         role: Role::Room,
-        cells: [cell].into_iter().collect(),
+        cells: std::sync::Arc::new([cell].into()),
         floor: 1,
         doors: vec![],
         beds: vec![],

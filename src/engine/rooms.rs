@@ -1,25 +1,23 @@
-//! RM1 adapter: the queue of changed blocks the rooms rescan from (pushed by the game's place and
+//! RM1 adapter: the log of changed blocks the rooms rescan from (pushed by the game's place and
 //! break hooks, which can run while the camps' state is borrowed, so it has a lock of its own), and the
 //! `/foundry rooms` report.
 
 use crate::core::Pos;
 use crate::core::camp::Camp;
+use crate::core::rooms::ChangeLog;
 use std::sync::Mutex;
 
-static CHANGED: Mutex<Vec<Pos>> = Mutex::new(Vec::new());
+static CHANGED: Mutex<ChangeLog> = Mutex::new(ChangeLog::new());
 
 /// A block was placed or broken at `p`.
 pub fn changed(p: Pos) {
     super::iron_doors::block_changed(p);
-    let mut q = CHANGED.lock().unwrap_or_else(|e| e.into_inner());
-    if q.len() < 4096 {
-        q.push(p);
-    }
+    CHANGED.lock().unwrap_or_else(|e| e.into_inner()).push(p);
 }
 
-/// The changes since the last call.
-pub fn drain() -> Vec<Pos> {
-    std::mem::take(&mut *CHANGED.lock().unwrap_or_else(|e| e.into_inner()))
+/// The changes since a settlement's last look; `read` is its place in the log.
+pub fn since(read: &mut u64) -> Vec<Pos> {
+    CHANGED.lock().unwrap_or_else(|e| e.into_inner()).since(read)
 }
 
 /// The rooms within `radius` blocks of `near`, one line each: role, size, stats, cost of its scan.

@@ -177,12 +177,12 @@ fn only_non_tribal_raiders_may_carry_silver() {
         let name = short(id);
         let loot = json(&format!("data/foundry_settlements/loot_table/entities/{name}.json"));
         let carries = loot["pools"].as_array().unwrap().iter().flat_map(|p| p["entries"].as_array().unwrap()).any(|e| e["name"] == crate::core::silver::SILVER);
-        assert_eq!(carries, culture != crate::core::raids::Culture::Amazon, "{name}");
+        assert_eq!(carries, !matches!(culture, Culture::Amazon | Culture::Construct), "{name}");
     }
 }
 
 #[test]
-fn fifteen_ids_have_type_loot_texture_lang() {
+fn every_raider_id_has_type_loot_texture_lang() {
     let languages = ["en_us", "de_de"].map(|l| json(&format!("assets/foundry_settlements/lang/{l}.json")));
     let models = json("src/engine/raider_models.json");
     for (id, _, role) in RAIDERS {

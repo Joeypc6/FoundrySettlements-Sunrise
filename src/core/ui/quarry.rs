@@ -1,14 +1,13 @@
 //! #688: a quarry's rows on its hut's home page: the layer worked, the progress, the stone left,
 //! where it stands stopped, and pausing, the lowest layer and closing it.
 
-use super::paper::{Row, Rows, Tone};
+use super::paper::{Opt, Pill, Row, Rows, Tile, Tone};
 use super::registry::{self, Press};
 use super::view::Txt;
 use crate::core::camp::{Camp, Workplace};
-use crate::core::mine_site::{self, Stop};
+use crate::core::mine_site;
 use crate::core::screens::{Click, Screen};
-use crate::core::{mine_hazard, modules as m, quarry};
-use crate::line;
+use crate::core::quarry;
 
 pub(super) const PAUSE: u16 = 10;
 const SHALLOWER: u16 = 11;
@@ -46,86 +45,32 @@ pub(super) fn rows(b: &mut Rows, w: &Workplace) {
     } else {
         None
     };
-    if let Some(key) = state {
-        b.push(Row::text(Txt::key(key), Tone::Muted));
-    }
-    b.push(Row::pair(
-        Txt::key("ui.foundry_settlements.quarry_layer"),
-        Txt::ratio(usize::from((site.layer + 1).min(depth)), usize::from(depth)),
-    ));
-    let pct = (dug * 100).checked_div(total).unwrap_or(0) as u8;
-    b.push(Row::Meter {
-        label: Txt::key("ui.foundry_settlements.quarry_progress"),
-        value: Txt::lit(format!("{pct}%")),
-        pct,
-        tone: Tone::Ink,
-    });
-    b.push(Row::pair(
-        Txt::key("ui.foundry_settlements.quarry_stone_left"),
-        num(total - dug),
-    ));
-    for (_, at, stop) in &site.stops {
-        let [x, y, z] = *at;
-        let why = match stop {
-            Stop::Hazard(hazard) => mine_hazard::notice(*hazard, *at),
-            Stop::Built => line!(
-                "ui.foundry_settlements.mine_stopped_built",
-                "Stopped at something built (%s %s %s)",
-                x,
-                y,
-                z
-            ),
-        };
-        b.push(Row::text(Txt::from(why), Tone::Bad));
-    }
-    for (item, n) in &site.finds {
-        b.push(Row::pair(
-            Txt::lit(m::item_name(item)),
-            num(format!("x{n}")),
-        ));
-    }
+    b.pills(state.map(|key| Pill::new(Txt::key(key), Tone::Off)).into_iter().collect());
+    let share = |n: u64, of: u64| (n * 100).checked_div(of).unwrap_or(0).min(100) as u8;
+    let layer = usize::from((site.layer + 1).min(depth));
+    let dug_pct = share(dug as u64, total as u64);
+    b.tiles(3, vec![
+        (Tile::new("minecraft:ladder", Txt::key("ui.foundry_settlements.quarry_layer"), Txt::ratio(layer, usize::from(depth))).bar(share(layer as u64, depth.into())), Click::Nothing),
+        (Tile::new("minecraft:iron_pickaxe", Txt::key("ui.foundry_settlements.quarry_progress"), Txt::lit(format!("{dug_pct}%"))).bar(dug_pct), Click::Nothing),
+        (Tile::new("minecraft:stone", Txt::key("ui.foundry_settlements.quarry_stone_left"), num(total - dug)).bar(100 - dug_pct), Click::Nothing),
+    ]);
+    super::mine::stops(b, &site.stops);
+    super::mine::finds(b, site.finds.iter().map(|(item, n)| (item.as_str(), u64::from(*n))));
     if site.closed {
         return;
     }
     if !finished {
-        let label = if site.paused {
-            "ui.foundry_settlements.quarry_resume"
-        } else {
-            "ui.foundry_settlements.quarry_pause"
-        };
-        b.button(
-            None,
-            Txt::key(label),
-            None,
-            button(PAUSE),
-            true,
-            site.paused,
-        );
+        let label = if site.paused { "ui.foundry_settlements.quarry_resume" } else { "ui.foundry_settlements.quarry_pause" };
+        b.choice(Txt::key("ui.foundry_settlements.quarry_digging"), None, vec![Opt::new(Txt::key(label), button(PAUSE)).marked(site.paused)]);
     }
-    let lowest = Txt::Key {
-        key: "ui.foundry_settlements.quarry_lowest".into(),
-        args: vec![num(depth), num(pit.top - i32::from(depth) + 1)],
-    };
-    b.button(
-        Some(lowest.clone()),
-        Txt::key("ui.foundry_settlements.quarry_shallower"),
-        None,
-        button(SHALLOWER),
-        depth > 1,
-        false,
-    );
-    b.button(
-        Some(lowest),
-        Txt::key("ui.foundry_settlements.quarry_deeper"),
-        None,
-        button(DEEPER),
-        depth < pit.depth,
-        false,
-    );
+    let lowest = Txt::Key { key: "ui.foundry_settlements.quarry_lowest".into(), args: vec![num(depth), num(pit.top - i32::from(depth) + 1)] };
+    b.choice(lowest, None, vec![
+        Opt::new(Txt::key("ui.foundry_settlements.quarry_shallower"), button(SHALLOWER)).ok_or(depth > 1, Txt::key("ui.foundry_settlements.quarry_least")),
+        Opt::new(Txt::key("ui.foundry_settlements.quarry_deeper"), button(DEEPER)).ok_or(depth < pit.depth, Txt::key("ui.foundry_settlements.quarry_most")),
+    ]);
     if finished {
-        let tip = Some(Txt::key("ui.foundry_settlements.quarry_close_tip"));
-        let label = Txt::key("ui.foundry_settlements.quarry_close");
-        b.button(None, label, tip, button(CLOSE), true, false);
+        let close = Opt::new(Txt::key("ui.foundry_settlements.quarry_close"), button(CLOSE)).tip(Txt::key("ui.foundry_settlements.quarry_close_tip"));
+        b.choice(Txt::key("ui.foundry_settlements.quarry_dug_out"), None, vec![close]);
     }
 }
 

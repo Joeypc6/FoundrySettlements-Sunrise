@@ -8,6 +8,8 @@ use mod_api::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, RwLock};
 
+/// On the body of a colonist or guest held while its settlement stands still (its idle strolling would lead it away).
+const HELD: &str = "fs_time_stopped";
 /// Ticks between two looks at who is online.
 pub const EVERY: u64 = 20;
 
@@ -58,6 +60,26 @@ fn publish(host: &dyn ServerHost, level: LevelRef, state: &State) {
     *STILL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(next));
 }
 
+/// Holds the people of settlements that stand still and lets the others go, those too that load later.
+fn hold_people(host: &mut dyn ServerHost, level: LevelRef, state: &State) {
+    for camp in &state.camps {
+        let paused = camp.clock.paused();
+        for uuid in camp.colonists.iter().map(|c| c.uuid).chain(camp.trade.guests.iter().map(|g| g.uuid)) {
+            let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
+            let held = entity.tags(&*host).is_some_and(|t| t.contains(HELD));
+            let Some(mob) = host.mob(entity) else { continue };
+            let Some(on) = timing::hold(paused, held, mob.no_ai(&*host) == Some(true)) else { continue };
+            if on {
+                let _ = mob.stop(host);
+                let _ = entity.add_tag(host, HELD);
+            } else {
+                let _ = entity.remove_tag(host, HELD);
+            }
+            let _ = mob.set_no_ai(host, on);
+        }
+    }
+}
+
 /// Runs before everything else that ticks the camps.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, time: u64) {
     let day = level.day_time(&*host).unwrap_or(0).max(0) as u64;
@@ -66,6 +88,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         let online: Vec<u128> = host.players().server_players().into_iter().map(|p| p.uuid()).collect();
         state.dirty |= timing::settle(&mut state.camps, &state.rules, &online, time);
         publish(&*host, level, state);
+        hold_people(host, level, state);
     }
     let skipped = was.map_or(0, |was| timing::night_skip(was, (day, time)));
     if skipped > 0 {

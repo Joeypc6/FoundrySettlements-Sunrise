@@ -4,6 +4,7 @@
 //! `crop_grow_pre`, `block_drops`, and Jade crop inspection.
 
 use super::camp::{Camp, ZoneKind};
+use super::fertility::Bed;
 use super::{Line, World};
 use crate::line;
 
@@ -13,7 +14,7 @@ pub const SEED_RESERVE: u32 = 4;
 impl Camp {
     /// How much of `item` may be eaten, cooked or sold: all of it, except the seed a field needs.
     pub(crate) fn seed_spare(&self, w: &dyn World, item: &str) -> u32 {
-        if !super::CROPS.iter().any(|(seed, _)| *seed == item) || !self.zones.iter().any(|z| z.kind == ZoneKind::Farm) {
+        if !self.keeps_seed(item) {
             return u32::MAX;
         }
         // Every terminal shows the same network: only the first one counts.
@@ -22,6 +23,11 @@ impl Camp {
             .filter(|p| !self.is_terminal(*p) || !std::mem::replace(&mut network, true))
             .map(|p| self.available(w, p, item)).sum();
         stored.saturating_sub(SEED_RESERVE)
+    }
+
+    /// Whether some of `item` is kept back for sowing.
+    pub(crate) fn keeps_seed(&self, item: &str) -> bool {
+        super::CROPS.iter().any(|(seed, _)| *seed == item) && self.zones.iter().any(|z| z.kind == ZoneKind::Farm)
     }
 }
 
@@ -166,6 +172,43 @@ pub const CROP_DEFS: &[CropDef] = &[
         max_temp_c: 38.0,
         raw_safe: false,
     },
+    // DRUGS1: brimleaf likes warmth and good soil, the calming herb grows nearly anywhere.
+    CropDef {
+        id: "foundry_settlements:brimleaf",
+        seed: "foundry_settlements:brimleaf_seeds",
+        produce: "foundry_settlements:brimleaf",
+        growth_days: 5.0,
+        max_age: 7,
+        yield_min: 1,
+        yield_max: 3,
+        seed_min: 1,
+        seed_max: 2,
+        fertility_sensitivity: 1.0,
+        min_light: 9,
+        min_temp_c: 8.0,
+        optimal_min_c: 18.0,
+        optimal_max_c: 32.0,
+        max_temp_c: 42.0,
+        raw_safe: false,
+    },
+    CropDef {
+        id: "foundry_settlements:calming_herb",
+        seed: "foundry_settlements:calming_herb_seeds",
+        produce: "foundry_settlements:calming_herb",
+        growth_days: 4.0,
+        max_age: 7,
+        yield_min: 1,
+        yield_max: 3,
+        seed_min: 1,
+        seed_max: 2,
+        fertility_sensitivity: 0.4,
+        min_light: 9,
+        min_temp_c: 0.0,
+        optimal_min_c: 10.0,
+        optimal_max_c: 28.0,
+        max_temp_c: 40.0,
+        raw_safe: false,
+    },
     // FOOD3: New survival crops.
     // Rice: fast ~3-day growth, high fertility sensitivity, low per-harvest yield (early survival).
     CropDef {
@@ -252,6 +295,8 @@ pub const SURVIVAL_SEEDS: &[&str] = &[
     "foundry_settlements:strawberry_seeds",
     "foundry_settlements:soybean_seeds",
     "foundry_settlements:healing_herb_seeds",
+    "foundry_settlements:brimleaf_seeds",
+    "foundry_settlements:calming_herb_seeds",
 ];
 
 /// Wild grass chance (8%) to drop one of the survival crop seeds when broken.
@@ -271,18 +316,20 @@ pub fn grass_seed_drop(block_id: &str, roll: f32, kind_roll: f32) -> Option<&'st
 }
 
 /// Jade inspection line for a crop block: growth percentage and limiting condition (if any).
-pub fn jade_status(def: &CropDef, age: u8, temp_c: f32, light: u8, soil_fertility: f32) -> Line {
+pub fn jade_status(def: &CropDef, age: u8, temp_c: f32, light: u8, bed: &Bed) -> Line {
     if age >= def.max_age {
         return line!("message.foundry_settlements.jade_crop_mature", "Mature (100%)");
     }
     let pct = ((f32::from(age) / f32::from(def.max_age.max(1))) * 100.0).round() as u32;
-    if temp_c <= def.min_temp_c {
+    if matches!(bed, Bed::Basin { speed } if *speed <= 0.0) {
+        line!("message.foundry_settlements.jade_crop_unpowered", "Growth %s%% - Basin has no power", pct)
+    } else if temp_c <= def.min_temp_c {
         line!("message.foundry_settlements.jade_crop_cold", "Growth %s%% - Too cold", pct)
     } else if temp_c >= def.max_temp_c {
         line!("message.foundry_settlements.jade_crop_hot", "Growth %s%% - Too hot", pct)
     } else if light < def.min_light {
         line!("message.foundry_settlements.jade_crop_dark", "Growth %s%% - Low light", pct)
-    } else if soil_fertility < FERTILITY_HYDRATED {
+    } else if matches!(bed, Bed::Soil { dry: true, .. }) {
         line!("message.foundry_settlements.jade_crop_dry", "Growth %s%% - Dry soil", pct)
     } else {
         line!("message.foundry_settlements.jade_crop_growing", "Growth %s%%", pct)
@@ -292,6 +339,11 @@ pub fn jade_status(def: &CropDef, age: u8, temp_c: f32, light: u8, soil_fertilit
 /// Look up a crop definition by block id (e.g. `"minecraft:wheat"`).
 pub fn def(block_id: &str) -> Option<&'static CropDef> {
     CROP_DEFS.iter().find(|c| c.id == block_id)
+}
+
+/// Whether the mod decides this crop's growth: all of them with `food_rebalance`, else only its own herbs.
+pub fn is_tuned(def: &CropDef, food_rebalance: bool) -> bool {
+    food_rebalance || matches!(def.id, "foundry_settlements:healing_herb" | "foundry_settlements:brimleaf" | "foundry_settlements:calming_herb")
 }
 
 /// Look up a crop definition by seed item id (e.g. `"minecraft:wheat_seeds"`).

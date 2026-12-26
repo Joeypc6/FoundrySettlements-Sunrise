@@ -310,12 +310,18 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
         return;
     }
     let settings = snapshot_settings();
-    if !settings.animals || !settings.hunger {
+    if !settings.animals {
         return;
     }
     let Some(entity) = host.entity(event.entity) else { return };
-    let Some(def) = super::def(&*host, event.kind) else { return };
     let mut data = super::read(host, entity).unwrap_or_default();
+    if breathe_ash(host, level, entity, event.kind, &mut data) {
+        queue_pass(event.entity);
+    }
+    if !settings.hunger {
+        return;
+    }
+    let Some(def) = super::def(&*host, event.kind) else { return };
 
     // Initialize hunger for animals tamed before hunger ran (e.g., vanilla adoption or old save).
     if data.fed_at == 0 && data.food == 0.0 && data.malnutrition == 0.0 {
@@ -351,6 +357,27 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
     {
         queue_pass(event.entity);
     }
+}
+
+/// HAZARDS1: toxic ash sickens a struck settlement's animal without a roof, and it recovers under one; the undead
+/// and golems don't breathe. Whether it must die of it.
+fn breathe_ash(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, kind: &str, data: &mut AnimalData) -> bool {
+    if matches!(data.owner, Some(Owner::Colony(id)) if crate::engine::timing::colony_paused(id) || !crate::engine::timing::known()) {
+        return false;
+    }
+    let Some(at) = entity.position(&*host).map(|p| p.map(|v| v.floor() as i32)) else { return false };
+    let falling = level.dimension().id(&*host) == Some(crate::engine::DIMENSION)
+        && crate::engine::crops::ash_sickens(at, data.owner)
+        && !host.entity_type_in_tag(kind, "minecraft:undead")
+        && !crate::engine::health::is_mechanical(&*host, kind);
+    if !falling && data.ash == 0.0 {
+        return false;
+    }
+    let covered = |dy: i32| level.block_state(&*host, [at[0], at[1] + 1 + dy, at[2]]).is_some_and(|s| host.block_states().is_air(s) == Some(false));
+    let out = falling && !crate::core::deteriorate::roof_scan(covered);
+    data.ash = crate::core::ash_fall::advance(data.ash, out, HUNGER_PASS_TICKS as f32);
+    let _ = super::write(host, entity, data);
+    data.ash >= 1.0
 }
 
 /// N1: plain right-click with accepted food hand-feeds a hungry tamed animal, and blocks breeding when not Fed.
@@ -697,7 +724,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     check_broken_troughs(host, level, state);
 
     let pending = take_pending();
-    if pending.is_empty() || !settings.animals || !settings.hunger {
+    if pending.is_empty() || !settings.animals {
         return;
     }
 
@@ -714,9 +741,17 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         if !flags.tamed || flags.corpse {
             continue;
         }
+        let Some(mut data) = super::read(host, entity) else { continue };
+        if data.ash >= 1.0 {
+            super::corpse::mark_kill(host, entity, true);
+            let _ = entity.kill(host);
+            continue;
+        }
+        if !settings.hunger {
+            continue;
+        }
         let kind = crate::engine::kind_of(&*host, entity);
         let Some(def) = super::def(&*host, &kind) else { continue };
-        let Some(mut data) = super::read(host, entity) else { continue };
 
         if core_hunger::is_starvation_dead(&data) {
             super::corpse::mark_kill(host, entity, true);

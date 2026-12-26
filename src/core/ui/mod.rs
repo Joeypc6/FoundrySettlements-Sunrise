@@ -12,12 +12,16 @@
 //! context (`engine/window.rs`) and the offline preview (`tools/ui_preview.py`) executes them too.
 
 pub mod activity;
+pub(crate) mod areas;
+pub mod ark;
 pub mod bench;
+pub mod bills;
 pub mod body;
 pub mod build;
 pub mod butcher;
 pub mod build_window;
 pub mod caravan;
+pub mod comms;
 pub mod compose;
 pub mod factions;
 pub mod craft;
@@ -44,16 +48,21 @@ pub mod research;
 pub mod research_layout;
 pub mod research_search;
 pub mod rooms;
+pub mod roster;
 pub mod schedule;
 pub mod sheet;
 pub mod social;
+pub mod state;
 pub mod stock;
 pub mod queue;
 pub mod recipe_tree;
+pub mod quests;
 mod loadout;
+mod device;
 mod medicine;
 pub mod pvp;
 pub mod threat;
+pub mod tonics;
 pub mod trade;
 pub mod tutorial;
 pub mod view;
@@ -136,3 +145,9 @@ mod work_tests;
 mod activity_tests;
 #[cfg(test)]
 mod no_cut_tests;
+#[cfg(test)]
+pub(crate) mod kit_tests;
+#[cfg(test)]
+mod roster_tests;
+#[cfg(test)]
+pub(crate) mod world_tests;

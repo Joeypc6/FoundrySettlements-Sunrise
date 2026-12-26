@@ -126,14 +126,22 @@
 //! remembered main hands under `try_with_state` (skipping the pass when held), releases the lock before `set_equipment`,
 //! and takes a second `try_with_state` only to stash a tool the hand could not take.
 //!
+//! ENDGAME (#863): `right_click_block` of `engine/endgame.rs` (a Helm Console, a Victory Plaque) uses `try_with_state`.
+//!
 //! CAR3 (#412): `entity_interact` of `engine/caravan_commands.rs` (hand-loading a led pack animal) uses
 //! `try_with_state`; its `set_inventory_slot` runs with the state released.
 //!
 //! SCALE1 (#864): `living_incoming_damage` (`timing::shielded`), the animals' hunger tick and the hive's clock ask only
 //! `engine/timing.rs`'s published snapshot, never the state.
 //!
+//! GEAR (#853): the frenzied half of `living_incoming_damage` reads only `engine/gear.rs`'s own set; a rocket's blast is
+//! queued by the tick and set off at the server tick end under `try_with_state`, with the state released.
+//!
 //! DRAFT (#192): `right_click_block`, `use_item_on_block` and `entity_interact` of `engine/draft.rs` use `try_with_state` and
 //! give no order while it is held; the draft key's payload handler is network input, never inside a host op.
+//!
+//! COMMS (#858): `right_click_block` of `engine/comms.rs` (Signal Console) and `engine/pod_launcher.rs` (Launch Tube) use
+//! `try_with_state` and let the click pass while the state is held; a pod's smoke and sound fire none of the hooks above.
 //!
 //! **Any new hook that touches the state, and any new host op that can fire one, must be added to this table**
 //! (`Hook`, `ALL_HOOKS`, `Op`, `ALL_OPS`, `hooks_of`); `every_hook_is_fired_by_some_op` fails when a hook has no op.
@@ -255,6 +263,9 @@ enum Hook {
     // BAT1/BAT2
     BatteryRightClick,
     BatteryBreakBlock,
+    // DEF (#851)
+    DefenceBlockChanged,
+    DefenceRightClick,
     // DRAFT (#192)
     DraftRightClick,
     DraftUseItemOn,
@@ -264,7 +275,7 @@ enum Hook {
     CaravanLoad,
 }
 
-const ALL_HOOKS: [Hook; 106] = [
+const ALL_HOOKS: [Hook; 108] = [
     Hook::DraftRightClick,
     Hook::DraftUseItemOn,
     Hook::DraftEntityInteract,
@@ -369,6 +380,8 @@ const ALL_HOOKS: [Hook; 106] = [
     Hook::PowerRightClick,
     Hook::BatteryRightClick,
     Hook::BatteryBreakBlock,
+    Hook::DefenceBlockChanged,
+    Hook::DefenceRightClick,
     Hook::VaultState,
     Hook::CaravanLoad,
 ];
@@ -406,6 +419,9 @@ impl Hook {
             Hook::RightClickBlock => {
                 let _ = townhall::bypass_core(4, true);
                 assert_eq!(try_with_state(|s| super::graves::epitaph(s, POS)).is_none(), held());
+                assert_eq!(super::comms::console_core(PLAYER, None, POS).is_none(), held());
+                assert_eq!(super::pod_launcher::tube_core(PLAYER, None).is_none(), held());
+                assert_eq!(try_with_state(|s| super::endgame::touch(s, PLAYER, None, POS, true, None, |_| true)).is_none(), held());
             }
             // MOBS G6: only queues for the tick.
             Hook::VaultState => super::mobs::dangers::vault_change_state(super::DIMENSION, POS, "unlocking"),
@@ -635,6 +651,15 @@ impl Hook {
             Hook::BatteryBreakBlock => {
                 assert!(super::battery::try_take_buffer_on_break(POS, 0).is_none() || !held());
             }
+            // DEF: block changes only queue; a click fails closed when held.
+            Hook::DefenceBlockChanged => {
+                super::defences::note_change("minecraft:air", crate::core::mortars::BLOCK, POS);
+                assert_eq!(super::defences::take_notes().len(), 1);
+            }
+            Hook::DefenceRightClick => {
+                let read = super::defences::click(PLAYER, POS, crate::core::defences::Device::Mortar, false, 0);
+                assert_eq!(read.is_none(), held());
+            }
         }
     }
 }
@@ -815,11 +840,11 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::SetHealth => &[],
         Op::SetBlock => &[Hook::BlockChanged, Hook::PowerBlockChanged],
         // `right_click_block`, then the `use_item_on_block` phase, then `entity_place` and `set_placed_by`.
-        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy, Hook::TerminalSetPlacedBy],
+        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::DefenceBlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy, Hook::TerminalSetPlacedBy],
         // `player_break_block` (a player's, the crew's fake player's, a carrier's).
-        Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BatteryBreakBlock, Hook::BlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
+        Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BatteryBreakBlock, Hook::BlockChanged, Hook::DefenceBlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
         // The crew's click: `right_click_block`, `use_item_on_block`, `block_use_without_item`.
-        Op::CrewUse => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::PowerRightClick, Hook::BatteryRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem, Hook::ButcherUseWithoutItem, Hook::VaultState, Hook::TerminalUseWithoutItem],
+        Op::CrewUse => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::PowerRightClick, Hook::BatteryRightClick, Hook::DefenceRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem, Hook::ButcherUseWithoutItem, Hook::VaultState, Hook::TerminalUseWithoutItem],
         // Every player, the integrated host included; never a menu this mod opens.
         Op::GuestOpenMenu => &[Hook::ContainerOpened],
         Op::GuestCloseMenu => &[Hook::PlayerContainerClose],
@@ -1269,6 +1294,25 @@ fn rumour_betrayal_death_hook_defers_without_reentering_state() {
     assert_eq!(notes, vec![Note::BetrayedDied { uuid: 0xDEAD_7B01, at: Some([2.0, 64.0, 2.0]) }]);
 }
 
+/// MECHS: a construct's damage hook only notes, and its shots wait in their own queue, even while `with_state` is held.
+#[test]
+fn construct_hooks_never_reenter_state() {
+    use crate::core::mobs::constructs::{ARC_MARKSMAN, BLADE_STALKER};
+    use crate::core::raids::Note;
+    use mod_api::Flow;
+    let _q = queues();
+    let _ = state::take_deferred();
+    with_state(|_| {
+        super::mobs::constructs::queue_probe();
+        assert!(matches!(super::mobs::constructs::incoming(BLADE_STALKER, "minecraft:drown", 5), Flow::Cancel));
+        assert!(matches!(super::mobs::constructs::incoming(ARC_MARKSMAN, "minecraft:lightning_bolt", 6), Flow::Continue));
+        assert!(matches!(super::mobs::constructs::incoming("foundry_settlements:barbarian", "minecraft:drown", 7), Flow::Continue));
+    });
+    let notes = state::take_deferred();
+    assert_eq!(notes.len(), 1);
+    assert!(matches!(notes[0], state::Deferred::Raid(Note::Shocked { entity: 6 })));
+}
+
 /// KIDNAP K10: turned raider `finalize_spawn`, `entity_join_level`, and `living_death` hooks reuse
 /// the raid deferred queue and never touch `STATE`, even while `with_state` is held.
 #[test]
@@ -1308,6 +1352,12 @@ fn raider_armour_hooks_never_reenter_state() {
     with_state(|_| super::raid_damage::armour_probe(0x0004_2800));
 }
 
+/// GEAR (#853): the frenzied check and the rocket queue keep their own locks; a rocket's `explosion_detonate` only tries for the state.
+#[test]
+fn gear_hooks_never_reenter_state() {
+    with_state(|_| super::gear::held_probe(0x0008_5300));
+}
+
 /// FOOD1 / FOOD2 / FOOD3: player food rebalance, crop growth/drop/grass-seed snapshots, and Jade
 /// crop status helpers never re-enter `STATE`.
 #[test]
@@ -1324,10 +1374,68 @@ fn food_and_crop_hooks_never_reenter_state() {
         assert_eq!(snap, (true, 150, 75));
         assert!(crate::core::crops::grass_seed_drop("minecraft:short_grass", 0.01, 0.25).is_some());
         let rice = crate::core::crops::def("foundry_settlements:rice").unwrap();
-        let _ = crate::core::crops::jade_status(rice, 3, 20.0, 15, crate::core::crops::FERTILITY_HYDRATED);
+        let _ = crate::core::crops::jade_status(rice, 3, 20.0, 15, &crate::core::fertility::Bed::Basin { speed: 1.0 });
     });
     super::crops::reset();
     super::food::reset();
+}
+
+/// SEASONS3: the power tick hands basins and lamps to the crop hook while it holds `STATE`.
+#[test]
+fn the_crop_hook_reads_the_greenhouse_without_the_state() {
+    use crate::core::hydroponics::{BASIN_SPEED, Greenhouse, LAMP_C};
+    let _q = queues();
+    let (basin, crop) = ([0, 64, 0], [0, 65, 0]);
+    with_state(|_| {
+        super::crops::publish_greenhouse(std::sync::Arc::new(Greenhouse { basins: [basin].into(), lamps: vec![[0, 68, 0]], night: false }));
+        assert_eq!(super::crops::greenhouse().basin_speed(basin, false), BASIN_SPEED);
+        assert_eq!(super::crops::test_air(crop, 0), (20.0_f32.max(LAMP_C), 15));
+    });
+    super::crops::reset();
+    assert_eq!(super::crops::greenhouse().basin_speed(basin, true), 0.0);
+}
+
+/// Resetting an empty basin must not write the world out every second.
+#[test]
+fn only_a_wilted_crop_is_worth_a_save() {
+    use crate::core::hydroponics::wilts_after;
+    use crate::core::power::{PowerNode, chunk_of};
+    use crate::core::power_machines::{ConsumerKind, ConsumerState};
+    let pos = [0, 64, 0];
+    let mut state = super::state::State::default();
+    state.power.on_chunk_load(chunk_of(pos));
+    let dry = |state: &mut super::state::State, dry_ticks| {
+        state.power.set_node(pos, PowerNode::Consumer(ConsumerState { dry_ticks, ..ConsumerState::new(ConsumerKind::HydroponicBasin) }));
+    };
+    let left = |state: &super::state::State| match state.power.node(pos) {
+        Some(PowerNode::Consumer(c)) => c.dry_ticks,
+        other => panic!("{other:?}"),
+    };
+    for ticks in [1, 40_000] {
+        dry(&mut state, ticks);
+        assert!(super::power::wilt_dry_basins(&mut state, |_| Some(false)).is_empty());
+        assert_eq!((left(&state), state.dirty), (0, false), "an empty basin");
+    }
+    dry(&mut state, wilts_after(pos) - 1);
+    assert!(super::power::wilt_dry_basins(&mut state, |_| Some(true)).is_empty());
+    assert_eq!((left(&state), state.dirty), (wilts_after(pos) - 1, false), "a crop that still holds out");
+    dry(&mut state, wilts_after(pos));
+    assert!(super::power::wilt_dry_basins(&mut state, |_| None).is_empty() && !state.dirty, "an unread block");
+    assert_eq!(super::power::wilt_dry_basins(&mut state, |_| Some(true)), [pos]);
+    assert_eq!((left(&state), state.dirty), (0, true));
+}
+
+#[test]
+fn the_seasonal_temperature_rule_turns_the_swing_off() {
+    let _q = queues();
+    let winter = 17 * 24_000 + 12_000;
+    let mut rules = crate::core::rules::Rules::default();
+    super::crops::publish(&rules);
+    assert_eq!(super::crops::season_c(winter, 0.8), crate::core::seasons::WINTER_C);
+    rules.seasonal_temperature = false;
+    super::crops::publish(&rules);
+    assert_eq!(super::crops::season_c(winter, 0.8), 0.0);
+    super::crops::reset();
 }
 
 /// Hit-scan (#93): `attack_entity` and `projectile_impact` part staging and `living_damage_post` hurt
@@ -1530,8 +1638,8 @@ fn lights_visuals_hook_never_reenters_state() {
     assert_eq!(ranked.len(), 2);
     assert_eq!(ranked[0].rgb, LightSourceKind::RaiderTorch.rgb());
     super::lights::test_client_eclipse([0, 0]);
-    assert!(with_state(|_| super::lights::eclipsed([10.0, 70.0, -10.0])), "the fog hook reads only client state");
-    assert!(!super::lights::eclipsed([400.0, 70.0, 0.0]));
+    assert_eq!(with_state(|_| super::lights::fog_light([10.0, 70.0, -10.0])), 20, "the fog hook reads only client state");
+    assert_eq!(super::lights::fog_light([400.0, 70.0, 0.0]), 100);
     super::lights::reset();
 }
 

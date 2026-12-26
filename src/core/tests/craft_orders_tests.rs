@@ -227,8 +227,8 @@ fn the_list_shows_each_answer_with_a_switch_and_a_revoke() {
     let (_, mut camp, _) = setup(&[], true);
     camp.crafting.set(STAIRS, Answer::Allowed);
     let (_, t) = crate::core::ui::build::view(&camp, Screen::CraftPermissions, camp.owner, &Live::default(), 0).unwrap();
-    assert!(t.rows.contains(&Click::CraftAnswer { item: STAIRS.into(), answer: Some(Answer::Refused) }));
-    assert!(t.rows.contains(&Click::CraftAnswer { item: STAIRS.into(), answer: None }));
+    assert!(t.offers(&Click::CraftAnswer { item: STAIRS.into(), answer: Some(Answer::Refused) }));
+    assert!(t.offers(&Click::CraftAnswer { item: STAIRS.into(), answer: None }));
 }
 
 #[test]

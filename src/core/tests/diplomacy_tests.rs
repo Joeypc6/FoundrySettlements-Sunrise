@@ -41,7 +41,7 @@ const B2_BOOK: &str = r#"{"list":[
 fn roster_is_deterministic_per_seed() {
     let a = Roster::new(1234);
     assert_eq!(a, Roster::new(1234));
-    assert_eq!(a.rows.iter().map(|r| r.id).collect::<Vec<_>>(), (0..11).collect::<Vec<u8>>());
+    assert_eq!(a.rows.iter().map(|r| r.id).collect::<Vec<_>>(), (0..12).collect::<Vec<u8>>());
     for row in &a.rows {
         let k = kind(row.id);
         assert!(k.names().contains(&row.name.as_str()), "{}", row.name);
@@ -82,7 +82,7 @@ fn successors_are_named_from_the_seed() {
         assert_eq!(b.succeed(id).unwrap(), next);
         assert_eq!(a.get(id).unwrap().generation, 1);
     }
-    assert!(a.succeed(11).is_none());
+    assert!(a.succeed(12).is_none());
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn old_four_faction_save_gains_the_rest() {
     let mut b: FactionBook = serde_json::from_str(B2_BOOK).unwrap();
     assert!(b.list.iter().all(|f| f.leader.is_empty() && f.beliefs.is_empty() && f.recent.is_empty()));
     b.ensure(99, 100);
-    assert_eq!(b.list.iter().map(|f| f.id).collect::<Vec<_>>(), (0..11).collect::<Vec<u8>>());
+    assert_eq!(b.list.iter().map(|f| f.id).collect::<Vec<_>>(), (0..12).collect::<Vec<u8>>());
     // The four keep everything they had; the legacy number is not applied a second time.
     assert_eq!((gw(&b, 0), gw(&b, 1), gw(&b, 2), gw(&b, 3)), (33.0, -80.0, -70.0, -100.0));
     assert_eq!(b.get(0).unwrap().name, "Millbrook");
@@ -158,7 +158,7 @@ fn old_four_faction_save_gains_the_rest() {
     assert_eq!(b.get(1).unwrap().last_call, Some(48_000));
     assert_eq!(b.get(2).unwrap().status, Status::Hostile);
     // The new ones start where their kind starts.
-    for id in 4..11 {
+    for id in 4..12 {
         assert_eq!(gw(&b, id), kind(id).start());
     }
     assert!(b.list.iter().all(|f| !f.leader.is_empty() && f.beliefs.len() == 2));
@@ -182,9 +182,9 @@ fn old_save_with_only_the_trade_number_maps_onto_every_faction() {
     let roster = Roster::for_world(5, [&camp.factions]);
     assert_eq!(roster, Roster::new(5));
     roster.apply(&mut camp.factions, camp.trade.legacy_goodwill);
-    assert_eq!(camp.factions.list.len(), 11);
+    assert_eq!(camp.factions.list.len(), 12);
     assert_eq!((gw(&camp.factions, 0), gw(&camp.factions, 1)), (30.0, 30.0));
-    for id in 2..11 {
+    for id in 2..12 {
         assert_eq!(gw(&camp.factions, id), kind(id).start());
     }
 }
@@ -270,6 +270,7 @@ fn row_fixed_changes() {
         (Why::RescuedReturned, 16.0),
         (Why::TradeRequest, 12.0),
         (Why::CallCaravan, -15.0),
+        (Why::CallAid, -20.0),
         (Why::KillVisitor, -5.0),
         (Why::KillTrader, -20.0),
         (Why::KillLeader, -25.0),

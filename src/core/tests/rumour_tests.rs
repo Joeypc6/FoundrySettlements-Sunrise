@@ -275,7 +275,7 @@ fn unread_letter_delivers() {
     // Put a caravan lead trader at the camp as the carrier.
     let trader_uuid = 0x9999;
     camp.trade.caravan = Some(Caravan {
-        kind: TraderKind::Bulk,
+        kind: TraderKind::Bulk, sky: false,
         name: "Oswin".into(),
         uuid: trader_uuid,
         arrived: 0,

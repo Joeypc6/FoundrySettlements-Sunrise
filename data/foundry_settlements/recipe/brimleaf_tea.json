@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "foundry_settlements:brimleaf",
+    "foundry_settlements:brimleaf",
+    "foundry_settlements:brimleaf",
+    "minecraft:sugar"
+  ],
+  "result": {
+    "id": "foundry_settlements:brimleaf_tea",
+    "count": 2
+  }
+}

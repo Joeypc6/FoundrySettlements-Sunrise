@@ -2,15 +2,15 @@
 //! be done to one part (remove, harvest, install). The rules are `core::operations` and
 //! `core::surgery`; a row stands for the click the server applies (`operations::apply_click`).
 
-use super::paper::{PartState, Row, RowButton, Rows, Tone};
-use super::sheet::{NO_TAB, Sheet, goods};
+use super::paper::{Opt, Row, Rows, Tile, Tone};
+use super::sheet::{NO_TAB, Sheet};
 use super::view::{Body, Txt};
 use crate::core::body::State;
 use crate::core::camp::{Camp, Colonist};
 use crate::core::operations::{BillError, OpClick, chance_line, op_line, part_line};
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::surgery::{self, MAX_BILLS, OpKind, PartRef, Refusal};
-use crate::core::{ColonistId, Line, Reason, bionics, body_sheet, short};
+use crate::core::{ColonistId, Line, bionics, short};
 use crate::line;
 
 fn lit(s: impl Into<String>) -> Txt {
@@ -45,51 +45,10 @@ pub(super) fn page<'a>(mut b: Rows<'a>, id: ColonistId, live: &Live) -> Option<S
     let camp = b.camp;
     let c = patient(camp, id)?;
     b.push(Row::Header(Txt::key("ui.foundry_settlements.ops_ordered")));
-    for bill in c.ops.iter().take(MAX_BILLS) {
-        let mut about = vec![Txt::from(chance_line(camp.predicted_chance(id, bill.part, bill.op, bill.item.as_deref(), &live.stock)))];
-        if let Some(item) = &bill.item {
-            about.push(Txt::from(line!("operations.foundry_settlements.bill_item", "With: %s", words(item))));
-        }
-        // Why it waits: the part isn't to be had or is rotten, or no doctor is free.
-        let gap = camp.rt.op_gaps.get(&(id.0, bill.id)).map(Reason::line);
-        let tone = if gap.is_some() { Tone::Bad } else { Tone::Muted };
-        // The reason it waits comes first: it is what the player can fix.
-        if let Some(g) = gap {
-            about.insert(0, Txt::from(g));
-        }
-        let skill = Txt::from(line!("operations.foundry_settlements.bill_skill", "Needs Medicine skill %s", surgery::required_skill(bill.op, bill.item.as_deref()).to_string()));
-        let click = Click::Op(OpClick::Bill { id, bill: bill.id });
-        let enabled = b.allowed(&click);
-        // Cancelling was a right click in the chest page: the button sends it as one.
-        let cancel = RowButton { label: Txt::key("ui.foundry_settlements.ops_cancel"), tip: enabled.then_some(skill), right: true, enabled, marked: false };
-        let row = Row::Goods {
-            icon: bill.item.clone().unwrap_or_else(|| "minecraft:shears".to_owned()),
-            title: Txt::from(line!("operations.foundry_settlements.bill", "%s %s", op_line(bill.op), part_line(bill.part))),
-            sub: dashed(about),
-            value: lit(""),
-            tone,
-            buttons: vec![cancel],
-            tip: None,
-        };
-        b.act(row, click);
-    }
-    if c.ops.is_empty() {
-        b.push(Row::text(Txt::from(line!("operations.foundry_settlements.bills_hint", "Click a part, choose what to do")), Tone::Muted));
-    }
-    b.push(Row::text(Txt::from(line!("operations.foundry_settlements.bills_note", "The doctor operates when the patient lies in a bed")), Tone::Muted));
+    super::body::op_bills(&mut b, c, live);
     b.push(Row::Header(Txt::key("ui.foundry_settlements.body_parts")));
-    for r in body_sheet::rows(&c.body) {
-        let state = if r.missing {
-            PartState::Missing
-        } else if r.fitted.is_some() {
-            PartState::Fitted
-        } else {
-            PartState::Natural
-        };
-        let note = r.fitted.as_deref().map(|i| lit(short(i).replace('_', " ")));
-        let row = Row::Part { label: Txt::from(r.label()), depth: r.depth, pct: pct(r.hp), state, note, act: true };
-        b.act(row, Click::Open(Screen::OperationPart(id, r.part)));
-    }
+    b.push(Row::text(Txt::from(line!("operations.foundry_settlements.bills_note", "The doctor operates when the patient lies in a bed")), Tone::Muted));
+    super::body::part_rows(&mut b, c);
     Some(Sheet {
         rows: b,
         title: Txt::from(line!("operations.foundry_settlements.title", "%s - operations", &c.name)),
@@ -116,30 +75,30 @@ fn offer(b: &mut Rows, t: &Table, icon: &str, title: Line, op: OpKind, item: Opt
     let id = t.patient.id;
     let chance = Txt::from(chance_line(camp.predicted_chance(id, t.part, op, item, &t.live.stock)));
     let kills = matches!(op, OpKind::Remove | OpKind::Harvest) && surgery::would_kill(&t.patient.body, t.idx);
-    let order = || Click::Op(OpClick::Add { id, part: t.part, op, item: item.map(str::to_owned) });
-    let (sub, tone, tip, click) = match camp.check_bill(id, t.part, op, item).err() {
+    let order = Opt::new(Txt::key("ui.foundry_settlements.ops_order"), Click::Op(OpClick::Add { id, part: t.part, op, item: item.map(str::to_owned) }));
+    let dead = |why: &Txt| Opt::new(Txt::key("ui.foundry_settlements.ops_order"), Click::Nothing).ok_or(false, why.clone());
+    let (sub, tone, button) = match camp.check_bill(id, t.part, op, item).err() {
         Some(BillError::Refused(Refusal::Lethal)) => {
             let why = Txt::from(line!("operations.foundry_settlements.lethal_refused", "Would kill: refused for a colonist"));
-            (why.clone(), Tone::Bad, why, Click::Nothing)
+            let button = dead(&why);
+            (why, Tone::Bad, button)
         }
         Some(BillError::NeedsResearch(node)) => {
             let name = crate::core::research_text::node_by_id(node);
             let why = Txt::from(line!("screen.foundry_settlements.needs_topic", "Needs the %s research first", name));
-            (why.clone(), Tone::Off, why, Click::Nothing)
+            let button = dead(&why);
+            (why, Tone::Off, button)
         }
         Some(_) => return,
         None if kills => {
             let warn = Txt::from(line!("operations.foundry_settlements.lethal", "WOULD KILL the prisoner"));
             let confirm = dashed(vec![warn.clone(), Txt::from(line!("operations.foundry_settlements.lethal_confirm", "Click to confirm"))]);
-            (dashed(vec![warn, chance]), Tone::Bad, confirm, order())
+            let marked = b.allowed(&order.click);
+            (dashed(vec![warn, chance]), Tone::Bad, order.tip(confirm).marked(marked))
         }
-        None => (dashed(vec![chance, Txt::from(extra.clone())]), Tone::Muted, Txt::from(extra), order()),
+        None => (chance, Tone::Muted, order.tip(Txt::from(extra))),
     };
-    let enabled = click != Click::Nothing && b.allowed(&click);
-    // A rank that may not order is told so by the window; anyone else what the order does.
-    let tip = (enabled || click == Click::Nothing).then_some(tip);
-    let button = RowButton { label: Txt::key("ui.foundry_settlements.ops_order"), tip, right: false, enabled, marked: kills && enabled };
-    b.act(Row::Goods { icon: icon.to_owned(), title: Txt::from(title), sub, value: lit(""), tone, buttons: vec![button], tip: None }, click);
+    b.entry(icon, Txt::from(title), sub, tone, None, vec![button]);
 }
 
 /// One part: what can be done to it.
@@ -159,11 +118,16 @@ pub(super) fn part_page<'a>(mut b: Rows<'a>, id: ColonistId, pr: PartRef, live: 
         State::Fitted { item, .. } => line!("operations.foundry_settlements.fitted", "Fitted: %s", words(item)),
     };
     let health = (!matches!(part.state, State::Missing)).then(|| line!("operations.foundry_settlements.hp", "Health: %s%%", format!("{:.0}", c.body.eff_hp(idx) * 100.0)));
-    let wounds = match part.injuries.len() {
-        0 => lit(""),
-        n => Txt::from(line!("operations.foundry_settlements.wounds", "Wounds: %s", n.to_string())),
-    };
-    b.push(goods(&shown, Txt::from(state.clone()), health.clone().map_or_else(|| lit(""), Txt::from), wounds));
+    // The part as it is: its state, its health, its wounds.
+    let share = pct(c.body.eff_hp(idx));
+    let mut cards = vec![(Tile::new(&shown, Txt::key("ui.foundry_settlements.ops_state"), Txt::from(state.clone())), Click::Nothing)];
+    if health.is_some() {
+        cards.push((Tile::new("minecraft:golden_apple", Txt::key("ui.foundry_settlements.ops_health"), lit(format!("{share}%"))).tone(Tone::of_share(share)).bar(share), Click::Nothing));
+    }
+    if !part.injuries.is_empty() {
+        cards.push((Tile::new("minecraft:redstone", Txt::key("ui.foundry_settlements.ops_wounds"), lit(part.injuries.len().to_string())).tone(Tone::Bad), Click::Nothing));
+    }
+    b.tiles(3, cards);
     b.push(Row::Header(Txt::key("ui.foundry_settlements.ops_here")));
     let before = b.rows.len();
     let t = Table { patient: c, idx, part: pr, live };
@@ -181,7 +145,7 @@ pub(super) fn part_page<'a>(mut b: Rows<'a>, id: ColonistId, pr: PartRef, live: 
         offer(&mut b, &t, item, line!("operations.foundry_settlements.install_item", "Install %s", words(item)), OpKind::Install, Some(item), in_stock(item));
     }
     if b.rows.len() == before {
-        b.push(Row::text(Txt::key("ui.foundry_settlements.ops_none_here"), Tone::Muted));
+        b.empty("minecraft:shears", "ui.foundry_settlements.ops_none_here", "ui.foundry_settlements.ops_none_here_hint");
     }
     let sub = match health {
         Some(h) => dashed(vec![Txt::from(state), Txt::from(h)]),

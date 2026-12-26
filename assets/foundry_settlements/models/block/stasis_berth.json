@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "foundry_settlements:block/stasis_berth_top",
+    "bottom": "foundry_settlements:block/ark_plating",
+    "side": "foundry_settlements:block/stasis_berth_side"
+  }
+}

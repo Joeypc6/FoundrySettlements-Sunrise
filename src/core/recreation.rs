@@ -89,6 +89,8 @@ pub enum Activity {
     Skygaze,
     /// At a colony feast (#173).
     Feast,
+    /// At a wedding, a party or a funeral (`social_events.rs`).
+    Gathering,
 }
 
 impl Activity {
@@ -164,7 +166,7 @@ impl Skill {
 }
 
 impl Activity {
-    pub const ALL: [Activity; 14] = [
+    pub const ALL: [Activity; 15] = [
         Activity::Snowman,
         Activity::VisitSick,
         Activity::Walk,
@@ -179,6 +181,7 @@ impl Activity {
         Activity::Read,
         Activity::Skygaze,
         Activity::Feast,
+        Activity::Gathering,
     ];
 
     /// The skill it trains and how fast (XP per tick of play).
@@ -209,6 +212,7 @@ impl Activity {
             Activity::Read => line!("recreation.foundry_settlements.read", "Reading"),
             Activity::Skygaze => skygaze_label(elapsed),
             Activity::Feast => line!("recreation.foundry_settlements.feast", "At the colony feast"),
+            Activity::Gathering => line!("recreation.foundry_settlements.gathering", "At a gathering"),
         }
     }
 }
@@ -379,6 +383,10 @@ impl Recreation {
 
     pub fn on_eat(&mut self, item: &str) {
         let bonus = super::infest::jelly::raw_recreation(item);
+        self.gain(bonus);
+    }
+
+    pub fn gain(&mut self, bonus: f32) {
         if bonus > 0.0 {
             self.level = (self.level + bonus).min(FULL);
             if self.level > RECOVERED {
@@ -577,29 +585,25 @@ impl Grounds {
     pub fn scan(center: Pos, radius: i32, w: &dyn World) -> Grounds {
         let mut g = Grounds::default();
         let r = radius.min(16);
-        for y in center[1] - 4..=center[1] + 4 {
-            for x in center[0] - r..=center[0] + r {
-                for z in center[2] - r..=center[2] + r {
-                    let p = [x, y, z];
-                    let Some(id) = w.block_id(p) else { continue };
-                    if is_chair(&id) {
-                        let facing = w.property(p, "facing").and_then(|f| facing_step(&f));
-                        g.chairs.push((p, facing));
-                    } else if let Some(v) = Venue::of_block(&id) {
-                        g.venues.push((v, p));
-                    } else if id == "minecraft:snow" {
-                        if g.snow.len() < MAX_CELLS {
-                            g.snow.push(p);
-                        }
-                    } else if id == "minecraft:water" {
-                        let above = [x, y + 1, z];
-                        if g.water.len() < MAX_CELLS && w.block_id(above).is_none() {
-                            g.water.push((p, !w.open_sky(above)));
-                        }
-                    } else if SHELVES.contains(&id.as_str()) {
-                        g.shelves.push(p);
-                    }
+        let of_use = |id: &str| is_chair(id) || Venue::of_block(id).is_some() || matches!(id, "minecraft:snow" | "minecraft:water") || SHELVES.contains(&id);
+        for p in w.find_blocks([center[0] - r, center[1] - 4, center[2] - r], [center[0] + r, center[1] + 4, center[2] + r], &of_use) {
+            let Some(id) = w.block_id(p) else { continue };
+            if is_chair(&id) {
+                let facing = w.property(p, "facing").and_then(|f| facing_step(&f));
+                g.chairs.push((p, facing));
+            } else if let Some(v) = Venue::of_block(&id) {
+                g.venues.push((v, p));
+            } else if id == "minecraft:snow" {
+                if g.snow.len() < MAX_CELLS {
+                    g.snow.push(p);
                 }
+            } else if id == "minecraft:water" {
+                let above = [p[0], p[1] + 1, p[2]];
+                if g.water.len() < MAX_CELLS && w.block_id(above).is_none() {
+                    g.water.push((p, !w.open_sky(above)));
+                }
+            } else if SHELVES.contains(&id.as_str()) {
+                g.shelves.push(p);
             }
         }
         g
@@ -621,7 +625,7 @@ pub struct PlayOption {
     pub weight: u32,
 }
 
-fn centre(p: Pos) -> Vec3 {
+pub(super) fn centre(p: Pos) -> Vec3 {
     [p[0] as f64 + 0.5, p[1] as f64 + 0.5, p[2] as f64 + 0.5]
 }
 
@@ -789,12 +793,13 @@ impl Camp {
                 }
             }
         }
-        let stand = |p: Pos| standable(w, p);
+        let may = |p: Pos| !super::infest::forbids(self, c, p);
+        let stand = |p: Pos| standable(w, p) && may(p);
         let mut out = Vec::new();
         let opt = |activity, venue, spot, look| PlayOption { activity, venue, spot, more: Vec::new(), look, patient: None, weight: 1 };
         // Snowmen: in a snowy biome on a snowy day, from ground snow beside a free cell.
         if snowy_day(w.weather(here)) {
-            let snow = g.snow.iter().filter(|s| !taken.contains(s)).min_by_key(|s| manhattan(**s, here));
+            let snow = g.snow.iter().filter(|s| !taken.contains(s) && may(**s)).min_by_key(|s| manhattan(**s, here));
             if let Some(&s) = snow {
                 if let Some(spot) = SIDES.iter().map(|[dx, dz]| offset(s, *dx, *dz)).find(|p| !taken.contains(p) && stand(*p)) {
                     let mut o = opt(Activity::Snowman, None, spot, Some(centre(s)));
@@ -806,7 +811,7 @@ impl Camp {
         // Visiting the sick.
         let chairs: Vec<Pos> = g.chairs.iter().map(|c| c.0).collect();
         for p in self.colonists.iter().filter(|o| o.id != c.id && o.sick && o.asleep) {
-            let Some(bed) = p.sickbed.or(p.bed) else { continue };
+            let Some(bed) = p.sickbed.or_else(|| super::bed_convert::sleep_bed(p)).or(p.bed) else { continue };
             if let Some(spot) = visit_spot(bed, &g.chairs, &taken, stand) {
                 let mut o = opt(Activity::VisitSick, None, spot, Some(centre(bed)));
                 o.patient = Some(p.id);
@@ -818,6 +823,7 @@ impl Camp {
         places.extend(self.workplaces.iter().map(|wp| wp.station));
         places.extend(self.rt.beds.iter().copied());
         places.extend(self.rt.stockpiles.iter().copied().take(4));
+        places.retain(|p| may(*p));
         places.sort();
         places.dedup();
         let seed = roll(w.time() ^ ((c.id.0 as u64) << 40) ^ c.uuid as u64);
@@ -828,7 +834,7 @@ impl Camp {
             out.push(o);
         }
         // Swimming.
-        let water: Vec<Pos> = g.water.iter().filter(|(p, indoor)| !taken.contains(p) && may_swim(c.rest, c.hunger, *indoor)).map(|x| x.0).collect();
+        let water: Vec<Pos> = g.water.iter().filter(|(p, indoor)| !taken.contains(p) && may(*p) && may_swim(c.rest, c.hunger, *indoor)).map(|x| x.0).collect();
         if !water.is_empty() {
             out.push(opt(Activity::Swim, None, water[(seed as usize) % water.len()], None));
         }
@@ -857,8 +863,8 @@ impl Camp {
                     let pairs = [[offset(at, 1, 0), offset(at, -1, 0)], [offset(at, 0, 1), offset(at, 0, -1)]];
                     pairs.iter().find(|pair| pair.iter().all(|p| stand(*p))).and_then(|pair| pair.iter().copied().find(|p| !taken.contains(p)))
                 }
-                Venue::Chess => chess_seats(at, &chairs).into_iter().find(|p| !taken.contains(p)),
-                Venue::Poker => poker_seats(at, &chairs).into_iter().find(|p| !taken.contains(p)),
+                Venue::Chess => chess_seats(at, &chairs).into_iter().find(|p| !taken.contains(p) && may(*p)),
+                Venue::Poker => poker_seats(at, &chairs).into_iter().find(|p| !taken.contains(p) && may(*p)),
                 Venue::Ur => SIDES.iter().map(|[dx, dz]| offset(at, *dx, *dz)).find(|p| !taken.contains(p) && stand(*p)),
                 Venue::Hoopstone | Venue::Horseshoes => {
                     let areas = throw_areas(at);
@@ -887,6 +893,7 @@ impl Camp {
             if c.recreation.reading.permits("minecraft:book") {
                 books.extend(g.shelves.iter().map(|s| (*s, "minecraft:book".to_owned())));
             }
+            books.retain(|(at, _)| may(*at));
             if !books.is_empty() {
                 let (at, _) = &books[(roll(seed + 7) as usize) % books.len()];
                 if let Some(spot) = SIDES.iter().map(|[dx, dz]| offset(*at, *dx, *dz)).find(|p| !taken.contains(p) && stand(*p)) {
@@ -907,11 +914,9 @@ impl Camp {
         if self.colonists[i].sick {
             return None;
         }
-        // A work hour is left only in a breakdown; free time is spent playing.
+        // A work hour is left for play only in a breakdown, idle or not; free time is spent playing.
         let hour = self.hour_kind(i, w);
-        if hour == super::schedule::HourKind::Work && !idle && self.colonists[i].recreation.breakdown.is_none() {
-            return None;
-        }
+        let on_shift = hour == super::schedule::HourKind::Work && self.colonists[i].recreation.breakdown.is_none();
         let free_time = idle && hour == super::schedule::HourKind::Leisure;
         if idle && let Some(task) = self.plan_feast(i, w, now) {
             return Some(task);
@@ -919,7 +924,8 @@ impl Camp {
         // An idle friend takes a waiting meal round, whatever their own meter says.
         let meal_due = |camp: &Camp, p: ColonistId| camp.friend_meal_due(w, i, p, now);
         let round = idle && self.colonists.iter().any(|p| meal_due(self, p.id));
-        if !round && !free_time && !self.wants_play(i, idle) {
+        let plays = !on_shift && (free_time || self.wants_play(i, idle));
+        if !round && !plays {
             return None;
         }
         let options = self.play_options(i, w);
@@ -927,7 +933,7 @@ impl Camp {
             let pick = pick.clone();
             return self.start_clear_of_hives(i, pick, w, now);
         }
-        if !free_time && !self.wants_play(i, idle) {
+        if !plays {
             return None;
         }
         let total: u32 = options.iter().map(|o| o.weight).sum();
@@ -947,7 +953,7 @@ impl Camp {
         self.start_clear_of_hives(i, pick, w, now)
     }
 
-    fn start_clear_of_hives(&mut self, i: usize, pick: PlayOption, w: &dyn World, now: u64) -> Option<Task> {
+    pub(super) fn start_clear_of_hives(&mut self, i: usize, pick: PlayOption, w: &dyn World, now: u64) -> Option<Task> {
         let task = self.start_option(i, pick, w, now);
         let task = super::infest::hive_free(self, i, task);
         if task.is_none() {
@@ -972,7 +978,7 @@ impl Camp {
                 _ => None,
             })
             .collect();
-        let spot = (1..=4).flat_map(|r| ring(at, r)).find(|p| !taken.contains(p) && standable(w, *p))?;
+        let spot = (1..=4).flat_map(|r| ring(at, r)).find(|p| !taken.contains(p) && standable(w, *p) && !super::infest::forbids(self, c, *p))?;
         let pick = PlayOption { activity: Activity::Feast, venue: None, spot, more: Vec::new(), look: Some(centre(at)), patient: None, weight: 1 };
         Some(self.start_option(i, pick, w, now))
     }
@@ -1020,6 +1026,9 @@ impl Camp {
 
     /// One tick of play at the spot. `Ok(true)` when this stage is done.
     pub(crate) fn play(&mut self, i: usize, w: &mut dyn World, activity: Activity, now: u64) -> Result<bool, Reason> {
+        if activity == Activity::Gathering {
+            return Ok(self.attend(i, w, now));
+        }
         let id = self.colonists[i].id;
         let (venue, spot) = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
             Some(TaskKind::Recreate { venue, spot, .. }) => (*venue, *spot),

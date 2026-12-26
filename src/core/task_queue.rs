@@ -497,6 +497,7 @@ impl Camp {
             let usable = job.filter(|j| {
                 self.rt.claims.get(&key) == Some(&id)
                     && !self.retry_later(id, &key)
+                    && !self.colonists[i].rules_out(&key)
                     && !self.clear_occupied_elsewhere(i, w, j)
                     && self.claim_allows(&self.colonists[i], j)
                     && !super::infest::civilian_keep_out(self, &self.colonists[i], j)

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "PPP",
+    "SRS",
+    "SWS"
+  ],
+  "key": {
+    "P": "foundry_settlements:plasteel",
+    "S": "foundry_settlements:steel",
+    "R": "minecraft:redstone_block",
+    "W": "foundry_settlements:gold_cable_4x"
+  },
+  "result": {
+    "id": "foundry_settlements:longshot_turret",
+    "count": 1
+  }
+}

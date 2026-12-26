@@ -1,0 +1,12 @@
+{
+  "stage": "adulthood",
+  "title": "Town Clerk",
+  "description": "Good with ledgers and people. A goat once ate the ledgers.",
+  "skills": {
+    "research": 1,
+    "warden": 2
+  },
+  "incapable": [
+    "animals"
+  ]
+}

@@ -53,15 +53,15 @@ fn raid_level_formula() {
 #[test]
 fn below_75_is_too_small() {
     let small = colony(8, 10, &[1, 2, 3, 5]);
-    assert_eq!(plan(&small, &online(), false, None, None).unwrap_err(), Start::TooSmall);
+    assert_eq!(plan(&small, &online(), false, None, None, None).unwrap_err(), Start::TooSmall);
     // Level 74 and 75: 8 colonists (40) and level-1 huts of 5 each, with a research for the rest.
     assert_eq!(level_of(&[0; 8], &[1; 5], 3, 8), 74);
     assert_eq!(level_of(&[0; 8], &[1; 7], 0, 8), 75);
     let big = colony(8, 8, &[1; 8]);
     assert_eq!(colony_level(&big, 8), 80);
-    assert!(plan(&big, &online(), false, None, None).is_ok());
+    assert!(plan(&big, &online(), false, None, None, None).is_ok());
     // A forced raid skips the level.
-    assert!(plan(&small, &online(), true, None, None).is_ok());
+    assert!(plan(&small, &online(), true, None, None, None).is_ok());
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn peaceful_never_raids() {
     let m = Mock { peaceful: true, ..online() };
     assert!(!book(&mut camp, &m));
     assert_eq!(camp.raids.next, None);
-    assert_eq!(plan(&camp, &m, true, None, None).unwrap_err(), Start::CannotRaid, "not even forced");
+    assert_eq!(plan(&camp, &m, true, None, None, None).unwrap_err(), Start::CannotRaid, "not even forced");
     assert_eq!(status(&camp, &m).chance, 0.0);
 }
 
@@ -315,9 +315,10 @@ fn faction_sets_culture() {
 }
 
 #[test]
-fn raider_ids_cover_five_cultures_of_three() {
+fn raider_ids_cover_every_culture() {
     for c in Culture::ALL {
-        assert_eq!(RAIDERS.iter().chain(&crate::core::mobs::illagers::UNITS).filter(|r| r.1 == c).count(), 3, "{c:?}");
+        let types = if c == Culture::Construct { 4 } else { 3 };
+        assert_eq!(RAIDERS.iter().chain(&crate::core::mobs::illagers::UNITS).filter(|r| r.1 == c).count(), types, "{c:?}");
         assert_eq!(Culture::from_key(c.key()), Some(c));
     }
     assert_eq!(raider("foundry_settlements:pharao"), Some((Culture::Egyptian, Role::Chief)));
@@ -347,7 +348,7 @@ fn spawn_point_distance() {
 #[test]
 fn a_plan_holds_the_raid() {
     let camp = colony(8, 8, &[1; 8]);
-    let (a, adjust) = plan(&camp, &online(), false, Some(Culture::Pirate), Some(45)).expect("planned");
+    let (a, adjust) = plan(&camp, &online(), false, Some(Culture::Pirate), Some(45), None).expect("planned");
     assert_eq!((a.culture, a.faction, a.amount, a.beds, a.nights_left), (Culture::Pirate, Some(3), 45, 8, NIGHTS_LEFT));
     assert_eq!(a.points.len(), 2);
     assert_eq!(a.points[0].horde, Horde::of(23));
@@ -371,10 +372,10 @@ fn evolution_makes_raids_bigger_and_closer() {
     let m = online();
     camp.raids.nights_since = 7;
     assert_eq!(status(&camp, &m).chance, 0.0, "8 is under the minimum of 10");
-    let (plain, _) = plan(&camp, &m, true, None, None).expect("planned");
+    let (plain, _) = plan(&camp, &m, true, None, None, None).expect("planned");
     camp.rt.evolution = 0.9;
     assert!(status(&camp, &m).chance > 0.0, "the minimum is now 6 nights");
-    let (late, _) = plan(&camp, &m, true, None, None).expect("planned");
+    let (late, _) = plan(&camp, &m, true, None, None, None).expect("planned");
     assert_eq!((plain.tier, late.tier), (0, 5));
     assert!(late.amount > plain.amount, "{} {}", late.amount, plain.amount);
 }

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 49] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 50] = [
     ("foundry_settlements:faction_politics", include_str!("../../data/foundry_settlements/foundry_events/faction_politics.json")),
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
@@ -59,9 +59,10 @@ pub const SHIPPED_EVENTS: [(&str, &str); 49] = [
     ("foundry_settlements:migration", include_str!("../../data/foundry_settlements/foundry_events/migration.json")),
     ("foundry_settlements:sniffer", include_str!("../../data/foundry_settlements/foundry_events/sniffer.json")),
     ("foundry_settlements:undead", include_str!("../../data/foundry_settlements/foundry_events/undead.json")),
+    ("foundry_settlements:sunpetal_bloom", include_str!("../../data/foundry_settlements/foundry_events/sunpetal_bloom.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 43] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 44] = [
     "feast",
     "sky_lights",
     "grass_fire",
@@ -91,6 +92,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 43] = [
     "festival_lights",
     "prison_break",
     "ash_fall",
+    "hum",
     "disease_outbreak",
     "peace_talks",
     "roof_collapse",
@@ -528,6 +530,14 @@ pub enum EffectStep {
         #[serde(default)]
         duration_ticks: Option<u64>,
     },
+    Hum {
+        kind: super::hazards::HumKind,
+        /// Rolled when it starts, if the file does not name it.
+        #[serde(default)]
+        tier: Option<super::hazards::HumTier>,
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
     LavaFlow {},
     RiverFlood {
         #[serde(default)]
@@ -696,7 +706,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Drought { .. } | EffectStep::FestivalLights { .. } | EffectStep::AshFall { .. } | EffectStep::RiverFlood { .. } | EffectStep::LavaFlow {} => Ok(()),
+            EffectStep::Drought { .. } | EffectStep::FestivalLights { .. } | EffectStep::AshFall { .. } | EffectStep::Hum { .. } | EffectStep::RiverFlood { .. } | EffectStep::LavaFlow {} => Ok(()),
             EffectStep::DiseaseOutbreak { count } => {
                 let (lo, hi) = count.bounds();
                 if lo == 0 || lo > hi {

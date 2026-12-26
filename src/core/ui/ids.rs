@@ -52,6 +52,8 @@ pub enum Act {
     PaperRow = 33,
     CargoOffer = 34,
     BatterySlot = 35,
+    /// Row = `row * 8 + k`: the `k`th card or option of a row of any window's list (`Click::Many`).
+    Cell = 36,
     // Lane C (work orders, requests, rooms, research) takes 64 and up; lane B's windows have 32..63.
     /// Row = the order's row * 2 + 1 to raise its priority by one, + 0 to lower it.
     OrderStep = 64,
@@ -109,10 +111,14 @@ pub enum Act {
     SchedulePreset = 135,
     ScheduleCopy = 136,
     ScheduleOpen = 137,
+    /// Row = the hour kind's place in `HourKind::ALL`: take it as the brush, or put it down.
+    ScheduleBrush = 138,
+    /// Row = `schedule::span_row`: paint hours of one colonist with the brush. The right bit clears them.
+    ScheduleFill = 139,
 }
 
 impl Act {
-    pub const ALL: [Act; 45] = [
+    pub const ALL: [Act; 48] = [
         Act::Close,
         Act::Back,
         Act::OpenCitizen,
@@ -128,6 +134,7 @@ impl Act {
         Act::PaperRow,
         Act::CargoOffer,
         Act::BatterySlot,
+        Act::Cell,
         Act::OrderStep,
         Act::OrderCancel,
         Act::OrderBuilder,
@@ -160,6 +167,8 @@ impl Act {
         Act::SchedulePreset,
         Act::ScheduleCopy,
         Act::ScheduleOpen,
+        Act::ScheduleBrush,
+        Act::ScheduleFill,
     ];
 
     pub fn from_u8(v: u8) -> Option<Act> {

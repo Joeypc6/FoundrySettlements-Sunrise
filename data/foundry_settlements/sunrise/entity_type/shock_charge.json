@@ -1,0 +1,5 @@
+{
+  "template": "minecraft:snowball",
+  "item": "foundry_settlements:shock_charge",
+  "damage": 0.0
+}

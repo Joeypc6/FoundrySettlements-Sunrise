@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " I ",
+    "CCC",
+    "IGI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "C": "minecraft:gunpowder",
+    "G": "minecraft:flint"
+  },
+  "result": {
+    "id": "foundry_settlements:blast_shell",
+    "count": 2
+  }
+}

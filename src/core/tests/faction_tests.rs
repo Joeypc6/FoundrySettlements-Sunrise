@@ -15,11 +15,11 @@ fn seed_is_deterministic_and_has_every_faction() {
     let a = FactionBook::new(42);
     let b = FactionBook::new(42);
     assert_eq!(a, b);
-    assert_eq!(a.list.len(), 11);
+    assert_eq!(a.list.len(), 12);
     let kinds: Vec<_> = a.list.iter().map(|f| f.kind).collect();
     assert_eq!(kinds, FactionKind::ALL);
     let g: Vec<f32> = a.list.iter().map(|f| f.goodwill).collect();
-    assert_eq!(g, [0.0, 0.0, -85.0, -100.0, 0.0, -85.0, -100.0, -100.0, -100.0, -20.0, -100.0]);
+    assert_eq!(g, [0.0, 0.0, -85.0, -100.0, 0.0, -85.0, -100.0, -100.0, -100.0, -20.0, -100.0, -100.0]);
     assert_eq!(a.list[0].status, Status::Neutral);
     assert_eq!(a.list[2].status, Status::Hostile);
     assert_eq!(a.list[3].status, Status::Hostile);
@@ -127,7 +127,7 @@ fn visit_chance_table() {
     }
     let b = book();
     assert_eq!(b.non_hostile(), 3);
-    assert_eq!(b.hostile_ids(), vec![2, 3, 5, 6, 7, 8, 10]);
+    assert_eq!(b.hostile_ids(), vec![2, 3, 5, 6, 7, 8, 10, 11]);
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn legacy_migration() {
     }
     let mut e = FactionBook::default();
     e.ensure(9, 100);
-    assert_eq!(e.list.len(), 11);
+    assert_eq!(e.list.len(), 12);
     assert_eq!(gw(&e, 0), 50.0);
     // A filled book is left alone.
     e.set(0, 5.0);
