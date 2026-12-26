@@ -698,7 +698,6 @@ pub struct TradeRt {
     pub force_caravan: Option<Kind>,
     pub force_event: Option<events::Kind>,
     pub force_event_id: Option<(String, Option<Pos>)>,
-    pub structures: Vec<super::event_structures::Pending>,
     pub event_registry: Option<std::sync::Arc<super::event_registry::EventRegistry>>,
     /// Guests who joined: the adapter gives their entity the colonist's plain name.
     pub renames: Vec<(u128, String)>,
@@ -868,6 +867,12 @@ impl Camp {
         self.talker().map_or(1, |t| t.1)
     }
 
+    /// Whether anyone lives here who is no prisoner. Without one the colony is as good as empty:
+    /// what already runs goes on and people still arrive, but no new threat starts.
+    pub(crate) fn has_free_colonist(&self) -> bool {
+        self.colonists.iter().any(|c| c.prisoner.is_none())
+    }
+
     /// The terms of the next deal the players make here. The colonists' own restocking gets the plain ones.
     pub fn trade_terms(&self) -> Terms {
         Terms { level: self.social_level(), inspired: self.inspired_trader().is_some() }
@@ -875,9 +880,6 @@ impl Camp {
 
     /// One pass of trading: stockpile moves, the caravan, the guests and the random events.
     pub fn trade_tick(&mut self, w: &mut dyn World, now: u64) {
-        if !self.colonists.is_empty() && self.colonists.iter().all(|c| c.prisoner.is_some()) {
-            return;
-        }
         if self.rt.trade.last.is_some_and(|t| now >= t && now < t + SCAN) {
             return;
         }
@@ -996,7 +998,11 @@ impl Camp {
                     left -= w.stock_give(p, &item, left).min(left);
                 }
                 if let (true, Some(&p)) = (left > 0, stockpiles.first().or(containers.first())) {
-                    w.stock_spill(p, &item, left);
+                    left = left.saturating_sub(w.stock_spill(p, &item, left));
+                }
+                // Moved again at the next pass: nowhere to put it, or the drop was refused.
+                if left > 0 {
+                    self.rt.trade.moves.push((item, i64::from(left)));
                 }
             }
         }

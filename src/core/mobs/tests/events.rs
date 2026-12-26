@@ -104,7 +104,8 @@ fn mob_event_files_set_the_weights_and_an_override_turns_a_kind_off() {
 
 #[test]
 fn the_random_event_schedule_never_takes_a_mob_event() {
-    let camp = Camp::new(1, "Test", [0, 64, 0]);
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    camp.recruit(1, "Ann", 0).unwrap(); // a threat needs someone to threaten
     let reg = EventRegistry::shipped();
     let mob: Vec<_> = reg.all().filter(|d| d.mob_kind().is_some()).collect();
     assert_eq!(mob.len(), 5);
@@ -133,6 +134,7 @@ fn a_mob_event_fired_by_id_is_booked_once_for_the_mob_pass() {
 #[test]
 fn switched_off_herds_and_undead_nights_are_never_scheduled_or_forced() {
     let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    camp.recruit(1, "Ann", 0).unwrap(); // a threat needs someone to threaten
     let mut w = EventWorld { night: true, peaceful: false };
     camp.rt.rules.event_migration = false;
     camp.rt.rules.event_undead = false;

@@ -5464,17 +5464,15 @@ impl World for SunriseWorld<'_, '_> {
         top
     }
 
-    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
-        let mut left = n;
-        let whole = self.max_stack(crate::core::traders::parse_book_move(item).map_or(item, |b| b.0)).max(1);
-        while left > 0 {
-            let k = left.min(whole);
-            let Some(stack) = self.trade_stack(item, k) else { return };
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        // A book move stacks as the book it gives, whatever its id claims.
+        let max = self.max_stack(crate::core::traders::parse_book_move(item).map_or(item, |b| b.0));
+        crate::core::stack_limits::spill_in_stacks(n, max, |k| {
+            let Some(stack) = self.trade_stack(item, k) else { return false };
             let level = self.level;
             let host = &mut **self.host.get_mut();
-            let _ = level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5, stack, 10);
-            left -= k;
-        }
+            matches!(level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5, stack, 10), Ok(Some(_)))
+        })
     }
 }
 

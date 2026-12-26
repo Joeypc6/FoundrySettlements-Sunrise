@@ -798,3 +798,12 @@ fn the_message_is_translated() {
         );
     }
 }
+
+#[test]
+fn a_heart_attack_does_not_hit_a_colonys_only_prisoner() {
+    let (mut camp, mut w) = (camp(1), HeartWorld::default());
+    assert!(camp.imprison(0, [0, 64, 4], 50));
+    let _ = camp.fire_event_by_id(&mut w, 100, ID, None);
+    camp.trade_tick(&mut w, 100 + SCAN);
+    assert_eq!(camp.colonists[0].body.heart_attack, None);
+}

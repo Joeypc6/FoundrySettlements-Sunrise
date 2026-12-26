@@ -97,6 +97,7 @@ fn besiegers(camp: &Camp) -> Vec<u8> {
 
 pub(super) fn eligible(camp: &Camp) -> bool {
     camp.trade.events.siege.is_none()
+        && !camp.trade.events.structures.iter().any(|p| matches!(p.then, Then::SiegeCamp(_)))
         && camp.has_room(super::scheduler::Cap::Sieges, camp.sieges())
         && !besiegers(camp).is_empty()
 }
@@ -105,7 +106,7 @@ impl Camp {
     /// Sieges at the settlement now: camps standing or being placed, and raids that lay one.
     pub fn sieges(&self) -> usize {
         usize::from(self.trade.events.siege.is_some())
-            + self.rt.trade.structures.iter().filter(|p| matches!(p.then, Then::SiegeCamp(_))).count()
+            + self.trade.events.structures.iter().filter(|p| matches!(p.then, Then::SiegeCamp(_))).count()
             + usize::from(self.raids.active.as_ref().is_some_and(|r| r.siege.is_some()))
     }
 

@@ -52,6 +52,11 @@ pub struct Places {
 }
 
 impl Places {
+    /// The faction sites, which quest places keep off like another settlement's camps.
+    pub fn faction_sites(spots: Vec<Pos>) -> Self {
+        Places { colony: u32::MAX, paused: true, quests: Vec::new(), camps: spots }
+    }
+
     pub fn of(camp: &Camp) -> Self {
         Places { colony: camp.colony_id, paused: camp.clock.paused(), quests: camp.quest_board.spots(), camps: camps(camp).collect() }
     }
@@ -114,6 +119,12 @@ pub fn clear_of_land(camp: &Camp, p: Pos, margin: i32) -> bool {
 fn clear_of_sites(camp: &Camp, p: Pos, quest: Option<u32>) -> bool {
     let own = camp.quest_board.list.iter().filter(|q| Some(q.id) != quest && matches!(q.state, State::Offered | State::Active)).filter_map(|q| q.site.as_ref()).map(|s| s.pos);
     camp.rt.quests.elsewhere.spots.iter().copied().chain(own).chain(camps(camp)).all(|s| apart(s, p) >= SPACING)
+}
+
+/// Whether a faction piece reaching `radius` blocks from `at` would stand on or beside one of the `places`
+/// held in the wild. A quest place may still shift by the 24 blocks `ground` tries.
+pub fn crowds(places: &[Pos], at: [i32; 2], radius: i32) -> bool {
+    places.iter().any(|p| (p[0] - at[0]).abs().max((p[2] - at[1]).abs()) <= radius + HALF + 24)
 }
 
 /// Whether an unbuilt place of `quest` may stand at `p`: far enough from all land and from every other place.

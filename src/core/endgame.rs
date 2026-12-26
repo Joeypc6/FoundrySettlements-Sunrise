@@ -600,9 +600,10 @@ fn deliver_plaques(camp: &mut Camp, w: &mut dyn World) {
     if camp.endgame.plaques == 0 || w.container(at).is_none() {
         return;
     }
-    let left = camp.endgame.plaques.saturating_sub(w.stock_give(at, PLAQUE, camp.endgame.plaques));
+    let mut left = camp.endgame.plaques.saturating_sub(w.stock_give(at, PLAQUE, camp.endgame.plaques));
     if left > 0 {
-        w.stock_spill(at, PLAQUE, left);
+        left = left.saturating_sub(w.stock_spill(at, PLAQUE, left));
     }
-    camp.endgame.plaques = 0;
+    // What the world would not take is tried again.
+    camp.endgame.plaques = left;
 }

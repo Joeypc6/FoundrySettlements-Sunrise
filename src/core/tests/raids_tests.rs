@@ -9,7 +9,7 @@ use crate::core::rules::Rules;
 const OWNER: u128 = 0xB0B;
 
 /// A camp of `people` colonists, `beds` home beds and a hut at each of `tiers`, 60 blocks apart.
-fn colony(people: u32, beds: u32, tiers: &[u8]) -> Camp {
+pub(super) fn colony(people: u32, beds: u32, tiers: &[u8]) -> Camp {
     let mut camp = Camp::new(OWNER, "Raided", [0, 64, 0]);
     for i in 0..people {
         camp.enlist(u128::from(i) + 1, &format!("C{i}"), 0);
@@ -25,7 +25,7 @@ fn colony(people: u32, beds: u32, tiers: &[u8]) -> Camp {
     camp
 }
 
-fn online() -> Mock {
+pub(super) fn online() -> Mock {
     Mock { online: vec![OWNER], ..Mock::default() }
 }
 
@@ -755,4 +755,27 @@ fn raids_guide_page_has_en_and_de_lang_keys() {
         assert!(en.get(key).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()), "missing en_us key {key}");
         assert!(de.get(key).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()), "missing de_de key {key}");
     }
+}
+
+#[test]
+fn no_raid_comes_to_a_colony_with_nobody_free() {
+    let mut camp = colony(1, 1, &[1]);
+    assert!(can_raid(&camp, &online()));
+    assert!(camp.imprison(0, [0, 64, 4], 50));
+    assert!(!can_raid(&camp, &online()));
+}
+
+#[test]
+fn no_infestation_is_rolled_for_a_colony_with_nobody_free() {
+    let rolled = |mut camp: Camp| {
+        let mut w = Mock::default();
+        (10..200).any(|day| {
+            crate::core::infest::tick(&mut camp, &mut w, day * 24_000);
+            camp.infest.search_left > 0
+        })
+    };
+    let mut held = colony(1, 1, &[1]);
+    assert!(rolled(held.clone()));
+    assert!(held.imprison(0, [0, 64, 4], 50));
+    assert!(!rolled(held));
 }

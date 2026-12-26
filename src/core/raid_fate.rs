@@ -201,12 +201,22 @@ fn drop_loot(camp: &mut Camp, uuid: u128, at: Pos) {
     }
 }
 
+impl Camp {
+    /// Drops `n` of `item` at `at`; what the world refuses waits in the saved spill queue and is tried again.
+    pub(crate) fn drop_or_queue(&mut self, w: &mut dyn World, at: Pos, item: &str, n: u32) {
+        let left = n.saturating_sub(w.stock_spill(at, item, n));
+        if left > 0 {
+            self.raid_ai.fates.spill.push((at, item.to_owned(), left));
+        }
+    }
+}
+
 /// Spills every remaining looted stack onto the ground (called before discarding raiders at raid end).
 pub fn spill_all_loot(camp: &mut Camp, w: &mut dyn World) {
     for loot in std::mem::take(&mut camp.raid_ai.fates.loot) {
         let at = w.raider_pos(loot.carrier).map(block_of).unwrap_or(camp.center);
         for (item, n) in loot.items {
-            w.stock_spill(at, &item, n);
+            camp.drop_or_queue(w, at, &item, n);
         }
     }
 }
@@ -547,7 +557,7 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
         return;
     }
     for (at, item, n) in std::mem::take(&mut camp.raid_ai.fates.spill) {
-        w.stock_spill(at, &item, n);
+        camp.drop_or_queue(w, at, &item, n);
     }
     if camp.raids.active.is_none() {
         spill_all_loot(camp, w);
