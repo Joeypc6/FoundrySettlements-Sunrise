@@ -752,7 +752,7 @@ fn no_infestation_is_rolled_for_a_colony_with_nobody_free() {
     let rolled = |mut camp: Camp| {
         let mut w = Mock::default();
         (10..200).any(|day| {
-            crate::core::infest::tick(&mut camp, &mut w, day * DAY);
+            crate::core::infest::tick(&mut camp, &mut w, day * 24_000);
             camp.infest.search_left > 0
         })
     };
