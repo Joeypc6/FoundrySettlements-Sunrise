@@ -2016,10 +2016,12 @@ fn a_model_that_shows_ever_new_boxes_is_not_learnt_without_end() {
 
 #[test]
 fn a_mark_stays_where_it_is_however_many_sets_of_boxes_a_model_shows() {
-    const TUFTS: [&str; 6] = ["tuft_0", "tuft_1", "tuft_2", "tuft_3", "tuft_4", "tuft_5"];
+    const TUFTS: [&str; 7] = [
+        "tuft_0", "tuft_1", "tuft_2", "tuft_3", "tuft_4", "tuft_5", "tuft_6",
+    ];
     let mut boxes = beast();
-    for n in 0..6 {
-        let z = -8.0 + 2.5 * n as f32;
+    for n in 0..7 {
+        let z = -8.0 + 2.3 * n as f32;
         boxes.push(solid([-6.5, 13.0, z], [13.0, 9.5, 2.0]));
     }
     let name = |i: usize| match i.checked_sub(8) {
@@ -2029,9 +2031,11 @@ fn a_mark_stays_where_it_is_however_many_sets_of_boxes_a_model_shows() {
     let mut baked = Baked::new(&tree(&boxes, |_| 0.0, name));
     let mut frame = Frame::new(&tree(&boxes, |_| 0.0, name));
     let (state, mut seen) = (state(14, 0.0, 1.0, [0.0; 2]), HashMap::new());
-    for set in (0..64_u32).chain(0..64).chain((0..64).rev()) {
+    for set in (0..128_u32).chain((0..128).rev()) {
         let hidden = TUFTS.iter().enumerate().filter(|(n, _)| set >> n & 1 == 0);
         frame.1 = hidden.map(|(_, name)| *name).collect();
+        // One that has seen no other set.
+        let mut fresh = Baked::new(&tree(&boxes, |_| 0.0, name));
         for part in ["torso", "head", "front_left_leg"] {
             let wound = wound(part, false, 3);
             let mut canvas = Canvas::new();
@@ -2043,10 +2047,12 @@ fn a_mark_stays_where_it_is_however_many_sets_of_boxes_a_model_shows() {
             };
             baked.draw(&mob, &frame, &mut canvas);
             assert!(!canvas.marks.is_empty(), "{set} {part}: it is gone");
-            let first = seen
-                .entry((set, part))
-                .or_insert_with(|| canvas.marks.clone());
-            assert_eq!(*first, canvas.marks, "{set} {part}: it jumped");
+            let alone = seen.entry((set, part)).or_insert_with(|| {
+                let mut canvas = Canvas::new();
+                fresh.draw(&mob, &frame, &mut canvas);
+                canvas.marks
+            });
+            assert_eq!(*alone, canvas.marks, "{set} {part}: it jumped");
         }
     }
     assert_eq!(baked.views.len(), VIEWS);
