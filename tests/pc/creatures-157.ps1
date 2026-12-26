@@ -101,8 +101,8 @@ try {
 function In-Pen([string] $tag, [double] $half = 2.0) {
     if ((Text "data get entity @e[tag=$tag,limit=1] Pos") -notmatch '\[(-?[\d.]+)d, -?[\d.]+d, (-?[\d.]+)d\]') { return $false }
     $x = [double] $Matches[1]; $z = [double] $Matches[2]
-    # The gates' middle is at x -10.5.
-    $x -ge -21 -and $x -le (-10.7 - $half) -and $z -ge -7 -and $z -lt 4
+    # A shut gate's near face is at x -10.625: a body flush against it is in.
+    $x -ge -21 -and $x -le (-10.625 - $half) -and $z -ge -7 -and $z -lt 4
 }
 Run-Group 'elephant' 150 {
     if (Count-Of "@e[tag=t_ele,$pen]") { throw 'The elephant already stands in the pasture' }

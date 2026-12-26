@@ -13,8 +13,8 @@ function Where-Is { (Text 'data get entity @e[tag=t_ele,limit=1] Pos') -replace 
 function In-Pen([string] $tag, [double] $half = 2.0) {
     if ((Text "data get entity @e[tag=$tag,limit=1] Pos") -notmatch '\[(-?[\d.]+)d, -?[\d.]+d, (-?[\d.]+)d\]') { return $false }
     $x = [double] $Matches[1]; $z = [double] $Matches[2]
-    # The gates' middle is at x -10.5.
-    $x -ge -21 -and $x -le (-10.7 - $half) -and $z -ge -7 -and $z -lt 4
+    # A shut gate's near face is at x -10.625: a body flush against it is in.
+    $x -ge -21 -and $x -le (-10.625 - $half) -and $z -ge -7 -and $z -lt 4
 }
 function Gates-Open {
     @(-4, -3, -2, -1, 0 | Where-Object { try { (Text "execute if block -11 100 $_ minecraft:oak_fence_gate[open=true]") -match 'passed' } catch { if ("$_" -notmatch 'Test failed') { throw }; $false } }) -join ','
