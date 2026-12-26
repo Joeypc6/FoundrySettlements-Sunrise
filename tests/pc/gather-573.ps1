@@ -17,14 +17,19 @@ function Selector([string] $name) { "@e[type=foundry_settlements:colonist,name=$
 function Is([string] $at, [string] $state) {
     try { Cmd "execute if block $at $state" | Out-Null; $true } catch { if ("$_" -notmatch 'Test failed') { throw }; $false }
 }
-function Recruit([string] $work) {
-    if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
-    $n = $Matches[1]
-    Say "foundry schedule $n day" | Out-Null
-    foreach ($w in 'haul', 'doctor', 'build', 'farm', 'mine', 'ranch', 'cook', 'lumber') { Try-Cmd "foundry priority $n $w 0" }
-    if ($work) { Say "foundry priority $n $work 1" | Out-Null }
-    [void] $everyone.Add($n)
-    $n
+# A recruit who is to do $able work is asked until one can: some backstories never will.
+function Recruit([string] $work, [string] $able) {
+    foreach ($try in 1..6) {
+        if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
+        $n = $Matches[1]
+        Say "foundry schedule $n day" | Out-Null
+        foreach ($w in 'haul', 'doctor', 'build', 'farm', 'mine', 'ranch', 'cook', 'lumber') { Try-Cmd "foundry priority $n $w 0" }
+        [void] $everyone.Add($n)
+        if ($able) { try { Cmd "foundry priority $n $able 1" | Out-Null; Cmd "foundry priority $n $able 0" | Out-Null } catch { Note "$n cannot $able"; continue } }
+        if ($work) { Say "foundry priority $n $work 1" | Out-Null }
+        return $n
+    }
+    throw "No recruit can $able"
 }
 # Dropped items of one kind near the player: the pieces, not the entities.
 function Ground([string] $item) {
@@ -64,8 +69,8 @@ for ($slot = 0; $slot -lt $tools.Count; $slot++) { Cmd "item replace block $ches
 $zoned = Say "foundry zone stockpile $chest $chest"
 if ($zoned -notmatch 'Zone #(\d+)') { throw "No zone: $zoned" }
 $stockZone = $Matches[1]
-$farmer1 = Recruit ''
-$farmer2 = Recruit ''
+$farmer1 = Recruit '' 'farm'
+$farmer2 = Recruit '' 'farm'
 Note "farmers $farmer1 $farmer2"
 
 Run-Group 'harvest' {
@@ -108,7 +113,7 @@ Say "foundry priority $farmer2 farm 0" | Out-Null
 
 if ($env:GATHER_PART -ne 'prove') {
 Run-Group 'mine' {
-    $miner = Recruit ''
+    $miner = Recruit '' 'mine'
     $cells = '8 100 8', '9 100 8', '8 100 9', '9 100 9'
     foreach ($p in $cells) { Cmd "setblock $p minecraft:stone" | Out-Null }
     Say 'foundry zone mine 8 100 8 9 100 9' | Out-Null
@@ -137,7 +142,7 @@ Run-Group 'mine' {
 Run-Group 'shear' {
     foreach ($wall in '-13 100 -13 -7 100 -13', '-13 100 -7 -7 100 -7', '-13 100 -12 -13 100 -8', '-7 100 -12 -7 100 -8') { Cmd "fill $wall minecraft:oak_fence" | Out-Null }
     Cmd 'summon minecraft:sheep -10 100 -10 {Tags:["t_sheep"],Color:0b}' | Out-Null
-    $rancher = Recruit ''
+    $rancher = Recruit '' 'ranch'
     Say 'foundry zone pasture -12 100 -12 -8 100 -8' | Out-Null
     Say "foundry priority $rancher ranch 1" | Out-Null
     $done = Wait-Until { (Text 'data get entity @e[tag=t_sheep,limit=1] Sheared') -match '\b1b' } 2000 5
@@ -156,7 +161,7 @@ Say "foundry unzone $stockZone" | Out-Null
 
 Run-Group 'nearly full pack' {
     # Room for 2 clay balls; a clay block drops 4 in one stack, so 2 go in and 2 stay lying.
-    $digger = Recruit ''
+    $digger = Recruit '' 'mine'
     # Nothing can be fetched any more: put the shovel clay needs in its hand.
     Cmd "item replace entity $(Selector $digger) weapon.mainhand with minecraft:stone_shovel" | Out-Null
     Note (Say "foundry debug fillpack $digger clay_ball 2")
@@ -172,7 +177,7 @@ Run-Group 'nearly full pack' {
 }
 
 Run-Group 'full pack' {
-    $full = Recruit ''
+    $full = Recruit '' 'farm'
     Say "foundry debug fillpack $full" | Out-Null
     # Others may pick a drop up once it is 10 seconds old, so every place a wheat can be is counted.
     $others = { $sum = In-Chest 'wheat'; foreach ($n in $everyone) { if ($n -ne $full) { $sum += In-Pack $n 'wheat' } }; $sum }
