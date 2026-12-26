@@ -29,7 +29,7 @@ $names = @{
         'T1 lightning does not convert a tamed pig', 'T1 a tamed zombie does not burn', 'T1 tamed_undead_burn lets it burn',
         'T1 release drops the tame', 'A1 kill bypasses the knock-out', 'A1 an animal bed wakes twice as fast', 'M1 a neutral zombie does not attack',
         'M1 a hit provokes it', 'M1 the provocation expires', 'M1 a harmless zombie does not attack', 'A1 downed survives a reload',
-        'T1 tamed survives a reload', 'M1 the rule survives a reload', 'M1 default restores vanilla'
+        'A1 downed still lies after a reload', 'A2 a body still lies after a reload', 'T1 tamed survives a reload', 'M1 the rule survives a reload', 'M1 default restores vanilla'
     '4' = 'T1 a standing hostile mob is not tamed', 'T1 a failed taming turns the animal on the player', 'T1 a tamed mooshroom is not sheared into a cow'
     '5' = '123 3x3: three cows led in, gate shut, lead off', '123 3x3: a llama led in, gate shut, lead off',
         '123 a blocked gate: the gate shut, the lead off, "No Path" and no retry', '150 the pack llama is back in the pen, gate shut, lead off'
@@ -994,24 +994,35 @@ if ($part -eq '3') {
         Animal 'down' | Out-Null
         Ctl wait 20 | Out-Null
         if (-not (Downed 't_reload') -or (Owner-Of 't_keep') -ne 'Colony') { throw 'Nothing to reload' }
-        # An untouched cow to compare with; it may wander.
-        Summon 'cow' -26 36 't_plain'
+        Summon 'cow' -26 18 't_body' ',NoAI:1b'
+        Cmd 'damage @e[tag=t_body,limit=1] 100' | Out-Null
+        Ctl wait 40 | Out-Null
+        # A downed or dead cow's box is 0.5 high, a standing one's 1.4: only a standing one reaches y 100.7.
+        function Over([string] $tag, [int] $z) { Count "@e[tag=$tag,x=-26,y=100.7,z=$z,dx=0,dy=0,dz=0]" }
+        function Lies([string] $tag, [int] $z) { (Count "@e[tag=$tag]") -eq 1 -and (Over $tag $z) -eq 0 }
+        $laid = (Over 't_keep' 12) -eq 1 -and (Lies 't_reload' 24) -and (Tagged 't_body' 'Tags') -match 'foundry\.corpse' -and (Lies 't_body' 18)
+        Note "before the reload: standing cow over 100.7 $(Over 't_keep' 12), downed $(Over 't_reload' 24), body $(Over 't_body' 18)"
         $lay = (Tagged 't_reload' 'Pos') -replace '^.*data: '
-        Note "lying at $lay before the reload; the plain cow at $((Tagged 't_plain' 'Pos') -replace '^.*data: ')"
+        Note "lying at $lay before the reload"
         Ctl pause | Out-Null
         Ctl click-button 'Save and Quit' | Out-Null
         Ctl wait-for screen title --timeout 60 | Out-Null
         Ctl open $world | Out-Null
         Ctl wait-ready 90 | Out-Null
         Note "after the reload +0: $(Tagged 't_reload' 'Pos')"
-        try { Note "after the reload +0, the plain cow: $(Tagged 't_plain' 'Pos')" } catch { Note "the plain cow: $_" }
         function Held { "tags $(Tagged 't_reload' 'Tags') | saved $(Tagged 't_reload' '"sunrise:attachments".sunrise')" }
         try { Note "after the reload +0: $(Held)" } catch { Note "after the reload +0: $_" }
         Cmd 'tp @s -26 100 21 0 30' | Out-Null
         foreach ($i in 1..5) { Ctl wait 40 | Out-Null; Note "after the reload +$($i * 40): $(Tagged 't_reload' 'Pos')" }
         try { Note "after the reload +200: $(Held)" } catch { Note "after the reload +200: $_" }
         Evidence-Shot 'look-117-downed-after-reload'
+        Cmd 'tp @s -26 100 21 180 30' | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot 'look-118-body-after-reload'
         $checks['A1 downed survives a reload'] = (Downed 't_reload') -and ((Tagged 't_reload' 'Pos') -replace '^.*data: ') -eq $lay
+        Note "after the reload: standing cow over 100.7 $(Over 't_keep' 12), downed $(Over 't_reload' 24), body $(Over 't_body' 18)"
+        $checks['A1 downed still lies after a reload'] = $laid -and (Over 't_keep' 12) -eq 1 -and (Lies 't_reload' 24)
+        $checks['A2 a body still lies after a reload'] = $laid -and (Over 't_keep' 12) -eq 1 -and (Lies 't_body' 18)
         $checks['T1 tamed survives a reload'] = (Tagged 't_keep' 'Tags') -match 'foundry\.tamed' -and (Owner-Of 't_keep') -eq 'Colony'
         $checks['M1 the rule survives a reload'] = (Say 'foundry config mob minecraft:zombie') -match 'behaviour=harmless, spawn: natural=on, spawner=on, event=on'
         Say 'foundry config mob minecraft:zombie behaviour default' | Out-Null

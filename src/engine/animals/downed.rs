@@ -651,7 +651,7 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
             }
         }
     }
-    if !flags.downed {
+    if !flags.downed && !flags.corpse {
         return;
     }
     let Some(level) = host.level(event.dimension) else { return };
@@ -660,6 +660,14 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
         return;
     }
     let Some(entity) = host.entity(event.entity) else { return };
+    // A pose set while the animal joins does not hold.
+    if event.kind != "minecraft:camel" && entity.pose(&*host) != Some("sleeping") {
+        log::info!("foundry: a {} that should lie stood; laid down again", event.kind);
+        apply_lying_pose(host, entity, event.kind, now);
+    }
+    if !flags.downed {
+        return;
+    }
     if host.entity_type_in_tag(event.kind, UNDEAD_TAG) && !in_fire_or_lava(&*host, level, entity) {
         let _ = entity.clear_fire(host);
     }
