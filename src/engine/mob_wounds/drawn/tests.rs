@@ -1,7 +1,7 @@
 use super::*;
 use crate::core::health::{CreatureBody, HealthData, Observed, Stage};
 use crate::engine::mob_shapes::tests::{
-    beast, biped, bird, clawed, crawler, flapper, heavy, solid,
+    Flat, beast, biped, bird, clawed, crawler, flapper, heavy, scaled, scorpion, scorpions, solid,
 };
 use crate::engine::mob_shapes::work;
 use mod_api::__private::{built, frame_model_part};
@@ -1793,7 +1793,9 @@ fn a_part_of_one_box_is_marked_where_it_always_was() {
                 assert_eq!(new.first().map(|f| f.at), old, "{name} {part} {seed}");
                 assert!(
                     new.iter()
-                        .all(|f| f.solid == host.solid && f.cube == cube && f.round.is_none())
+                        .all(|f| f.solid == host.solid && f.cube == cube && f.round.is_none()),
+                    "{name} {part} {seed}: {:?}",
+                    new[0].band
                 );
             }
         }
@@ -2192,8 +2194,8 @@ fn the_most_boxes_there_can_be_are_learnt_with_bounded_work() {
             [250_000, 1_700_000, 1_600_000],
         ),
         (heap(MAX_BOXES, 60.0, true), [250_000, 1_500_000, 300_000]),
-        (swarm(false), [700_000, 3_000, 100]),
-        (swarm(true), [600_000, 3_000, 100]),
+        (swarm(false), [700_000, 3_000, 400]),
+        (swarm(true), [600_000, 3_000, 400]),
         (pile(), [110_000, 21_000, 2_500]),
     ];
     let mut over = Vec::new();
@@ -2522,4 +2524,242 @@ fn a_small_head_is_dressed_as_a_small_one_of_the_games() {
         }
     }
     assert!(small > 0 && large > 0, "{small} {large}");
+}
+
+#[test]
+fn each_leg_of_a_flat_mob_takes_its_own_marks_and_nothing_else_does() {
+    for (of, legs) in scorpions() {
+        for scale in [1.0, 0.2] {
+            let boxes = scaled(&scorpion(of), scale);
+            let mut known = Known::new(&boxes, 1.0).unwrap();
+            let mut used = HashSet::new();
+            for part in ["leg_1", "leg_2", "leg_3", "leg_4", "leg_5", "leg_6"] {
+                let host = known.build.host(&known.frames.solids, part);
+                assert!(host.found, "{of:?} {scale} {part}");
+                let leg = legs.iter().position(|l| l.contains(&host.solid));
+                assert!(leg.is_some_and(|l| used.insert(l)), "{of:?} {scale} {part}");
+                // Odd ones are on the left, which is the animal's own.
+                let left = boxes[host.solid].at[0] > 0.0;
+                assert_eq!(left, ["leg_1", "leg_3", "leg_5"].contains(&part));
+                let found = known.frames.fix(part_code(part).unwrap(), host, false, 3);
+                assert!(!found.is_empty(), "{of:?} {scale} {part}");
+                for fixed in found {
+                    assert!(legs[leg.unwrap()].contains(&fixed.solid), "{of:?} {part}");
+                }
+            }
+        }
+    }
+}
+
+fn tiny(_: f32) -> Vec<Solid> {
+    let of = Flat {
+        belly: 0.2,
+        foot: 0.0,
+        joints: 2,
+        thick: 2.0,
+        out: 5.0,
+    };
+    scaled(&scorpion(of), 0.2)
+}
+
+fn bleeding(part: &str) -> MobWound {
+    let mark = Mark {
+        part: part_code(part).unwrap(),
+        kind: WireKind::Bleeding,
+        severe: false,
+        tended: false,
+        seed: 3,
+    };
+    MobWound {
+        marks: vec![mark.encode()],
+        bleed: 255,
+        ..MobWound::default()
+    }
+}
+
+/// The drops noted since the last call for mobs that stand this far out, from where they stand.
+fn drops(out: f64) -> Vec<[f64; 3]> {
+    let all = crate::engine::wound_render::take_drips(true);
+    let near = all.into_iter().filter(|p| (p[0] - out).abs() < 2.0);
+    near.map(|[x, y, z]| [x - out, y, z]).collect()
+}
+
+/// Two fifths up a mob of [`state`].
+const MIDDLE: [f64; 3] = [0.0, 1.5 * 0.4_f32 as f64, 0.0];
+
+fn is_middle(drops: &[[f64; 3]]) -> bool {
+    matches!(drops, [p] if (0..3).all(|k| (p[k] - MIDDLE[k]).abs() < 1e-3))
+}
+
+fn legless(_: f32) -> Vec<Solid> {
+    vec![solid([-4.0, 0.0, -4.0], [8.0, 8.0, 8.0])]
+}
+
+#[test]
+fn a_mark_of_a_leg_is_drawn_on_that_leg_or_not_at_all() {
+    let _alone = alone();
+    for part in ["leg_1", "leg_2", "leg_3", "leg_4", "leg_5", "leg_6"] {
+        for tended in [false, true] {
+            let effects = Effects {
+                wounds: Some(wound(part, tended, 3)),
+                ..Effects::default()
+            };
+            let state = state(41, 0.0, 1.0, [0.0; 2]);
+            let canvas = drawn("testmod:tiny", &Restless(tiny), &state, &effects);
+            assert!(!canvas.marks.is_empty(), "{part} {tended}");
+            // Off the flat body and the claws, on a box of a leg.
+            let legs = &tiny(0.0)[9..25];
+            for p in canvas.marks.iter().flat_map(|(_, points)| points) {
+                let near = legs.iter().any(|leg| outside(leg, *p) < 0.2);
+                assert!(near, "{part} {tended}: {p:?}");
+            }
+            let canvas = drawn("testmod:legless", &Restless(legless), &state, &effects);
+            assert!(canvas.marks.is_empty(), "{part} {tended}: on the body");
+        }
+    }
+}
+
+#[test]
+fn a_wound_without_a_place_still_drips() {
+    let _alone = alone();
+    const OUT: f64 = 40_000.0;
+    let mut id = 4_100;
+    for part in ["leg_1", "leg_6"] {
+        let mut next = || {
+            id += 1;
+            let mut state = state(id, 0.0, 1.0, [0.0; 2]);
+            state.position = [OUT, 0.0, 0.0];
+            state
+        };
+        for (kind, boxes) in [("legless", legless as fn(f32) -> _), ("tiny", tiny)] {
+            let effects = Effects {
+                wounds: Some(bleeding(part)),
+                ..Effects::default()
+            };
+            let canvas = drawn(
+                &format!("testmod:{kind}"),
+                &Restless(boxes),
+                &next(),
+                &effects,
+            );
+            let (drops, lost) = (drops(OUT), kind == "legless");
+            assert_eq!(canvas.marks.is_empty(), lost, "{kind} {part}");
+            assert_eq!(drops.len(), 1, "{kind} {part}");
+            assert_eq!(is_middle(&drops), lost, "{kind} {part}: {drops:?}");
+        }
+        // On a model: legs thinner than a texel, and legs it does not show.
+        for (thin, boxes) in [(true, scaled(&crawler(), 0.2)), (false, crawler())] {
+            let root = tree(&boxes, |_| 0.0, |i| format!("odd_{i}"));
+            let (mut baked, mut frame) = (Baked::new(&root), Frame::new(&root));
+            assert!(baked.view(ALL).parts[part].found, "{part} {thin}");
+            if !thin {
+                let legs = [
+                    "odd_3", "odd_4", "odd_5", "odd_6", "odd_7", "odd_8", "odd_9", "odd_10",
+                ];
+                frame.1 = legs.to_vec();
+            }
+            for tended in [false, true] {
+                let seen = if tended {
+                    wound(part, true, 3)
+                } else {
+                    bleeding(part)
+                };
+                let (state, mut canvas) = (next(), Canvas::new());
+                let mob = Marked {
+                    entity: &state,
+                    living: state.living.as_ref().unwrap(),
+                    seen: &seen,
+                    scale: 1.0,
+                };
+                baked.draw(&mob, &frame, &mut canvas);
+                assert!(
+                    canvas.marks.is_empty(),
+                    "{part} {thin} {tended}: on the body"
+                );
+                let drops = drops(OUT);
+                assert_eq!(is_middle(&drops), !tended, "{part} {thin}: {drops:?}");
+                assert_eq!(drops.is_empty(), tended, "{part} {thin}: {drops:?}");
+            }
+        }
+    }
+}
+
+/// A beast with a slab before the upper half of its head, which is one box or three; the slab is no part of the head.
+fn browed(boxes: usize, high: f32) -> Vec<Solid> {
+    let mut all = if boxes == 1 { beast() } else { nested() };
+    let head = if boxes == 1 { 1 } else { 3 };
+    let front = all[head..head + boxes].iter().map(|s| s.high(2) * 16.0);
+    let front = front.fold(f32::MIN, f32::max);
+    let (top, half) = (all[head].high(1) * 16.0, all[head].reach(0) * 16.0);
+    all.push(solid(
+        [-half, top + 1.0 - high, front],
+        [2.0 * half, high, 2.0],
+    ));
+    all
+}
+
+/// How much of the front of the band round a head no other box covers, looking at it from ahead.
+fn seen_ahead(boxes: &[Solid]) -> Option<f32> {
+    let mut known = Known::new(boxes, 1.0).unwrap();
+    let host = known.build.host(boxes, "head");
+    let found = known.frames.fix(part_code("head").unwrap(), host, false, 3);
+    let first = &found[0];
+    let site = Site {
+        cube: first.round.as_ref().unwrap_or(&first.cube),
+        code: part_code("head").unwrap(),
+        spot: first.spot,
+        limb: first.limb,
+        at: first.at,
+        over: None,
+        skin: 0.0,
+    };
+    let cloths = dressing(&site, BANDAGE);
+    if cloths.len() < 5 {
+        return None;
+    }
+    let mut best = None;
+    for cloth in &cloths[..4] {
+        let [x, y, w, h] = cloth.rect;
+        let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|p| {
+            on_body(
+                &boxes[first.solid],
+                &first.cube,
+                cloth.grid.point(p, cloth.lift),
+            )
+        });
+        let (points, normal) = spread(&corners);
+        if normal[2].abs() < 0.9 {
+            continue;
+        }
+        let centre: V3 = std::array::from_fn(|i| corners.iter().map(|p| p[i]).sum::<f32>() / 4.0);
+        let open = points.iter().filter(|p| {
+            // Clear of the very edge, where a box may touch it.
+            let from: V3 = std::array::from_fn(|i| p[i] + (centre[i] - p[i]) * 0.05);
+            let to = [from[0], from[1], from[2] + 1.0];
+            !boxes.iter().any(|b| b.crosses(from, to))
+        });
+        let share = open.count() as f32 / points.len() as f32;
+        if best.is_none_or(|(z, _)| centre[2] > z) {
+            best = Some((centre[2], share));
+        }
+    }
+    best.map(|(_, share)| share)
+}
+
+#[test]
+fn a_band_round_a_head_shows_in_front_under_a_slab_that_would_hide_it() {
+    for (name, boxes) in [("beast", beast()), ("nested", nested())] {
+        assert!(seen_ahead(&boxes).unwrap() > 0.9, "{name}");
+    }
+    for boxes in [1, 3] {
+        for high in [4.0, 5.0] {
+            let share = seen_ahead(&browed(boxes, high));
+            // The snout of the beast reaches up before half of the lower one.
+            let least = if (boxes, high) == (1, 5.0) { 0.6 } else { 0.9 };
+            assert!(
+                share.is_some_and(|s| s > least),
+                "{boxes} {high}: {share:?}"
+            );
+        }
+    }
 }

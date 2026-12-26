@@ -403,34 +403,6 @@ fn refusal_text(host: &dyn Host, entity: EntityRef, kind: &str, refusal: Refusal
     }
 }
 
-fn is_fire_or_lava_block(id: &str) -> bool {
-    matches!(
-        id,
-        "minecraft:fire"
-            | "minecraft:soul_fire"
-            | "minecraft:lava"
-            | "minecraft:campfire"
-            | "minecraft:soul_campfire"
-            | "minecraft:magma_block"
-    )
-}
-
-fn in_fire_or_lava(host: &dyn Host, level: LevelRef, entity: EntityRef) -> bool {
-    if entity.is_in_lava(host) == Some(true) {
-        return true;
-    }
-    let Some(bp) = entity.block_position(host) else { return false };
-    for dy in [0, 1] {
-        let p = [bp[0], bp[1] + dy, bp[2]];
-        if let Some(bs) = level.block_state(host, p) {
-            if bs.block().id(host).is_some_and(is_fire_or_lava_block) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
 pub(super) fn apply_order(host: &mut dyn ServerHost, animal: EntityRef, data: &AnimalData) {
     let Some(mob) = host.mob(animal) else { return };
     match data.order {
@@ -1030,9 +1002,7 @@ pub(super) fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut
     }
     adopt_own_tamed(host, now);
 
-    let check_undead = !settings.tamed_undead_burn && now % 2 == 0;
-    let check_orders = now % core_tame::REVENGE_STEP_TICKS == 0;
-    if !check_undead && !check_orders {
+    if now % core_tame::REVENGE_STEP_TICKS != 0 {
         return;
     }
 
@@ -1062,17 +1032,7 @@ pub(super) fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut
             continue;
         }
 
-        if check_undead && entity.fire_ticks(&*host).unwrap_or(0) > 0 {
-            let undead = entity
-                .kind(&*host)
-                .and_then(|k| k.id(&*host))
-                .is_some_and(|k| host.entity_type_in_tag(k.as_str(), "minecraft:undead"));
-            if undead && !in_fire_or_lava(&*host, level, entity) {
-                let _ = entity.clear_fire(host);
-            }
-        }
-
-        if check_orders && !flags.downed && !flags.corpse {
+        if !flags.downed && !flags.corpse {
             let Some(mob) = host.mob(entity) else { continue };
             if mob.ai_paused(&*host) == Some(true) {
                 continue;
