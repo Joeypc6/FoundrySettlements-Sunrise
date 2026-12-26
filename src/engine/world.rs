@@ -1804,6 +1804,24 @@ impl World for SunriseWorld<'_, '_> {
         super::horse_nav::progressing_horse_approach(&**self.host.borrow(), self.level, rider, uuid, goal, self.time)
     }
 
+    // Navigation goes to whole blocks only; a point between two is walked at by velocity.
+    fn step_to(&mut self, c: ColonistId, at: Vec3) {
+        const STEP: f64 = 0.12;
+        let Some(&e) = self.entities.get(&c) else { return };
+        super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
+        let host = &mut **self.host.get_mut();
+        if let Some(mob) = host.mob(e) {
+            mob.stop(host);
+        }
+        let Some(pos) = e.position(&*host) else { return };
+        let fall = e.delta_movement(&*host).map_or(0.0, |v| v[1]);
+        let (x, z) = (at[0] - pos[0], at[2] - pos[2]);
+        let k = STEP / x.hypot(z).max(STEP);
+        if let Err(err) = e.set_delta_movement(host, [x * k, fall, z * k]) {
+            log::debug!("foundry: stepping velocity refused: {err:?}");
+        }
+    }
+
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
             if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }

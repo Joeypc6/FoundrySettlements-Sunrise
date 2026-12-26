@@ -1,7 +1,7 @@
 //! `animals_tests::leading`: a cow led on a lead through a fence gate (#362).
 
 use super::super::data::AnimalDef;
-use super::super::leading::{self, HeldGate, LET_IN_TICKS, Lead, WalkIn};
+use super::super::leading::{self, HeldGate, LET_IN_TICKS, Lead, Via, WalkIn};
 use super::super::{AnimalData, HerdAnimal, Marks, Owner, handle_of, pens};
 use crate::core::camp::{Camp, Task, TaskKind, Zone, ZoneKind, block_of};
 use crate::core::jobs::{Action, JobKey, Stage};
@@ -62,6 +62,8 @@ struct Field {
     open_extra: HashSet<Pos>,
     beside: HashSet<Pos>,
     width: f32,
+    /// On its lead the cow is a box pulled straight at the handler, as the game's leash pulls it.
+    body: bool,
 }
 
 /// One of the gate blocks beside `GATE` in a gateway `wide` blocks across.
@@ -176,6 +178,7 @@ impl Field {
             open_extra: HashSet::new(),
             beside: HashSet::new(),
             width: 0.9,
+            body: false,
         }
     }
 
@@ -225,8 +228,34 @@ impl Field {
         (d > 2.0).then(|| block_of(toward(self.cow, self.handler, d - 2.0)))
     }
 
+    /// Whether the cow's box at `p` reaches into a fence or a shut gate.
+    fn collides(&self, p: Vec3) -> bool {
+        let half = f64::from(self.width) / 2.0;
+        let cells = |mid: f64| (mid - half + 1e-6).floor() as i32..=(mid + half - 1e-6).floor() as i32;
+        cells(p[0]).any(|x| cells(p[2]).any(|z| self.cell([x, 64, z], true).solid.is_some()))
+    }
+
+    /// Pulled in a straight line until within two blocks; a blocked axis stays, the other slides.
+    fn drag_cow(&mut self) {
+        if flat(self.cow, self.handler) <= 2.0 {
+            return;
+        }
+        let next = toward(self.cow, self.handler, self.cow_speed);
+        for axis in [0, 2] {
+            let mut to = self.cow;
+            to[axis] = next[axis];
+            if !self.collides(to) {
+                self.cow = to;
+            }
+        }
+    }
+
     fn step_cow(&mut self) {
         if !self.loaded || self.cow[0] >= self.balks_at {
+            return;
+        }
+        if self.body && self.leashed {
+            self.drag_cow();
             return;
         }
         if self.leashed {
@@ -295,6 +324,9 @@ impl World for Field {
     }
     fn walk_progress(&self, _c: ColonistId) -> Option<u64> {
         self.walker.progressed()
+    }
+    fn step_to(&mut self, _c: ColonistId, at: Vec3) {
+        self.handler = toward(self.handler, at, 0.25);
     }
     fn walk_cell(&self, p: Pos) -> Option<Cell> {
         Some(self.cell(p, false))
@@ -926,16 +958,23 @@ fn held_gates_are_saved_shut_after_a_reload_and_old_saves_load() {
             outside: 0.5,
         }),
         gates: vec![gate],
+        via: Some(Via {
+            gate: GATE,
+            front: [3.0, 64.0, 1.5],
+            past: [-3.0, 64.0, 1.5],
+            through: true,
+            since: 8,
+        }),
     });
     let mut saved = serde_json::to_value(&camp).unwrap();
     let mut back: Camp = serde_json::from_value(saved.clone()).unwrap();
     assert_eq!(back.leads, camp.leads);
     let lead = saved["leads"][0].as_object_mut().unwrap();
-    for field in ["halt", "walk", "freed"] {
+    for field in ["halt", "walk", "freed", "via"] {
         assert!(lead.remove(field).is_some(), "{field}");
     }
     let older: Camp = serde_json::from_value(saved).unwrap();
-    assert!(older.leads[0].halt.is_none() && older.leads[0].walk.is_none());
+    assert!(older.leads[0].halt.is_none() && older.leads[0].walk.is_none() && older.leads[0].via.is_none());
     let mut w = Field::new(5);
     (w.gate_open, w.leashed) = (true, true);
     leading::tick(&mut back, &mut w, 100);
@@ -988,8 +1027,25 @@ fn gates_far_along_the_row_stay_open_while_the_animal_is_still_coming() {
 }
 
 #[test]
+fn a_wide_body_on_the_lead_gets_through_the_middle_of_the_gateway() {
+    // (width, gates in the row): an odd row, an even one, and one wider than the animal needs.
+    for (width, wide) in [(4.0, 5), (3.5, 4), (1.4, 2), (2.5, 5)] {
+        let mut w = Field::new(9);
+        (w.width, w.wide, w.body) = (width, wide, true);
+        let mut camp = roping(&w);
+        until_done(&mut camp, &mut w, 1200);
+        wait_out_the_doorway(&mut camp, &mut w);
+        assert!(w.in_pen(w.cow), "{width} through {wide}: left outside at {:?}", w.cow);
+        assert!(!w.gate_open && w.open_extra.is_empty() && !w.leashed, "{width} through {wide}");
+        assert!(camp.rt.backoff.is_empty(), "{width} through {wide}: {:?}", camp.rt.backoff);
+        assert!(w.moved.is_empty(), "nobody is teleported");
+    }
+}
+
+#[test]
 fn a_gateway_with_fewer_gates_than_the_animal_is_wide_ends_the_job_saying_so() {
-    for (width, wide) in [(1.4, 1), (2.5, 2), (4.0, 3)] {
+    // A body as wide as its whole gateway has no room to be off by anything, so it needs a gate more.
+    for (width, wide) in [(1.4, 1), (2.5, 2), (4.0, 3), (4.0, 4)] {
         let mut w = Field::new(5);
         (w.width, w.wide) = (width, wide);
         let mut camp = roping(&w);

@@ -40,6 +40,12 @@ pub(crate) const LINGER_TICKS: u64 = 100;
 const BODY: f64 = 0.3;
 /// The most gates looked for on each side of the one opened.
 const ROW: i32 = 8;
+/// Near enough to the line-up spot before a gateway.
+const LINE_UP: f64 = 0.3;
+/// From this near, the handler walks straight at the spot.
+const STRAIGHT: f64 = 1.5;
+const LINE_UP_TICKS: u64 = 100;
+const THROUGH_TICKS: u64 = 400;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HeldGate {
@@ -54,6 +60,19 @@ pub struct HeldGate {
     /// The gate the handler opened, for one opened beside it.
     #[serde(default)]
     pub beside: Option<Pos>,
+}
+
+/// Lining up before the middle of a gateway and walking straight on, for a body wider than one gate.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Via {
+    /// The gate the handler opened.
+    pub gate: Pos,
+    pub front: Vec3,
+    /// Far enough past the row for the whole animal to clear it.
+    pub past: Vec3,
+    /// Lined up, now walking through.
+    pub through: bool,
+    pub since: u64,
 }
 
 /// The last steps in, off the lead.
@@ -98,6 +117,8 @@ pub struct Lead {
     pub walk: Option<WalkIn>,
     #[serde(default)]
     pub gates: Vec<HeldGate>,
+    #[serde(default)]
+    pub via: Option<Via>,
 }
 
 /// The animal colonist `i`'s task leads, and whether the lead is on it yet.
@@ -138,6 +159,7 @@ fn record(camp: &mut Camp, colonist: ColonistId, animal: u64, now: u64) -> usize
         halt: None,
         walk: None,
         gates: Vec::new(),
+        via: None,
     });
     camp.leads.len() - 1
 }
@@ -155,7 +177,7 @@ pub(crate) fn start(camp: &mut Camp, i: usize, animal: u64, now: u64) {
     let lead = &mut camp.leads[k];
     (lead.since, lead.home, lead.arrived, lead.loose) = (now, home, None, false);
     (lead.waiting, lead.still) = (None, None);
-    (lead.halt, lead.walk) = (None, None);
+    (lead.halt, lead.walk, lead.via) = (None, None, None);
 }
 
 pub(crate) fn position(camp: &Camp, w: &dyn World, animal: u64) -> Option<Vec3> {
@@ -284,11 +306,11 @@ fn widen(camp: &mut Camp, w: &mut dyn World, k: usize, first: usize, beast: Vec3
         let gate = camp.leads[k].gates[n].clone();
         let along = if gate.x_axis { beast[2] } else { beast[0] };
         let row = gate_row(w, gate.at, gate.x_axis, along);
-        if (row.len() as f64) < width - 1e-3 {
+        // One over the whole blocks: a body as wide as its gateway has no room to be off by anything.
+        if row.len() <= width.floor() as usize {
             let kind = super::seen(camp, animal).map_or_else(String::new, |c| c.kind.clone());
             return Err(Reason::GateTooNarrow(kind));
         }
-        // One over the whole blocks: an animal as wide as its gateway would have to be dead centre.
         for at in row.into_iter().take(width.floor() as usize + 1).skip(1) {
             if !camp.leads[k].gates.iter().any(|g| g.at == at) && w.open_way(at) {
                 let beside = Some(gate.at);
@@ -297,6 +319,82 @@ fn widen(camp: &mut Camp, w: &mut dyn World, k: usize, first: usize, beast: Vec3
         }
     }
     Ok(())
+}
+
+/// The way through the middle of the gates opened with `primary`, when both its ends can be stood on.
+fn gateway(w: &dyn World, gates: &[HeldGate], primary: &HeldGate, width: f64, now: u64) -> Option<Via> {
+    if primary.from == 0 {
+        return None;
+    }
+    let (along, across) = if primary.x_axis { (0, 2) } else { (2, 0) };
+    let at = primary.at;
+    let (min, max) = (gates.iter())
+        .filter(|g| g.beside == Some(at))
+        .fold((at[across], at[across]), |(min, max), g| {
+            (min.min(g.at[across]), max.max(g.at[across]))
+        });
+    let spot = |out: f64| {
+        let mut p = [0.0, f64::from(at[1]), 0.0];
+        p[along] = f64::from(at[along]) + 0.5 + f64::from(primary.from) * out;
+        p[across] = f64::from(min + max + 1) / 2.0;
+        standable(w, block_of(p)).then_some(p)
+    };
+    Some(Via {
+        gate: at,
+        front: spot(width / 2.0 + 2.0)?,
+        past: spot(-(width / 2.0 + 3.0))?,
+        through: false,
+        since: now,
+    })
+}
+
+/// Sets the way through the gates just opened, for a body wider than one.
+fn line_up(camp: &mut Camp, w: &dyn World, k: usize, first: usize, now: u64) {
+    let lead = &camp.leads[k];
+    let width = width(w, lead.animal);
+    if width <= 1.0 {
+        return;
+    }
+    let via = (lead.gates[first..].iter())
+        .filter(|g| g.beside.is_none())
+        .find_map(|g| gateway(w, &lead.gates, g, width, now));
+    if via.is_some() {
+        camp.leads[k].via = via;
+    }
+}
+
+/// Takes the handler to the line-up spot and on through; false once the animal is past the gates.
+fn pass_gateway(camp: &mut Camp, w: &mut dyn World, k: usize, pos: Vec3, beast: Vec3, now: u64) -> bool {
+    let margin = margin(w, camp.leads[k].animal);
+    let lead = &mut camp.leads[k];
+    let Some(mut via) = lead.via else {
+        return false;
+    };
+    let id = lead.colonist;
+    let behind = apart(beast, pos);
+    let off = |to: Vec3| (pos[0] - to[0]).hypot(pos[2] - to[2]);
+    if !via.through
+        && ((off(via.front) <= LINE_UP && behind <= CAUGHT_UP) || now >= via.since + LINE_UP_TICKS)
+    {
+        (via.through, via.since) = (true, now);
+    }
+    let clear = (lead.gates.iter())
+        .find(|g| g.at == via.gate)
+        .is_none_or(|g| side(offsets(g, beast).0, margin) == -g.from);
+    if via.through && (clear || now >= via.since + THROUGH_TICKS) {
+        lead.via = None;
+        return false;
+    }
+    lead.via = Some(via);
+    let to = if via.through { via.past } else { via.front };
+    if via.through && behind > LAG {
+        w.stop(id);
+    } else if off(to) > STRAIGHT {
+        w.walk_to(id, block_of(to), SPEED);
+    } else {
+        w.step_to(id, to);
+    }
+    true
 }
 
 /// Takes over the gates the colonist opened: they are shut here, not by its walker. Returns the lead
@@ -379,11 +477,13 @@ pub(crate) fn before_stage(
     }
     if let Some((k, first)) = new
         && let Some(beast) = position(camp, w, animal)
-        && let Err(reason) = widen(camp, w, k, first, beast)
     {
-        camp.fail(i, reason, now);
-        w.stop(id);
-        return true;
+        if let Err(reason) = widen(camp, w, k, first, beast) {
+            camp.fail(i, reason, now);
+            w.stop(id);
+            return true;
+        }
+        line_up(camp, w, k, first, now);
     }
     let Some(k) = camp
         .leads
@@ -395,6 +495,14 @@ pub(crate) fn before_stage(
     let Some(beast) = position(camp, w, animal) else {
         return false;
     };
+    if camp.leads[k].walk.is_none() && pass_gateway(camp, w, k, pos, beast, now) {
+        (camp.leads[k].waiting, camp.leads[k].still) = (None, None);
+        if let Some(task) = camp.colonists[i].task.as_mut() {
+            task.since = now;
+            task.best = f64::INFINITY;
+        }
+        return true;
+    }
     let lead = &mut camp.leads[k];
     if reached || lead.walk.is_some() {
         (lead.waiting, lead.still) = (None, None);
@@ -468,6 +576,8 @@ fn follow(camp: &mut Camp, i: usize, w: &mut dyn World, k: usize, now: u64) -> R
         return Err(Reason::NoPath);
     }
     let margin = margin(w, animal);
+    // Lining up may lead away from the gates: none shuts before the way through is done.
+    let passing = camp.leads[k].via.is_some();
     let mut gates = std::mem::take(&mut camp.leads[k].gates);
     for g in &mut gates {
         let (along, across) = offsets(g, beast);
@@ -481,7 +591,7 @@ fn follow(camp: &mut Camp, i: usize, w: &mut dyn World, k: usize, now: u64) -> R
         .collect();
     gates.retain_mut(|g| {
         g.entered |= through.contains(&g.beside.unwrap_or(g.at));
-        !(passed(g, at, beast, margin) && (held_elsewhere(camp, k, g.at) || w.shut_way(g.at)))
+        passing || !(passed(g, at, beast, margin) && (held_elsewhere(camp, k, g.at) || w.shut_way(g.at)))
     });
     camp.leads[k].gates = gates;
     Ok(())

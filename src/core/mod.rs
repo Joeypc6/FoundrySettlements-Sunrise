@@ -1158,6 +1158,10 @@ pub trait World {
     fn progressing_horse_approach(&self, _c: ColonistId, _goal: Pos) -> bool { false }
     /// Steer the colonist's own navigation toward `target` (it opens doors itself).
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64);
+    /// Walk straight at a point, which may lie between blocks; for the last few blocks of open floor.
+    fn step_to(&mut self, c: ColonistId, at: Vec3) {
+        self.walk_to(c, camp::block_of(at), camp::SPEED);
+    }
     /// Walk urgently, using the entity's sprint state where available.
     fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         self.walk_to(c, target, speed);
