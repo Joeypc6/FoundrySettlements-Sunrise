@@ -66,6 +66,8 @@ struct Field {
     body: bool,
     /// Nothing moves it by hand either.
     no_push: bool,
+    /// Ways the walker reports once, besides those it holds.
+    handed: Vec<Pos>,
 }
 
 /// One of the gate blocks beside `GATE` in a gateway `wide` blocks across.
@@ -182,6 +184,7 @@ impl Field {
             width: 0.9,
             body: false,
             no_push: false,
+            handed: Vec::new(),
         }
     }
 
@@ -360,8 +363,10 @@ impl World for Field {
         }
         let (pen, gate, open) = ((self.size, self.depth), self.has_gate, self.gate_open);
         let (wide, extra) = (self.wide, self.open_extra.clone());
-        self.walker
-            .hand_over(&move |p| cell_in(p, pen, gate, open, (wide, &extra), false))
+        let mut ways = self.walker
+            .hand_over(&move |p| cell_in(p, pen, gate, open, (wide, &extra), false));
+        ways.append(&mut self.handed);
+        ways
     }
     fn shut_way(&mut self, p: Pos) -> bool {
         if p == GATE {
@@ -1136,6 +1141,28 @@ fn a_gate_found_open_in_a_wide_animals_way_is_widened_and_stays_open() {
         assert!(w.open_extra.is_empty() && camp.leads.is_empty(), "inside {inside}: {:?}", w.open_extra);
         assert!(w.gate_open, "inside {inside}: shut a gate somebody else left open");
         assert!(camp.rt.backoff.is_empty(), "inside {inside}: {:?}", camp.rt.backoff);
+    }
+}
+
+#[test]
+fn a_gate_found_open_then_opened_again_by_the_handler_is_shut_after_it() {
+    // Somebody shut it and the handler's walk opened it: reported while leading, or only as the job ends.
+    for ended in [false, true] {
+        let mut w = Field::new(5);
+        (w.width, w.wide, w.body, w.gate_open) = (1.4, 2, true, true);
+        let mut camp = roping(&w);
+        while !camp.leads.iter().any(|l| l.gates.iter().any(|g| g.keep)) {
+            assert!(w.time < 900, "never held");
+            tick(&mut camp, &mut w);
+        }
+        w.handed = vec![GATE];
+        if ended {
+            camp.abort(0);
+        }
+        until_done(&mut camp, &mut w, 900);
+        wait_out_the_doorway(&mut camp, &mut w);
+        assert!(!w.gate_open && w.open_extra.is_empty(), "ended {ended}: {} {:?}", w.gate_open, w.open_extra);
+        assert!(camp.leads.is_empty(), "ended {ended}: {:?}", camp.leads);
     }
 }
 

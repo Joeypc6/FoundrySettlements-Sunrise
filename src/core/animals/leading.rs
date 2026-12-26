@@ -513,6 +513,15 @@ fn pass_gateway(camp: &mut Camp, w: &mut dyn World, k: usize, pos: Vec3, beast: 
     true
 }
 
+/// The gates the colonist's walk opened. One held as found open was shut since: it is to be shut again.
+fn opened_ways(camp: &mut Camp, w: &mut dyn World, colonist: ColonistId) -> Vec<Pos> {
+    let opened = w.take_opened_ways(colonist);
+    for gate in camp.leads.iter_mut().flat_map(|l| &mut l.gates) {
+        gate.keep &= !opened.contains(&gate.at);
+    }
+    opened
+}
+
 /// Takes over the gates the colonist opened: they are shut here, not by its walker. Returns the lead
 /// and where its new gates start.
 fn hold(
@@ -523,7 +532,7 @@ fn hold(
     pos: Vec3,
     now: u64,
 ) -> Option<(usize, usize)> {
-    let mut opened = w.take_opened_ways(colonist);
+    let mut opened = opened_ways(camp, w, colonist);
     // Walking through a gate another lead holds, this one holds it too.
     opened.extend(
         (camp.leads.iter())
@@ -729,7 +738,7 @@ fn release(camp: &mut Camp, w: &mut dyn World, k: usize, now: u64) -> bool {
         if w.holds_lead(id, animal) {
             let _ = w.leash_animal(id, animal, false);
         }
-        for at in w.take_opened_ways(id) {
+        for at in opened_ways(camp, w, id) {
             if !camp.leads[k].gates.iter().any(|g| g.at == at) {
                 camp.leads[k].gates.push(HeldGate {
                     at,
