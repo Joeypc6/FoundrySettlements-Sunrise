@@ -184,11 +184,11 @@ impl Camp {
 
     /// Adds the ghosts to the building's repair order, making one if there is none; whether an order was made.
     /// The camp's own repairs (`home`) keep to the home area; a player's order does not.
-    fn order_ghosts(&mut self, building: Pos, home: bool) -> bool {
+    fn order_ghosts(&mut self, building: Pos, home: Option<&HomeArea>) -> bool {
         if building == TERRAIN_KEY {
             return self.order_terrain(home);
         }
-        let parts = self.new_parts(building, home.then(|| self.home_area()).as_ref());
+        let parts = self.new_parts(building, home);
         if parts.is_empty() {
             return false;
         }
@@ -207,14 +207,13 @@ impl Camp {
     }
 
     /// One order per taken block, standing at that block, behind new construction and building repairs.
-    fn order_terrain(&mut self, home: bool) -> bool {
-        let within = home.then(|| self.home_area());
+    fn order_terrain(&mut self, home: Option<&HomeArea>) -> bool {
         let open = |pos: Pos| self.orders.iter().any(|o| o.ghosts && !o.done && o.origin == pos && order_key(o) == TERRAIN_KEY);
         let wanted: Vec<(Pos, Part)> = self
             .damage
             .ghosts()
             .iter()
-            .filter(|g| g.building == TERRAIN_KEY && within.as_ref().is_none_or(|home| home.contains(g.pos)) && !open(g.pos) && workable(self, g) && !(!self.fires.fires.is_empty() && self.fire_near((g.pos, g.pos))))
+            .filter(|g| g.building == TERRAIN_KEY && home.is_none_or(|home| home.contains(g.pos)) && !open(g.pos) && workable(self, g) && !(!self.fires.fires.is_empty() && self.fire_near((g.pos, g.pos))))
             .map(|g| (g.pos, part_of(g.pos, g)))
             .collect();
         let made = !wanted.is_empty();
@@ -259,7 +258,7 @@ impl Camp {
         if self.ghost_order(building).is_none() && self.repair_held(building) {
             return false;
         }
-        self.order_ghosts(building, false)
+        self.order_ghosts(building, None)
     }
 
     /// Orders every damaged building's repair now, pauses lifted, whatever the delay and `repair_auto` say; not past fire.
@@ -273,7 +272,7 @@ impl Camp {
             if self.ghost_order(building).is_none() && self.repair_held(building) {
                 done.held += 1;
             } else {
-                done.orders += u32::from(self.order_ghosts(building, false));
+                done.orders += u32::from(self.order_ghosts(building, None));
             }
         }
         done
@@ -286,6 +285,7 @@ impl Camp {
         }
         self.rt.damage.last_repair = Some(now);
         let damage::Settings { auto, delay, .. } = self.rt.damage.settings;
+        let home = self.home_area();
         for building in self.damaged_buildings() {
             if self.other_order_at(building) {
                 self.drop_ghost_order(building);
@@ -297,7 +297,7 @@ impl Camp {
                     continue;
                 }
             }
-            self.order_ghosts(building, true);
+            self.order_ghosts(building, Some(&*home));
         }
     }
 

@@ -230,6 +230,21 @@ fn three_free_people_party_at_the_table_and_grow_closer() {
 }
 
 #[test]
+fn a_guest_kept_to_an_area_stands_on_its_side_of_the_party() {
+    let (mut camp, mut m) = town(4, AFTERNOON);
+    block(&mut m, [12, 64, 6], crate::core::furniture::DINING_TABLE);
+    let area = camp.area_add(Some("East")).unwrap();
+    camp.area_paint(crate::core::areas::Target::Area(area), [14, 60, 0], [20, 70, 12], false).unwrap();
+    let id = camp.colonists[0].id;
+    camp.area_assign(id, Some(area)).unwrap();
+    camp.social.next_party = NOW;
+    let stands_east = |c: &Camp| matches!(c.colonists[0].task.as_ref().map(|t| &t.kind), Some(camp::TaskKind::Recreate { activity: Activity::Gathering, spot, .. }) if spot[0] >= 14);
+    assert!(run(&mut camp, &mut m, 1_500, |c, _| stands_east(c)));
+    assert!(run(&mut camp, &mut m, PARTY_LASTS + 2_000, |c, _| c.social.gathering.is_none()));
+    assert!(feels(&camp, id, "party_guest"));
+}
+
+#[test]
 fn a_party_whose_guests_leave_early_still_counts_for_them() {
     let (mut camp, mut m) = town(3, AFTERNOON);
     camp.social.next_party = NOW;

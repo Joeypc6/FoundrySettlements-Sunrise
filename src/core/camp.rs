@@ -922,6 +922,7 @@ pub struct Runtime {
     pub(crate) area_back: HashMap<ColonistId, u64>,
     /// Herd animals starving with nothing to eat in their allowed area: they may leave it.
     pub(crate) area_starved: HashSet<u128>,
+    pub(crate) home: super::areas::HomeCache,
     /// Herd animals held in an allowed area, to be let go when it ends.
     pub(crate) area_held: HashSet<u128>,
     /// When garments last wore.
@@ -4376,7 +4377,7 @@ impl Camp {
             let hunger = base_hunger * c.hunger_mult();
             c.drain_hunger(hunger * dt);
             c.tick_hunger_effect(dt as u32);
-            let bed_rate = c.sickbed.or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
+            let bed_rate = c.sickbed.or_else(|| super::bed_convert::sleep_bed(c)).or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits) * bed_rate;
             c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * c.tire_mult() * dt).max(0.0) };
         }
@@ -7281,11 +7282,18 @@ impl Camp {
     pub(crate) fn plan_sickbed(&mut self, i: usize, now: u64) -> Option<Task> {
         let held: Vec<Pos> = self.colonists.iter().enumerate().filter(|(j, _)| *j != i).filter_map(|(_, c)| c.sickbed).collect();
         // FIRE-F4: not one in a burning room.
-        let free = self.hospital_beds().into_iter().find(|b| !held.contains(b) && !self.burning_near(*b) && !super::infest::forbids(self, &self.colonists[i], *b));
+        let c = &self.colonists[i];
+        // A patient keeps the bed it has, whatever its area.
+        let kept = |b: Pos| c.sickbed == Some(b) && !super::infest::hive_keeps_out(self, c, b);
+        let free = self.hospital_beds().into_iter().find(|b| !held.contains(b) && !self.burning_near(*b) && (kept(*b) || !super::infest::forbids(self, c, *b)));
+        let keeps = free.is_some_and(kept);
         match free {
             Some(bed) => {
                 self.colonists[i].sickbed = Some(bed);
                 let task = Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now);
+                if keeps {
+                    return Some(task);
+                }
                 super::infest::hive_free(self, i, task)
             }
             None => {
@@ -7302,10 +7310,8 @@ impl Camp {
         }
         // An own bed by a hive stays theirs unless a safe one is free.
         let allowed = own.filter(|&b| !super::infest::forbids(self, &self.colonists[i], b));
-        // A panic passes: nobody gives up a bed for it.
-        if own.is_some() && allowed.is_none() && self.areas.panic {
-            return None;
-        }
+        // Kept from it by an area only, they borrow another and keep their own; a panic claims none.
+        let borrows = self.areas.panic || own.is_some_and(|b| !super::infest::hive_keeps_out(self, &self.colonists[i], b));
         let bed = match allowed {
             Some(b) => b,
             None => {
@@ -7313,6 +7319,7 @@ impl Camp {
                 let mut taken: Vec<Pos> = self.colonists.iter().filter_map(|c| c.bed).collect();
                 taken.extend(self.hospital_beds());
                 let me = self.colonists[i].id;
+                taken.extend(self.colonists.iter().filter(|c| c.id != me).filter_map(super::bed_convert::sleep_bed));
                 let holder_of = |p: Pos| self.colonists.iter().find(|c| c.bed == Some(p)).map(|c| c.id);
                 let mate_of = |b: Pos| self.rt.bed_mates.iter().find(|(h, _)| *h == b).map(|(_, m)| *m);
                 // A double bed's second place goes to a partner only; a partner's bed is sought first.
@@ -7323,7 +7330,9 @@ impl Camp {
                         && (mate_of(*b).and_then(holder_of).is_none() || shares(*b))
                         && !super::infest::forbids(self, &self.colonists[i], *b)
                 }).min_by_key(|b| !shares(*b))?;
-                self.colonists[i].bed = Some(free);
+                if !borrows {
+                    self.colonists[i].bed = Some(free);
+                }
                 free
             }
         };

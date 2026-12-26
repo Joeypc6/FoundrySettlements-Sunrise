@@ -39,7 +39,7 @@ fn colonist_row(b: &mut Rows, c: &Colonist) {
 pub(super) fn page(mut b: Rows<'_>) -> Sheet<'_> {
     let camp = b.camp;
     let areas = &camp.areas;
-    let ready = areas.safe.and_then(|id| areas.get(id)).is_some_and(|a| !a.cells.0.is_empty());
+    let ready = areas.safe.is_some_and(|id| areas.usable(id).is_some());
     let tip = if ready || areas.panic {
         line!("area.foundry_settlements.panic_tip", "Everyone but the guards goes to the safe area and stays there")
     } else {
@@ -85,7 +85,7 @@ pub(super) fn area_page(mut b: Rows<'_>, id: u32) -> Option<Sheet<'_>> {
     let safe = camp.areas.safe == Some(id);
     b.push(Row::pair(Txt::from(line!("area.foundry_settlements.size", "Blocks")), Txt::lit(area.cells.0.volume().to_string())));
     paint_buttons(&mut b, Target::Area(id));
-    b.button(Some(Txt::from(line!("area.foundry_settlements.safe", "Safe area for a panic"))), on_off(safe), None, Click::Area(AreaClick::Safe { id }), true, safe);
+    b.button(Some(Txt::from(line!("area.foundry_settlements.safe", "Safe area for a panic"))), on_off(safe), None, Click::Area(AreaClick::Safe { id }), safe || camp.areas.usable(id).is_some(), safe);
     b.button(None, Txt::from(line!("area.foundry_settlements.invert", "Invert")), Some(Txt::from(line!("area.foundry_settlements.invert_tip", "All of the settlement's land except this area"))), Click::Area(AreaClick::Invert { id }), true, false);
     b.button(None, Txt::from(line!("area.foundry_settlements.copy", "Copy")), None, Click::Area(AreaClick::Copy { id }), camp.areas.list.len() < MAX_AREAS, false);
     b.button(None, Txt::from(line!("area.foundry_settlements.rename", "Rename")), None, Click::Area(AreaClick::Rename { id }), true, false);

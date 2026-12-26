@@ -5722,6 +5722,7 @@
   "trait_desc.foundry_settlements.tonic_craver": "Sık sık âleme dalar ve iki kat kolay bağımlı olur.",
   "error.foundry_settlements.area_gone": "Bu alan artık yok.",
   "error.foundry_settlements.area_too_complex": "Bu şekil çok karmaşık; daha az ve daha büyük kutular boya.",
+  "error.foundry_settlements.area_in_use": "%s kullanılıyor: önce onu boşa çıkar veya sil.",
   "error.foundry_settlements.area_empty": "%s henüz blok içermiyor; önce onu boya.",
   "error.foundry_settlements.area_name_bad": "Bir ad 1 ile 48 karakter arasındadır.",
   "error.foundry_settlements.area_name_taken": "%s adı zaten kullanılıyor.",

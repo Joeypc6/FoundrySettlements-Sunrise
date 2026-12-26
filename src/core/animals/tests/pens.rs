@@ -546,3 +546,19 @@ fn an_animal_keeps_to_its_allowed_area_unless_busy_ordered_or_starving() {
     camp.herd[0].data.order = super::super::Order::Follow;
     assert!(super::super::pens::area_of(&camp, cow).is_none(), "an order goes first");
 }
+
+#[test]
+fn an_area_without_blocks_leaves_the_animal_its_pen() {
+    let mut camp = Camp::new(1, "AreaCamp", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.zones.push(pasture(1, [0, 64, 0], [10, 64, 10]));
+    let mut w = TestWorld { ground: true, ..Default::default() };
+    w.defs.insert("minecraft:cow".into(), cow_def());
+    let cow = 1u128;
+    camp.herd.push(row(cow, "minecraft:cow", [5, 64, 5], Some(1), None));
+    camp.rt.tamed_animals = vec![creature(cow, "minecraft:cow", [5.5, 64.0, 5.5], true, false)];
+    camp.herd[0].area = Some(camp.area_add(None).unwrap());
+    super::super::pens::tick(&mut camp, &mut w, 100);
+    assert_eq!(pen_of(&camp, cow), Some(1));
+    assert!(matches!(w.restrictions[..], [(h, Some(_))] if h == handle_of(cow)));
+}

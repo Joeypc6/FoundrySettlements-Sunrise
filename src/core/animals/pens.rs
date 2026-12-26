@@ -281,7 +281,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
             continue;
         }
         let is_pen_kind = w.animal_def(&kind).is_some_and(|d| d.pen());
-        let assigned = if camp.herd[idx].area.is_some() {
+        let assigned = if camp.herd[idx].area.is_some_and(|id| camp.areas.usable(id).is_some()) {
             camp.herd[idx].pen = None;
             None
         } else if is_pen_kind {
@@ -342,7 +342,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
 /// The allowed area herd animal `uuid` keeps to; none while it travels, follows an order, or starves with nothing to eat inside.
 pub(crate) fn area_of(camp: &Camp, uuid: u128) -> Option<&AllowedArea> {
     let row = herd::row(camp, uuid)?;
-    let area = camp.areas.get(row.area?).filter(|a| !a.cells.0.is_empty())?;
+    let area = camp.areas.usable(row.area?)?;
     let free = row.data.corpse.is_some() || row.data.order != Order::Free || camp.animal_on_caravan(uuid) || camp.rt.area_starved.contains(&uuid);
     (!free).then_some(area)
 }

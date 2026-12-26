@@ -5722,6 +5722,7 @@
   "trait_desc.foundry_settlements.tonic_craver": "يفرط كثيرًا ويدمن بضعف السهولة.",
   "error.foundry_settlements.area_gone": "لم تعد هذه المنطقة موجودة.",
   "error.foundry_settlements.area_too_complex": "هذا الشكل معقد جدًا؛ ارسم صناديق أقل وأكبر.",
+  "error.foundry_settlements.area_in_use": "%s قيد الاستخدام: حررها أولًا أو احذفها.",
   "error.foundry_settlements.area_empty": "لا تحتوي %s على كتل بعد؛ ارسمها أولًا.",
   "error.foundry_settlements.area_name_bad": "طول الاسم من 1 إلى 48 حرفًا.",
   "error.foundry_settlements.area_name_taken": "الاسم %s مستخدم بالفعل.",

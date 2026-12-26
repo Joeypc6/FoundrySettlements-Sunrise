@@ -2,9 +2,9 @@ use super::DIMENSION;
 use super::lang;
 use super::screens::CampKey;
 use super::state::with_state;
-use crate::core::Pos;
+use crate::core::{Line, Pos};
 use crate::core::areas::{Target, tool_box};
-use crate::core::camp::ZoneKind;
+use crate::core::camp::{Camp, ZoneKind};
 use crate::core::claims::Claim;
 use crate::core::permissions::Action;
 use crate::core::work_spot::{self, WorkArea};
@@ -205,6 +205,26 @@ pub fn start_name_area(host: &mut dyn ServerHost, player: PlayerRef, camp: CampK
     begin(host, player, camp, ZoneToolMode::NameArea { id });
 }
 
+/// Changes the settlement's areas for a player; `None` when it may not (any more).
+fn change_areas(s: &mut super::state::State, uuid: u128, key: &CampKey, change: impl FnOnce(&mut Camp) -> Result<(), Line>) -> Option<Result<(), Line>> {
+    let camp = s.camps.iter_mut().find(|c| c.owner == key.0 && c.name == key.1)?;
+    if !camp.admits(uuid) || !camp.can(uuid, Action::ManageAreas) {
+        return None;
+    }
+    let done = change(camp);
+    s.dirty |= done.is_ok();
+    Some(done)
+}
+
+fn paint(camp: &mut Camp, target: Target, erase: bool, first: Option<Pos>, pos: Pos) -> Result<(), Line> {
+    let Some(start) = first else {
+        let claim = Claim::of(camp);
+        return if claim_holds_box(claim.heart(), claim.radius, pos, pos) { Ok(()) } else { Err(ZoneError::OutsideClaim.line()) };
+    };
+    let cut = tool_box(start, pos);
+    camp.area_paint(target, cut.min(), cut.max(), erase)
+}
+
 /// One click of the paint tool: the first corner, or the box to the second.
 fn paint_click(host: &mut dyn ServerHost, player: PlayerRef, mut session: ServerSession, pos: Pos) {
     let ZoneToolMode::Paint { target, erase, first } = session.mode else { return };
@@ -212,20 +232,7 @@ fn paint_click(host: &mut dyn ServerHost, player: PlayerRef, mut session: Server
         return;
     }
     let uuid = player.uuid();
-    let done = with_state(|s| {
-        let camp = s.camps.iter_mut().find(|c| c.owner == session.camp.0 && c.name == session.camp.1)?;
-        if !camp.admits(uuid) || !camp.can(uuid, Action::ManageAreas) {
-            return None;
-        }
-        let Some(start) = first else {
-            let claim = Claim::of(camp);
-            return Some(if claim_holds_box(claim.heart(), claim.radius, pos, pos) { Ok(()) } else { Err(ZoneError::OutsideClaim.line()) });
-        };
-        let cut = tool_box(start, pos);
-        let done = camp.area_paint(target, cut.min(), cut.max(), erase);
-        s.dirty |= done.is_ok();
-        Some(done)
-    });
+    let done = with_state(|s| change_areas(s, uuid, &session.camp, |camp| paint(camp, target, erase, first, pos)));
     match done {
         None => {
             forget(uuid);
@@ -418,15 +425,7 @@ fn handle_action(host: &mut dyn ServerHost, player: PlayerRef, action: ClientAct
     match (session.mode, action) {
         (ZoneToolMode::Paint { .. }, ClientAction::ClickCorner { pos }) => paint_click(host, player, session, pos),
         (ZoneToolMode::NameArea { id }, ClientAction::NameArea { session: nonce, id: asked, name }) if id == asked && same_session(nonce, session.nonce) => {
-            let done = with_state(|s| {
-                let camp = s.camps.iter_mut().find(|c| c.owner == session.camp.0 && c.name == session.camp.1)?;
-                if !camp.admits(uuid) || !camp.can(uuid, Action::ManageAreas) {
-                    return None;
-                }
-                let done = camp.area_rename(id, &name);
-                s.dirty |= done.is_ok();
-                Some(done)
-            });
+            let done = with_state(|s| change_areas(s, uuid, &session.camp, |camp| camp.area_rename(id, &name)));
             forget(uuid);
             send_inactive(host, player);
             match done {
@@ -995,6 +994,35 @@ mod overlay_tests {
         assert!(same_session(42, 42));
         assert!(!same_session(41, 42));
         assert!(!same_session(0, 0));
+    }
+
+    #[test]
+    fn painting_and_naming_an_area_need_the_right_at_every_click() {
+        use super::{Target, change_areas, paint};
+        use crate::core::permissions::Rank;
+        let (mut camp, _, _) = crate::core::ui::paper_tests::camp();
+        for (who, rank) in [(5, Rank::Officer), (6, Rank::Member), (8, Rank::Friend)] {
+            camp.permissions.set_rank(who, rank);
+        }
+        let (at, id) = (camp.center, camp.area_add(Some("Yard")).unwrap());
+        let key = (camp.owner, camp.name.clone());
+        let before = camp.areas.clone();
+        let mut s = crate::engine::state::State::default();
+        s.camps.push(camp);
+        for who in [6, 8, 9] {
+            for first in [None, Some(at)] {
+                assert!(change_areas(&mut s, who, &key, |c| paint(c, Target::Area(id), false, first, at)).is_none(), "{who}");
+            }
+            assert!(change_areas(&mut s, who, &key, |c| paint(c, Target::Home, true, Some(at), at)).is_none());
+            assert!(change_areas(&mut s, who, &key, |c| c.area_rename(id, "Mine")).is_none());
+        }
+        assert!(s.camps[0].areas == before && !s.dirty);
+        assert_eq!(change_areas(&mut s, 5, &key, |c| paint(c, Target::Area(id), false, None, at)), Some(Ok(())));
+        assert!(s.camps[0].areas == before, "one corner paints nothing");
+        assert_eq!(change_areas(&mut s, 5, &key, |c| paint(c, Target::Area(id), false, Some(at), at)), Some(Ok(())));
+        assert_eq!(change_areas(&mut s, 5, &key, |c| c.area_rename(id, "Field")), Some(Ok(())));
+        let area = s.camps[0].areas.get(id).unwrap();
+        assert!(area.contains(at) && area.name == "Field" && s.dirty);
     }
 
     #[test]

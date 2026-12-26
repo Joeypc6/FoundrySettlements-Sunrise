@@ -1446,6 +1446,28 @@ mod window_tests {
     }
 
     #[test]
+    fn a_member_or_friend_only_looks_at_the_areas() {
+        use crate::core::areas::AreaClick;
+        const MEMBER: u128 = 0x3E3B;
+        let (mut s, key, owner) = state();
+        s.camps[0].permissions.set_rank(MEMBER, Rank::Member);
+        let (at, id) = (s.camps[0].center, s.camps[0].colonists[0].id);
+        let yard = s.camps[0].area_add(Some("Yard")).unwrap();
+        s.camps[0].area_paint(crate::core::areas::Target::Area(yard), at, at, false).unwrap();
+        s.camps[0].area_safe(Some(yard)).unwrap();
+        let before = s.camps[0].areas.clone();
+        for who in [MEMBER, FRIEND, STRANGER] {
+            for act in [AreaClick::Add, AreaClick::Panic, AreaClick::HomeAuto, AreaClick::Invert { id: yard }, AreaClick::Delete { id: yard }, AreaClick::Colonist { id }] {
+                run_click(&mut s, who, &key, Screen::Areas, &Click::Area(act), false, NO_STYLE);
+            }
+            assert!(s.camps[0].areas == before && s.camps[0].colonists[0].area.is_none() && !s.dirty, "{who:x}");
+        }
+        assert_eq!(run_click(&mut s, MEMBER, &key, Screen::Orders, &Click::Open(Screen::Areas), false, NO_STYLE), Some(Screen::Areas));
+        assert_eq!(run_click(&mut s, owner, &key, Screen::Areas, &Click::Area(AreaClick::Panic), false, NO_STYLE), Some(Screen::Areas));
+        assert!(s.camps[0].areas.panic && s.dirty);
+    }
+
+    #[test]
     fn guest_medicine_default_clicks_are_checked_on_the_server_and_saved() {
         use crate::core::medical_policy::{MedGroup, MedicinePolicy};
         let (mut s, key, owner) = state();

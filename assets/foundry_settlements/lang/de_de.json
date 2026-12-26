@@ -5722,6 +5722,7 @@
   "trait_desc.foundry_settlements.tonic_craver": "Verfällt oft in einen Rausch und wird doppelt so leicht abhängig.",
   "error.foundry_settlements.area_gone": "Diesen Bereich gibt es nicht mehr.",
   "error.foundry_settlements.area_too_complex": "Diese Form ist zu kompliziert; male weniger, größere Kästen.",
+  "error.foundry_settlements.area_in_use": "%s wird benutzt: gib den Bereich zuerst frei oder lösche ihn.",
   "error.foundry_settlements.area_empty": "%s hat noch keine Blöcke; male den Bereich zuerst.",
   "error.foundry_settlements.area_name_bad": "Ein Name ist 1 bis 48 Zeichen lang.",
   "error.foundry_settlements.area_name_taken": "Der Name %s wird schon benutzt.",

@@ -793,12 +793,13 @@ impl Camp {
                 }
             }
         }
-        let stand = |p: Pos| standable(w, p);
+        let may = |p: Pos| !super::infest::forbids(self, c, p);
+        let stand = |p: Pos| standable(w, p) && may(p);
         let mut out = Vec::new();
         let opt = |activity, venue, spot, look| PlayOption { activity, venue, spot, more: Vec::new(), look, patient: None, weight: 1 };
         // Snowmen: in a snowy biome on a snowy day, from ground snow beside a free cell.
         if snowy_day(w.weather(here)) {
-            let snow = g.snow.iter().filter(|s| !taken.contains(s)).min_by_key(|s| manhattan(**s, here));
+            let snow = g.snow.iter().filter(|s| !taken.contains(s) && may(**s)).min_by_key(|s| manhattan(**s, here));
             if let Some(&s) = snow {
                 if let Some(spot) = SIDES.iter().map(|[dx, dz]| offset(s, *dx, *dz)).find(|p| !taken.contains(p) && stand(*p)) {
                     let mut o = opt(Activity::Snowman, None, spot, Some(centre(s)));
@@ -810,7 +811,7 @@ impl Camp {
         // Visiting the sick.
         let chairs: Vec<Pos> = g.chairs.iter().map(|c| c.0).collect();
         for p in self.colonists.iter().filter(|o| o.id != c.id && o.sick && o.asleep) {
-            let Some(bed) = p.sickbed.or(p.bed) else { continue };
+            let Some(bed) = p.sickbed.or_else(|| super::bed_convert::sleep_bed(p)).or(p.bed) else { continue };
             if let Some(spot) = visit_spot(bed, &g.chairs, &taken, stand) {
                 let mut o = opt(Activity::VisitSick, None, spot, Some(centre(bed)));
                 o.patient = Some(p.id);
@@ -822,6 +823,7 @@ impl Camp {
         places.extend(self.workplaces.iter().map(|wp| wp.station));
         places.extend(self.rt.beds.iter().copied());
         places.extend(self.rt.stockpiles.iter().copied().take(4));
+        places.retain(|p| may(*p));
         places.sort();
         places.dedup();
         let seed = roll(w.time() ^ ((c.id.0 as u64) << 40) ^ c.uuid as u64);
@@ -832,7 +834,7 @@ impl Camp {
             out.push(o);
         }
         // Swimming.
-        let water: Vec<Pos> = g.water.iter().filter(|(p, indoor)| !taken.contains(p) && may_swim(c.rest, c.hunger, *indoor)).map(|x| x.0).collect();
+        let water: Vec<Pos> = g.water.iter().filter(|(p, indoor)| !taken.contains(p) && may(*p) && may_swim(c.rest, c.hunger, *indoor)).map(|x| x.0).collect();
         if !water.is_empty() {
             out.push(opt(Activity::Swim, None, water[(seed as usize) % water.len()], None));
         }
@@ -861,8 +863,8 @@ impl Camp {
                     let pairs = [[offset(at, 1, 0), offset(at, -1, 0)], [offset(at, 0, 1), offset(at, 0, -1)]];
                     pairs.iter().find(|pair| pair.iter().all(|p| stand(*p))).and_then(|pair| pair.iter().copied().find(|p| !taken.contains(p)))
                 }
-                Venue::Chess => chess_seats(at, &chairs).into_iter().find(|p| !taken.contains(p)),
-                Venue::Poker => poker_seats(at, &chairs).into_iter().find(|p| !taken.contains(p)),
+                Venue::Chess => chess_seats(at, &chairs).into_iter().find(|p| !taken.contains(p) && may(*p)),
+                Venue::Poker => poker_seats(at, &chairs).into_iter().find(|p| !taken.contains(p) && may(*p)),
                 Venue::Ur => SIDES.iter().map(|[dx, dz]| offset(at, *dx, *dz)).find(|p| !taken.contains(p) && stand(*p)),
                 Venue::Hoopstone | Venue::Horseshoes => {
                     let areas = throw_areas(at);
@@ -891,6 +893,7 @@ impl Camp {
             if c.recreation.reading.permits("minecraft:book") {
                 books.extend(g.shelves.iter().map(|s| (*s, "minecraft:book".to_owned())));
             }
+            books.retain(|(at, _)| may(*at));
             if !books.is_empty() {
                 let (at, _) = &books[(roll(seed + 7) as usize) % books.len()];
                 if let Some(spot) = SIDES.iter().map(|[dx, dz]| offset(*at, *dx, *dz)).find(|p| !taken.contains(p) && stand(*p)) {
@@ -975,7 +978,7 @@ impl Camp {
                 _ => None,
             })
             .collect();
-        let spot = (1..=4).flat_map(|r| ring(at, r)).find(|p| !taken.contains(p) && standable(w, *p))?;
+        let spot = (1..=4).flat_map(|r| ring(at, r)).find(|p| !taken.contains(p) && standable(w, *p) && !super::infest::forbids(self, c, *p))?;
         let pick = PlayOption { activity: Activity::Feast, venue: None, spot, more: Vec::new(), look: Some(centre(at)), patient: None, weight: 1 };
         Some(self.start_option(i, pick, w, now))
     }

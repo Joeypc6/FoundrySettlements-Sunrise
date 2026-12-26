@@ -5722,6 +5722,7 @@
   "trait_desc.foundry_settlements.tonic_craver": "Often goes on a binge and becomes dependent twice as easily.",
   "error.foundry_settlements.area_gone": "That area no longer exists.",
   "error.foundry_settlements.area_too_complex": "That shape is too complex; paint fewer, larger boxes.",
+  "error.foundry_settlements.area_in_use": "%s is in use: free it first, or delete it.",
   "error.foundry_settlements.area_empty": "%s has no blocks yet; paint it first.",
   "error.foundry_settlements.area_name_bad": "A name is 1 to 48 characters long.",
   "error.foundry_settlements.area_name_taken": "The name %s is already used.",

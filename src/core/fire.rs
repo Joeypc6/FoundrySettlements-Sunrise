@@ -719,11 +719,11 @@ impl Camp {
         let material_data = w.material_data();
         let out = {
             let camp = &*self;
-            let home = camp.home_area();
+            let home = std::cell::OnceCell::new();
             let area = Area {
                 footprint: &footprint,
                 claimed: &|p| claim.holds(p),
-                near_home: &|p| home.contains(p),
+                near_home: &|p| home.get_or_init(|| camp.home_area()).contains(p),
                 temp: &|w, p| camp.temp_at(w, p),
                 special: &|p, id| sculpture_fuel(camp, p, id, &material_data),
                 scale: &|p| safety_factor(camp, Safety::Flammability(p)),

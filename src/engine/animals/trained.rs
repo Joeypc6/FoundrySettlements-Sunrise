@@ -451,7 +451,7 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
     let mut occupied_beds: Vec<Pos> = camp
         .colonists
         .iter()
-        .filter_map(|c| c.sickbed.or_else(|| c.asleep.then_some(c.bed).flatten()))
+        .filter_map(|c| c.sickbed.or_else(|| if c.asleep { crate::core::bed_convert::sleep_bed(c).or(c.bed) } else { None }))
         .collect();
     occupied_beds.extend(claimed_beds.iter().copied());
     occupied_beds.extend(camp.lain_beds());

@@ -289,7 +289,7 @@ fn nobody_stands_in_a_fire_or_on_a_burning_floor() {
 fn of_an_inferno_only_the_edges_are_fought() {
     // A 4 x 4 sheet at full size: 16 in all.
     let sheet: Vec<(Pos, f32)> = (0..4).flat_map(|x| (0..4).map(move |z| ([x, 64, z], 1.0))).collect();
-    let found = infernos(&sheet);
+    let found = infernos(&sheet).concat();
     assert_eq!(found.len(), 16);
     let edges: Vec<Pos> = found.iter().filter(|f| f.1).map(|f| f.0).collect();
     assert_eq!(edges.len(), 4, "the corners: {edges:?}");

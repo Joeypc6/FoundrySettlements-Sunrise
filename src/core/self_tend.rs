@@ -97,7 +97,7 @@ impl Camp {
             let Some(pick) = choose_pack_first(&c.body, self.medicine_policy_of(c), &cargo, &|_| 0) else {
                 continue;
             };
-            if super::infest::keeps_out(self, c, at) || self.doctor_at_hand(i, &*w, at, now) {
+            if super::infest::hive_keeps_out(self, c, at) || self.doctor_at_hand(i, &*w, at, now) {
                 continue;
             }
             let item = if care.is_empty() {

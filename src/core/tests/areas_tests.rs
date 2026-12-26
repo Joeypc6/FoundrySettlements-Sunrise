@@ -5,9 +5,12 @@ use crate::core::areas::{self, AREA_BOXES, AreaClick, Cells, Cuboid, HOME_BOXES,
 use crate::core::damage::Cause as Damage;
 use crate::core::filth::Kind;
 use crate::core::fire::{BeatTarget, Cause};
+use crate::core::jobs::Action;
 use crate::core::permissions::{Action as Right, Rank};
 use crate::core::screens::{Click, Screen};
-use crate::core::ui::registry;
+use crate::core::body::{Damage as Hurt, HERBAL_MEDICINE, Kind as Limb, Side};
+use crate::core::recreation::Activity;
+use crate::core::ui::build;
 
 const YARD: (Pos, Pos) = ([-20, 60, -20], [-10, 70, -10]);
 const IN_YARD: Pos = [-15, 64, -15];
@@ -107,8 +110,7 @@ fn an_area_is_copied_inverted_renamed_and_deleted() {
     assert!(camp.colonists[0].area.is_none() && camp.areas.safe.is_none() && !camp.areas.panic);
     let blank = camp.area_add(None).unwrap();
     assert!(camp.area_assign(who, Some(blank)).is_err(), "an unpainted area holds nobody");
-    camp.area_safe(Some(blank)).unwrap();
-    assert!(camp.area_panic(true).is_err());
+    assert!(camp.area_safe(Some(blank)).is_err() && camp.area_panic(true).is_err());
 }
 
 #[test]
@@ -229,6 +231,160 @@ fn an_area_nobody_can_stand_in_starves_nobody() {
 }
 
 #[test]
+fn an_area_in_use_is_never_left_empty_and_the_safe_area_has_blocks() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let yard = painted(&mut camp, "Yard", YARD);
+    let field = painted(&mut camp, "Field", ([4, 60, 4], [12, 70, 12]));
+    let blank = camp.area_add(None).unwrap();
+    let who = camp.colonists[0].id;
+    camp.area_assign(who, Some(yard)).unwrap();
+    camp.area_safe(Some(field)).unwrap();
+    camp.area_panic(true).unwrap();
+    for (id, (a, b)) in [(yard, YARD), (field, ([4, 60, 4], [12, 70, 12]))] {
+        assert_eq!(camp.area_paint(Target::Area(id), a, b, true).unwrap_err().key, "error.foundry_settlements.area_in_use");
+        assert!(!camp.areas.get(id).unwrap().cells.0.is_empty());
+    }
+    assert_eq!(camp.area_safe(Some(blank)).unwrap_err().key, "error.foundry_settlements.area_empty");
+    assert!(camp.areas.panic && camp.areas.safe == Some(field), "the panic goes on");
+    camp.area_invert(blank).unwrap();
+    camp.herd.push(crate::core::animals::HerdAnimal { uuid: 9, area: Some(blank), ..Default::default() });
+    assert!(camp.area_invert(blank).is_err(), "an animal keeps to it");
+    camp.herd.clear();
+    camp.area_invert(blank).unwrap();
+    assert!(camp.areas.get(blank).unwrap().cells.0.is_empty(), "one nobody uses may be emptied");
+    // A save whose safe area holds nothing: everyone keeps to their own.
+    camp.areas.safe = Some(blank);
+    assert_eq!(areas::of(&camp, &camp.colonists[0]).unwrap().id, yard);
+}
+
+#[test]
+fn painting_what_is_painted_changes_nothing() {
+    let cells = Cells::default().with(Cuboid(0, 0, 0, 3, 3, 3)).with(Cuboid(4, 0, 0, 7, 3, 1));
+    assert_eq!(cells.with(Cuboid(1, 1, 0, 6, 2, 1)), cells, "covered by two boxes");
+    assert_ne!(cells.with(Cuboid(1, 1, 0, 6, 2, 2)), cells);
+}
+
+#[test]
+fn the_home_area_is_worked_out_only_when_something_changed() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let same = |camp: &Camp, old: &std::sync::Arc<areas::HomeArea>| std::sync::Arc::ptr_eq(&camp.home_area(), old);
+    let first = camp.home_area();
+    assert!(same(&camp, &first));
+    let order = camp.add_order(Blueprint::named("workshop").unwrap(), [40, 64, 0], 0, None).unwrap();
+    assert!(!same(&camp, &first));
+    let built = camp.home_area();
+    camp.finish_order(order, 0);
+    assert!(camp.home_area().contains([40, 64, 0]));
+    let zone = camp.add_zone(ZoneKind::Farm, [40, 64, 40], [44, 64, 44]).unwrap();
+    assert!(!same(&camp, &built) && camp.home_area().contains([40, 64, 40]));
+    camp.zones.retain(|z| z.id != zone);
+    assert!(!camp.home_area().contains([40, 64, 40]));
+    let before = camp.home_area();
+    camp.area_paint(Target::Home, CENTER, CENTER, true).unwrap();
+    assert!(!same(&camp, &before) && !camp.home_area().contains(CENTER));
+    camp.orders.clear();
+    assert!(!camp.home_area().contains([40, 64, 0]));
+}
+
+#[test]
+fn the_wounded_tend_themselves_outside_their_area() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities = Priorities([0; WORKS]);
+    camp.colonists[0].set_skill(Work::Doctor, 8);
+    let arm = camp.colonists[0].body.find(Limb::Arm, Side::Left).unwrap();
+    camp.colonists[0].body.hurt(arm, 3.0, Hurt::Cut);
+    let id = camp.colonists[0].id;
+    m.health.insert(id, (20.0, 20.0));
+    add(m.cargo.entry(id).or_default(), HERBAL_MEDICINE, 2);
+    let yard = painted(&mut camp, "Yard", YARD);
+    camp.area_assign(id, Some(yard)).unwrap();
+    assert!(run(&mut camp, &mut m, 100, |c, _| c.tends_self(0)), "{}", camp.colonists[0].status);
+    let mut left = 0;
+    while !camp.colonists[0].body.needing_tend().is_empty() {
+        assert!(!inside(&m, &camp, 0, YARD) && left < 1000, "{}", camp.colonists[0].status);
+        camp.tick(&mut m);
+        m.advance();
+        left += 1;
+    }
+    assert!(run(&mut camp, &mut m, 600, |c, m| inside(m, c, 0, YARD)), "then it goes back in");
+}
+
+#[test]
+fn a_patient_stays_in_bed_and_a_borrowed_bed_is_not_claimed() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let hospital = [3, 64, 3];
+    for p in [[3, 64, 2], hospital] {
+        block(&mut m, p, crate::core::beds::HOSPITAL_BED);
+        m.props.insert((p, "part".into()), if p == hospital { "head" } else { "foot" }.into());
+        m.props.insert((p, "facing".into()), "south".into());
+    }
+    let (own, inner) = ([6, 64, 3], [-15, 64, -15]);
+    ordinary_bed(&mut m, own);
+    ordinary_bed(&mut m, inner);
+    camp.scan(&m);
+    camp.settle_in_bed(0, hospital, 0);
+    camp.colonists[0].sick = true;
+    camp.colonists[1].bed = Some(own);
+    let yard = painted(&mut camp, "Yard", YARD);
+    camp.area_safe(Some(yard)).unwrap();
+    camp.area_panic(true).unwrap();
+    crate::core::infest::tick(&mut camp, &mut m, 0);
+    assert!(camp.colonists[0].asleep && camp.colonists[0].task.is_some(), "the patient is left in bed");
+    assert!(matches!(camp.plan_sickbed(0, 0).unwrap().stages[0].action, Action::Sleep { bed } if bed == hospital));
+    for panic in [true, false] {
+        camp.areas.panic = panic;
+        camp.colonists[1].area = (!panic).then_some(yard);
+        assert!(matches!(camp.plan_sleep(1, 0).unwrap().stages[0].action, Action::Sleep { bed } if bed == inner), "panic {panic}");
+        assert_eq!(camp.colonists[1].bed, Some(own), "its own bed stays its own");
+    }
+    camp.colonists[1].area = None;
+    assert!(matches!(camp.plan_sleep(1, 0).unwrap().stages[0].action, Action::Sleep { bed } if bed == own));
+}
+
+#[test]
+fn play_is_looked_for_only_inside_the_area() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.beds = vec![[5, 64, 5], [-5, 64, 5], IN_YARD, [5, 64, -5]];
+    let id = camp.colonists[0].id;
+    m.pos.insert(id, [-15.0, 64.0, -15.0]);
+    let yard = painted(&mut camp, "Yard", YARD);
+    camp.area_assign(id, Some(yard)).unwrap();
+    for time in 0..50 {
+        m.time = time;
+        let options = camp.play_options(0, &m);
+        assert!(options.iter().any(|o| o.activity == Activity::Walk), "a walk is left");
+        assert!(options.iter().flat_map(|o| std::iter::once(&o.spot).chain(&o.more)).all(|p| Cuboid::new(YARD.0, YARD.1).contains(*p)));
+    }
+}
+
+#[test]
+fn a_blaze_across_the_edge_of_the_home_area_is_an_inferno_and_only_home_is_fought_for() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    camp.rt.blaze.settings.spread = false;
+    // Home ends at x -8 here.
+    for x in -11..=-8 {
+        for z in -2..=1 {
+            m.blocks.insert([x, 64, z], BlockView::Block { id: "minecraft:bookshelf".into(), mature: false });
+            assert!(camp.ignite_at(&mut m, [x, 64, z], 1.0, Cause::Debug));
+        }
+    }
+    camp.fire_targets(&m);
+    assert_eq!(camp.rt.fight.inferno.len(), 16);
+    let at: Vec<Pos> = camp.rt.fight.targets.iter().map(|t| t.at).collect();
+    assert!(at.contains(&[-8, 64, -2]) && at.contains(&[-8, 64, 1]) && at.iter().all(|p| p[0] == -8), "{at:?}");
+    // Wholly outside, it is nobody's inferno.
+    camp.area_paint(Target::Home, [-8, 64, -2], [-8, 64, 1], true).unwrap();
+    camp.fire_targets(&m);
+    assert!(camp.rt.fight.inferno.is_empty() && camp.rt.fight.targets.is_empty());
+}
+
+#[test]
 fn areas_survive_a_save_and_an_old_save_is_unrestricted_with_a_home() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
@@ -339,5 +495,8 @@ fn the_windows_show_areas_and_changes_need_the_right() {
     assert!(camp.areas.panic, "one press");
     let Ok(Some(Screen::Area(added))) = camp.click_area(&AreaClick::Add, false) else { panic!("a new area opens") };
     assert_eq!(camp.click_area(&AreaClick::Delete { id: added }, false), Ok(Some(Screen::Areas)));
-    assert!(!registry::tabs(registry::Window::Body).is_empty());
+    for (screen, wanted) in [(Screen::Orders, Click::Open(Screen::Areas)), (Screen::Areas, press), (Screen::Areas, Click::Area(AreaClick::Panic))] {
+        let (_, targets) = build::view(&camp, screen, 7, &Default::default(), 0).unwrap();
+        assert!(targets.rows.contains(&wanted), "{screen:?}: {wanted:?}");
+    }
 }

@@ -316,7 +316,7 @@ impl Camp {
                 })
                 .collect();
             let from = if g.kind.weds(id) { 1 } else { 2 };
-            let spot = (from..=5).flat_map(|r| ring(g.at, r)).flat_map(|p| [p, [p[0], p[1] + 1, p[2]], [p[0], p[1] - 1, p[2]]]).find(|p| !taken.contains(p) && standable(&*w, *p));
+            let spot = (from..=5).flat_map(|r| ring(g.at, r)).flat_map(|p| [p, [p[0], p[1] + 1, p[2]], [p[0], p[1] - 1, p[2]]]).find(|p| !taken.contains(p) && standable(&*w, *p) && !super::infest::forbids(self, &self.colonists[i], *p));
             let Some(spot) = spot else { continue };
             let pick = PlayOption { activity: Activity::Gathering, venue: None, spot, more: Vec::new(), look: Some(centre(g.at)), patient: None, weight: 1 };
             if let Some(task) = self.start_clear_of_hives(i, pick, &*w, now) {

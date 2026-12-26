@@ -1,5 +1,7 @@
 //! #854: named allowed areas for colonists and animals, the panic switch and the home area.
 
+use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -127,9 +129,18 @@ impl Cells {
 
     #[must_use]
     pub fn with(&self, add: Cuboid) -> Cells {
+        if self.covers(add) {
+            return self.clone();
+        }
         let Cells(mut boxes) = self.without(add);
         boxes.push(add);
         Cells(boxes).merged()
+    }
+
+    /// Whether every cell of `b` is in the set.
+    fn covers(&self, b: Cuboid) -> bool {
+        let shared = |o: &Cuboid| (0..3).map(|k| i64::from((o.max()[k].min(b.max()[k]) - o.min()[k].max(b.min()[k]) + 1).max(0))).product::<i64>();
+        self.0.iter().map(shared).sum::<i64>() == b.volume()
     }
 
     /// Everything in `whole` that is not in the set.
@@ -221,6 +232,11 @@ impl Areas {
         self.list.iter().find(|a| a.id == id)
     }
 
+    /// The area `id` if it has any blocks: one without holds nobody.
+    pub fn usable(&self, id: u32) -> Option<&AllowedArea> {
+        self.get(id).filter(|a| !a.cells.0.is_empty())
+    }
+
     pub fn by_name(&self, name: &str) -> Option<&AllowedArea> {
         self.list.iter().find(|a| a.name.eq_ignore_ascii_case(name))
     }
@@ -230,13 +246,20 @@ impl Areas {
     }
 }
 
-/// The home area as it is now, for one pass over many cells.
-pub struct HomeArea<'a> {
+/// The home area as it is now.
+#[derive(Debug)]
+pub struct HomeArea {
+    /// [`Camp::built_mark`] when it was worked out.
+    mark: u64,
     auto: Vec<Cuboid>,
-    home: &'a Home,
+    home: Home,
 }
 
-impl HomeArea<'_> {
+/// The last [`HomeArea`] worked out, kept while nothing it is made of changes.
+#[derive(Clone, Debug, Default)]
+pub struct HomeCache(RefCell<Option<Arc<HomeArea>>>);
+
+impl HomeArea {
     pub fn contains(&self, p: Pos) -> bool {
         !self.home.erased.contains(p) && (self.home.added.contains(p) || self.auto.iter().any(|b| b.contains(p)))
     }
@@ -282,8 +305,37 @@ fn whole_claim(camp: &Camp) -> Cuboid {
 }
 
 impl Camp {
-    pub fn home_area(&self) -> HomeArea<'_> {
-        HomeArea { auto: if self.areas.home.auto { self.built_boxes() } else { Vec::new() }, home: &self.areas.home }
+    pub fn home_area(&self) -> Arc<HomeArea> {
+        let home = &self.areas.home;
+        let mark = if home.auto { self.built_mark() } else { 0 };
+        let mut kept = self.rt.home.0.borrow_mut();
+        if let Some(area) = kept.as_ref().filter(|a| a.mark == mark && a.home == *home) {
+            return area.clone();
+        }
+        let area = Arc::new(HomeArea { mark, auto: if home.auto { self.built_boxes() } else { Vec::new() }, home: home.clone() });
+        *kept = Some(area.clone());
+        area
+    }
+
+    /// Changes with anything [`Camp::built_boxes`] reads, without walking the blueprints.
+    fn built_mark(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        self.hall.unwrap_or(self.center).hash(&mut h);
+        for o in self.orders.iter().filter(|o| !o.ghosts) {
+            let parts = &o.blueprint.parts;
+            (o.id, o.origin, o.rot, &o.blueprint.name, parts.len(), parts.first().map(|p| p.at), parts.last().map(|p| p.at)).hash(&mut h);
+        }
+        for z in self.zones.iter().filter(|z| matches!(z.kind, ZoneKind::Stockpile | ZoneKind::Farm)) {
+            (z.min, z.max).hash(&mut h);
+        }
+        self.rt.stockpiles.hash(&mut h);
+        for p in &self.workplaces {
+            p.station.hash(&mut h);
+        }
+        for r in &self.rt.rooms.rooms {
+            (r.min, r.max).hash(&mut h);
+        }
+        h.finish()
     }
 
     /// Boxes round everything the colony stands on: its heart, buildings, rooms, storage, crops and stations.
@@ -354,9 +406,22 @@ impl Camp {
     }
 
     pub fn area_invert(&mut self, id: u32) -> Result<(), Line> {
-        let whole = whole_claim(self);
+        let cells = self.areas.get(id).ok_or_else(gone)?.cells.0.inverted(whole_claim(self));
+        self.set_cells(id, cells)
+    }
+
+    fn area_used(&self, id: u32) -> bool {
+        self.areas.safe == Some(id) || self.colonists.iter().any(|c| c.area == Some(id)) || self.herd.iter().any(|r| r.area == Some(id))
+    }
+
+    /// An area someone keeps to, or the safe area, is never left without blocks: that would hold nobody.
+    fn set_cells(&mut self, id: u32, cells: Cells) -> Result<(), Line> {
+        let cells = capped(cells, AREA_BOXES)?;
+        let used = cells.is_empty() && self.area_used(id);
         let area = self.areas.get_mut(id)?;
-        let cells = capped(area.cells.0.inverted(whole), AREA_BOXES)?;
+        if used {
+            return Err(line!("error.foundry_settlements.area_in_use", "%s is in use: free it first, or delete it.", area.name.clone()));
+        }
         area.cells = SharedCells(Arc::new(cells));
         Ok(())
     }
@@ -377,9 +442,9 @@ impl Camp {
                 (home.added, home.erased) = (added, erased);
             }
             Target::Area(id) => {
-                let area = self.areas.get_mut(id)?;
-                let cells = capped(if erase { area.cells.0.without(cut) } else { area.cells.0.with(cut) }, AREA_BOXES)?;
-                area.cells = SharedCells(Arc::new(cells));
+                let cells = &self.areas.get(id).ok_or_else(gone)?.cells.0;
+                let cells = if erase { cells.without(cut) } else { cells.with(cut) };
+                self.set_cells(id, cells)?;
             }
         }
         self.rt.last_plan = None;
@@ -412,7 +477,7 @@ impl Camp {
 
     pub fn area_safe(&mut self, id: Option<u32>) -> Result<(), Line> {
         if let Some(id) = id {
-            self.areas.get(id).ok_or_else(gone)?;
+            self.usable_area(id)?;
         }
         self.areas.safe = id;
         self.areas.panic &= id.is_some();
@@ -433,7 +498,9 @@ impl Camp {
     /// Turning the automatic part off keeps what it covers now as painted cells.
     pub fn home_auto(&mut self, on: bool) -> Result<(), Line> {
         if !on && self.areas.home.auto {
-            let added = self.built_boxes().into_iter().fold(self.areas.home.added.clone(), |cells, b| cells.with(b));
+            let mut boxes = self.built_boxes();
+            boxes.sort_by_key(|b| std::cmp::Reverse(b.volume()));
+            let added = boxes.into_iter().fold(self.areas.home.added.clone(), |cells, b| cells.with(b));
             self.areas.home.added = capped(added, HOME_BOXES)?;
         }
         self.areas.home.auto = on;
@@ -447,8 +514,8 @@ pub(crate) fn of<'a>(camp: &'a Camp, c: &Colonist) -> Option<&'a AllowedArea> {
     if camp.areas.list.is_empty() || c.drafted || c.on_caravan.is_some() || c.prisoner.is_some() || c.leaving.is_some() || camp.on_pvp_party(c.id) || camp.rt.downed.contains(&c.id) {
         return None;
     }
-    let id = if camp.areas.panic && c.hired != Some(Work::Guard) { camp.areas.safe } else { c.area };
-    id.and_then(|id| camp.areas.get(id)).filter(|a| !a.cells.0.is_empty())
+    let safe = camp.areas.safe.filter(|_| camp.areas.panic && c.hired != Some(Work::Guard));
+    safe.and_then(|id| camp.areas.usable(id)).or_else(|| camp.areas.usable(c.area?))
 }
 
 pub(crate) fn outside(camp: &Camp, c: &Colonist, at: Pos) -> bool {
@@ -474,6 +541,10 @@ pub(crate) fn lifted(camp: &Camp, c: &Colonist) -> bool {
     match c.task.as_ref().map(|t| &t.kind) {
         Some(TaskKind::Flee | TaskKind::Order | TaskKind::Draft | TaskKind::Post) => true,
         Some(TaskKind::Eat) => c.hunger < STARVING,
+        // A patient stays in bed.
+        Some(TaskKind::Sleep) => c.sick,
+        // Tending its own wounds where it stands.
+        Some(TaskKind::Job(JobKey::Treat { patient })) if *patient == c.id.0 => true,
         Some(TaskKind::Job(key)) => anywhere(camp, key),
         _ => false,
     }
@@ -548,7 +619,7 @@ impl Camp {
     /// The choice after `now` (before it with `back`): unrestricted, then each painted area.
     fn next_area(&self, now: Option<u32>, back: bool) -> Option<u32> {
         let mut choices = vec![None];
-        choices.extend(self.areas.list.iter().filter(|a| !a.cells.0.is_empty()).map(|a| Some(a.id)));
+        choices.extend(self.areas.list.iter().map(|a| Some(a.id)).filter(|id| id.is_some_and(|id| self.areas.usable(id).is_some())));
         let at = choices.iter().position(|c| *c == now).unwrap_or(0);
         choices[(at + if back { choices.len() - 1 } else { 1 }) % choices.len()]
     }

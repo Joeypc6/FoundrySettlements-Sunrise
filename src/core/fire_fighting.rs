@@ -123,8 +123,8 @@ fn in_box(p: Pos, min: Pos, max: Pos, grow: i32) -> bool {
     (0..3).all(|k| p[k] >= min[k] - grow && p[k] <= max[k] + grow)
 }
 
-/// Which records are an inferno, and which of those are its edge (at most two burning faces).
-pub fn infernos(fires: &[(Pos, f32)]) -> Vec<(Pos, bool)> {
+/// Each inferno's records, and which of them are its edge (at most two burning faces).
+pub fn infernos(fires: &[(Pos, f32)]) -> Vec<Vec<(Pos, bool)>> {
     let mut cluster: Vec<Option<usize>> = vec![None; fires.len()];
     let mut out = Vec::new();
     for start in 0..fires.len() {
@@ -147,11 +147,8 @@ pub fn infernos(fires: &[(Pos, f32)]) -> Vec<(Pos, bool)> {
         if members.iter().map(|&i| fires[i].1).sum::<f32>() < INFERNO_SIZE {
             continue;
         }
-        for &i in &members {
-            let at = fires[i].0;
-            let beside = FACES.iter().filter(|&&d| fires.iter().any(|(p, _)| *p == offset(at, d))).count();
-            out.push((at, beside <= 2));
-        }
+        let edge = |at: Pos| FACES.iter().filter(|&&d| fires.iter().any(|(p, _)| *p == offset(at, d))).count() <= 2;
+        out.push(members.iter().map(|&i| (fires[i].0, edge(fires[i].0))).collect());
     }
     out
 }
@@ -383,8 +380,9 @@ impl Camp {
     /// Works out the targets: burning colonists, and the fires of the home area (of an inferno only its edge).
     pub(crate) fn fire_targets(&mut self, w: &dyn World) {
         let home = self.home_area();
-        let sizes: Vec<(Pos, f32)> = self.fires.fires.iter().filter(|f| home.contains(f.at)).map(|f| (f.at, f.size)).collect();
-        let inferno = infernos(&sizes);
+        let sizes: Vec<(Pos, f32)> = self.fires.fires.iter().map(|f| (f.at, f.size)).collect();
+        // One that only reaches into the home area is as big as it is.
+        let inferno: Vec<(Pos, bool)> = infernos(&sizes).into_iter().filter(|fires| fires.iter().any(|&(p, _)| home.contains(p))).flatten().collect();
         let resting: Vec<Pos> = self
             .colonists
             .iter()

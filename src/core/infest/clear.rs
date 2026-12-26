@@ -291,8 +291,8 @@ fn leave_zone(camp: &mut Camp, w: &mut dyn World) {
     for i in 0..camp.colonists.len() {
         let c = &camp.colonists[i];
         let Some(t) = c.task.as_ref() else { continue };
-        // The panic switch wakes who sleeps outside the safe area.
-        let woken = c.asleep && camp.areas.panic && t.stages.iter().any(|s| areas::outside(camp, c, s.at));
+        // The panic switch wakes who sleeps outside the safe area, but no patient.
+        let woken = c.asleep && !c.sick && camp.areas.panic && t.stages.iter().any(|s| areas::outside(camp, c, s.at));
         if c.asleep && !woken || matches!(t.kind, TaskKind::Flee | TaskKind::Job(JobKey::Defend { .. })) {
             continue;
         }
