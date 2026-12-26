@@ -321,6 +321,12 @@ pub fn colonist_joined(host: &mut dyn ServerHost, entity: EntityRef) {
         let _ = mob.set_can_pass_doors(host, true);
     }
     kidnap_world::joined(host, entity);
+    // A colonist loaded back may be struck before the camp's next tick.
+    if let Some(uuid) = entity.uuid(host) {
+        if state::try_with_state(|s| s.camps.iter().any(|c| c.protects(uuid))) == Some(true) {
+            set_protected(entity.id().get() as i32, true);
+        }
+    }
 }
 
 /// Colonists' damage traits by entity id (Tough, Delicate, Nimble), refreshed every tick for the
@@ -333,7 +339,7 @@ pub fn colonist_shielded(kind: &str) -> bool {
 }
 
 /// A colonist is hit: its traits scale the damage, or it dodges.
-pub fn colonist_damage(entity: i32, health: Option<f32>, container: &mut mod_api::DamageContainer<'_>) {
+pub fn colonist_damage(entity: i32, damage_type: &str, health: Option<f32>, container: &mut mod_api::DamageContainer<'_>) {
     // A dodge roll: a counter through a multiplicative hash (hits are rare; no level random needed).
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -343,7 +349,7 @@ pub fn colonist_damage(entity: i32, health: Option<f32>, container: &mut mod_api
         dmg = if roll < dodge { 0.0 } else { dmg * mult };
     }
     // While the body lives the entity keeps at least 1 health: only the body ends a colonist.
-    if let Some(hp) = health.filter(|_| is_protected(entity)) {
+    if let Some(hp) = health.filter(|_| death_held(entity, damage_type)) {
         dmg = crate::core::downed::clamp_hit(dmg, hp);
     }
     if (dmg - container.new_damage()).abs() > f32::EPSILON {
@@ -370,10 +376,22 @@ pub fn is_protected(entity: i32) -> bool {
     PROTECTED.lock().ok().is_some_and(|p| p.as_ref().is_some_and(|p| p.contains(&entity)))
 }
 
+/// Whether a blow of `damage_type` is held short of the entity's death: its body lives and decides.
+pub fn death_held(entity: i32, damage_type: &str) -> bool {
+    crate::core::downed::cancel_death(is_protected(entity), crate::core::downed::bypasses_body(damage_type))
+}
+
+pub fn reset_protected() {
+    if let Ok(mut p) = PROTECTED.lock() {
+        *p = None;
+    }
+}
+
 /// The entity's death backstop: while the body lives (it is protected), heal it back to the floor and
 /// say the death is cancelled.
-pub fn colonist_death_vetoed(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
-    if !crate::core::downed::cancel_death(is_protected(entity.id().get() as i32), false) {
+pub fn colonist_death_vetoed(host: &mut dyn ServerHost, entity: EntityRef, damage_type: &str) -> bool {
+    if !death_held(entity.id().get() as i32, damage_type) {
+        set_protected(entity.id().get() as i32, false);
         return false;
     }
     if let Some(living) = host.living(entity) {
@@ -1256,6 +1274,17 @@ mod tests {
     use crate::core::factions::FactionKind;
     use crate::core::goodwill::{self, Killer};
     use crate::core::traders::{Caravan, Kind as TraderKind};
+
+    #[test]
+    fn a_held_death_lets_kill_and_the_void_through() {
+        let entity = 33_702;
+        set_protected(entity, true);
+        for (damage, held) in [("minecraft:generic", true), ("minecraft:mob_attack", true), ("minecraft:generic_kill", false), ("minecraft:out_of_world", false)] {
+            assert_eq!(death_held(entity, damage), held, "{damage}");
+        }
+        set_protected(entity, false);
+        assert!(!death_held(entity, "minecraft:generic"));
+    }
 
     #[test]
     fn an_emptied_hand_is_restored_only_for_the_living() {

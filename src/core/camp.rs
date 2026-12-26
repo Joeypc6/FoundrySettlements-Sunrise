@@ -1849,6 +1849,15 @@ impl Camp {
         id
     }
 
+    fn body_lives(&self, c: &Colonist) -> bool {
+        !self.rt.body_dead.contains(&c.id) && !c.body.slain && !c.body.is_dead()
+    }
+
+    /// Whether the colonist entity `uuid` is one whose death its body decides.
+    pub(crate) fn protects(&self, uuid: u128) -> bool {
+        self.colonists.iter().any(|c| c.uuid == uuid && self.body_lives(c))
+    }
+
     /// Removes a colonist (dismissal), releasing everything it held.
     pub fn remove(&mut self, id: ColonistId) {
         if let Some(i) = self.index(id) {
@@ -2627,6 +2636,10 @@ impl Camp {
             w.set_traversal(colonist.id, colonist.body.traversal());
             // A downed crawler is in a hurry too.
             w.set_careful(colonist.id, may_crouch(colonist) && !self.rt.downed.contains(&colonist.id));
+            // From its first tick: only the body ends a colonist, so no blow may before it is asked.
+            if self.body_lives(colonist) {
+                w.protect_from_death(colonist.id, true);
+            }
         }
         // FIRE-F4
         self.fight_tick(w, now);

@@ -80,6 +80,11 @@ pub fn clamp_hit(damage: f32, health: f32) -> f32 {
     damage.min((health - 1.0).max(0.0))
 }
 
+/// `/kill` and the void end the entity whatever its body says.
+pub fn bypasses_body(damage_type: &str) -> bool {
+    matches!(crate::core::short(damage_type), "generic_kill" | "out_of_world")
+}
+
 /// Whether the engine cancels the entity's death: only while the body lives (protected and not dead);
 /// a body that died, or a downed roll that finished it, lets the death through.
 pub fn cancel_death(protected: bool, body_dead: bool) -> bool {

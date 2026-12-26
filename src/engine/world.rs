@@ -4178,6 +4178,7 @@ impl World for SunriseWorld<'_, '_> {
         if kind.is_empty() || !entity.discard(host) {
             return false;
         }
+        super::set_protected(entity.id().get() as i32, false);
         self.cargo.entry(uuid).or_default().entity = Some(saved);
         self.entities.retain(|c, _| self.uuids.get(c) != Some(&uuid));
         self.save_soon();
@@ -4402,6 +4403,7 @@ impl World for SunriseWorld<'_, '_> {
     fn execute(&mut self, c: ColonistId) {
         let Some(e) = self.entities.get(&c).copied() else { return };
         let host = &mut **self.host.get_mut();
+        super::set_protected(e.id().get() as i32, false);
         let _ = e.kill(host);
     }
 
@@ -4410,6 +4412,7 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         super::pathing::leave(host, level, e);
+        super::set_protected(e.id().get() as i32, false);
         let _ = e.discard(host);
     }
 
