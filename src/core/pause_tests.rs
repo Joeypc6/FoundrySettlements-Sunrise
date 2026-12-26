@@ -23,7 +23,7 @@ const PAUSE: u64 = 3 * MC_DAY + 500;
 const NEAR: u64 = 1_000_000;
 
 /// Saved stamps that tell when something happened and never run out: they keep the time they had.
-const HISTORY: &[&str] = &["chronicle[].at"];
+const HISTORY: &[&str] = &["chronicle[].at", "endgame.victories[].at"];
 
 fn camp() -> Camp {
     let mut c = Camp::new(0xA1, "Oak", [0, 64, 0]);
@@ -218,6 +218,9 @@ fn full() -> Camp {
         deliveries: vec![super::comms::Delivery { at: NOW + 640, goods: [("minecraft:dirt".to_owned(), 1)].into(), told: false, landed: false }],
         flights: vec![super::pod_launcher::Flight { dest: super::pod_launcher::Dest::Faction(1), goods: [("minecraft:dirt".to_owned(), 1)].into(), lands: NOW + 650, held: false }],
     };
+    c.endgame.founded = NOW - 3_000;
+    c.endgame.startup = Some(super::endgame::Startup { reactor: [0; 3], ready: NOW + 1_400, next_wave: NOW + 1_500, wave: 1, landing: true, seen: NOW - 28 });
+    c.endgame.victories.push(super::chronicle::Victory { at: NOW - 29, ..Default::default() });
     c
 }
 
@@ -345,6 +348,10 @@ fn every_saved_stamp_waits_or_is_history() {
         "trade.events.storms[].next",
         "trade.events.war_machine.landed",
         "trade.events.war_machine.guards_retry_at",
+        "endgame.founded",
+        "endgame.startup.ready",
+        "endgame.startup.next_wave",
+        "endgame.startup.seen",
     ] {
         assert!(moved.contains(path), "{path} is not in {moved:#?}");
     }

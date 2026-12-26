@@ -491,6 +491,7 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
         camp.raids.active = Some(raid);
         if nobody {
             end(camp, w, Ending::CalledOff);
+            super::endgame::landing_failed(camp, now);
         }
         return;
     }

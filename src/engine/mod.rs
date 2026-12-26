@@ -146,6 +146,7 @@ pub mod recipes;
 pub mod resync;
 pub mod comms;
 pub mod pod_launcher;
+pub mod endgame;
 pub mod roads;
 pub mod roof_collapse;
 pub mod rooms;
@@ -809,6 +810,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             if let Some(note) = camp.rt.abandon_notice.take() {
                 abandon_notices.push(note);
             }
+            abandon_notices.append(&mut camp.rt.endgame.news);
             if day_ended {
                 days.push(crate::core::evolution::camp_day(&camp, &w));
             }

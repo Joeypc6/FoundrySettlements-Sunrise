@@ -50,7 +50,7 @@ pub const WITHDRAWAL: Span = Span::days(30, 50);
 /// The quiet between two big threats.
 pub const THREAT_GAP: Span = Span::days(15, 30);
 /// A great machine's start, such as a reactor's.
-pub const STARTUP: Span = Span::days(40, 50);
+pub const STARTUP: Span = Span::days(50, 60);
 
 /// A skip lands in the first moments of a day.
 const DAWN: u64 = 200;
@@ -286,6 +286,8 @@ impl Camp {
         shift_events(&mut self.trade.events, &s);
         s.all(self.story.stamps());
         s.all(self.quest_board.stamps());
+        s.at(&mut self.endgame.founded);
+        s.all(self.endgame.startup.iter_mut().flat_map(|x| [&mut x.ready, &mut x.next_wave, &mut x.seen]));
     }
 
     /// The players slept `skipped` ticks away: the settlement lived them too. Nobody bleeds, sickens or breaks
@@ -339,6 +341,9 @@ impl Camp {
         e.light_offsets.iter_mut().for_each(|x| nearer(&mut x.until));
         e.wildlife.iter_mut().for_each(|x| nearer(&mut x.until));
         self.story.slept(skipped, now);
+        if self.endgame.founded != 0 {
+            self.endgame.founded = self.endgame.founded.saturating_sub(skipped).max(1);
+        }
     }
 }
 

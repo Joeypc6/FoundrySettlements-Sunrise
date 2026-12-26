@@ -4549,6 +4549,12 @@ impl World for SunriseWorld<'_, '_> {
         let _ = e.discard(host);
     }
 
+    fn see_off(&mut self, c: ColonistId, uuid: u128) {
+        self.dismiss(c);
+        self.entities.remove(&c);
+        self.cargo.remove(&uuid);
+    }
+
     fn leader_pos(&self, owner: u128) -> Option<Vec3> {
         let host = self.host.borrow();
         let e = self.level.entity_by_uuid(&**host, EntityUuid(owner))?;

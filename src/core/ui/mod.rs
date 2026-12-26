@@ -13,6 +13,7 @@
 
 pub mod activity;
 pub(crate) mod areas;
+pub mod ark;
 pub mod bench;
 pub mod bills;
 pub mod body;

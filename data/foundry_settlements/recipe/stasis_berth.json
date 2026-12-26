@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "GAG",
+    "PWP",
+    "PSP"
+  ],
+  "key": {
+    "G": "minecraft:glass",
+    "A": "minecraft:amethyst_shard",
+    "P": "foundry_settlements:plasteel",
+    "W": "#minecraft:wool",
+    "S": "foundry_settlements:steel"
+  },
+  "result": {
+    "id": "foundry_settlements:stasis_berth",
+    "count": 1
+  }
+}

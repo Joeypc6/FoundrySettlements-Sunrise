@@ -870,9 +870,30 @@ fn seed(camp: &Camp, now: u64) -> u64 {
     (camp.owner as u64) ^ ((camp.owner >> 64) as u64) ^ now.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (camp.center[0] as u64).rotate_left(17) ^ (camp.center[2] as u64).rotate_left(41)
 }
 
-/// What a raid will be, before any raider exists (RM `raiderEvent`). `forced` skips the rank, switch
-/// and level checks, never peaceful; `culture`, `count` and `tactic` are a command's.
+/// How big a raid is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Size {
+    /// What the settlement calls for.
+    Own,
+    /// A command's count.
+    Count(u32),
+    /// A share of what the settlement calls for.
+    Share(f32),
+}
+
+impl From<Option<u32>> for Size {
+    fn from(count: Option<u32>) -> Size {
+        count.map_or(Size::Own, Size::Count)
+    }
+}
+
 pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, count: Option<u32>, tactic: Option<Tactic>) -> Result<(Active, f64), Start> {
+    plan_sized(camp, w, forced, culture, count.into(), tactic)
+}
+
+/// What a raid will be, before any raider exists (RM `raiderEvent`). `forced` skips the rank, switch
+/// and level checks, never peaceful; `culture` and `tactic` are a command's.
+pub fn plan_sized(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, size: Size, tactic: Option<Tactic>) -> Result<(Active, f64), Start> {
     if w.peaceful() || camp.raids.active.is_some() || (!forced && !can_raid(camp, w)) {
         return Err(Start::CannotRaid);
     }
@@ -889,13 +910,16 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
     let told = camp.rt.rules.storyteller;
     // The storyteller adapts through its points, so the old adaptive step stays out of the raiders' stats.
     let difficulty = if told { START_DIFFICULTY } else { camp.raids.difficulty };
-    let (total, adjust, strength) = match count {
-        Some(n) => (n.max(1), 1.0, 0),
-        None => {
+    let (total, adjust, strength) = match size {
+        Size::Count(n) => (n.max(1), 1.0, 0),
+        Size::Own | Size::Share(_) => {
             let receivers = camp.permissions.who_can(camp.owner, super::permissions::Action::ReceiveMessages);
             let players = w.colony_players(&receivers, camp.hall.unwrap_or(camp.center), camp.claim_radius);
             if told {
-                let points = camp.planned_points(now);
+                let points = match size {
+                    Size::Share(share) => camp.raid_points(share, now),
+                    _ => camp.planned_points(now),
+                };
                 if !forced && points == 0 {
                     return Err(Start::TooSmall);
                 }
@@ -905,7 +929,8 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
                 (paid.min(max), spawn_adjust(paid.min(max * 2), rules.max_raiders), points)
             } else {
                 let previous = diff_mod(difficulty, rules.difficulty, world, camp.raids.spawn_adjust);
-                let n = amount(level, previous, players, f64::from(rng.f32()), rules.max_raiders, mods.size_mult);
+                let share = if let Size::Share(share) = size { f64::from(share) } else { 1.0 };
+                let n = amount(level, previous, players, f64::from(rng.f32()), rules.max_raiders, mods.size_mult * share);
                 if !forced && level < MIN_RAID_LEVEL {
                     return Err(Start::TooSmall);
                 }
@@ -1004,9 +1029,13 @@ pub fn start_as(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Optio
     result
 }
 
-/// Plans a raid and hands it to the runtime (`raid_run::launch`); records it once it is out.
 pub(super) fn send(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Option<Culture>, count: Option<u32>, tactic: Option<Tactic>) -> Start {
-    let (mut active, adjust) = match plan(camp, w, forced, culture, count, tactic) {
+    send_sized(camp, w, forced, culture, count.into(), tactic)
+}
+
+/// Plans a raid and hands it to the runtime (`raid_run::launch`); records it once it is out.
+pub(super) fn send_sized(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Option<Culture>, size: Size, tactic: Option<Tactic>) -> Start {
+    let (mut active, adjust) = match plan_sized(camp, w, forced, culture, size, tactic) {
         Ok(p) => p,
         Err(e) => return e,
     };
@@ -1014,7 +1043,7 @@ pub(super) fn send(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Op
         return Start::NoSpawnPoint;
     }
     if let Some(landing) = active.landing.as_mut() {
-        landing.thinned = count.is_none();
+        landing.thinned = !matches!(size, Size::Count(_));
     }
     let mut amount = active.amount;
     if active.landing.is_some() {

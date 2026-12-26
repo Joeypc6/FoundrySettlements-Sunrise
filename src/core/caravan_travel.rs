@@ -272,8 +272,12 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
     if c.state == CaravanState::Outbound && distance_2d(at, c.destination) <= SITE_REACH && !super::caravan_rescue::guarded(camp, c, w) {
         c.record(now, Event::Arrived, String::new());
         if !super::caravan_trade::arrive_led(camp, c, now) {
-            resolve(camp, c, now);
+            resolve(camp, c, &*w, now);
             c.state = CaravanState::Returning;
+            // Who missed the dormant ark is fetched, however far behind they lie.
+            if super::endgame::boarded(c) && !(living(camp, c).is_empty() && c.animals.is_empty()) {
+                send_home(camp, c, now);
+            }
         }
     } else if c.state == CaravanState::AtSite
         && distance_2d(at, c.destination) > SITE_REACH * 2.0
@@ -688,7 +692,7 @@ fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
             c.eta_tick = c.eta_tick.saturating_add(HOUR);
             hour(camp, c, w, next_hour);
         } else if c.state == CaravanState::AtSite {
-            resolve(camp, c, c.eta_tick);
+            resolve(camp, c, w, c.eta_tick);
             c.state = CaravanState::Returning;
             c.eta_tick = c.eta_tick.saturating_add(c.travel_ticks);
         } else if next_hour <= now.min(c.eta_tick) {
@@ -974,7 +978,7 @@ pub(super) fn fight(camp: &mut Camp, c: &mut Caravan, rng: &mut Rng, threat: f32
     rng.chance(1.0 - risk * 0.5)
 }
 
-fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
+fn resolve(camp: &mut Camp, c: &mut Caravan, w: &dyn World, at: u64) {
     let mut rng = Rng::new(at ^ u64::from(c.id).wrapping_mul(0xBF58_476D_1CE4_E5B9));
     if let Purpose::PeaceTalks { faction } = c.purpose {
         if let Some(&i) = living(camp, c).first() {
@@ -993,6 +997,10 @@ fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
             }
             super::quests::delivered(camp, quest, at);
         }
+        return;
+    }
+    if c.purpose == Purpose::DormantArk {
+        super::endgame::board(camp, c, w, at);
         return;
     }
     if let Purpose::Rescue { captive_id } = c.purpose {
@@ -1064,7 +1072,13 @@ fn finish(camp: &mut Camp, c: &mut Caravan, now: u64) {
     c.trip.returned_tick = now;
     c.record(now, Event::Returned, String::new());
     camp.chronicle_add(What::Caravan, format!("#{}", c.id), now);
-    camp.rt.jail.notes.push(if survivors.is_empty() {
+    camp.rt.jail.notes.push(if super::endgame::boarded(c) {
+        line!(
+            "message.foundry_settlements.expedition_boarded",
+            "Expedition #%s woke the dormant ark and left the world with it.",
+            c.id
+        )
+    } else if survivors.is_empty() {
         line!(
             "message.foundry_settlements.expedition_lost",
             "Expedition #%s was lost.",

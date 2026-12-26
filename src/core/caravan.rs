@@ -58,6 +58,8 @@ pub enum Purpose {
     PeaceTalks {
         faction: u8,
     },
+    /// The dormant ark: whoever gets there leaves the world with it (#928).
+    DormantArk,
     /// Trade with an allied player colony.
     AllyTrade {
         colony: u32,
@@ -167,6 +169,8 @@ pub enum CaravanEventKind {
     Rescued,
     /// Nobody was held where the party went.
     Missed,
+    /// The party left with the dormant ark.
+    Boarded,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -322,6 +326,7 @@ pub enum CaravanError {
     InClaim,
     NoTarget,
     NoCaptive,
+    OwnerOnly,
 }
 
 impl CaravanError {
@@ -340,6 +345,7 @@ impl CaravanError {
             CaravanError::InClaim => line!("error.foundry_settlements.caravan_in_claim", "A caravan cannot be sent into a colony's land."),
             CaravanError::NoTarget => line!("error.foundry_settlements.caravan_no_target", "There is no event or ruin of that kind there."),
             CaravanError::NoCaptive => line!("error.foundry_settlements.caravan_no_captive", "No captive of yours is known to be held there."),
+            CaravanError::OwnerOnly => line!("message.foundry_settlements.ark_owner_only", "Only the settlement's owner may do that."),
         }
     }
 }

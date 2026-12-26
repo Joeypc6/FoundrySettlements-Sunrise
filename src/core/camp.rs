@@ -720,6 +720,7 @@ pub struct Runtime {
     pub casks_missed: std::collections::BTreeSet<Pos>,
     /// What to tell the player whose click was just refused.
     pub click_reply: Option<Line>,
+    pub endgame: super::endgame::Live,
     pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
     pub(crate) freed: std::collections::BTreeMap<ColonistId, super::benefits::Handoff>,
     pub(crate) totem_spent: bool,
@@ -1508,6 +1509,9 @@ pub struct Camp {
     /// #680: behaviour counters while `/foundry debug ai` has them on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai: Option<Box<super::ai_counters::AiCounters>>,
+    /// ENDGAME (#863): the ark, its startup and the Victory Chronicle.
+    #[serde(default)]
+    pub endgame: super::endgame::Endgame,
     #[serde(skip)]
     pub rt: Runtime,
 }
@@ -1645,6 +1649,7 @@ impl Camp {
             clock: Default::default(),
             caps: BTreeMap::new(),
             story: Default::default(),
+            endgame: Default::default(),
             response: Default::default(),
             wants: BTreeMap::new(),
             visitor: None,
@@ -2813,6 +2818,7 @@ impl Camp {
         self.lap(Part::Events);
         // RAIDS: the schedule and the running raid (R0 and R2), movement, fate, fire, kidnapping.
         super::raids::tick(self, w);
+        super::endgame::tick(self, w, now);
         super::raid_move::tick(self, w);
         super::raid_fate::tick(self, w);
         super::raid_fire::tick(self, w);

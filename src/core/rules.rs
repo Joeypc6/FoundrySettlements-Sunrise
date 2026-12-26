@@ -121,6 +121,8 @@ pub struct Rules {
     // STORY (#881, #882)
     /// Off: raids and big events keep their own schedules instead of each settlement's storyteller.
     pub storyteller: bool,
+    /// ENDGAME (#928): a dormant ark lies far from every settlement for a caravan to wake.
+    pub dormant_ark: bool,
     /// The share of full strength, in percent, no settlement's threats go below or above.
     pub threat_min_percent: i32,
     pub threat_max_percent: i32,
@@ -508,6 +510,7 @@ impl Default for Rules {
             cap_quest_sites: 40,
             // STORY
             storyteller: true,
+            dormant_ark: true,
             threat_min_percent: 25,
             threat_max_percent: 250,
             cap_raids_server: 4,
@@ -735,7 +738,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 269] = [
+const KEYS: [(&str, Kind); 270] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -805,6 +808,7 @@ const KEYS: [(&str, Kind); 269] = [
     ("cap_quest_sites", Kind::Int(0, 200)),
     // STORY
     ("storyteller", Kind::Bool),
+    ("dormant_ark", Kind::Bool),
     ("threat_min_percent", Kind::Int(0, 500)),
     ("threat_max_percent", Kind::Int(10, 500)),
     ("cap_raids_server", Kind::Int(1, 100)),
@@ -1229,6 +1233,7 @@ impl Rules {
             "pvp_allow_kidnap" => &mut self.pvp_allow_kidnap,
             "offline_pause" => &mut self.offline_pause,
             "storyteller" => &mut self.storyteller,
+            "dormant_ark" => &mut self.dormant_ark,
             "fire_spread" => &mut self.fire_spread,
             "arson" => &mut self.arson,
             "fire_burns" => &mut self.fire_burns,

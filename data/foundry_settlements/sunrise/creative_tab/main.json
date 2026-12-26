@@ -282,6 +282,12 @@
     "foundry_settlements:blast_shell",
     "foundry_settlements:flame_shell",
     "foundry_settlements:pulse_shell",
-    "foundry_settlements:starfall_shell"
+    "foundry_settlements:starfall_shell",
+    "foundry_settlements:structural_keel",
+    "foundry_settlements:aether_reactor",
+    "foundry_settlements:helm_console",
+    "foundry_settlements:sky_thruster",
+    "foundry_settlements:stasis_berth",
+    "foundry_settlements:victory_plaque"
   ]
 }

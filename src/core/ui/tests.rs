@@ -613,7 +613,7 @@ fn the_town_hall_tabs_open_their_pages() {
             }
         }
     }
-    assert_eq!(tabs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+    assert_eq!(tabs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
     let rooms = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::SheetTab && i.row == 6)).unwrap().rect;
     let hovered = run(&sample_overview(), 0, [rooms[0] + 5.0, rooms[1] + 5.0]);
     assert!(hovered.cmds.iter().any(|c| matches!(c, Cmd::Tooltip(l) if l[0] == "Rooms")), "a hovered tab names its page");

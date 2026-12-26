@@ -57,6 +57,10 @@ struct Mock {
     /// DEF: what stands about, and the cells no sight passes through.
     bodies: Vec<defences::Body>,
     opaque: Vec<Pos>,
+    /// Whether `event_set_block` writes to `blocks`.
+    sets_blocks: bool,
+    /// How often a save was asked for.
+    persisted: u32,
     /// How often a block was read, and what was put one item to a slot.
     block_reads: std::cell::Cell<u64>,
     clock_reads: std::cell::Cell<u64>,
@@ -623,6 +627,12 @@ impl World for Mock {
             sub(held, item, *n);
         }
         items
+    }
+    fn event_set_block(&mut self, at: Pos, id: &str) -> bool {
+        if self.sets_blocks {
+            self.blocks.insert(at, BlockView::Block { id: id.into(), mature: false });
+        }
+        self.sets_blocks
     }
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
         self.raid.spilled.push((at, item.to_owned(), n));
@@ -1749,6 +1759,14 @@ impl World for Mock {
     }
     fn dismiss(&mut self, c: ColonistId) {
         self.dismissed.push(c);
+    }
+    fn see_off(&mut self, c: ColonistId, uuid: u128) {
+        self.dismiss(c);
+        self.pos.remove(&c);
+        self.stowed_entities.remove(&uuid);
+    }
+    fn persist_soon(&mut self) {
+        self.persisted += 1;
     }
     fn jail(&mut self, name: &str, _cot: Pos) -> Result<u128, Reason> {
         if self.jail_open { Ok(9_000 + name.len() as u128) } else { Err(Reason::Refused("not now".into())) }
@@ -5360,6 +5378,8 @@ mod raids_tests;
 mod raid_tactics_tests;
 #[path = "tests/storyteller_tests.rs"]
 mod storyteller_tests;
+#[path = "tests/endgame_tests.rs"]
+mod endgame_tests;
 #[path = "tests/faction_demand_tests.rs"]
 mod faction_demand_tests;
 mod defence_tests;

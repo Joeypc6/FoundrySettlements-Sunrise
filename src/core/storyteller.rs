@@ -503,7 +503,8 @@ impl Camp {
             return;
         }
         let Some(kind) = self.story.due(now) else { return };
-        if self.fighters() < MIN_FIGHTERS {
+        // A starting reactor draws threats of its own.
+        if self.fighters() < MIN_FIGHTERS || self.endgame.startup.is_some_and(|s| !s.stable(now)) {
             self.story_postpone(now);
             return;
         }

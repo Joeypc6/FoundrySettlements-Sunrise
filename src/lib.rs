@@ -945,6 +945,10 @@ impl Hooks for Mod {
                     if !matches!(tube, Flow::Continue) {
                         return tube;
                     }
+                    let ark = engine::endgame::right_click_block(host, event);
+                    if !matches!(ark, Flow::Continue) {
+                        return ark;
+                    }
                     // LIGHT2: coloured lamp dyeing / lighting tool & raid alarm inspection.
                     let lamp = engine::lights::right_click_block(host, event);
                     if !matches!(lamp, Flow::Continue) {
