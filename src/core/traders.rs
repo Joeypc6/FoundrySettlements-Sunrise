@@ -803,11 +803,14 @@ impl Camp {
         self.talker().map_or(1, |t| t.1)
     }
 
+    /// Whether anyone lives here who is no prisoner. Without one the colony is as good as empty:
+    /// what already runs goes on and people still arrive, but no new threat starts.
+    pub(crate) fn has_free_colonist(&self) -> bool {
+        self.colonists.iter().any(|c| c.prisoner.is_none())
+    }
+
     /// One pass of trading: stockpile moves, the caravan, the guests and the random events.
     pub fn trade_tick(&mut self, w: &mut dyn World, now: u64) {
-        if !self.colonists.is_empty() && self.colonists.iter().all(|c| c.prisoner.is_some()) {
-            return;
-        }
         if self.rt.trade.last.is_some_and(|t| now >= t && now < t + SCAN) {
             return;
         }

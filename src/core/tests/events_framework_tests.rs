@@ -3131,3 +3131,49 @@ fn the_spec_examples_load() {
     }
     assert_eq!(reg.len(), 2);
 }
+
+
+/// A hostile camp whose only colonist sits in a cell.
+fn only_a_prisoner_left(world: &mut EventMockWorld) -> Camp {
+    let mut camp = hostile_camp();
+    camp.fire_event_by_id(world, 100, "siege_camp", None).unwrap();
+    camp.colonists.truncate(1);
+    assert!(camp.imprison(0, [0, 64, 4], 120));
+    camp
+}
+
+#[test]
+fn with_only_a_prisoner_left_a_siege_ends_and_a_curse_lifts() {
+    use crate::core::curse_stone::{CurseKind, CurseStone};
+    let mut world = besieged_world();
+    let mut camp = only_a_prisoner_left(&mut world);
+    camp.trade.events.curse = Some(CurseStone { kind: CurseKind::Weather, at: [120, 64, 0], placed: true, seed: 1, attempt: 0, next_effect: u64::MAX, last: 0 });
+    world.blocks.clear();
+    camp.trade_tick(&mut world, 200);
+    assert!(camp.trade.events.siege.is_none());
+    assert!(camp.trade.events.curse.is_none());
+}
+
+#[test]
+fn a_wanderer_can_come_to_a_colony_with_only_a_prisoner_left() {
+    let mut world = besieged_world();
+    let mut camp = only_a_prisoner_left(&mut world);
+    let reg = camp.event_registry();
+    assert!(camp.event_def_ok(reg.get("wanderer").unwrap(), 200));
+    camp.rt.trade.force_event_id = Some(("wanderer".to_owned(), None));
+    camp.trade_tick(&mut world, 200);
+    assert!(camp.trade.guests.iter().any(|g| matches!(g.role, Role::Wanderer { .. })));
+}
+
+#[test]
+fn no_threat_is_scheduled_against_a_colony_with_nobody_free() {
+    let mut camp = hostile_camp();
+    let reg = camp.event_registry();
+    let threats: Vec<_> = reg.all().filter(|d| d.category.threat_cost() > 0.0 && camp.event_def_ok(d, 100 * DAY)).collect();
+    assert!(!threats.is_empty());
+    camp.colonists.truncate(1);
+    assert!(camp.imprison(0, [0, 64, 4], 120));
+    assert!(threats.iter().all(|d| !camp.event_def_ok(d, 100 * DAY)));
+    camp.colonists.clear();
+    assert!(threats.iter().all(|d| !camp.event_def_ok(d, 100 * DAY)));
+}

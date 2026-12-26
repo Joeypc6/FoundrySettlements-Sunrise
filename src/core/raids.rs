@@ -805,7 +805,7 @@ pub enum Start {
 
 /// `canRaid` (RM): not peaceful, raids on in the world and the colony, the owner or an officer online.
 pub fn can_raid(camp: &Camp, w: &dyn World) -> bool {
-    !w.peaceful() && camp.rt.raid_settings.enabled && camp.raids.enabled && w.any_online(&camp.permissions.managers(camp.owner))
+    !w.peaceful() && camp.has_free_colonist() && camp.rt.raid_settings.enabled && camp.raids.enabled && w.any_online(&camp.permissions.managers(camp.owner))
 }
 
 fn seed(camp: &Camp, now: u64) -> u64 {

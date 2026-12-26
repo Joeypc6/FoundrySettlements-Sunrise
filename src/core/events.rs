@@ -590,6 +590,9 @@ impl Camp {
 
     /// Cooldown and requirements of `def`, without the category switches.
     pub(crate) fn event_conditions_ok(&self, def: &EventDef, now: u64) -> bool {
+        if def.category.threat_cost() > 0.0 && !self.has_free_colonist() {
+            return false;
+        }
         if def.effects.iter().any(|step| matches!(step, EffectStep::RansomOffer {}))
             && !self.kidnapped.iter().any(|rec| super::ransom::event_offer_eligible(self, rec))
         {
@@ -751,7 +754,10 @@ impl Camp {
         self.weather_events_step(w, now);
         self.roof_collapse_step(w, now);
         self.rescue_scan(w, now);
-        self.cardiac_pass(w, now);
+        // Nobody free, no heart attack: its window pauses until someone is (see `cardiac_pass`).
+        if self.has_free_colonist() {
+            self.cardiac_pass(w, now);
+        }
         super::peace_talks::expire(self, now);
         super::faction_demand::step(self, w, now);
         self.pending_structures_step(w, now);
