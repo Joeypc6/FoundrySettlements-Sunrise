@@ -1,7 +1,7 @@
 # Faction sites are built in the world, dot-sourced by the maintainer's game driver (flat world). A fast faction clock
 # founds sites. On the nearest colony site the town hall stands and a growth house follows. On a second one a plank block
 # lies on the first house slot: the town hall stands, and the slot is passed over with nothing written there.
-# (A tier 0 colony holds 12 people at most, so its third piece, which needs 12, is not waited for.)
+# (The third piece needs 10 people, weeks of faction time, and is not waited for.)
 $evidence = Join-Path $PSScriptRoot '../evidence/faction-sites'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 . (Join-Path $PSScriptRoot 'events-common.ps1')

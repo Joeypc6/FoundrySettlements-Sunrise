@@ -61,9 +61,9 @@ fn founded_camp(epoch: u32, n: u8, pos: [i32; 2], faction: u8, style: &str) -> S
 #[test]
 fn growth_threshold_and_cap() {
     assert_eq!(growth_threshold(0), 4.0);
-    assert_eq!(growth_threshold(1), 8.0);
-    assert_eq!(growth_threshold(2), 12.0);
-    assert_eq!(growth_threshold(9), 40.0);
+    assert_eq!(growth_threshold(1), 7.0);
+    assert_eq!(growth_threshold(2), 10.0);
+    assert_eq!(growth_threshold(9), 31.0);
 
     let mut site = founded_colony(1, 0, [500, 500], "medieval_oak");
     assert!(needs_build(&site));
@@ -258,6 +258,17 @@ fn an_older_saves_skipped_growth_slots_are_tried_once_more_before_new_ones() {
     site.population = growth_threshold(4);
     let jobs = plan_queue(&[([0, 0], site)], &[[0, 64, 0]]);
     assert_eq!((jobs[0].piece_index, jobs[0].retry), (4, false));
+}
+
+#[test]
+fn a_tier_zero_colony_grows_to_a_third_piece_in_sixty_days() {
+    // A resettled colony starts at a quarter of its cap of 12.
+    let mut site = founded_colony(1, 0, [500, 500], "medieval_oak");
+    (site.state, site.built) = (SiteState::Inhabited, 2);
+    assert!(!needs_build(&site));
+    crate::core::sites::advance(&mut site, 60 * crate::core::traders::DAY, 0.0);
+    assert_eq!(site.tier, 0);
+    assert!(needs_build(&site), "population {}", site.population);
 }
 
 #[test]

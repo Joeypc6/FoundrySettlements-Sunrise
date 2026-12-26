@@ -53,9 +53,10 @@ pub const RING_SLOTS: [RingSlot; MAX_COLONY_PIECES as usize] = [
     RingSlot { dx: 64, dz: 0, rot: 1, piece: "builder", sample_radius: 8 },
 ];
 
-/// Population required to add the next piece once `built` pieces stand (spec 5.5).
+/// Population required to add the next piece once `built` pieces stand (spec 5.5). The third piece must
+/// stay clearly under a tier 0 colony's cap of 12, which its population only approaches.
 pub fn growth_threshold(built: u16) -> f32 {
-    4.0 + 4.0 * f32::from(built)
+    4.0 + 3.0 * f32::from(built)
 }
 
 /// Whether `site` currently needs a piece placed (initial build, resettle rebuild, or colony growth).
