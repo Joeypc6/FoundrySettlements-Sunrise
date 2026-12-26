@@ -119,7 +119,11 @@ Say "foundry body heal $e" | Out-Null
 Say 'foundry medicine default colonist advanced' | Out-Null
 Clear-Chest
 
-# Part 2 (#89): three patients wounded alike, three rules.
+# Part 2 (#89): three patients wounded alike, three rules. A doctor's pack goes before stock and may lack a tier,
+# so a second doctor with an empty pack takes this turn: it packs one of each grade from the chest.
+Say "foundry priority $a doctor 0" | Out-Null
+Say "foundry skill set $e doctor 10" | Out-Null
+Say "foundry priority $e doctor 1" | Out-Null
 Say "foundry medicine $b no_medicine" | Out-Null
 Say "foundry medicine $c herbal" | Out-Null
 Say "foundry medicine $d advanced" | Out-Null
@@ -137,6 +141,8 @@ Check "advanced rule: advanced (got $qd)" (In-Range $qd 'advanced')
 Frame $d
 Evidence-Shot '2-rules'
 foreach ($n in $b, $c, $d) { Say "foundry body heal $n" | Out-Null }
+Say "foundry priority $e doctor 0" | Out-Null
+Say "foundry priority $a doctor 1" | Out-Null
 
 Say "foundry medicine $b no_care" | Out-Null
 Hit $b
@@ -206,7 +212,6 @@ foreach ($poll in 1..30) {
     if ($poll % 10 -eq 0) { Keep-Awake }
 }
 Note "after the harvest ($($planted.Count) ripe plants, one dose each): $(Chest-Text)"
-try { Note "herbal medicine on the ground: $((Cmd "execute if entity @e[type=minecraft:item,nbt={Item:{id:`"$($items.herbal)`"}}]").chat -join ' ')" } catch { Note "herbal medicine on the ground: $_" }
 Check 'ripe healing herbs become herbal medicine in stock' (Stored $items.herbal)
 
 # Part 5 (#89): Medicine research and the fabrication bench make industrial medicine.
@@ -225,7 +230,8 @@ foreach ($poll in 1..150) {
     if (Stored $items.medicine) { break }
     if ($poll % 10 -eq 0) { Keep-Awake }
 }
-Check 'the bench makes medicine' (Stored $items.medicine)
+# The farmer may still carry a dose of its own, so the ingredients must be gone too.
+Check 'the bench makes medicine' ((Stored $items.medicine) -and -not (Stored 'foundry_settlements:cloth_bolt') -and -not (Stored 'minecraft:glowstone_dust'))
 Note (Chest-Text)
 Go -3.5 100 1.5 0 30
 Evidence-Shot '5-bench'
