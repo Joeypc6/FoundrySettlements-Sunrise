@@ -1891,35 +1891,6 @@ fn pickup_in_way_at_rim_cell_steps_closer_reversibly() {
     assert!(s.m.loose.is_empty());
 }
 
-#[test]
-fn pickup_at_the_edge_of_its_cell_with_nowhere_closer_is_taken() {
-    let mut s = site(false);
-    s.camp.rt.rules.task_queue = true;
-    for x in 4..=5 {
-        for z in 21..=25 {
-            for y in 100..=101 {
-                s.m.blocks.insert([x, y, z], BlockView::Block { id: "minecraft:dirt".into(), mature: false });
-            }
-        }
-    }
-    let spot = [3, 100, 23];
-    let key = JobKey::Collect { handle: 11 };
-    let loose = [6.4, 100., 23.5];
-    s.m.loose.push(Loose { handle: 11, pos: loose, count: 1, item: "minecraft:dirt".into() });
-    s.camp.rt.claims.insert(key.clone(), s.id);
-    let at = [3.3, 100., 23.5];
-    s.m.pos.insert(s.id, at);
-    s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key), vec![jobs::Stage::new(spot, jobs::Action::PickUp { handle: 11 })], vec![], s.m.time));
-    assert!(gap2(at, loose) > 9.0);
-    for now in 1_000_001..=1_000_030 {
-        s.camp.run_stage(0, &mut s.m, at, now);
-    }
-    assert!(s.m.loose.is_empty(), "taken from where it stands");
-    assert!(s.camp.rt.fails.is_empty());
-    assert!(pathing::pickup_reach(at, loose));
-    assert!(!pathing::pickup_reach(at, [6.7, 100., 23.5]));
-}
-
 /// A builder whose body reaches into the cell it is to fill from the side, its planned spot two blocks north.
 fn builder_in_the_cell(x: f64) -> (Site, Pos, Vec3) {
     let mut s = site(false);
@@ -2026,6 +1997,73 @@ fn a_builder_on_its_own_block_with_nowhere_to_step_gives_the_job_up_soon() {
     assert!(s.camp.rt.fails.last().is_some_and(|f| f.contains("Clear") && f.contains("step asides 0")), "{:?}", s.camp.rt.fails);
 }
 
+/// A colonist at its cell's edge, 3.1 from the item; no closer cell to stand in, only a ditch between.
+fn at_the_edge_over_a_ditch(loose: Vec3) -> (Site, Vec3) {
+    let mut s = site(false);
+    s.camp.rt.rules.task_queue = true;
+    for x in 4..=5 {
+        for z in 21..=25 {
+            for y in 96..=99 {
+                s.m.blocks.insert([x, y, z], BlockView::Air);
+            }
+        }
+    }
+    let key = JobKey::Collect { handle: 11 };
+    s.m.loose.push(Loose { handle: 11, pos: loose, count: 1, item: "minecraft:dirt".into() });
+    s.camp.rt.claims.insert(key.clone(), s.id);
+    let at = [3.3, 100., 23.5];
+    s.m.pos.insert(s.id, at);
+    s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key), vec![jobs::Stage::new([3, 100, 23], jobs::Action::PickUp { handle: 11 })], vec![], s.m.time));
+    s.camp.set_ai_counters(true);
+    (s, at)
+}
+
+#[test]
+fn an_item_in_reach_of_the_cells_middle_is_taken_once_the_step_asides_fail() {
+    let (mut s, at) = at_the_edge_over_a_ditch([6.4, 100., 23.5]);
+    for tick in 1..=10 {
+        s.camp.run_stage(0, &mut s.m, at, s.m.time + tick);
+    }
+    assert_eq!(s.m.loose.len(), 1, "not while a step aside may still do");
+    let done = given_up_after(&mut s, at, 80);
+    assert!(done.is_some() && s.m.loose.is_empty(), "taken from the edge: {done:?}");
+    assert!(s.camp.rt.backoff.is_empty());
+    assert_eq!(s.camp.ai.as_ref().unwrap().counts(s.id).stuck, 0);
+}
+
+#[test]
+fn another_colonists_item_is_not_taken_from_the_edge() {
+    let (mut s, at) = at_the_edge_over_a_ditch([6.4, 100., 23.5]);
+    s.camp.rt.claims.insert(JobKey::Collect { handle: 11 }, ColonistId(999));
+    for tick in 1..=80 {
+        s.camp.run_stage(0, &mut s.m, at, s.m.time + tick);
+    }
+    assert_eq!(s.m.loose.len(), 1);
+}
+
+#[test]
+fn an_item_out_of_reach_of_the_middle_too_is_not_taken() {
+    let (mut s, at) = at_the_edge_over_a_ditch([6.7, 100., 23.5]);
+    for tick in 1..=80 {
+        s.camp.run_stage(0, &mut s.m, at, s.m.time + tick);
+    }
+    assert_eq!(s.m.loose.len(), 1);
+}
+
+#[test]
+fn no_reach_from_the_edge_through_a_wall_floor_fence_or_shut_door() {
+    let (at, item) = ([3.3, 100., 23.5], [6.4, 100., 23.5]);
+    let through = |cell: pathing::Cell, p: Pos| pathing::clear_reach(&|q| if q == p { cell } else { pathing::Cell::AIR }, at, item);
+    let full = pathing::Cell { solid: Some((0.0, 1.0)), ..pathing::Cell::AIR };
+    let fence = pathing::Cell { solid: Some((0.0, 1.5)), ..pathing::Cell::AIR };
+    assert!(through(full, [4, 99, 23]), "the ground under the line");
+    assert!(!through(full, [4, 100, 23]), "a wall");
+    assert!(!through(fence, [4, 99, 23]), "a fence reaching up from below");
+    assert!(!through(pathing::Cell::CONTROLLED_IRON_DOOR, [4, 100, 23]), "a shut door");
+    assert!(!pathing::clear_reach(&|q| if q[1] == 100 { full } else { pathing::Cell::AIR }, [3.3, 101.0, 23.5], item), "a floor");
+}
+
+/// Stopped with a wall between, it still gives the job up.
 #[test]
 fn a_builder_stopped_just_short_of_an_item_gives_it_up_soon() {
     let mut s = site(false);

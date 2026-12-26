@@ -3383,14 +3383,18 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
+        let me = self.colonist_pos(c).ok_or(Reason::Unloaded)?;
+        self.pick_up_from(c, handle, me)
+    }
+
+    fn pick_up_from(&mut self, c: ColonistId, handle: u64, me: Vec3) -> Result<u32, Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let e = self.creature(handle).ok_or(Reason::Refused("gone".into()))?;
-        let me = self.colonist_pos(c).ok_or(Reason::Unloaded)?;
         let stack = {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
             let at = e.position(host).ok_or(Reason::Refused("gone".into()))?;
-            if !crate::core::pathing::pickup_reach(me, at) {
+            if (0..3).map(|k| (at[k] - me[k]).powi(2)).sum::<f64>() > 9.0 {
                 return Err(Reason::NoPath);
             }
             host.item_entity(e).and_then(|i| i.with_stack(host, |v| v.project())).flatten().ok_or(Reason::Refused("gone".into()))?

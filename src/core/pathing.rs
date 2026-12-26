@@ -390,10 +390,19 @@ const SAFE_PICKUP_RANGE2: f64 = 4.41;
 /// More than the worst detour plus heuristic slack (1.5 + 2.1 + 3.0), so open ground always reaches the safe core first.
 const RIM_PICKUP_PENALTY: f32 = 8.0;
 
-/// Within reach from `at`, or from the middle of the cell `at` is in, which is what the path search measured.
-pub fn pickup_reach(at: Vec3, loose: Vec3) -> bool {
-    let middle = [at[0].floor() + 0.5, at[1], at[2].floor() + 0.5];
-    [at, middle].iter().any(|p| (0..3).map(|k| (loose[k] - p[k]).powi(2)).sum::<f64>() <= PICKUP_RANGE2)
+/// Whether no wall, floor, fence or shut door lies between the hand of a colonist at `at` and the item.
+pub(super) fn clear_reach(read: &dyn Fn(Pos) -> Cell, at: Vec3, loose: Vec3) -> bool {
+    let (from, to) = ([at[0], at[1] + 0.5, at[2]], [loose[0], loose[1] + 0.125, loose[2]]);
+    (0..=32).all(|i| {
+        let t = f64::from(i) / 32.0;
+        let p: Vec3 = std::array::from_fn(|k| from[k] + (to[k] - from[k]) * t);
+        let [x, y, z] = p.map(|v| v.floor() as i32);
+        // The block below counts too: a fence stands half a block into the cell above.
+        [y - 1, y].iter().all(|&y| {
+            let c = read([x, y, z]);
+            !(matches!(c.kind, Kind::Door | Kind::Iron) && c.shut) && c.solid.is_none_or(|(lo, hi)| p[1] < f64::from(y) + lo || p[1] >= f64::from(y) + hi)
+        })
+    })
 }
 
 fn pickup_dist2(grid: &mut Grid<'_>, p: Pos, loose: Vec3) -> Option<f64> {
