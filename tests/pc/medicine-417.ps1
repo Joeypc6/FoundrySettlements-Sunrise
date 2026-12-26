@@ -39,6 +39,8 @@ function Clear-Chest { foreach ($slot in 0..26) { Try-Cmd "item replace block $s
 function Open-Window([string] $c) { Say $c | Out-Null; Ctl wait 30 | Out-Null }
 function Close-Window { Ctl close | Out-Null; Ctl wait 20 | Out-Null }
 function Press([string] $button) { Note (Say "foundry debug press $button"); Ctl wait 15 | Out-Null }
+# What a colonist carries: only its Inventory tab says.
+function Inventory-Shot([string] $name, [string] $label) { Open-Window "foundry menu $name inventory"; Evidence-Shot $label; Close-Window }
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'time set 6000', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4 true', 'gamemode creative') { Try-Cmd $c }
 Cmd 'tp @s 0 101 0' | Out-Null
@@ -72,9 +74,13 @@ Keep-Awake
 # Part 1 (#417): one item of each tier, used up by one tending; better medicine tends better.
 foreach ($tier in 'herbal', 'medicine', 'advanced') {
     Put 0 $items[$tier]
+    Note "$tier before: $(Say 'foundry debug light')"
     Hit $b
     $q = Tended $b 60
     Note "$tier : $(Wounds $b)"
+    Note "$tier after: $(Say 'foundry debug light')"
+    # A dose still in the doctor's pack means the tending used bare hands.
+    if ($tier -eq 'herbal') { Inventory-Shot $a '1-doctor-pack' }
     Check "$tier tends inside its range (got $q)" (In-Range $q $tier)
     Check "$tier item is used up" (-not (Stored $items[$tier]))
     Frame $b
@@ -185,11 +191,24 @@ Check 'farmer 4 plants healing herbs' ($planted.Count -gt 0)
 Go 10.5 100 -9 0 25
 Evidence-Shot '4-herbs-planted'
 foreach ($cell in $planted) { Try-Cmd "setblock $($cell[0]) $($cell[1]) $($cell[2]) foundry_settlements:healing_herb[age=7]" }
-foreach ($poll in 1..60) {
+function Ripe-Left { @((Ctl blocks 8 100 -4 12 100 -3 | ConvertFrom-Json).blocks | Where-Object { $_[3] -match 'healing_herb.*age=7' }).Count }
+$ripe = -1
+foreach ($poll in 1..45) {
+    Ctl wait 20 | Out-Null
+    $ripe = Ripe-Left
+    if ($ripe -eq 0) { break }
+    if ($poll % 10 -eq 0) { Keep-Awake }
+}
+Check "the farmer harvests the ripe herbs ($ripe of $($planted.Count) left)" ($ripe -eq 0)
+# Off farm work the farmer puts the harvest away; it keeps one dose as its own pack.
+Say "foundry priority $e farm 0" | Out-Null
+foreach ($poll in 1..30) {
     Ctl wait 20 | Out-Null
     if (Stored $items.herbal) { break }
     if ($poll % 10 -eq 0) { Keep-Awake }
 }
+Note "after the harvest: $(Chest-Text)"
+Inventory-Shot $e '4-farmer-inventory'
 Check 'ripe healing herbs become herbal medicine in stock' (Stored $items.herbal)
 
 # Part 5 (#89): Medicine research and the fabrication bench make industrial medicine.
@@ -203,7 +222,7 @@ Say "foundry skill set $e smith 4" | Out-Null
 Say "foundry priority $e smith 1" | Out-Null
 Ctl wait 200 | Out-Null
 Note (Say 'foundry fabricate medicine 1')
-foreach ($poll in 1..90) {
+foreach ($poll in 1..150) {
     Ctl wait 20 | Out-Null
     if (Stored $items.medicine) { break }
     if ($poll % 10 -eq 0) { Keep-Awake }
@@ -212,6 +231,7 @@ Check 'the bench makes medicine' (Stored $items.medicine)
 Note (Chest-Text)
 Go -3.5 100 1.5 0 30
 Evidence-Shot '5-bench'
+Inventory-Shot $e '5-smith-inventory'
 
 # The guide page and the icons.
 Open-Window 'foundry guide medicine'
