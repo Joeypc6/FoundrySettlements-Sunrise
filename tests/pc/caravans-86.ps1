@@ -1,12 +1,14 @@
 # Expeditions and caravans proof (#86), dot-sourced by the maintainer's game driver. Fresh creative superflat
-# world, English locale. Set CARAVANS86_PART to 1, 2 or 3:
+# world, English locale. Set CARAVANS86_PART to 1, 2, 3 or 4:
 #   1: a trip by itself with its report, then a rescue
 #   2: a led trip on foot
 #   3: a trading caravan to a settlement of this world
+#   4: a colony without a stockpile: the party still comes home, its goods lie at the hall, and the
+#      report page is closed when the window is opened again
 # Every step is read from the world, the chest or the saved data, never from the command's reply.
 
 $part = if ($env:CARAVANS86_PART) { $env:CARAVANS86_PART } else { '1' }
-if ($part -notin '1', '2', '3') { throw "CARAVANS86_PART is 1, 2 or 3, not '$part'" }
+if ($part -notin '1', '2', '3', '4') { throw "CARAVANS86_PART is 1, 2, 3 or 4, not '$part'" }
 $evidence = Join-Path $PSScriptRoot '../evidence/caravans-86'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
@@ -45,6 +47,22 @@ function Run-Trip([string] $label, [int] $step = 1000) {
         }
     }
     $false
+}
+
+# Share of the middle of the screen, where the window is, that differs between two labelled shots.
+function Window-Difference([string] $a, [string] $b) {
+    Add-Type -AssemblyName System.Drawing
+    $one = New-Object Drawing.Bitmap("$log.$a.png"); $two = New-Object Drawing.Bitmap("$log.$b.png")
+    try {
+        $all = 0; $off = 0
+        for ($x = [int] ($one.Width * 0.25); $x -lt $one.Width * 0.75; $x += 3) {
+            for ($y = [int] ($one.Height * 0.2); $y -lt $one.Height * 0.8; $y += 3) {
+                $p = $one.GetPixel($x, $y); $q = $two.GetPixel($x, $y); $all++
+                if ([math]::Abs($p.R - $q.R) + [math]::Abs($p.G - $q.G) + [math]::Abs($p.B - $q.B) -gt 30) { $off++ }
+            }
+        }
+        [math]::Round($off / $all, 4)
+    } finally { $one.Dispose(); $two.Dispose() }
 }
 
 $names = @(New-EventColony 5 64)
@@ -155,6 +173,49 @@ if ($part -eq '1') {
         Evidence-Shot '2-led-home'
         Window-Shot 'foundry menu caravans' '2-led-reports'
         Read-Report '2-led-report'
+    }
+} elseif ($part -eq '4') {
+    Event-Block 'no_stockpile' @('the party comes home and counts as home', 'its goods lie at the hall and the colony is told', 'the report page is closed when the window is opened again') {
+        foreach ($n in $names[0..1]) { Say "foundry skill set $n guard 12" | Out-Null }
+        $before = Ours
+        Say 'foundry expedition kind resource' | Out-Null
+        Say "foundry expedition form 400 0 $($names[0]) $($names[1])" | Out-Null
+        $gone = Wait-Until { (Ours) -le $before - 2 } 1200 40
+        Note "colonists in the world $before -> $(Ours); $(Trip-Text (Last-Trip (Read-Camp)))"
+        if (-not $gone) { throw 'the party did not leave' }
+        $mark = Mark-Chat
+        $back = Run-Trip '4-no-stockpile'
+        $told = Told-Since $mark 'could not be stored and lie at the town hall'
+        $line = @([regex]::Matches((Chat-Text), 'Expedition #\d+: \d+ items could not be stored and lie at the town hall\.') | ForEach-Object { $_.Value })
+        Ctl wait 100 | Out-Null
+        $camp = Read-Camp
+        $car = (Last-Trip $camp)
+        $stock = @(@($camp.zones) | Where-Object { "$($_.kind)" -eq 'Stockpile' }).Count
+        $away = @(@($names[0..1]) | Where-Object { $null -ne (Person $camp $_).on_caravan }).Count
+        Note "returned letter $back; colonists in the world $(Ours); still away $away; stockpile zones $stock; $(Trip-Text $car); cargo $(Json $car.cargo)"
+        $checks['no_stockpile the party comes home and counts as home'] = $back -and $stock -eq 0 -and $away -eq 0 -and (Ours) -ge $before -and "$($car.state)" -eq 'Returned'
+        $hall = @($camp.hall)
+        if ($hall.Count -ne 3) { $hall = @($camp.center) }
+        $items = Count-Entity "@e[type=item,x=$($hall[0]),y=$($hall[1]),z=$($hall[2]),distance=..6]"
+        Note "hall $($hall -join ' '); item entities within 6 blocks: $items; message: $($line -join ' | ')"
+        $checks['no_stockpile its goods lie at the hall and the colony is told'] = $told -and $items -ge 1 -and $line.Count -ge 1
+        Camera ($hall[0] + 0.5) ($hall[1] + 3) ($hall[2] - 4.5) 0 35
+        Evidence-Shot '4-goods-at-hall'
+        Go 0.5 100 -6.5 0 25
+        # The newest report's Read button, then the window is left with the report open and opened again.
+        Open-Window 'foundry menu caravans'
+        Evidence-Shot '4-reports-list'
+        Ctl click-at 443 166 | Out-Null
+        Ctl wait 40 | Out-Null
+        Evidence-Shot '4-report-open'
+        Close-Windows
+        Open-Window 'foundry menu caravans'
+        Evidence-Shot '4-reports-again'
+        Close-Windows
+        $opened = Window-Difference '4-reports-list' '4-report-open'
+        $again = Window-Difference '4-reports-list' '4-reports-again'
+        Note "window pixels changed by opening the report: $opened; between the first and the second opening: $again"
+        $checks['no_stockpile the report page is closed when the window is opened again'] = $opened -gt 0.05 -and $again -lt $opened / 4
     }
 } else {
     Event-Block 'trade' @('a settlement of this world is known', 'the caravan sets out with the silver', 'the goods come home') {
