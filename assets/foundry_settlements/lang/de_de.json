@@ -4760,6 +4760,7 @@
   "screen.foundry_settlements.caravan_log_ambush": "%s h: Hinterhalt %s",
   "message.foundry_settlements.caravan_ambushed": "Expedition #%s ist in einen Hinterhalt geraten und kann erst nach gewonnenem Kampf weiter.",
   "message.foundry_settlements.caravan_ambush_won": "Expedition #%s hat den Hinterhalt abgewehrt.",
+  "message.foundry_settlements.caravan_goods_wait": "Die Güter von Expedition #%s warten auf ein Lager mit Platz, das die Siedlung nutzen darf.",
   "screen.foundry_settlements.caravan_state_ambushed": "Im Hinterhalt",
   "screen.foundry_settlements.caravan_log_ambush_won": "%s h: Hinterhalt abgewehrt %s",
   "screen.foundry_settlements.caravan_log_delay": "%s h: vom Wetter aufgehalten %s",

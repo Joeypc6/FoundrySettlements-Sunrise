@@ -4774,6 +4774,7 @@
   "screen.foundry_settlements.caravan_log_ambush": "%s h: pusu %s",
   "message.foundry_settlements.caravan_ambushed": "#%s numaralı sefer pusuya düştü; dövüşü kazanana kadar ilerleyemez.",
   "message.foundry_settlements.caravan_ambush_won": "#%s numaralı sefer pusuyu püskürttü.",
+  "message.foundry_settlements.caravan_goods_wait": "#%s numaralı seferin malları, yerleşimin kullanabileceği boş yeri olan bir depo bekliyor.",
   "screen.foundry_settlements.caravan_state_ambushed": "Pusuda",
   "screen.foundry_settlements.caravan_log_ambush_won": "%s h: pusu püskürtüldü %s",
   "screen.foundry_settlements.caravan_log_delay": "%s h: hava yüzünden gecikme %s",

@@ -193,11 +193,21 @@ impl Camp {
         self.supply_containers(w).into_iter().filter(|p| self.is_stock(*p) && self.takeable(*p, item)).collect()
     }
 
+    /// Unreserved `item` at a place of the open stock; what is set aside at a chest's other half counts too.
+    pub(crate) fn open_count(&self, w: &dyn World, p: Pos, item: &str) -> u32 {
+        let free = self.available(w, p, item);
+        if free == 0 || self.is_terminal(p) || !w.is_colony_storage(p) {
+            return free;
+        }
+        let others = w.storage_members(p).into_iter().filter(|m| *m != p);
+        free.saturating_sub(others.map(|m| self.held(w, m, item).saturating_sub(self.available(w, m, item))).sum())
+    }
+
     /// Takes `n` unreserved `item` out of the open stock for good; the count taken.
     pub(crate) fn spend_stock(&mut self, w: &mut dyn World, item: &str, n: u32) -> u32 {
         let mut left = n;
         for p in self.open_stock(w, item) {
-            let want = self.available(w, p, item).min(left);
+            let want = self.open_count(w, p, item).min(left);
             if want == 0 {
                 continue;
             }
@@ -222,18 +232,22 @@ impl Camp {
             if !self.accepts(p, item) {
                 continue;
             }
-            left -= if self.is_terminal(p) {
-                let got = w.network_add(p, item, left).min(left);
-                if got > 0 {
-                    let held = self.rt.net.items.entry(item.to_owned()).or_default();
-                    *held = held.saturating_add(got);
-                }
-                got
-            } else {
-                w.stock_give(p, item, left).min(left)
-            };
+            left -= self.put_stock(w, p, item, left);
         }
         n - left
+    }
+
+    /// Puts up to `n` of `item` into the chest or network at `p`; the count that found room.
+    pub(crate) fn put_stock(&mut self, w: &mut dyn World, p: Pos, item: &str, n: u32) -> u32 {
+        if !self.is_terminal(p) {
+            return w.stock_give(p, item, n).min(n);
+        }
+        let got = w.network_add(p, item, n).min(n);
+        if got > 0 {
+            let held = self.rt.net.items.entry(item.to_owned()).or_default();
+            *held = held.saturating_add(got);
+        }
+        got
     }
 
     /// Keeps the cached list true after a take; nothing moved means the item is gone.

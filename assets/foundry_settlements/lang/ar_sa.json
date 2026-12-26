@@ -4774,6 +4774,7 @@
   "screen.foundry_settlements.caravan_log_ambush": "%s h: كمين %s",
   "message.foundry_settlements.caravan_ambushed": "وقعت البعثة #%s في كمين ولا يمكنها التحرك حتى تكسب القتال.",
   "message.foundry_settlements.caravan_ambush_won": "صدّت البعثة #%s الكمين.",
+  "message.foundry_settlements.caravan_goods_wait": "بضائع البعثة #%s تنتظر مخزنًا فيه متسع ويُسمح للمستوطنة باستخدامه.",
   "screen.foundry_settlements.caravan_state_ambushed": "في كمين",
   "screen.foundry_settlements.caravan_log_ambush_won": "%s h: صدّوا الكمين %s",
   "screen.foundry_settlements.caravan_log_delay": "%s h: أخرهم الطقس %s",

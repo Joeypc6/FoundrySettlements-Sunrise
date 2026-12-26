@@ -4760,6 +4760,7 @@
   "screen.foundry_settlements.caravan_log_ambush": "%s h: ambushed %s",
   "message.foundry_settlements.caravan_ambushed": "Expedition #%s has been ambushed and cannot move until it wins the fight.",
   "message.foundry_settlements.caravan_ambush_won": "Expedition #%s has beaten off its ambush.",
+  "message.foundry_settlements.caravan_goods_wait": "The goods of expedition #%s wait for a stockpile with room that the settlement may use.",
   "screen.foundry_settlements.caravan_state_ambushed": "Ambushed",
   "screen.foundry_settlements.caravan_log_ambush_won": "%s h: beat off the ambush %s",
   "screen.foundry_settlements.caravan_log_delay": "%s h: delayed by weather %s",

@@ -711,6 +711,9 @@ fn report(camp: &Camp, viewer: u128, c: &Caravan, scroll: u16) -> (View, Targets
         let value = if value.is_empty() { "-".to_owned() } else { value };
         b.push(Row::pair(Txt::key(key), Txt::lit(value)));
     }
+    if c.trip.waiting {
+        b.push(Row::text(Txt::from(crate::core::caravan_travel::waits_line(c)), Tone::Bad));
+    }
     if !c.trip.loot.is_empty() {
         b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_found")));
         for (item, n) in &c.trip.loot {

@@ -546,11 +546,13 @@ fn a_kept_out_chest_is_neither_raided_nor_filled_and_a_double_chest_counts_once(
 
     // What others have set aside stays.
     w.stock.insert(HALF_A, leather(12));
-    camp.reserve(HALF_A, "minecraft:leather", 5);
-    quests::send_courier(&mut camp, id, who, OWNER).unwrap();
-    quests::tick(&mut camp, &mut w, NOW);
-    assert!(camp.caravans.is_empty());
-    camp.unreserve(HALF_A, "minecraft:leather", 5);
+    for half in [HALF_A, HALF_B] {
+        camp.reserve(half, "minecraft:leather", 5);
+        quests::send_courier(&mut camp, id, who, OWNER).unwrap();
+        quests::tick(&mut camp, &mut w, NOW);
+        assert!(camp.caravans.is_empty(), "{half:?}");
+        camp.unreserve(half, "minecraft:leather", 5);
+    }
     quests::send_courier(&mut camp, id, who, OWNER).unwrap();
     quests::tick(&mut camp, &mut w, NOW);
     assert_eq!((w.stock[&KEPT].clone(), w.stock[&HALF_A].clone()), (leather(50), leather(2)));
@@ -561,6 +563,51 @@ fn a_kept_out_chest_is_neither_raided_nor_filled_and_a_double_chest_counts_once(
     quests::tick(&mut camp, &mut w, NOW);
     assert_eq!(w.stock[&KEPT], leather(50));
     assert_eq!(w.stock[&HALF_A][SILVER], 90);
+}
+
+#[test]
+fn a_returned_caravans_goods_wait_for_a_chest_it_may_use() {
+    let (mut camp, mut w, id) = trade_for("minecraft:leather", 10);
+    w.stock.get_mut(&STOCK).unwrap().insert("minecraft:leather".into(), 10);
+    let who = camp.colonists[0].id;
+    quests::send_courier(&mut camp, id, who, OWNER).unwrap();
+    quests::tick(&mut camp, &mut w, NOW);
+    let c = &mut camp.caravans[0];
+    c.state = CaravanState::Returned;
+    c.trip.unload = true;
+    c.trip.loot.insert(SILVER.to_owned(), 5);
+
+    w.stock.clear();
+    w.stock.insert(KEPT, Counts::new());
+    w.chests.insert(KEPT, vec![KEPT]);
+    camp.rt.stockpiles = vec![KEPT];
+    camp.colony_chests.kept_out.insert(KEPT);
+    let goods = |silver: u32, leather: u32| {
+        let all = [(SILVER.to_owned(), silver), ("minecraft:leather".to_owned(), leather)];
+        all.into_iter().filter(|(_, n)| *n > 0).collect::<Counts>()
+    };
+    for t in [0, 20, 200, 400] {
+        caravan_travel::lead(&mut camp, &mut w, NOW + t);
+        assert_eq!(camp.caravans[0].cargo, goods(5, 10), "kept, the loot counted once");
+        assert!(camp.caravans[0].trip.unload && !camp.rt.drops_landed);
+    }
+    assert!(w.stock[&KEPT].is_empty() && w.dropped.is_empty());
+    assert_eq!(notes(&camp).iter().filter(|n| **n == "caravan_goods_wait").count(), 1);
+
+    let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    camp.rt.stockpiles = vec![KEPT];
+    camp.colony_chests.kept_out.clear();
+    w.room.insert(KEPT, 8);
+    caravan_travel::lead(&mut camp, &mut w, NOW + 600);
+    assert_eq!((w.stock[&KEPT].clone(), camp.caravans[0].cargo.clone()), (goods(5, 3), goods(0, 7)));
+    assert!(std::mem::take(&mut camp.rt.drops_landed), "saved at once");
+    w.room.clear();
+    for t in [620, 800, 1_000] {
+        caravan_travel::lead(&mut camp, &mut w, NOW + t);
+        assert_eq!(camp.caravans[0].trip.unload, t < 800);
+    }
+    assert_eq!((w.stock[&KEPT].clone(), camp.caravans[0].cargo.clone()), (goods(5, 10), Counts::new()));
+    assert!(w.dropped.is_empty());
 }
 
 #[test]

@@ -457,7 +457,7 @@ fn dispatch_courier(camp: &mut Camp, w: &mut dyn World, id: u32, who: ColonistId
     // Read the network again, so the check and the taking see the same goods.
     camp.rt.net.read = None;
     camp.refresh_network(w, now);
-    let have: u32 = camp.open_stock(&*w, &item).into_iter().map(|p| camp.available(&*w, p, &item)).sum();
+    let have: u32 = camp.open_stock(&*w, &item).into_iter().map(|p| camp.open_count(&*w, p, &item)).sum();
     if have < count {
         return Err(line!("error.foundry_settlements.quest_goods_short", "The stockpile holds %s of the %s %s needed.", have, count, item_name(&item)));
     }
