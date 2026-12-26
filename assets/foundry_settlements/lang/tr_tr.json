@@ -6057,6 +6057,7 @@
   "message.foundry_settlements.quest_recruit_full": "Yeni gelene yer yok: yer aç ya da başka bir ödül seç.",
   "message.foundry_settlements.quest_recruit_joined": "Teşekkür için gönderilen %s, %s yerleşimine katıldı.",
   "message.foundry_settlements.quest_rewarded": "%s ödülü: %s.",
+  "message.foundry_settlements.quest_reward_waits": "Ödül malları, yüklü ve boş yeri olan bir depo bekliyor: %s.",
   "message.foundry_settlements.quest_lapsed": "Teklifin süresi doldu: %s.",
   "message.foundry_settlements.quest_mast_out": "%s kendiliğinden söndü.",
   "message.foundry_settlements.quest_withdrawn": "Görev iptal edildi: %s. Yeri artık boş değil.",

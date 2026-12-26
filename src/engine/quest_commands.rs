@@ -72,6 +72,7 @@ fn list(camp: &Camp, who: u128) -> Result<Vec<Line>, Line> {
         out.extend((0..q.rewards.len()).map(|k| line!("ui.foundry_settlements.quest_reward", "Reward %s: %s", k + 1, quests::reward_line(camp, q, k))));
     }
     out.extend(captive_quests::quest_lines(camp));
+    out.extend(quests::owed_line(camp));
     if out.is_empty() {
         out.push(line!("ui.foundry_settlements.quests_empty", "Nobody has asked for help."));
     }

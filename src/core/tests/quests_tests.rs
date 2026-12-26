@@ -6,7 +6,7 @@ use super::super::camp::Camp;
 use super::super::caravan::{CaravanState, Purpose};
 use super::super::factions::FactionBook;
 use super::super::permissions::Rank;
-use super::super::quest_sites::{self as sites, BUFFER, HALF, SITE_MASK, SPACING};
+use super::super::quest_sites::{self as sites, BUFFER, Ground, HALF, SITE_MASK, SPACING, Site};
 use super::super::quests::{self, Curse, Kind, MAST_COLD, Quest, Reward, State, Type};
 use super::super::scheduler::Cap;
 use super::super::screens::{Click, Live, Screen};
@@ -212,7 +212,7 @@ fn places_keep_clear_of_forty_settlements_and_of_each_other() {
         let (mut camp, w) = setup();
         (camp.hall, camp.center) = (Some(*hall), *hall);
         camp.rt.caravan.claims = halls.iter().filter(|h| *h != hall).map(|h| (*h, camp.claim_radius)).collect();
-        camp.rt.quests.elsewhere.spots = spots.concat();
+        camp.rt.quests.elsewhere = sites::Elsewhere { counted: spots.concat().len(), spots: spots.concat() };
         for kind in [Type::Stash, Type::Vein] {
             placed += usize::from((0..8).any(|s| quests::offer(&mut camp, &w, kind, NOW, s).is_some()));
         }
@@ -235,10 +235,10 @@ fn places_keep_clear_of_forty_settlements_and_of_each_other() {
 fn the_servers_cap_stops_places_but_not_errands() {
     let (mut camp, w) = setup();
     camp.rt.rules.cap_quest_sites = 3;
-    camp.rt.quests.elsewhere.spots = vec![[9_000, 64, 0]; 3];
+    camp.rt.quests.elsewhere.counted = 3;
     assert!((0..32).all(|s| quests::offer(&mut camp, &w, Type::Stash, NOW, s).is_none()));
     offered(&mut camp, &w, Type::Trade);
-    camp.rt.quests.elsewhere.spots.pop();
+    camp.rt.quests.elsewhere.counted = 2;
     offered(&mut camp, &w, Type::Stash);
 }
 
@@ -476,27 +476,288 @@ fn a_courier_brings_the_goods_once() {
     assert!(quests::goods_due(&camp, id).is_none(), "paid for once");
 }
 
-#[test]
-fn the_trip_itself_ends_the_trade() {
-    let (mut camp, mut w) = setup();
+/// An accepted trade for `count` of `item`, with safe roads.
+fn trade_for(item: &str, count: u32) -> (Camp, QuestWorld, u32) {
+    let (mut camp, w) = setup();
     camp.quest_board.next_offer_at = u64::MAX;
+    camp.rt.rules.caravan_ambush_chance_percent = 0;
     let id = accepted(&mut camp, &w, Type::Trade);
-    let (item, count) = wanted(&camp, id);
-    w.stock.get_mut(&STOCK).unwrap().insert(item.clone(), count);
+    camp.quest_board.list[0].kind = Kind::Trade { item: item.to_owned(), count };
+    (camp, w, id)
+}
+
+#[test]
+fn the_trip_itself_wins_the_trade() {
+    // Food a hungry courier would like to eat, and goods nobody eats.
+    for (item, count) in [("minecraft:bread", 32), ("minecraft:iron_ingot", 20)] {
+        let (mut camp, mut w, id) = trade_for(item, count);
+        w.stock.get_mut(&STOCK).unwrap().insert(item.to_owned(), count + 3);
+        let who = camp.colonists[0].id;
+        camp.colonists[0].hunger = 10.0;
+        quests::send_courier(&mut camp, id, who, OWNER).unwrap();
+        quests::tick(&mut camp, &mut w, NOW);
+        assert_eq!(w.stock[&STOCK][item], 3);
+        assert!(std::mem::take(&mut camp.rt.quests.changed), "the goods left the chest");
+        travel(&mut camp, &mut w, NOW);
+        assert!(won(&camp, id), "{item}");
+        assert_eq!(notes(&camp).iter().filter(|n| **n == "quest_won").count(), 1);
+        assert_eq!(camp.caravans[0].cargo.get(item), None, "all of it was handed over");
+        assert_eq!(camp.caravans[0].trip.eaten, 0);
+        assert!(camp.rt.quests.changed);
+        assert!(quests::send_courier(&mut camp, id, who, OWNER).is_err(), "paid for once");
+    }
+}
+
+#[test]
+fn a_courier_may_eat_what_is_over() {
+    let (mut camp, mut w, id) = trade_for("minecraft:bread", 8);
+    w.stock.get_mut(&STOCK).unwrap().insert("minecraft:bread".into(), 8);
+    let who = camp.colonists[0].id;
+    camp.colonists[0].hunger = 10.0;
+    quests::send_courier(&mut camp, id, who, OWNER).unwrap();
+    quests::tick(&mut camp, &mut w, NOW);
+    caravan_travel::stow(&mut camp.caravans[0], "minecraft:bread", 2, NOW);
+    travel(&mut camp, &mut w, NOW);
+    assert!(won(&camp, id));
+    assert!((1..=2).contains(&camp.caravans[0].trip.eaten));
+}
+
+const KEPT: Pos = [4, 64, 0];
+const HALF_A: Pos = [6, 64, 0];
+const HALF_B: Pos = [7, 64, 0];
+
+#[test]
+fn a_kept_out_chest_is_neither_raided_nor_filled_and_a_double_chest_counts_once() {
+    let (mut camp, mut w, id) = trade_for("minecraft:leather", 10);
+    w.stock.clear();
+    camp.rt.stockpiles = vec![KEPT, HALF_A, HALF_B];
+    w.chests.insert(KEPT, vec![KEPT]);
+    w.chests.insert(HALF_A, vec![HALF_A, HALF_B]);
+    w.chests.insert(HALF_B, vec![HALF_A, HALF_B]);
+    let leather = |n: u32| Counts::from([("minecraft:leather".to_owned(), n)]);
+    w.stock.insert(KEPT, leather(50));
+    w.stock.insert(HALF_A, leather(6));
+    camp.colony_chests.kept_out.insert(KEPT);
     let who = camp.colonists[0].id;
     quests::send_courier(&mut camp, id, who, OWNER).unwrap();
     quests::tick(&mut camp, &mut w, NOW);
-    let end = travel(&mut camp, &mut w, NOW);
-    // An ambush may cost the courier or some of the goods; then the quest stays open for another try.
-    if notes(&camp).contains(&"quest_won") {
-        assert!(won(&camp, id));
-        assert_eq!(camp.caravans[0].cargo.get(&item).copied().unwrap_or(0), 0);
-    } else {
-        assert_eq!(quest(&camp, id).state, State::Active);
-        let until = quest(&camp, id).until;
-        pass(&mut camp, &mut w, until.max(end));
-        assert!(camp.quest_board.get(id).is_none());
+    assert!(camp.caravans.is_empty() && notes(&camp).contains(&"quest_goods_short"), "6 are there, not 12 or 56");
+    assert_eq!((w.stock[&KEPT].clone(), w.stock[&HALF_A].clone()), (leather(50), leather(6)));
+
+    // What others have set aside stays.
+    w.stock.insert(HALF_A, leather(12));
+    camp.reserve(HALF_A, "minecraft:leather", 5);
+    quests::send_courier(&mut camp, id, who, OWNER).unwrap();
+    quests::tick(&mut camp, &mut w, NOW);
+    assert!(camp.caravans.is_empty());
+    camp.unreserve(HALF_A, "minecraft:leather", 5);
+    quests::send_courier(&mut camp, id, who, OWNER).unwrap();
+    quests::tick(&mut camp, &mut w, NOW);
+    assert_eq!((w.stock[&KEPT].clone(), w.stock[&HALF_A].clone()), (leather(50), leather(2)));
+
+    quests::delivered(&mut camp, id, NOW);
+    camp.quest_board.list[0].rewards = choices();
+    quests::claim(&mut camp, id, 0, OWNER).unwrap();
+    quests::tick(&mut camp, &mut w, NOW);
+    assert_eq!(w.stock[&KEPT], leather(50));
+    assert_eq!(w.stock[&HALF_A][SILVER], 90);
+}
+
+#[test]
+fn a_reward_waits_for_room_and_never_lies_on_the_ground() {
+    let (mut camp, mut w) = setup();
+    camp.quest_board.next_offer_at = u64::MAX;
+    let (id, _) = finished(&mut camp, &w, choices());
+    w.unloaded_chunks.insert([0, 0]);
+    quests::claim(&mut camp, id, 0, OWNER).unwrap();
+    quests::tick(&mut camp, &mut w, NOW);
+    let owed = |n: u32| vec![(SILVER.to_owned(), n)];
+    assert!(camp.quest_board.list.is_empty(), "it is paid only once");
+    assert_eq!(camp.quest_board.owed, owed(90));
+    assert!(std::mem::take(&mut camp.rt.quests.changed));
+    assert!(notes(&camp).contains(&"quest_reward_waits"));
+    pass(&mut camp, &mut w, NOW + 200);
+    assert_eq!(camp.quest_board.owed, owed(90));
+    assert!(!camp.rt.quests.changed, "nothing moved, nothing to save");
+
+    let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    camp.rt.stockpiles.push(STOCK);
+    w.unloaded_chunks.clear();
+    w.room.insert(STOCK, 30);
+    pass(&mut camp, &mut w, NOW + 400);
+    assert_eq!((w.stock[&STOCK][SILVER], camp.quest_board.owed.clone()), (30, owed(60)));
+    assert!(std::mem::take(&mut camp.rt.quests.changed));
+    w.room.clear();
+    for t in [600, 800] {
+        pass(&mut camp, &mut w, NOW + t);
+        assert_eq!(w.stock[&STOCK][SILVER], 90);
+        assert!(camp.quest_board.owed.is_empty());
     }
+    assert!(w.dropped.is_empty());
+}
+
+fn between(a: Pos, b: Pos) -> i32 {
+    (a[0] - b[0]).abs().max((a[2] - b[2]).abs())
+}
+
+#[test]
+fn a_shifted_place_keeps_its_distances() {
+    let (mut camp, mut w) = setup();
+    let id = accepted(&mut camp, &w, Type::Vein);
+    let at = [2_000, 64, 0];
+    camp.quest_board.list[0].site = Some(Site { pos: at, ..Site::default() });
+    // Somebody's floor keeps the middle taken, so the place has to shift.
+    for dx in -8..=8 {
+        for dz in -8..=8 {
+            w.blocks.insert([at[0] + dx, 63, at[2] + dz], ("minecraft:oak_planks".into(), Vec::new()));
+        }
+    }
+    let spot = |camp: &Camp, w: &QuestWorld| sites::ground(camp, w, id, at);
+    let Ground::At(free) = spot(&camp, &w) else { panic!("open country") };
+    assert_eq!(between(free, at), 24);
+
+    // Another place exactly far enough from the middle leaves only the shift away from it.
+    let other = [at[0] + SPACING, 64, 0];
+    camp.rt.quests.elsewhere.spots = vec![other];
+    let Ground::At(p) = spot(&camp, &w) else { panic!("there is room to the west") };
+    assert!(p[0] <= at[0] && between(p, other) >= SPACING, "{p:?}");
+    camp.rt.quests.elsewhere.spots.push([at[0] - SPACING, 64, 0]);
+    camp.rt.quests.elsewhere.spots.push([at[0], 64, SPACING]);
+    camp.rt.quests.elsewhere.spots.push([at[0], 64, -SPACING]);
+    assert_eq!(spot(&camp, &w), Ground::Unfit);
+
+    // The same for the land of a settlement whose edge the middle just clears.
+    camp.rt.quests.elsewhere.spots.clear();
+    let hall = [at[0] + BUFFER + 16 * 5, 64, 0];
+    camp.rt.caravan.claims = vec![(hall, 4)];
+    let gap = off_land(hall, 4, at);
+    assert!((BUFFER + HALF..BUFFER + HALF + 16).contains(&gap), "{gap}");
+    let Ground::At(p) = spot(&camp, &w) else { panic!("there is room to the west") };
+    assert!(p[0] <= at[0] && off_land(hall, 4, p) >= BUFFER + HALF);
+}
+
+#[test]
+fn an_unbuilt_place_moves_when_a_neighbour_comes_too_near() {
+    let near_land = |at: Pos| (vec![([at[0] + 150, 64, at[2]], 4)], Vec::new());
+    let near_camp = |at: Pos| (Vec::new(), vec![[at[0] + SPACING - 1, 64, at[2]]]);
+    for case in 0..2 {
+        let (mut camp, mut w) = setup();
+        camp.quest_board.next_offer_at = u64::MAX;
+        let id = accepted(&mut camp, &w, Type::Outpost);
+        let at = spot(&camp, id);
+        let (claims, spots) = if case == 0 { near_land(at) } else { near_camp(at) };
+        if case == 0 {
+            assert!((50..BUFFER).contains(&off_land(claims[0].0, 4, at)));
+        }
+        camp.rt.caravan.claims = claims.clone();
+        camp.rt.quests.elsewhere.spots = spots.clone();
+        go(&mut w, OWNER, at);
+        pass(&mut camp, &mut w, NOW + 200);
+        assert!(camp.outpost_sites.is_empty(), "nothing is built there");
+        let next = spot(&camp, id);
+        assert_ne!(next, at);
+        assert!(claims.iter().all(|c| off_land(c.0, c.1, next) >= BUFFER + HALF));
+        assert!(spots.iter().all(|s| between(*s, next) >= SPACING));
+    }
+}
+
+#[test]
+fn a_neighbours_captive_camps_keep_places_away_and_paused_settlements_free_the_cap() {
+    let (mut other, w) = setup();
+    other.colony_id = 2;
+    offered(&mut other, &w, Type::Stash);
+    other.outpost_sites.push(prison_camp::OutpostSite { record_id: 7, origin: [900, 64, 0], blocks: Vec::new(), captive_entity: None, guard_entities: Vec::new() });
+    let mut places = sites::Places::of(&other);
+    let seen = sites::Elsewhere::of(&[places.clone()], 1);
+    assert!(seen.spots.contains(&[900, 64, 0]) && seen.spots.contains(&spot(&other, 1)));
+    assert_eq!(seen.counted, 1, "a captive's camp is no quest place");
+    assert_eq!(sites::Elsewhere::of(&[places.clone()], 2), sites::Elsewhere::default());
+
+    let (mut camp, _) = setup();
+    camp.rt.rules.cap_quest_sites = 1;
+    camp.rt.quests.elsewhere = seen;
+    assert!((0..32).all(|s| quests::offer(&mut camp, &w, Type::Stash, NOW, s).is_none()));
+    places.paused = true;
+    camp.rt.quests.elsewhere = sites::Elsewhere::of(&[places.clone()], 1);
+    assert_eq!(camp.rt.quests.elsewhere.spots.len(), 2, "their ground stays taken");
+    let id = offered(&mut camp, &w, Type::Stash);
+    assert!(places.quests.iter().chain(&places.camps).all(|p| between(*p, spot(&camp, id)) >= SPACING));
+}
+
+#[test]
+fn what_the_passes_build_clear_and_pay_is_saved_at_once() {
+    let (mut camp, mut w) = setup();
+    camp.quest_board.next_offer_at = u64::MAX;
+    let saved = |camp: &mut Camp| std::mem::take(&mut camp.rt.quests.changed);
+    let id = accepted(&mut camp, &w, Type::Outpost);
+    let at = spot(&camp, id);
+    pass(&mut camp, &mut w, NOW + 200);
+    assert!(!saved(&mut camp), "nothing happened");
+    go(&mut w, OWNER, at);
+    pass(&mut camp, &mut w, NOW + 400);
+    assert!(!camp.outpost_sites.is_empty() && saved(&mut camp), "built");
+    kill_guards(&mut camp);
+    pass(&mut camp, &mut w, NOW + 600);
+    assert!(won(&camp, id) && camp.outpost_sites.is_empty() && saved(&mut camp), "cleared");
+    camp.quest_board.list[0].rewards = choices();
+    let until = quest(&camp, id).until;
+    pass(&mut camp, &mut w, until);
+    assert!(saved(&mut camp), "chosen for them");
+    quests::tick(&mut camp, &mut w, until);
+    assert!(w.stock[&STOCK][SILVER] == 90 && saved(&mut camp), "paid");
+    quests::tick(&mut camp, &mut w, until + 1);
+    assert!(!saved(&mut camp));
+
+    camp.rt.last_tick = Some(NOW);
+    let (id, _) = finished(&mut camp, &w, choices());
+    quests::claim(&mut camp, id, 2, OWNER).unwrap();
+    saved(&mut camp);
+    let people = camp.colonists.len();
+    quests::tick(&mut camp, &mut w, until + 2);
+    assert!(camp.colonists.len() == people + 1 && saved(&mut camp), "a newcomer");
+}
+
+#[test]
+fn an_unloaded_place_is_given_back_once_it_loads() {
+    let (mut camp, mut w) = setup();
+    camp.quest_board.next_offer_at = u64::MAX;
+    let id = accepted(&mut camp, &w, Type::Outpost);
+    let at = spot(&camp, id);
+    go(&mut w, OWNER, at);
+    pass(&mut camp, &mut w, NOW + 200);
+    let blocks = camp.outpost_sites[0].blocks.clone();
+    w.players.clear();
+    let away: std::collections::HashSet<[i32; 2]> = blocks.iter().map(|b| [b.pos[0].div_euclid(16), b.pos[2].div_euclid(16)]).collect();
+    w.unloaded_chunks = away;
+    let until = quest(&camp, id).until;
+    pass(&mut camp, &mut w, until);
+    assert!(camp.quest_board.list.is_empty() && camp.outpost_sites.is_empty());
+    prison_camp::restore_ruins(&mut camp, &mut w);
+    assert_eq!(camp.ruins[0].blocks.len(), blocks.len(), "it waits for its chunks");
+    let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    w.unloaded_chunks.clear();
+    prison_camp::restore_ruins(&mut camp, &mut w);
+    assert!(camp.ruins.is_empty());
+    assert!(blocks.iter().all(|b| w.blocks[&b.pos].0 == b.block));
+}
+
+#[test]
+fn a_refugee_who_never_came_costs_no_goodwill() {
+    let (mut camp, mut w) = setup();
+    camp.quest_board.next_offer_at = u64::MAX;
+    let id = accepted(&mut camp, &w, Type::Refugee);
+    for x in -20..=20 {
+        for z in -20..=20 {
+            w.unloaded_chunks.insert([x, z]);
+        }
+    }
+    let (until, asker) = (quest(&camp, id).until, quest(&camp, id).asker.unwrap());
+    let before = goodwill(&camp, asker);
+    pass(&mut camp, &mut w, NOW + 200);
+    assert_eq!(quest(&camp, id).kind, Kind::Refugee { guest: None });
+    pass(&mut camp, &mut w, until);
+    assert!(camp.quest_board.list.is_empty());
+    assert_eq!(goodwill(&camp, asker), before);
 }
 
 #[test]
@@ -615,11 +876,10 @@ fn an_unclaimed_reward_is_paid_and_a_full_house_takes_nobody() {
         }
     }
     assert_eq!(quests::claim(&mut camp, id, 2, OWNER).unwrap_err().key, "error.foundry_settlements.quest_no_room");
-    w.stock.clear();
     pass(&mut camp, &mut w, NOW + quests::CHOOSE);
     quests::tick(&mut camp, &mut w, NOW + quests::CHOOSE);
     assert!(camp.quest_board.list.is_empty());
-    assert_eq!(w.dropped, vec![([0, 64, 0], SILVER.to_owned(), 90)], "no chest: it lies at the town hall");
+    assert_eq!(w.stock[&STOCK][SILVER], 90);
 }
 
 #[test]

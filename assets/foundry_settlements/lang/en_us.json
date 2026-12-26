@@ -6057,6 +6057,7 @@
   "message.foundry_settlements.quest_recruit_full": "There is no room for the newcomer: make some, or choose another reward.",
   "message.foundry_settlements.quest_recruit_joined": "%s, sent in thanks, joined %s.",
   "message.foundry_settlements.quest_rewarded": "Reward for %s: %s.",
+  "message.foundry_settlements.quest_reward_waits": "Reward goods wait for a loaded stockpile with room: %s.",
   "message.foundry_settlements.quest_lapsed": "The offer lapsed: %s.",
   "message.foundry_settlements.quest_mast_out": "%s burnt out by itself.",
   "message.foundry_settlements.quest_withdrawn": "Quest called off: %s. Its place is no longer free.",

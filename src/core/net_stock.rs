@@ -188,6 +188,54 @@ impl Camp {
         Ok(moved)
     }
 
+    /// The stockpiles and the network once, only those the camp may use for `item`; a double chest counts once.
+    pub(crate) fn open_stock(&self, w: &dyn World, item: &str) -> Vec<Pos> {
+        self.supply_containers(w).into_iter().filter(|p| self.is_stock(*p) && self.takeable(*p, item)).collect()
+    }
+
+    /// Takes `n` unreserved `item` out of the open stock for good; the count taken.
+    pub(crate) fn spend_stock(&mut self, w: &mut dyn World, item: &str, n: u32) -> u32 {
+        let mut left = n;
+        for p in self.open_stock(w, item) {
+            let want = self.available(w, p, item).min(left);
+            if want == 0 {
+                continue;
+            }
+            left -= if self.is_terminal(p) {
+                let got = w.network_remove(p, item, want).min(want);
+                self.net_took(item, got);
+                got
+            } else {
+                w.stock_take(p, item, want).min(want)
+            };
+        }
+        n - left
+    }
+
+    /// Puts up to `n` of `item` into the open stock; the count that found room.
+    pub(crate) fn store_stock(&mut self, w: &mut dyn World, item: &str, n: u32) -> u32 {
+        let mut left = n;
+        for p in self.open_stock(w, item) {
+            if left == 0 {
+                break;
+            }
+            if !self.accepts(p, item) {
+                continue;
+            }
+            left -= if self.is_terminal(p) {
+                let got = w.network_add(p, item, left).min(left);
+                if got > 0 {
+                    let held = self.rt.net.items.entry(item.to_owned()).or_default();
+                    *held = held.saturating_add(got);
+                }
+                got
+            } else {
+                w.stock_give(p, item, left).min(left)
+            };
+        }
+        n - left
+    }
+
     /// Keeps the cached list true after a take; nothing moved means the item is gone.
     pub(crate) fn net_took(&mut self, item: &str, got: u32) {
         let Some(n) = self.rt.net.items.get_mut(item) else {

@@ -6,6 +6,7 @@
 
 use super::camp::Camp;
 use super::prison_camp::{self, OutpostSite, SavedBlock};
+use super::quests::State;
 use super::recreation::roll;
 use super::{BlockView, Pos, World};
 use serde::{Deserialize, Serialize};
@@ -40,10 +41,42 @@ pub struct Site {
     pub marks: Vec<(Pos, String)>,
 }
 
+/// What one settlement has standing, or is to have standing, in the wild.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    pub colony: u32,
+    pub paused: bool,
+    pub quests: Vec<Pos>,
+    /// Built places and the camps that hold its captives.
+    pub camps: Vec<Pos>,
+}
+
+impl Places {
+    pub fn of(camp: &Camp) -> Self {
+        Places { colony: camp.colony_id, paused: camp.clock.paused(), quests: camp.quest_board.spots(), camps: camps(camp).collect() }
+    }
+}
+
+fn camps(camp: &Camp) -> impl Iterator<Item = Pos> + '_ {
+    camp.outpost_sites.iter().map(|s| s.origin).chain(camp.kidnapped.iter().filter_map(|k| k.reveal.as_ref()).map(|r| r.pos))
+}
+
 /// What the other settlements have standing in the wild, set by the engine before each tick.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Elsewhere {
     pub spots: Vec<Pos>,
+    /// Quest places that count against the server's cap; a paused settlement's do not.
+    pub counted: usize,
+}
+
+impl Elsewhere {
+    pub fn of(all: &[Places], colony: u32) -> Self {
+        let others = move || all.iter().filter(move |p| p.colony != colony);
+        Elsewhere {
+            spots: others().flat_map(|p| p.quests.iter().chain(&p.camps)).copied().collect(),
+            counted: others().filter(|p| !p.paused).map(|p| p.quests.len()).sum(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,14 +110,20 @@ pub fn clear_of_land(camp: &Camp, p: Pos, margin: i32) -> bool {
     std::iter::once(&own).chain(&camp.rt.caravan.claims).all(|(heart, radius)| from_land(*heart, *radius, p) >= margin + HALF)
 }
 
-fn clear_of_sites(camp: &Camp, p: Pos) -> bool {
-    let own = camp.quest_board.spots();
-    camp.rt.quests.elsewhere.spots.iter().chain(&own).chain(camp.outpost_sites.iter().map(|s| &s.origin)).all(|s| apart(*s, p) >= SPACING)
+/// `quest` is the one the place is for; its own spot does not count.
+fn clear_of_sites(camp: &Camp, p: Pos, quest: Option<u32>) -> bool {
+    let own = camp.quest_board.list.iter().filter(|q| Some(q.id) != quest && matches!(q.state, State::Offered | State::Active)).filter_map(|q| q.site.as_ref()).map(|s| s.pos);
+    camp.rt.quests.elsewhere.spots.iter().copied().chain(own).chain(camps(camp)).all(|s| apart(s, p) >= SPACING)
+}
+
+/// Whether an unbuilt place of `quest` may stand at `p`: far enough from all land and from every other place.
+pub fn free(camp: &Camp, p: Pos, quest: Option<u32>) -> bool {
+    clear_of_land(camp, p, BUFFER) && clear_of_sites(camp, p, quest)
 }
 
 /// Whether the server's cap leaves room for one more place.
 pub fn server_has_room(camp: &Camp) -> bool {
-    let standing = camp.rt.quests.elsewhere.spots.len() + camp.quest_board.spots().len();
+    let standing = camp.rt.quests.elsewhere.counted + camp.quest_board.spots().len();
     standing < camp.rt.rules.cap_quest_sites.max(0) as usize
 }
 
@@ -101,7 +140,7 @@ pub fn pick(camp: &Camp, seed: u64) -> Option<Pos> {
             // The square around the land is left on every bearing.
             let reach = f64::from(near) * std::f64::consts::SQRT_2 + ((salt >> 16) % ring as u64) as f64;
             let p = [heart[0] + (angle.cos() * reach).round() as i32, heart[1], heart[2] + (angle.sin() * reach).round() as i32];
-            if clear_of_land(camp, p, BUFFER) && clear_of_sites(camp, p) {
+            if free(camp, p, None) {
                 return Some(p);
             }
         }
@@ -138,8 +177,8 @@ pub enum Ground {
     Unfit,
 }
 
-/// Flat, dry, untouched ground at or next to `pos` that is still clear of everybody's land.
-pub fn ground(camp: &Camp, w: &dyn World, pos: Pos) -> Ground {
+/// Flat, dry, untouched ground at or next to `pos` where a place of `quest` may stand.
+pub fn ground(camp: &Camp, w: &dyn World, quest: u32, pos: Pos) -> Ground {
     let mut waiting = false;
     for (dx, dz) in [(0, 0), (24, 0), (-24, 0), (0, 24), (0, -24), (24, 24), (-24, -24)] {
         for y in [pos[1], 64, 112, 160] {
@@ -149,7 +188,7 @@ pub fn ground(camp: &Camp, w: &dyn World, pos: Pos) -> Ground {
                 waiting = true;
                 break;
             }
-            if !clear_of_land(camp, p, BUFFER / 2) || w.foreign_claim(p, camp.center) {
+            if !free(camp, p, Some(quest)) || w.foreign_claim(p, camp.center) {
                 break;
             }
             if let Some(at) = prison_camp::valid_surface(w, p).filter(|at| wild(w, *at)) {

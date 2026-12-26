@@ -24,9 +24,13 @@ pub const TAB: TabDef = TabDef::rows(Window::Colony, ID, "requests", "ui.foundry
     let camp = b.camp;
     let Some(owner) = registry::tab_id(ID) else { return };
     let captives = captive_quests::quest_lines(camp);
-    if camp.quest_board.list.is_empty() && captives.is_empty() {
+    let owed = quests::owed_line(camp);
+    if camp.quest_board.list.is_empty() && captives.is_empty() && owed.is_none() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.quests_empty"), Tone::Muted));
         return;
+    }
+    if let Some(l) = owed {
+        b.push(Row::text(Txt::from(l), Tone::Bad));
     }
     for q in &camp.quest_board.list {
         quest(b, owner, q);

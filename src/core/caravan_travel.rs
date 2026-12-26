@@ -513,6 +513,8 @@ fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
         return;
     }
     let stockpiles = camp.rt.stockpiles.clone();
+    // A chest colonists are kept out of takes nothing.
+    let open: Vec<Pos> = stockpiles.iter().copied().filter(|&p| !w.is_colony_storage(p) || camp.may_use_colony_chest(w, p)).collect();
     for idx in 0..camp.caravans.len() {
         let c = &mut camp.caravans[idx];
         if !std::mem::take(&mut c.trip.unload) {
@@ -530,7 +532,7 @@ fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
                 perish::merge_into(&mut held, vec![perish::Lot::fresh(n - aged, now, 0)]);
             }
             let mut left = n;
-            for &p in &stockpiles {
+            for &p in &open {
                 if left == 0 {
                     break;
                 }
@@ -818,12 +820,19 @@ fn eat(camp: &mut Camp, c: &mut Caravan, at: u64) {
     } else {
         0.0
     };
+    // What the courier is to hand over is nobody's meal.
+    let due = match c.purpose {
+        Purpose::Delivery { quest } => super::quests::goods_due(camp, quest),
+        _ => None,
+    };
     for i in living(camp, c) {
         let drain = per_hour * camp.colonists[i].hunger_mult();
         camp.colonists[i].hunger = (camp.colonists[i].hunger - drain).max(0.0);
         let next = c
             .cargo
-            .keys()
+            .iter()
+            .filter(|(k, n)| due.as_ref().is_none_or(|(item, due)| *k != item || *n > due))
+            .map(|(k, _)| k)
             .filter(|k| food::colonist_nutrition(k, rebalance).is_some())
             .min_by(|a, b| days_left(c, a).total_cmp(&days_left(c, b)))
             .cloned();

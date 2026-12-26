@@ -319,3 +319,20 @@ fn a_chest_where_a_terminal_stood_is_a_chest_again() {
     camp.unreserve(at, "minecraft:oak_planks", 4);
     assert!(camp.rt.reserved.is_empty(), "{:?}", camp.rt.reserved);
 }
+
+#[test]
+fn camp_payments_use_the_network_once_and_leave_reserved_goods() {
+    let (mut camp, mut m, _) = networked(&[(BREAD, 10)]);
+    stock(&mut m, BREAD, 5);
+    camp.refresh_network(&mut m, 0);
+    let at = camp.rt.net.ready[0];
+    camp.reserve(at, BREAD, 4);
+    assert_eq!(camp.spend_stock(&mut m, BREAD, 99), 11);
+    assert_eq!((m.net_items[BREAD], camp.rt.net.items[BREAD]), (4, 4));
+    assert_eq!(m.containers[&STOCK].get(BREAD).copied().unwrap_or(0), 0);
+
+    camp.rt.stockpiles.clear();
+    m.net_room = Some(7);
+    assert_eq!(camp.store_stock(&mut m, BREAD, 20), 7, "the rest is not lost: the caller keeps it");
+    assert_eq!((m.net_items[BREAD], camp.rt.net.items[BREAD]), (11, 11));
+}

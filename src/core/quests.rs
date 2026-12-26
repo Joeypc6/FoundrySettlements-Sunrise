@@ -19,7 +19,7 @@ use super::storyteller::POINTS_PER_RAIDER;
 use super::thoughts::{DEFAULT_MULT, ThoughtDef};
 use super::timing::{MC_DAY, Span};
 use super::traders::{self, SILVER};
-use super::{BlockView, ColonistId, Line, Pos, WORKS, Work, World, events, raids};
+use super::{ColonistId, Line, Pos, WORKS, Work, World, events, raids};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -250,6 +250,9 @@ pub struct Board {
     pub last_id: u32,
     pub next_offer_at: u64,
     pub list: Vec<Quest>,
+    /// Reward goods that wait for room in the open stock.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub owed: Vec<(String, u32)>,
 }
 
 impl Board {
@@ -297,6 +300,8 @@ impl Board {
 pub struct QuestRt {
     pub elsewhere: Elsewhere,
     pub couriers: Vec<(u32, ColonistId)>,
+    /// Goods, people or blocks moved with the board: the camp is saved this tick, or a reload would move them again.
+    pub changed: bool,
 }
 
 fn item_name(item: &str) -> Arg {
@@ -428,6 +433,10 @@ pub fn send_courier(camp: &mut Camp, id: u32, who: ColonistId, player: u128) -> 
 // ---- every tick
 
 pub fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
+    if camp.rt.quests.couriers.is_empty() && !camp.quest_board.list.iter().any(|q| matches!(q.state, State::Won { choice: Some(_) })) {
+        return;
+    }
+    let before = camp.quest_board.clone();
     for (id, who) in std::mem::take(&mut camp.rt.quests.couriers) {
         if let Err(l) = dispatch_courier(camp, w, id, who, now) {
             note(camp, l);
@@ -440,12 +449,15 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     for (id, choice) in claimed {
         hand_over(camp, w, id, choice, now);
     }
+    camp.rt.quests.changed |= camp.quest_board != before;
 }
 
 fn dispatch_courier(camp: &mut Camp, w: &mut dyn World, id: u32, who: ColonistId, now: u64) -> Result<(), Line> {
     let Some(Kind::Trade { item, count }) = camp.quest_board.get(id).filter(|q| q.state == State::Active && now < q.until).map(|q| q.kind.clone()) else { return Err(gone()) };
-    let piles = camp.rt.stockpiles.clone();
-    let have: u32 = piles.iter().filter_map(|&p| w.container(p)).map(|c| c.get(&item).copied().unwrap_or(0)).sum();
+    // Read the network again, so the check and the taking see the same goods.
+    camp.rt.net.read = None;
+    camp.refresh_network(w, now);
+    let have: u32 = camp.open_stock(&*w, &item).into_iter().map(|p| camp.available(&*w, p, &item)).sum();
     if have < count {
         return Err(line!("error.foundry_settlements.quest_goods_short", "The stockpile holds %s of the %s %s needed.", have, count, item_name(&item)));
     }
@@ -459,15 +471,10 @@ fn dispatch_courier(camp: &mut Camp, w: &mut dyn World, id: u32, who: ColonistId
         ..CaravanDraft::default()
     };
     let caravan = camp.form_caravan(Some(&*w), draft, now).map_err(|e| e.line())?;
-    let mut left = count;
-    for &p in &piles {
-        if left == 0 {
-            break;
-        }
-        left -= w.stock_take(p, &item, left).min(left);
-    }
-    if let Some(c) = camp.caravans.iter_mut().find(|c| c.id == caravan) {
-        super::caravan_travel::stow(c, &item, count - left, now);
+    let packed = camp.spend_stock(w, &item, count);
+    camp.rt.quests.changed = true;
+    if let Some(c) = camp.caravans.iter_mut().find(|c| c.id == caravan).filter(|_| packed > 0) {
+        super::caravan_travel::stow(c, &item, packed, now);
     }
     if let Err(e) = camp.depart_caravan(caravan, Some(&*w), now) {
         // What was packed goes back into the stockpile.
@@ -502,10 +509,6 @@ pub(super) fn talks_ended(camp: &mut Camp, faction: u8, outcome: Outcome, now: u
 fn hand_over(camp: &mut Camp, w: &mut dyn World, id: u32, choice: u8, now: u64) {
     let Some(q) = camp.quest_board.get(id).cloned() else { return };
     let Some(reward) = q.rewards.get(usize::from(choice)).cloned() else { return };
-    let hall = camp.hall.unwrap_or(camp.center);
-    if !reward.items.is_empty() && w.block(hall) == BlockView::Unloaded {
-        return;
-    }
     if let Some((skill, level)) = reward.recruit {
         if !camp.room() {
             if let Some(q) = camp.quest_board.get_mut(id) {
@@ -531,26 +534,47 @@ fn hand_over(camp: &mut Camp, w: &mut dyn World, id: u32, choice: u8, now: u64) 
     let asker = asker_title(camp, &q);
     camp.quest_board.drop_quest(id);
     for (item, n) in &reward.items {
-        let mut left = *n;
-        for p in camp.rt.stockpiles.clone() {
-            if left == 0 {
-                break;
-            }
-            left -= w.stock_give(p, item, left).min(left);
-        }
-        if left > 0 {
-            w.stock_spill(hall, item, left);
+        match camp.quest_board.owed.iter_mut().find(|o| o.0 == *item) {
+            Some(o) => o.1 = o.1.saturating_add(*n),
+            None => camp.quest_board.owed.push((item.clone(), *n)),
         }
     }
     if let Some(f) = q.asker.filter(|_| reward.goodwill != 0) {
         camp.factions.change_goodwill(f, reward.goodwill as f32, Why::Event, now);
     }
     note(camp, line!("message.foundry_settlements.quest_rewarded", "Reward for %s: %s.", q.kind.title(), reward.line(asker)));
+    if !reward.items.is_empty() {
+        pay_owed(camp, w);
+        if let Some(l) = owed_line(camp) {
+            note(camp, l);
+        }
+    }
+}
+
+/// Puts what the settlement is owed into its open stock; the rest goes on waiting.
+fn pay_owed(camp: &mut Camp, w: &mut dyn World) {
+    for (item, n) in std::mem::take(&mut camp.quest_board.owed) {
+        let left = n - camp.store_stock(w, &item, n);
+        if left > 0 {
+            camp.quest_board.owed.push((item, left));
+        }
+    }
+}
+
+/// The reward goods that wait for room.
+pub fn owed_line(camp: &Camp) -> Option<Line> {
+    let owed = &camp.quest_board.owed;
+    (!owed.is_empty()).then(|| {
+        let goods = Reward { items: owed.clone(), ..Reward::default() }.line(None);
+        line!("message.foundry_settlements.quest_reward_waits", "Reward goods wait for a loaded stockpile with room: %s.", goods)
+    })
 }
 
 // ---- the settlement's staggered pass
 
 pub fn pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
+    let before = camp.quest_board.clone();
+    pay_owed(camp, w);
     let ids: Vec<u32> = camp.quest_board.list.iter().map(|q| q.id).collect();
     for id in ids {
         advance(camp, w, id, now);
@@ -566,6 +590,7 @@ pub fn pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
             (0..Type::ALL.len()).any(|k| offer(camp, w, Type::ALL[(first + k) % Type::ALL.len()], now, seed ^ k as u64).is_some());
         }
     }
+    camp.rt.quests.changed |= camp.quest_board != before;
 }
 
 /// Whether anyone of the settlement stands within `reach` of `at`.
@@ -614,7 +639,8 @@ fn advance(camp: &mut Camp, w: &mut dyn World, id: u32, now: u64) {
 fn advance_refugee(camp: &mut Camp, w: &mut dyn World, q: &Quest, guest: Option<u128>, now: u64) {
     let Some(uuid) = guest else {
         if now >= q.until {
-            fail(camp, q.id, true, now);
+            // Nobody ever came, so nobody was let down.
+            fail(camp, q.id, false, now);
         } else if camp.room() && !camp.trade.guests.iter().any(|g| matches!(g.role, events::Role::Refugee { .. })) && camp.begin_guest_event(w, now, events::Kind::Refugee) {
             let uuid = camp.trade.guests.last().map(|g| g.uuid);
             if let Some(q) = camp.quest_board.get_mut(q.id) {
@@ -647,13 +673,13 @@ fn advance_site(camp: &mut Camp, w: &mut dyn World, q: &Quest, now: u64) {
         if now >= q.until {
             return over(camp, w, q, now);
         }
-        if !sites::clear_of_land(camp, site.pos, sites::BUFFER / 2) {
+        if !sites::free(camp, site.pos, Some(q.id)) {
             return relocate(camp, w, q, now);
         }
         if !w.player_within(site.pos, BUILD_RADIUS) {
             return;
         }
-        match sites::ground(camp, w, site.pos) {
+        match sites::ground(camp, w, q.id, site.pos) {
             Ground::Wait => {}
             Ground::Unfit => relocate(camp, w, q, now),
             Ground::At(at) => {
@@ -728,12 +754,14 @@ fn win(camp: &mut Camp, id: u32, now: u64) {
     let Some(q) = camp.quest_board.get_mut(id) else { return };
     (q.state, q.until) = (State::Won { choice: None }, now + CHOOSE);
     let title = q.kind.title();
+    camp.rt.quests.changed = true;
     note(camp, line!("message.foundry_settlements.quest_won", "Quest done: %s. Choose the reward in the town hall's Quests tab.", title));
 }
 
 fn fail(camp: &mut Camp, id: u32, blamed: bool, now: u64) {
     let Some(q) = camp.quest_board.get(id).cloned() else { return };
     camp.quest_board.drop_quest(id);
+    camp.rt.quests.changed = true;
     if let Some(f) = q.asker.filter(|_| blamed) {
         camp.factions.change_goodwill(f, FAIL_GOODWILL, Why::Event, now);
     }

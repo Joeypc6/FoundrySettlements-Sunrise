@@ -2186,6 +2186,10 @@ pub trait World {
     fn network_remove(&mut self, _at: Pos, _item: &str, _n: u32) -> u32 {
         0
     }
+    /// Puts up to `n` of `item` into the network (paid to the colony); the count it accepted.
+    fn network_add(&mut self, _at: Pos, _item: &str, _n: u32) -> u32 {
+        0
+    }
     // ---- mental breaks (MB1)
     /// Where the leader (the camp's owner) is, when online and in this world.
     fn leader_pos(&self, owner: u128) -> Option<Vec3> {

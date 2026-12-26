@@ -6057,6 +6057,7 @@
   "message.foundry_settlements.quest_recruit_full": "Für den Neuankömmling ist kein Platz: schaffe welchen oder wähle eine andere Belohnung.",
   "message.foundry_settlements.quest_recruit_joined": "%s wurde zum Dank geschickt und hat sich %s angeschlossen.",
   "message.foundry_settlements.quest_rewarded": "Belohnung für %s: %s.",
+  "message.foundry_settlements.quest_reward_waits": "Belohnungsgüter warten auf ein geladenes Lager mit Platz: %s.",
   "message.foundry_settlements.quest_lapsed": "Das Angebot ist verfallen: %s.",
   "message.foundry_settlements.quest_mast_out": "%s ist von selbst ausgebrannt.",
   "message.foundry_settlements.quest_withdrawn": "Auftrag abgesagt: %s. Der Ort ist nicht mehr frei.",

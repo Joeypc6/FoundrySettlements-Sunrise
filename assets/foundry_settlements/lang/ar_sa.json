@@ -6057,6 +6057,7 @@
   "message.foundry_settlements.quest_recruit_full": "لا مكان للوافد الجديد: وفّر مكانًا أو اختر مكافأة أخرى.",
   "message.foundry_settlements.quest_recruit_joined": "أُرسل %s شكرًا وانضم إلى %s.",
   "message.foundry_settlements.quest_rewarded": "مكافأة %s: %s.",
+  "message.foundry_settlements.quest_reward_waits": "بضائع المكافأة تنتظر مخزنًا محمّلًا فيه متسع: %s.",
   "message.foundry_settlements.quest_lapsed": "سقط العرض: %s.",
   "message.foundry_settlements.quest_mast_out": "انطفأت من تلقاء نفسها: %s.",
   "message.foundry_settlements.quest_withdrawn": "أُلغيت المهمة: %s. لم يعد مكانها خاليًا.",

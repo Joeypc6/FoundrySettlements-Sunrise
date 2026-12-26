@@ -680,7 +680,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let mut crypt_found = crate::core::sealed_crypt::found(state.crypt_found, &camps);
         // STORY2: raids under way on the server, for its cap.
         let mut raids_on = camps.iter().filter(|c| !c.clock.paused() && c.raids.active.is_some()).count() as u32;
-        let mut quest_spots: Vec<(u32, Vec<crate::core::Pos>)> = camps.iter().map(|c| (c.colony_id, c.quest_board.spots())).collect();
+        let mut quest_places: Vec<crate::core::quest_sites::Places> = camps.iter().map(crate::core::quest_sites::Places::of).collect();
         laps.lap(Part::Other);
         for mut camp in camps {
             if camp.clock.paused() {
@@ -705,7 +705,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.caravan.allies = allies.next().unwrap_or_default();
             camp.rt.caravan.friends = friends.next().unwrap_or_default();
             camp.rt.caravan.claims = lands.iter().filter(|l| l.0 != camp.colony_id).map(|l| (l.1, l.2)).collect();
-            camp.rt.quests.elsewhere.spots = quest_spots.iter().filter(|s| s.0 != camp.colony_id).flat_map(|s| s.1.iter().copied()).collect();
+            camp.rt.quests.elsewhere = crate::core::quest_sites::Elsewhere::of(&quest_places, camp.colony_id);
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();
             let mut uuids = HashMap::new();
@@ -796,8 +796,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             horse_nav::finish_camp(&camp);
             raids_on += u32::from(camp.raids.active.is_some());
             crypt_found |= camp.trade.events.crypt.is_some();
-            if let Some(own) = quest_spots.iter_mut().find(|s| s.0 == camp.colony_id) {
-                own.1 = camp.quest_board.spots();
+            if let Some(own) = quest_places.iter_mut().find(|p| p.colony == camp.colony_id) {
+                *own = crate::core::quest_sites::Places::of(&camp);
             }
             for note in std::mem::take(&mut camp.rt.notices) {
                 camp_notices.extend(online_managers.iter().filter(|(player, _)| camp.is_manager(*player)).map(|(player, _)| (*player, note.clone())));
@@ -834,6 +834,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 let shown = state.screens.iter().filter(|(_, open)| open.camp.0 == camp.owner && open.camp.1 == camp.name && open.screen == tab);
                 state.redraw.extend(shown.map(|(&uuid, open)| (uuid, open.camp.clone(), open.screen, 0)));
             }
+            state.dirty |= std::mem::take(&mut camp.rt.quests.changed);
             fire_records += camp.fires.fires.len();
             // FILTH-FL1: commands between ticks write unlimited.
             filth_writes = camp.rt.filth.allowance.take().unwrap_or(0);
