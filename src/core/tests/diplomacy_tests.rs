@@ -270,6 +270,7 @@ fn row_fixed_changes() {
         (Why::RescuedReturned, 16.0),
         (Why::TradeRequest, 12.0),
         (Why::CallCaravan, -15.0),
+        (Why::CallAid, -20.0),
         (Why::KillVisitor, -5.0),
         (Why::KillTrader, -20.0),
         (Why::KillLeader, -25.0),

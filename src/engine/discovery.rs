@@ -1057,7 +1057,7 @@ mod tests {
         let mut camp = Camp::new(1, "Home", [0, 64, 0]);
         camp.factions.ensure(1, 0);
         camp.factions.set(FactionKind::CivilSettlement.slot(), 80.0);
-        camp.trade.caravan = Some(Caravan {
+        camp.trade.caravan = Some(Caravan { sky: false,
             kind: Kind::Bulk,
             name: "Bram".into(),
             uuid: 10,

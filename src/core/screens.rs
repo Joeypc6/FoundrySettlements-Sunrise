@@ -231,6 +231,8 @@ pub enum Click {
     Ask(super::colonist_requests::ui::AskClick),
     Caravan(super::ui::caravan::CaravanClick),
     Pvp(super::ui::pvp::PvpClick),
+    /// #858: the Signal Console.
+    Comms(super::ui::comms::CommsClick),
     // FACTIONS-EVO U1 (begin)
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
@@ -725,6 +727,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Ask(_) => Some(screen),
         Click::Caravan(click) => super::ui::caravan::apply(camp, player, screen, click, right),
         Click::Pvp(click) => super::ui::pvp::apply(camp, screen, click),
+        Click::Comms(click) => super::ui::comms::apply(camp, player, screen, click, right),
         Click::Mob(click) => match click {
             super::mobs::MobClick::PackLoad { .. } | super::mobs::MobClick::PackUnload { .. } => super::mobs::ui_pack::apply(camp, screen, click),
             _ => super::mobs::ui_golems::apply(camp, screen, click),
@@ -852,12 +855,13 @@ pub fn click_needs(click: &Click) -> Option<Action> {
         Click::CraftOrder { .. } | Click::CraftCancel { .. } | Click::CraftAnswer { .. } | Click::Sew { .. } | Click::Fabricate { .. } | Click::Bill(_) | Click::ButcherBill { .. } | Click::ButcherStockBill { .. } => Some(Action::ManageBills),
         Click::ResearchStart(_) | Click::ResearchCancel(_) | Click::ResearchQueue(_) | Click::ResearchUnqueue(_) => Some(super::research_tree::RIGHT),
         Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(Action::TossItem),
+        Click::Comms(click) => Some(click.needs()),
         _ => Some(Action::ManageHuts),
     }
 }
 
 /// Whether `player`'s rank in the colony is enough for `click`. The comms right is enough to trade with an
-/// airship over a powered radio.
+/// sky-merchant over a powered console.
 pub fn may_click(camp: &Camp, player: u128, click: &Click) -> bool {
     use super::traders::Act;
     let by_radio = matches!(click, Click::Trade(act) if !matches!(act, Act::Hire(_))) && camp.airship_overhead() && camp.airship_reachable();

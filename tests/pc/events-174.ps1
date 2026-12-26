@@ -345,15 +345,16 @@ if ($part -eq '1') {
         Try-Cmd 'difficulty peaceful'
     }
 
-    Event-Block 'airship_trader' @('the airship is saved', 'the radio telegraph reaches its trader') {
-        Fire 'airship_trader' 'An airship is passing overhead'
+    Event-Block 'airship_trader' @('the sky-merchant is saved', 'the signal console reaches it') {
+        Fire 'airship_trader' 'A sky-merchant is passing overhead'
         $camp = Read-Camp
         $car = $camp.trade.caravan
         if ($car) { Note "caravan: $($car.kind) $($car.name), purse $($car.purse), leaves $($car.leaves)" }
-        $checks['airship_trader the airship is saved'] = $null -ne $car -and $car.kind -eq 'Airship'
+        $checks['airship_trader the sky-merchant is saved'] = $null -ne $car -and $car.sky -eq $true
         Cmd 'setblock -8 100 0 foundry_settlements:combustion_generator_lv[facing=east]' | Out-Null
         Cmd 'fill -7 100 0 -6 100 0 foundry_settlements:tin_cable_1x' | Out-Null
         Cmd 'setblock -6 100 1 foundry_settlements:radio_telegraph' | Out-Null
+        Cmd 'setblock -7 100 1 foundry_settlements:trade_beacon' | Out-Null
         Cmd 'item replace entity @s weapon.mainhand with minecraft:coal_block' | Out-Null
         Go -7.5 100 -1.5 0 45
         Ctl wait 20 | Out-Null
@@ -367,7 +368,7 @@ if ($part -eq '1') {
         Ctl wait 30 | Out-Null
         $screen = (Ctl screen | ConvertFrom-Json).screen
         Note "after the telegraph: screen $screen"
-        $checks['airship_trader the radio telegraph reaches its trader'] = $screen -eq 'container'
+        $checks['airship_trader the signal console reaches it'] = $screen -eq 'container'
         Evidence-Shot '3-airship-trade'
         try { Ctl close | Out-Null } catch { Note "close: $_" }
     }

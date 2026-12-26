@@ -45,6 +45,10 @@ const RAIDER_DISTANCE: i32 = 8;
 #[serde(default)]
 pub struct Trip {
     pub hour_tick: u64,
+    /// #911: it went out by cargo pod.
+    pub flown: bool,
+    /// #911: it waits at the Launch Tubes and does not set out on foot.
+    pub by_pod: bool,
     pub roster: Vec<(ColonistId, String)>,
     pub eaten: u32,
     pub spoiled: u32,
@@ -701,6 +705,11 @@ fn hour(camp: &mut Camp, c: &mut Caravan, w: &dyn World, at: u64) {
         at ^ u64::from(c.id).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ c.formed_tick.rotate_left(32),
     );
     spoil(c, at);
+    // In the air there is no road: no meals, ambushes, delays or traders.
+    if c.trip.flown && c.state == CaravanState::Outbound {
+        tend(camp, c);
+        return;
+    }
     eat(camp, c, at);
     tend(camp, c);
     // A led party meets its dangers in the world.

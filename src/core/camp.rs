@@ -832,6 +832,8 @@ pub struct Runtime {
     pub powered_telegraphs: Vec<Pos>,
     pub greenhouse: std::sync::Arc<super::hydroponics::Greenhouse>,
     pub defences: super::defences::DefenceRuntime,
+    pub powered_beacons: Vec<Pos>,
+    pub comms: super::comms::CommsRt,
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
     pub worn_converters: Vec<Pos>,
@@ -1373,6 +1375,9 @@ pub struct Camp {
     /// PVP1: colony opt-in and server-observed activity timestamps.
     #[serde(default)]
     pub pvp: super::pvp::ColonyPvpState,
+    /// #858: pacts, offers, deliveries and cargo pods.
+    #[serde(default, skip_serializing_if = "super::comms::Comms::is_empty")]
+    pub comms: super::comms::Comms,
     /// #849: production bills, highest priority first.
     #[serde(default, skip_serializing_if = "super::bills::BillBook::is_empty")]
     pub bills: super::bills::BillBook,
@@ -1657,6 +1662,7 @@ impl Camp {
             modules: Default::default(),
             raids: Default::default(),
             pvp: Default::default(),
+            comms: Default::default(),
             raid_ai: Default::default(),
             kidnapped: Vec::new(),
             // KIDNAP (begin)
@@ -2791,6 +2797,7 @@ impl Camp {
         self.faction_tick(now);
         self.story_tick(w, now);
         self.trade_tick(w, now);
+        self.comms_step(w, now);
         self.mind_walkouts(w);
         self.banish_pass(w, now);
         if self.rt.last_modules.is_none_or(|t| now >= t + super::modules::EVERY || now < t) {
@@ -3497,6 +3504,7 @@ impl Camp {
         let mut graves: Vec<Pos> = vec![];
         let mut slot_machines = vec![];
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
+        let mut launch_tubes = vec![];
         let mut animal_spots = vec![];
         let (mut wedding_spots, mut party_spots) = (vec![], vec![]);
         let mut big_beds = BTreeMap::new();
@@ -3574,6 +3582,8 @@ impl Camp {
                     feed_troughs.push(p);
                 } else if id == super::animals::FEEDING_SPOT {
                     feeding_spots.push(p);
+                } else if id == super::pod_launcher::LAUNCH_TUBE {
+                    launch_tubes.push(p);
                 } else if id == super::social_events::WEDDING_SPOT {
                     wedding_spots.push(p);
                 } else if id.ends_with("dining_table") || id.ends_with("campfire") {
@@ -3692,6 +3702,7 @@ impl Camp {
         self.rt.feeding_spots = feeding_spots;
         self.rt.wedding_spots = wedding_spots;
         self.rt.party_spots = party_spots;
+        self.rt.comms.launch_tubes = launch_tubes;
         // TS3: ice boxes in the camp's radius are stockpile containers, whatever the zones say.
         self.sync_iceboxes(&iceboxes, w);
         self.rt.electric_freezers = electric_freezers.clone();
@@ -6075,12 +6086,16 @@ impl Camp {
         self.rt.powered_freezers = grid.powered_consumers(ConsumerKind::ElectricFreezer);
         self.rt.powered_workshops = grid.powered_consumers(ConsumerKind::ElectricWorkshop);
         self.rt.powered_furnaces = grid.powered_consumers(ConsumerKind::ElectricFurnace);
-        self.rt.powered_telegraphs = grid.powered_consumers(ConsumerKind::RadioTelegraph);
         // Without a grid nothing feeds a turret.
         let fed = |t: &&super::turrets::Turret| rules.power_enabled && grid.is_powered(t.pos);
         self.rt.defences.powered = self.defences.turrets.iter().filter(fed).map(|t| t.pos).collect();
         let (center, radius) = (self.center, self.radius);
-        self.rt.powered_telegraphs.retain(|p| (p[0] - center[0]).abs() <= radius && (p[2] - center[2]).abs() <= radius);
+        let at_home = |kind| -> Vec<Pos> {
+            let all = grid.powered_consumers(kind);
+            all.into_iter().filter(|p| (p[0] - center[0]).abs() <= radius && (p[2] - center[2]).abs() <= radius).collect()
+        };
+        self.rt.powered_telegraphs = at_home(ConsumerKind::RadioTelegraph);
+        self.rt.powered_beacons = at_home(ConsumerKind::TradeBeacon);
         self.rt.power = grid.colony_summary(self.center, self.radius, rules);
         self.rt.power_repairs = grid.repairs_in_range(self.center, self.radius);
         self.rt.worn_converters = grid.worn_converters(self.center, self.radius, rules);

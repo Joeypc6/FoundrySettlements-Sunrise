@@ -282,6 +282,7 @@ impl Camp {
                 _ => {}
             }
         }
+        s.all(self.comms.stamps());
         shift_events(&mut self.trade.events, &s);
         s.all(self.story.stamps());
     }

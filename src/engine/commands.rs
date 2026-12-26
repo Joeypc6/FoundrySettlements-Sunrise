@@ -29,7 +29,7 @@ use std::collections::HashMap;
 
 pub(super) type Answer = Result<i32, Box<Text>>;
 
-fn fail(text: Text) -> Answer {
+pub(super) fn fail(text: Text) -> Answer {
     Err(Box::new(text))
 }
 
@@ -127,7 +127,7 @@ fn mortar_fire(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandI
     defence_commands::run(host, source, order)
 }
 
-fn say(host: &mut dyn ServerHost, line: Text) {
+pub(super) fn say(host: &mut dyn ServerHost, line: Text) {
     let _ = host.commands().feedback(line, false);
 }
 
@@ -388,7 +388,7 @@ fn is_block_item(host: &dyn ServerHost, item: &str) -> bool {
     host.block_states().metadata().is_some_and(|meta| meta.key(item).is_some())
 }
 
-fn overworld_time(host: &mut dyn ServerHost) -> u64 {
+pub(super) fn overworld_time(host: &mut dyn ServerHost) -> u64 {
     host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64
 }
 
@@ -3961,7 +3961,7 @@ pub fn all() -> Vec<CommandRegistration> {
             });
             let Some((leader, hirelings, airship)) = seen else { return fail(tr!("message.foundry_settlements.no_camp", "You have no camp.")) };
             if airship {
-                return fail(tr!("message.foundry_settlements.airship_no_radio", "The airship can only be reached by a powered radio telegraph."));
+                return fail(tr!("message.foundry_settlements.airship_no_radio", "A sky-merchant can only be reached by a powered Signal Console."));
             }
             if leader.is_none() && !hirelings {
                 return fail(tr!("message.foundry_settlements.nobody_to_trade", "No trader or hireling is at the camp."));

@@ -192,6 +192,16 @@ fn full() -> Camp {
     (c.defences.traps[0].cool_until, c.defences.turrets[0].next_shot, c.defences.mortars[0].next_shot) = (NOW + 28, NOW + 29, NOW + 30);
     c.defences.flights.push(super::mortars::Flight { at: [60, 64, 0], shell: super::mortars::Shell::Blast, lands_at: NOW + 31 });
     c.chronicle_add(super::chronicle::What::Built, "a hut", NOW - 26);
+    c.comms = super::comms::Comms {
+        next_id: 1,
+        aid: Some(super::comms::Aid { faction: 1, at: NOW + 610, count: 3, paid: 20.0 }),
+        aid_calls: [(1, NOW - 28)].into(),
+        proposals: vec![super::comms::Proposal { id: 1, to: 9, deal: super::comms::Deal::Pact, expires: NOW + 620, held: false }],
+        pacts: vec![super::comms::Pact { with: 9, name: "Elm".into(), ends: Some(NOW + 630) }],
+        payments: Vec::new(),
+        deliveries: vec![super::comms::Delivery { at: NOW + 640, goods: [("minecraft:dirt".to_owned(), 1)].into(), told: false, landed: false }],
+        flights: vec![super::pod_launcher::Flight { dest: super::pod_launcher::Dest::Faction(1), goods: [("minecraft:dirt".to_owned(), 1)].into(), lands: NOW + 650, held: false }],
+    };
     c
 }
 
@@ -304,6 +314,12 @@ fn every_saved_stamp_waits_or_is_history() {
         "defences.turrets[].next_shot",
         "defences.mortars[].next_shot",
         "defences.flights[].lands_at",
+        "comms.aid.at",
+        "comms.aid_calls[]",
+        "comms.proposals[].expires",
+        "comms.pacts[].ends",
+        "comms.deliveries[].at",
+        "comms.flights[].lands",
     ] {
         assert!(moved.contains(path), "{path} is not in {moved:#?}");
     }

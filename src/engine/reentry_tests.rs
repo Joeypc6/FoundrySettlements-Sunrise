@@ -138,6 +138,9 @@
 //! DRAFT (#192): `right_click_block`, `use_item_on_block` and `entity_interact` of `engine/draft.rs` use `try_with_state` and
 //! give no order while it is held; the draft key's payload handler is network input, never inside a host op.
 //!
+//! COMMS (#858): `right_click_block` of `engine/comms.rs` (Signal Console) and `engine/pod_launcher.rs` (Launch Tube) use
+//! `try_with_state` and let the click pass while the state is held; a pod's smoke and sound fire none of the hooks above.
+//!
 //! **Any new hook that touches the state, and any new host op that can fire one, must be added to this table**
 //! (`Hook`, `ALL_HOOKS`, `Op`, `ALL_OPS`, `hooks_of`); `every_hook_is_fired_by_some_op` fails when a hook has no op.
 //!
@@ -414,6 +417,8 @@ impl Hook {
             Hook::RightClickBlock => {
                 let _ = townhall::bypass_core(4, true);
                 assert_eq!(try_with_state(|s| super::graves::epitaph(s, POS)).is_none(), held());
+                assert_eq!(super::comms::console_core(PLAYER, None, POS).is_none(), held());
+                assert_eq!(super::pod_launcher::tube_core(PLAYER, None).is_none(), held());
             }
             // MOBS G6: only queues for the tick.
             Hook::VaultState => super::mobs::dangers::vault_change_state(super::DIMENSION, POS, "unlocking"),

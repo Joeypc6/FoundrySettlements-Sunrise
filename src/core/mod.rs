@@ -2150,6 +2150,19 @@ pub trait World {
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
         let _ = (at, item, n);
     }
+    /// #910: the smoke and sound of a cargo pod that comes down at `at`.
+    fn pod_land(&mut self, at: Pos) {
+        let _ = at;
+    }
+    /// #911: pods rise from the Launch Tubes at `tubes`.
+    fn pod_launch(&mut self, tubes: &[Pos]) {
+        let _ = tubes;
+    }
+    /// The height of the ground in a loaded column.
+    fn surface(&self, x: i32, z: i32) -> Option<i32> {
+        let _ = (x, z);
+        None
+    }
     // ---- AE2 network (NET11); a world without AE2 has none
     /// Whether the terminal at `at` is on a powered network.
     fn network_ready(&self, _at: Pos) -> bool {
@@ -2701,6 +2714,9 @@ pub mod traders;
 pub mod fertility;
 pub mod hydroponics;
 pub mod airship_trader;
+pub mod comms;
+pub mod orbital_trade;
+pub mod pod_launcher;
 pub mod titles;
 pub mod village_trade;
 

@@ -1498,7 +1498,8 @@ impl PowerGrid {
                 | ConsumerKind::RadioTelegraph
                 | ConsumerKind::SentryTurret
                 | ConsumerKind::HeavyAutocannon
-                | ConsumerKind::LongshotTurret => {
+                | ConsumerKind::LongshotTurret
+                | ConsumerKind::TradeBeacon => {
                     c.tick_consume(true);
                 }
                 ConsumerKind::HydroponicBasin => {

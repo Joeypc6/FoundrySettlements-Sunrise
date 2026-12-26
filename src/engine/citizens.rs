@@ -1768,7 +1768,7 @@ fn looks(host: &mut dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 }
             }
             for g in &camp.trade.guests {
-                if !matches!(g.role, crate::core::events::Role::Messenger) {
+                if !matches!(g.role, crate::core::events::Role::Messenger | crate::core::events::Role::Fighter) {
                     continue;
                 }
                 let Some(e) = level.entity_by_uuid(host, EntityUuid(g.uuid)) else { continue };

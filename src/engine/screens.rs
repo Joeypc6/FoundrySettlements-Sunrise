@@ -1582,8 +1582,8 @@ mod window_tests {
         use crate::core::traders::{Caravan, Kind};
         let mut first = camp();
         let mut second = crate::core::camp::Camp::new(8, "Second", [900, 64, 0]);
-        first.trade.caravan = Some(Caravan { uuid: 0xA001, kind: Kind::Bulk, name: "First trader".into(), faction: 0, arrived: 0, leaves: 100, purse: 0, offers: Vec::new(), captives: Vec::new(), spot: [0, 64, 0], edge: [0, 64, 0], departing: false, met: true, missing: 0, pack_animals: Vec::new() });
-        second.trade.caravan = Some(Caravan { uuid: 0xB001, kind: Kind::Bulk, name: "Second trader".into(), faction: 0, arrived: 0, leaves: 100, purse: 0, offers: Vec::new(), captives: Vec::new(), spot: [900, 64, 0], edge: [900, 64, 0], departing: false, met: true, missing: 0, pack_animals: Vec::new() });
+        first.trade.caravan = Some(Caravan { sky: false, uuid: 0xA001, kind: Kind::Bulk, name: "First trader".into(), faction: 0, arrived: 0, leaves: 100, purse: 0, offers: Vec::new(), captives: Vec::new(), spot: [0, 64, 0], edge: [0, 64, 0], departing: false, met: true, missing: 0, pack_animals: Vec::new() });
+        second.trade.caravan = Some(Caravan { sky: false, uuid: 0xB001, kind: Kind::Bulk, name: "Second trader".into(), faction: 0, arrived: 0, leaves: 100, purse: 0, offers: Vec::new(), captives: Vec::new(), spot: [900, 64, 0], edge: [900, 64, 0], departing: false, met: true, missing: 0, pack_animals: Vec::new() });
         let first_key = (first.owner, first.name.clone());
         let second_key = (second.owner, second.name.clone());
         let mut s = State::default();

@@ -33,6 +33,8 @@ pub enum CaravanClick {
     ToggleAnimal(AnimalId),
     CyclePurpose,
     ToggleMode,
+    /// On foot, or wait at the Launch Tubes for pods.
+    TogglePods,
     SelectKnown(usize),
     AdjustItem { item: String, step: u32, max: u32 },
     AdjustSilver { step: u32 },
@@ -75,6 +77,7 @@ pub fn default_draft(camp: &Camp) -> CaravanDraft {
         manifest: Default::default(),
         silver: 0,
         trade_orders: Vec::new(),
+        by_pod: false,
     }
 }
 
@@ -201,6 +204,16 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         true,
         false,
     );
+    if draft.mode == TravelMode::Autonomous && camp.rt.rules.pods_enabled && !camp.rt.comms.launch_tubes.is_empty() {
+        b.button(
+            Some(Txt::key("screen.foundry_settlements.caravan_leaves")),
+            Txt::key(if draft.by_pod { "screen.foundry_settlements.caravan_by_pod" } else { "screen.foundry_settlements.caravan_on_foot" }),
+            None,
+            Click::Caravan(CaravanClick::TogglePods),
+            true,
+            false,
+        );
+    }
     let kind = match draft.purpose {
         Purpose::Expedition { kind, .. } => Some(kind),
         _ => None,
@@ -766,6 +779,10 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                 TravelMode::Autonomous => TravelMode::PlayerLed { player_uuid: player },
                 TravelMode::PlayerLed { .. } => TravelMode::Autonomous,
             };
+        }
+        CaravanClick::TogglePods => {
+            let draft = draft_mut(camp);
+            draft.by_pod = !draft.by_pod;
         }
         CaravanClick::SelectKnown(index) => {
             if let Some(site) = camp.known.get(*index).cloned() {

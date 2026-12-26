@@ -5422,10 +5422,29 @@ impl World for SunriseWorld<'_, '_> {
         super::village_trade::trade(&mut **self.host.get_mut(), level, merchant, deal, take, into, now)
     }
 
+    fn pod_land(&mut self, at: Pos) {
+        super::pod_launcher::land(&mut **self.host.get_mut(), self.level, at);
+    }
+
+    fn pod_launch(&mut self, tubes: &[Pos]) {
+        super::pod_launcher::rise(&mut **self.host.get_mut(), self.level, tubes);
+    }
+
+    fn surface(&self, x: i32, z: i32) -> Option<i32> {
+        let host = self.host.borrow();
+        let mut top = None;
+        let _ = self.level.visit_surface_heights(&**host, &[(x, z)], Heightmap::MotionBlockingNoLeaves, &mut |_, h| {
+            top = h;
+            std::ops::ControlFlow::Continue(())
+        });
+        top
+    }
+
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
         let mut left = n;
+        let whole = self.max_stack(crate::core::traders::parse_book_move(item).map_or(item, |b| b.0)).max(1);
         while left > 0 {
-            let k = left.min(64);
+            let k = left.min(whole);
             let Some(stack) = self.trade_stack(item, k) else { return };
             let level = self.level;
             let host = &mut **self.host.get_mut();

@@ -281,6 +281,8 @@ pub struct CaravanDraft {
     #[serde(alias = "emeralds")]
     pub silver: u32,
     pub trade_orders: Vec<TradeOrder>,
+    /// It waits at the Launch Tubes for its pods.
+    pub by_pod: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -731,7 +733,7 @@ impl Camp {
             trade_orders: if draft.purpose.is_trade() { draft.trade_orders } else { Vec::new() },
             assembled: Vec::new(),
             log: Vec::new(),
-            trip: Default::default(),
+            trip: super::caravan_travel::Trip { by_pod: draft.by_pod && draft.mode == TravelMode::Autonomous && !self.rt.comms.launch_tubes.is_empty(), ..Default::default() },
             auto_medicine: BTreeMap::new(),
             medicine_planned: false,
             route: Vec::new(),
@@ -764,6 +766,7 @@ impl Camp {
         let travel_ticks = travel_ticks_for(self.caravans[idx].origin, self.caravans[idx].destination, speed);
         let caravan = &mut self.caravans[idx];
         caravan.state = CaravanState::Outbound;
+        caravan.trip.by_pod = false;
         caravan.departed_tick = now;
         caravan.travel_ticks = travel_ticks;
         caravan.eta_tick = now.saturating_add(travel_ticks);
@@ -944,7 +947,7 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
     if camp.caravans[idx].is_packed() && !camp.caravans[idx].assembled.contains(&cid) {
         camp.caravans[idx].assembled.push(cid);
     }
-    if camp.caravans[idx].is_packed() && camp.caravans[idx].all_assembled() {
+    if camp.caravans[idx].is_packed() && camp.caravans[idx].all_assembled() && !camp.caravans[idx].trip.by_pod {
         let _ = camp.depart_caravan(*caravan, Some(&*w), now);
     }
     Ok(true)
@@ -955,14 +958,21 @@ pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
     super::caravan_travel::tick(camp, w, now);
     for idx in 0..camp.caravans.len() {
         if camp.caravans[idx].state == CaravanState::Packing {
-            camp.caravans[idx].assembly = standing_point(w, camp.center, camp.caravans[idx].assembly);
+            let at = camp.caravans[idx].assembly;
+            let tube = camp.caravans[idx].trip.by_pod.then(|| camp.tube_stand(w, at)).flatten();
+            camp.caravans[idx].assembly = tube.unwrap_or_else(|| standing_point(w, camp.center, at));
+            if tube.is_some() {
+                let mut assembled = std::mem::take(&mut camp.caravans[idx].assembled);
+                assembled.retain(|&m| camp.near_tubes(w, m));
+                camp.caravans[idx].assembled = assembled;
+            }
             camp.pack_caravan_medicine(idx, w);
         }
     }
     let ready: Vec<CaravanId> = camp
         .caravans
         .iter()
-        .filter(|c| c.state == CaravanState::Packing && c.is_packed())
+        .filter(|c| c.state == CaravanState::Packing && c.is_packed() && !c.trip.by_pod)
         .filter_map(|c| {
             let near = c.members.iter().all(|id| {
                 c.assembled.contains(id)

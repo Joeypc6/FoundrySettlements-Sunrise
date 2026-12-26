@@ -143,7 +143,8 @@ pub mod preview;
 pub mod prone;
 pub mod recipes;
 pub mod resync;
-pub mod radio_telegraph;
+pub mod comms;
+pub mod pod_launcher;
 pub mod roads;
 pub mod roof_collapse;
 pub mod rooms;
@@ -308,6 +309,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     fire::register(r);
     event_marks::register(r);
     defences::register(r);
+    pod_launcher::register(r);
     burns::register(r);
     power::register(r);
     lights::register(r);
@@ -576,6 +578,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 let shown = state.screens.iter().filter(|(_, open)| open.screen == crate::core::screens::Screen::Camp);
                 state.redraw.extend(shown.map(|(&uuid, open)| (uuid, open.camp.clone(), open.screen, 0)));
             }
+            comms::watch(state);
+            if crate::core::comms::tick(&mut state.camps, &online, time) {
+                state.dirty = true;
+                townhall::refresh(&state.camps);
+                comms::redraw(state);
+            }
         }
         let mut camps = std::mem::take(&mut state.camps);
         // VILLAGES-V2: adopt loaded overworld strays every SCAN ticks, outside Camp::trade_tick.
@@ -642,6 +650,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             let enemies = if camps[i].carries_launcher() { crate::core::event_scope::enemy_players(&camps, i) } else { Default::default() };
             camps[i].rt.gear.enemies = enemies;
         }
+        let mut friends = crate::core::caravan_trade::friends(&camps).into_iter();
         let lands: Vec<(u32, crate::core::Pos, i32)> = camps.iter().map(|c| (c.colony_id, c.hall.unwrap_or(c.center), c.claim_radius)).collect();
         // FIRE-F2: what the fire hooks queued, by the camp whose ground it is.
         let mut fire_asks = fire::take(&camps).into_iter();
@@ -674,7 +683,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         for mut camp in camps {
             if camp.clock.paused() {
                 // Its share of what the hooks queued is dropped: nothing burns or gets hurt meanwhile.
-                let _ = (allies.next(), fire_asks.next(), raid_arrow_hits.next());
+                let _ = (allies.next(), friends.next(), fire_asks.next(), raid_arrow_hits.next());
                 camp.rt.rules = state.rules.clone();
                 camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
                 camp.rt.day_ahead = level.day_time(&*host).unwrap_or(0).max(0) as i64 - time as i64;
@@ -692,6 +701,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.politics_ready = politics_ready;
             camp.rt.ae2 = ae2_net::installed(&*host);
             camp.rt.caravan.allies = allies.next().unwrap_or_default();
+            camp.rt.caravan.friends = friends.next().unwrap_or_default();
             camp.rt.caravan.claims = lands.iter().filter(|l| l.0 != camp.colony_id).map(|l| (l.1, l.2)).collect();
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();
@@ -802,11 +812,22 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                     }
                 }
             }
+            if std::mem::take(&mut camp.rt.trade.redraw) {
+                state.dirty = true;
+                let shown = state.screens.iter().filter(|(_, open)| open.camp.0 == camp.owner && open.camp.1 == camp.name && open.screen == crate::core::screens::Screen::Trade);
+                state.redraw.extend(shown.map(|(&uuid, open)| (uuid, open.camp.clone(), open.screen, 0)));
+            }
             state.dirty |= std::mem::take(&mut camp.rt.escape.repair_dirty);
             state.dirty |= std::mem::take(&mut camp.rt.totem_spent);
             state.dirty |= std::mem::take(&mut camp.rt.drops_landed);
             state.dirty |= std::mem::take(&mut camp.rt.gear.changed);
             camp_notices.append(&mut camp.rt.gear.answers);
+            state.dirty |= std::mem::take(&mut camp.rt.comms.save);
+            if std::mem::take(&mut camp.rt.comms.redraw) {
+                let tab = crate::core::ui::comms::screen();
+                let shown = state.screens.iter().filter(|(_, open)| open.camp.0 == camp.owner && open.camp.1 == camp.name && open.screen == tab);
+                state.redraw.extend(shown.map(|(&uuid, open)| (uuid, open.camp.clone(), open.screen, 0)));
+            }
             fire_records += camp.fires.fires.len();
             // FILTH-FL1: commands between ticks write unlimited.
             filth_writes = camp.rt.filth.allowance.take().unwrap_or(0);
@@ -1434,7 +1455,7 @@ mod tests {
         other.factions.set(faction, 90.0);
 
         let trader_uuid = 0xBB01;
-        camp.trade.caravan = Some(Caravan {
+        camp.trade.caravan = Some(Caravan { sky: false,
             uuid: trader_uuid,
             kind: TraderKind::Bulk,
             name: "T".into(),

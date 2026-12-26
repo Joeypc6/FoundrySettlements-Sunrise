@@ -217,6 +217,7 @@ impl Hooks for Mod {
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.extend(engine::commands::all());
         event.commands.extend(engine::caravan_commands::all());
+        event.commands.extend(engine::comms::commands());
         // FILTH-FL1
         event.commands.extend(engine::filth::commands());
         event.commands.extend(engine::animals::commands::all());
@@ -936,9 +937,13 @@ impl Hooks for Mod {
                     if !matches!(meter, Flow::Continue) {
                         return meter;
                     }
-                    let radio = engine::radio_telegraph::right_click_block(host, event);
-                    if !matches!(radio, Flow::Continue) {
-                        return radio;
+                    let console = engine::comms::right_click_block(host, event);
+                    if !matches!(console, Flow::Continue) {
+                        return console;
+                    }
+                    let tube = engine::pod_launcher::right_click_block(host, event);
+                    if !matches!(tube, Flow::Continue) {
+                        return tube;
                     }
                     // LIGHT2: coloured lamp dyeing / lighting tool & raid alarm inspection.
                     let lamp = engine::lights::right_click_block(host, event);

@@ -328,7 +328,7 @@ mod tests {
         let mut camp = Camp::new(1, "Test", [0, 64, 0]);
         camp.rt.last_tick = Some(100);
         camp.rt.trade.stock.insert(SILVER.to_owned(), 1000);
-        camp.trade.caravan = Some(Caravan {
+        camp.trade.caravan = Some(Caravan { sky: false,
             kind: Kind::Bulk,
             name: "Merchant".into(),
             uuid: 10,
