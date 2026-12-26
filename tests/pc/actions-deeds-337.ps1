@@ -72,10 +72,11 @@ function Draft([string] $n) {
 }
 # A dropped item old enough for a passing colonist to pick up.
 function Drop([double] $x, [double] $z, [string] $stack) { Cmd "summon minecraft:item $x 100.1 $z {Item:$stack,Age:200,PickupDelay:0}" | Out-Null }
-function Part([string] $label, [scriptblock] $body) { if ($env:FOUNDRY_ONLY -and $label -notmatch $env:FOUNDRY_ONLY) { return }; try { & $body } catch { Note "$label stopped: $_" } }
+function Part([string] $label, [scriptblock] $body) { try { & $body } catch { Note "$label stopped: $_" } }
 
 foreach ($c in '6 a raised shield takes a raider blow', '7 loads a crossbow with arrows from stock and shoots a raider',
     '8 takes bread from stock and eats it when hungry', '9 drafted, throws a splash potion from its pack and a mob beside the companion gets it',
+    '9 a lingering potion it throws gives the companion the effect',
     '10 an unhurt colonist with a totem survives deadly blows and the totem is used', '10 the same blows kill one without, by its body',
     '11 breeds two colony cows with wheat from stock') { $checks[$c] = $false }
 
@@ -111,6 +112,25 @@ Part 'potion' {
     Note "the companion itself gets the effect: not possible on Sunrise 206002f7 (splash skips every mod mob); it has speed: $companion"
     $checks['9 drafted, throws a splash potion from its pack and a mob beside the companion gets it'] = $got -and $hit -and $spent
     Try-Cmd 'kill @e[tag=foundry_potion_pig]'
+}
+
+# A lingering potion's cloud looks at every entity, so this one does reach a colonist.
+Part 'linger' {
+    $a = New-Colonist 1 -18
+    Drop 4.5 -17.5 '{id:"minecraft:lingering_potion",count:1,components:{"minecraft:potion_contents":{potion:"minecraft:swiftness"}}}'
+    Say "foundry move $a 9 100 -18" | Out-Null
+    $got = Until 40 { (Pack $a) -match 'lingering_potion=1' }
+    $b = New-Colonist 9 -15
+    Draft $a
+    Camera 9.5 -16.5
+    $ua = Uuid $a; $ub = Uuid $b
+    $queued = $false
+    foreach ($slot in 0..14) { if ((Text "foundry potion $ua $ub $slot") -match 'queued') { $queued = $true; break } }
+    $hit = $queued -and (Until 20 { (Text "data get entity $(Sel $b) active_effects") -match 'minecraft:speed' })
+    Evidence-Shot 'd4-lingering'
+    $spent = (Pack $a) -notmatch 'lingering_potion'
+    Note "lingering: picked up $got, queued $queued, spent $spent, companion $(Text "data get entity $(Sel $b) active_effects")"
+    $checks['9 a lingering potion it throws gives the companion the effect'] = $got -and $hit -and $spent
 }
 
 Part 'totem' {
