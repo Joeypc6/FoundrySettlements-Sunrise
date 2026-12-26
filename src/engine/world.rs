@@ -4478,10 +4478,22 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn punch(&mut self, c: ColonistId, victim: ColonistId, damage: f32) -> bool {
-        let Some(v) = self.entities.get(&victim) else { return false };
+        let (Some(living), Some(target)) = (self.living(c), self.entities.get(&victim).map(|v| v.id().get() as i32)) else { return false };
+        let Ok(held) = super::weapon_stats::read_main_hand(&**self.host.borrow(), living) else { return false };
+        // The game reads the weapon in the hand for armour, shields and enchantments, so it is put away for the blow.
+        if held.is_some() && !self.set_hand(c, living, None) {
+            return false;
+        }
         // The blow itself deals 1, which the punch scales.
-        let punch = super::unarmed::Punch { target: v.id().get() as i32, damage, penetration: 0.0, damage_type: "foundry_settlements:blunt".into(), spent: false };
-        super::unarmed::with_punch(Some(punch), || self.strike(c, victim, 1.0))
+        let punch = super::unarmed::Punch { target, damage, penetration: 0.0, damage_type: "foundry_settlements:blunt".into(), spent: false };
+        let landed = super::unarmed::with_punch(Some(punch), || self.strike(c, victim, 1.0));
+        if let Some(held) = held {
+            let empty = matches!(super::weapon_stats::read_main_hand(&**self.host.borrow(), living), Ok(None));
+            if !empty || !self.set_hand(c, living, Some(held.clone())) {
+                let _ = self.retain_output(c, held, true);
+            }
+        }
+        landed
     }
 
     fn hit_player(&mut self, c: ColonistId, owner: u128, damage: f32) -> Result<bool, Reason> {

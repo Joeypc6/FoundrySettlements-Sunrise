@@ -910,8 +910,8 @@ impl Camp {
         let mut c = self.corpses.remove(k);
         if let Some(m) = self.memorials.iter_mut().find(|m| m.name == c.name && m.died == c.died) {
             m.buried = Some(to);
-            // One funeral each, however often the body is moved.
-            if let Some(person) = c.person.filter(|_| c.origin == Origin::Colonist && !std::mem::replace(&mut m.funeral, true)) {
+            // One funeral each, however often the body is moved: only one that was held counts.
+            if let Some(person) = c.person.filter(|_| c.origin == Origin::Colonist && !m.funeral) {
                 self.await_funeral(&c.name, person, to, now);
             }
         }

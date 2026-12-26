@@ -146,6 +146,9 @@ pub struct Gathering {
     /// Who was there while it was under way.
     #[serde(default)]
     pub came: Vec<ColonistId>,
+    /// The couple's names, kept in case one dies or leaves before the end.
+    #[serde(default)]
+    pub names: Option<[String; 2]>,
     #[serde(skip)]
     asked: BTreeMap<ColonistId, u8>,
 }
@@ -360,7 +363,8 @@ impl Camp {
             GatherKind::Wedding { a, b } => {
                 self.social.next_ceremony = now + PUT_OFF;
                 if g.began {
-                    let note = line!("message.foundry_settlements.social_wedding_off", "The wedding of %s and %s was broken off.", self.person(*a), self.person(*b));
+                    let [first, second] = g.names.clone().unwrap_or_else(|| [self.person(*a), self.person(*b)]);
+                    let note = line!("message.foundry_settlements.social_wedding_off", "The wedding of %s and %s was broken off.", first, second);
                     self.rt.jail.notes.push(note);
                 }
             }
@@ -385,7 +389,10 @@ impl Camp {
                 }
             }
             GatherKind::Funeral { name, person, grave } => {
-                self.social.funerals.retain(|f| f.grave != *grave || f.name != *name);
+                self.social.funerals.retain(|f| f.person != *person);
+                if let Some(m) = self.memorials.iter_mut().find(|m| m.name == *name && m.buried == Some(*grave)) {
+                    m.funeral = true;
+                }
                 for &id in &g.came {
                     self.ease_grief(id, *person);
                     self.feel(id, &FAREWELL, Some(ColonistId(*person)), now);
@@ -452,7 +459,11 @@ impl Camp {
     }
 
     fn open(&mut self, kind: GatherKind, at: Pos, w: &mut dyn World, now: u64) {
-        let mut g = Gathering { kind, at, began: false, until: now + GATHER_FOR, came: Vec::new(), asked: BTreeMap::new() };
+        let names = match &kind {
+            GatherKind::Wedding { a, b } => Some([self.person(*a), self.person(*b)]),
+            _ => None,
+        };
+        let mut g = Gathering { kind, at, began: false, until: now + GATHER_FOR, came: Vec::new(), names, asked: BTreeMap::new() };
         self.invite(&mut g, w, now);
         self.social.gathering = Some(g);
     }
@@ -540,8 +551,9 @@ impl Camp {
         Ok(())
     }
 
-    /// The body of colonist `person` was buried at `grave` for the first time.
+    /// The body of colonist `person`, who had no funeral yet, was buried at `grave`.
     pub(crate) fn await_funeral(&mut self, name: &str, person: u32, grave: Pos, now: u64) {
+        self.social.funerals.retain(|f| f.person != person);
         self.social.funerals.push(Funeral { name: name.to_owned(), person, grave, lapses: now + FUNERAL_LAPSES });
         if self.social.funerals.len() > MAX_FUNERALS {
             self.social.funerals.remove(0);
@@ -576,7 +588,7 @@ impl Camp {
 
     fn can_brawl(&self, i: usize, w: &dyn World, now: u64) -> bool {
         let c = &self.colonists[i];
-        !c.is_child(now) && self.at_liberty(i, w) && !self.gathers(i) && w.health(c.id).is_none_or(|(h, max)| h >= max * FIT)
+        !c.is_child(now) && c.burning.is_none() && self.at_liberty(i, w) && !self.gathers(i) && w.health(c.id).is_none_or(|(h, max)| h >= max * FIT)
     }
 
     pub fn brawls(&self, id: ColonistId) -> bool {
@@ -644,7 +656,8 @@ impl Camp {
         let Some(f) = self.social.brawl else { return };
         let out = |i: usize| {
             let c = &self.colonists[i];
-            c.prisoner.is_some() || c.leaving.is_some() || c.drafted || c.asleep || c.mind.active.is_some() || c.on_caravan()
+            let away = c.on_caravan() || self.colonist_away_on_pvp(i);
+            c.prisoner.is_some() || c.leaving.is_some() || c.drafted || c.asleep || c.mind.active.is_some() || c.burning.is_some() || away
         };
         let place = |id: ColonistId| self.index(id).filter(|&i| !out(i)).zip(w.colonist_pos(id));
         let (Some((ia, pa)), Some((ib, pb))) = (place(f.a), place(f.b)) else {

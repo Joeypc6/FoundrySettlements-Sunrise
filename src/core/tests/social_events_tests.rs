@@ -150,6 +150,42 @@ fn a_raid_breaks_the_wedding_off_and_it_is_held_later() {
 }
 
 #[test]
+fn a_partner_who_dies_mid_ceremony_is_still_named() {
+    for reloaded in [false, true] {
+        let (mut camp, mut m) = town(4, MORNING);
+        block(&mut m, SPOT, WEDDING_SPOT);
+        let (_, b) = betroth(&mut camp, NOW - WEDDING_AFTER);
+        assert!(run(&mut camp, &mut m, 1_000, |c, _| c.social.gathering.as_ref().is_some_and(|g| g.began)));
+        if reloaded {
+            camp = reload(&camp, &m);
+        }
+        let now = m.time;
+        camp.died(b, "minecraft:zombie", [8, 64, 8], now).unwrap();
+        camp.social_events_pass(&mut m, now);
+        assert!(camp.social.gathering.is_none());
+        let note = camp.rt.jail.notes.iter().find(|n| n.key.ends_with("social_wedding_off")).unwrap();
+        assert_eq!(note.to_string(), "The wedding of C0 and C1 was broken off.");
+    }
+}
+
+#[test]
+fn a_wedding_spot_placed_after_the_first_survey_is_found() {
+    let (mut camp, mut m) = town(1, MORNING);
+    block(&mut m, SPOT, "minecraft:stone_bricks");
+    camp.scan(&m);
+    assert!(camp.rt.dull.contains("minecraft:stone_bricks") && camp.rt.wedding_spots.is_empty());
+    let (table, fire) = ([12, 64, 4], [10, 64, 4]);
+    block(&mut m, SPOT, WEDDING_SPOT);
+    block(&mut m, table, "foundry_settlements:dining_table");
+    block(&mut m, fire, "minecraft:campfire");
+    for _ in 0..2 {
+        camp.scan(&m);
+        assert_eq!(camp.rt.wedding_spots, [SPOT]);
+        assert!(camp.rt.party_spots.contains(&table) && camp.rt.party_spots.contains(&fire));
+    }
+}
+
+#[test]
 fn a_couple_that_breaks_up_does_not_marry() {
     let (mut camp, mut m) = town(3, MORNING);
     block(&mut m, SPOT, WEDDING_SPOT);
@@ -276,19 +312,36 @@ fn a_funeral_halves_the_grief_of_those_who_come() {
     let _ = dead;
 }
 
+/// The grave is broken and one set at `to`, and a player sees to the body, which nobody buries again unasked.
+fn bury_again(camp: &mut Camp, m: &mut Mock, from: Pos, to: Pos) {
+    m.blocks.remove(&from);
+    assert!(run(camp, m, 600, |c, _| c.burials.is_empty() && !c.corpses.is_empty()));
+    camp.corpses[0].exhumed = false;
+    block(m, to, GRAVE);
+    assert!(run(camp, m, 4_000, |c, _| !c.burials.is_empty()));
+}
+
 #[test]
 fn a_body_buried_again_gets_no_second_funeral() {
-    let (mut camp, mut m, ..) = buried();
-    assert_eq!(camp.social.funerals.len() + usize::from(camp.social.gathering.is_some()), 1);
+    let (mut camp, mut m, _, grave) = buried();
+    assert!(run(&mut camp, &mut m, FUNERAL_LASTS + 2_000, |c, _| c.memorials[0].funeral));
+    bury_again(&mut camp, &mut m, grave, grave);
+    assert!(camp.social.funerals.is_empty() && camp.social.gathering.is_none());
+}
+
+#[test]
+fn a_grave_moved_before_the_funeral_still_gets_one() {
+    let (mut camp, mut m, dead, grave) = buried();
     camp.social.gathering = None;
-    camp.social.funerals.clear();
-    // The grave is broken and set again, and a player sees to the body, which nobody buries again unasked.
-    m.blocks.remove(&[6, 64, 3]);
-    assert!(run(&mut camp, &mut m, 600, |c, _| c.burials.is_empty() && !c.corpses.is_empty()));
-    camp.corpses[0].exhumed = false;
-    block(&mut m, [6, 64, 3], GRAVE);
-    assert!(run(&mut camp, &mut m, 4_000, |c, _| !c.burials.is_empty()));
-    assert!(camp.social.funerals.is_empty());
+    camp.social.next_ceremony = NOW + 90 * DAY;
+    let moved = [9, 64, 3];
+    bury_again(&mut camp, &mut m, grave, moved);
+    assert!(!camp.memorials[0].funeral);
+    let waiting: Vec<_> = camp.social.funerals.iter().map(|f| (f.person, f.grave)).collect();
+    assert_eq!(waiting, [(dead.0, moved)]);
+    camp.social.next_ceremony = 0;
+    assert!(run(&mut camp, &mut m, FUNERAL_LASTS + 3_000, |c, _| c.memorials[0].funeral));
+    assert!(camp.social.funerals.is_empty() && feels(&camp, camp.colonists[0].id, "farewell"));
 }
 
 #[test]
@@ -493,6 +546,50 @@ fn drafting_a_fighter_or_a_raid_stops_the_fight() {
         camp.brawl_watch(&mut m, NOW + 5);
         assert!(camp.social.brawl.is_none());
         assert!(!feels(&camp, a, "won_brawl") && told(&camp, "social_brawl_over") == 0, "nothing was decided");
+    }
+}
+
+#[test]
+fn fire_a_war_party_or_a_caravan_stops_the_fight() {
+    let cases: [fn(&mut Camp, usize); 3] = [
+        |c, i| c.colonists[i].burning = Some(crate::core::fire::Attached { size: 0.5, next: u64::MAX }),
+        |c, i| {
+            let party = vec![c.colonists[i].id];
+            c.pvp.outgoing = Some(crate::core::pvp::PvpRaid { party, ..Default::default() });
+        },
+        |c, i| c.colonists[i].on_caravan = Some(1),
+    ];
+    for (k, change) in cases.into_iter().enumerate() {
+        for fighter in [0, 1] {
+            let (mut camp, mut m, a, b) = rivals();
+            camp.brawl_now(a, b, &mut m, NOW).unwrap();
+            change(&mut camp, fighter);
+            camp.brawl_watch(&mut m, NOW + 1);
+            assert!(camp.social.brawl.is_none(), "case {k}, fighter {fighter}");
+            assert!(!feels(&camp, a, "won_brawl") && !feels(&camp, b, "won_brawl"));
+        }
+    }
+}
+
+#[test]
+fn children_prisoners_the_burning_and_the_unloaded_do_not_fight() {
+    let cases: [fn(&mut Camp, &mut Mock, usize); 4] = [
+        |c, _, i| c.colonists[i].child_until = Some(NOW + 90 * DAY),
+        |c, _, i| {
+            let kind = crate::core::prison::Kind::Raider;
+            c.colonists[i].prisoner = Some(crate::core::prison::capture(7, 1, kind, true, false, Some([0, 0, 0])).unwrap().prisoner);
+        },
+        |c, _, i| c.colonists[i].burning = Some(crate::core::fire::Attached { size: 0.5, next: u64::MAX }),
+        |c, m, i| {
+            m.pos.remove(&c.colonists[i].id);
+        },
+    ];
+    for (k, change) in cases.into_iter().enumerate() {
+        for fighter in [0, 1] {
+            let (mut camp, mut m, a, b) = rivals();
+            change(&mut camp, &mut m, fighter);
+            assert!(camp.brawl_now(a, b, &mut m, NOW).is_err(), "case {k}, fighter {fighter}");
+        }
     }
 }
 
