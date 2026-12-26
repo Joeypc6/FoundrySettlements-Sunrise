@@ -414,8 +414,7 @@ impl Colonist {
     }
 
     /// The conditions a newcomer of this age brings along.
-    pub(crate) fn arrive_with_conditions(&mut self) {
-        self.body.conditions.clear();
+    fn arrive_with_conditions(&mut self) {
         let childhood = self.backstory.childhood.as_deref();
         if childhood == Some(COLONY_CHILD) {
             return;
@@ -434,6 +433,15 @@ impl Colonist {
 }
 
 impl Camp {
+    /// Gives a newcomer the lasting conditions of their age and past, once both are settled.
+    pub(crate) fn bring_conditions(&mut self, i: usize) {
+        let c = &mut self.colonists[i];
+        c.body.conditions.clear();
+        if self.rt.rules.chronic_conditions {
+            c.arrive_with_conditions();
+        }
+    }
+
     /// Age and old injuries bring chronic conditions, and blocked arteries left alone a heart attack.
     pub(crate) fn chronic_pass(&mut self, w: &mut dyn World, now: u64, hours: f32) {
         if !self.rt.rules.chronic_conditions {
@@ -442,7 +450,7 @@ impl Camp {
         let days = hours / 24.0;
         for i in 0..self.colonists.len() {
             let c = &self.colonists[i];
-            if c.prisoner.is_some() || c.leaving.is_some() || c.is_child(now) || c.body.is_dead() {
+            if c.prisoner.is_some() || c.leaving.is_some() || c.is_child(now) || c.body.is_dead() || !self.is_observed(i, &*w) {
                 continue;
             }
             let age = c.age(now);

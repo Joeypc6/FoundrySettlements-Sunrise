@@ -1782,6 +1782,7 @@ impl Camp {
             c.passions = v.passions;
         }
         c.memory.record(now, EventKind::Welcomed);
+        self.bring_conditions(i);
         Some(id)
     }
 
@@ -1880,6 +1881,7 @@ impl Camp {
         if let Some(c) = self.colonists.last_mut() {
             c.begin_with(super::backstories::Backstory::of(uuid, None));
         }
+        self.bring_conditions(self.colonists.len() - 1);
         id
     }
 
@@ -2805,6 +2807,7 @@ impl Camp {
         for i in 0..self.colonists.len() {
             let on_barred = super::bed_convert::sleep_bed(&self.colonists[i]).is_some_and(|b| self.barred_bed(w, b));
             let away = self.colonist_away_on_caravan(i);
+            let observed = self.is_observed(i, &*w);
             let c = &mut self.colonists[i];
             let rest = if !c.asleep {
                 super::body::Rest::Active
@@ -2819,7 +2822,9 @@ impl Camp {
             let had_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
             let was_ill = c.body.disease;
             c.body.heal(&mut c.body_rng, hours * regen, rest);
-            c.body.sicken(hours, rest);
+            if observed {
+                c.body.sicken(hours, rest);
+            }
             let vomit = c.body.revival_sickness.is_some_and(|s| c.body_rng.chance(s.vomit_chance(hours)));
             let psych_break = c.prisoner.is_none()
                 && !away
@@ -5457,15 +5462,19 @@ impl Camp {
                 let mut ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
                 ctx.bed_bonus += self.tend_light(w, p) + super::surgery::tend_room_quality(self.tend_room_cleanliness(w, p).flatten());
                 let min_skill = self.rt.rules.self_tend_min_skill.max(0) as u32;
+                let own = if p == i { self.own_care(i, now).first().copied() } else { None };
                 let c = &mut self.colonists[p];
                 if p != i {
                     if let Some(worst) = c.body.needing_tend().first().copied() {
                         c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
                     }
-                } else if skill < min_skill {
-                    c.body.bandage();
-                } else if let Some(worst) = super::self_tend::own_wounds(&c.body).first().copied() {
-                    c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
+                } else {
+                    if skill < min_skill {
+                        c.body.bandage();
+                    }
+                    if let Some(worst) = own {
+                        c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
+                    }
                 }
                 self.sync_body(p, w, now);
                 let healer = self.colonists[i].name.clone();

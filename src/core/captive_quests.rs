@@ -937,6 +937,7 @@ pub fn finish_stranger_arrival(
             let c = &mut camp.colonists[i];
             c.begin_offering(skill, level);
             c.memory.record(now, EventKind::Welcomed);
+            camp.bring_conditions(i);
         }
         let cname = camp.name.clone();
         camp.rt.jail.notes.push(line!(

@@ -376,7 +376,7 @@ impl Colonist {
         Some(line!("error.foundry_settlements.story_refuses", "%s will never work as %s: %s", self.name.clone(), work.title_line(), Line::joined(titles, ", ")))
     }
 
-    /// Starts them with this past: its skills, the everyday work it leaves them, and what ails them.
+    /// Starts them with this past: its skills, and the everyday work it leaves them.
     pub(crate) fn begin_with(&mut self, story: Backstory) {
         let registry = live();
         for work in Work::ALL {
@@ -385,7 +385,6 @@ impl Colonist {
         self.priorities = super::Priorities::starting();
         self.backstory = story;
         self.settle_story();
-        self.arrive_with_conditions();
     }
 
     /// Takes in a newcomer for the skill they offer, which comes first for them from now on.
@@ -436,6 +435,7 @@ impl Colonist {
     #[cfg(test)]
     pub(crate) fn plain_story(&mut self) {
         self.begin_with(Backstory { childhood: Some(COLONY_CHILD.to_owned()), adulthood: Some(COLONY_GROWN.to_owned()) });
+        self.body.conditions.clear();
     }
 }
 

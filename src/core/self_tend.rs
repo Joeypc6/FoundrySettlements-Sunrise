@@ -9,12 +9,11 @@ use super::{Work, World, manhattan};
 /// A doctor this close is waited for, even a busy one.
 pub(crate) const DOCTOR_NEAR: u32 = 16;
 
-/// The untended wounds someone can work on alone: no sickness, no lasting condition and no heart attack.
+/// The untended wounds someone can work on alone: no sickness and no heart attack.
 pub(crate) fn own_wounds(body: &Body) -> Vec<Wound> {
     let mut wounds = body.needing_tend();
     wounds.retain(|w| {
         w.injury != super::disease_outbreak::SICKNESS && w.injury != super::heart_attack::CARDIAC
-            && super::chronic::condition_of(w).is_none()
     });
     wounds
 }
@@ -23,6 +22,17 @@ impl Camp {
     pub(crate) fn tends_self(&self, i: usize) -> bool {
         let c = &self.colonists[i];
         matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Treat { patient })) if *patient == c.id.0)
+    }
+
+    /// What colonist `i` can treat on themself: all from the skill gate up; below it, a doctor still keeps up the care of
+    /// their own conditions, which may have nobody else.
+    pub(crate) fn own_care(&self, i: usize, now: u64) -> Vec<Wound> {
+        let c = &self.colonists[i];
+        let mut care = own_wounds(&c.body);
+        if c.skill(Work::Doctor) < self.rt.rules.self_tend_min_skill.max(0) as u32 {
+            care.retain(|w| super::chronic::condition_of(w).is_some() && self.is_able_doctor(i, now));
+        }
+        care
     }
 
     fn doctor_at_hand(&self, patient: usize, w: &dyn World, at: super::Pos, now: u64) -> bool {
@@ -71,9 +81,12 @@ impl Camp {
             {
                 continue;
             }
-            let wounds = own_wounds(&c.body);
-            let skilled = c.skill(Work::Doctor) >= self.rt.rules.self_tend_min_skill.max(0) as u32;
-            if wounds.is_empty() || (!skilled && c.body.bleed_rate() <= 0.0) {
+            let care = self.own_care(i, now);
+            if care.is_empty() && c.body.bleed_rate() <= 0.0 {
+                continue;
+            }
+            // The care of conditions can wait for the morning.
+            if c.asleep && c.body.bleed_rate() <= 0.0 && care.iter().all(|w| super::chronic::condition_of(w).is_some()) {
                 continue;
             }
             let id = c.id;
@@ -87,16 +100,12 @@ impl Camp {
             if super::infest::keeps_out(self, c, at) || self.doctor_at_hand(i, &*w, at, now) {
                 continue;
             }
-            let item = if skilled {
-                pick.item.unwrap_or_default()
-            } else {
+            let item = if care.is_empty() {
                 ""
-            };
-            let of = if skilled {
-                wounds.len().clamp(1, 255) as u8
             } else {
-                1
+                pick.item.unwrap_or_default()
             };
+            let of = care.len().clamp(1, 255) as u8;
             let stages = (0..of)
                 .map(|step| {
                     Stage::timed(

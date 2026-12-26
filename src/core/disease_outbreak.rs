@@ -215,8 +215,10 @@ impl Camp {
         }
         let free = |c: &super::camp::Colonist| c.prisoner.is_none() && c.leaving.is_none() && !c.body.is_dead();
         let people = self.colonists.iter().filter(|c| free(c)).count();
-        let ill = self.colonists.iter().filter(|c| free(c) && c.body.disease.is_some()).count();
-        let starter = people < STARTER_COLONY;
+        let adults = self.colonists.iter().filter(|c| free(c) && !c.is_child(now)).count();
+        let is_ill = |c: &super::camp::Colonist| c.body.disease.is_some() || c.body.conditions.iter().any(|x| x.kind.passes());
+        let ill = self.colonists.iter().filter(|c| free(c) && is_ill(c)).count();
+        let starter = adults < STARTER_COLONY;
         // Never more than a third at once, so someone is left to nurse and feed the others.
         let most = (people / 3).max(1).saturating_sub(ill);
         let count = (count as usize + people / PER_EXTRA_PATIENT).min(most);
@@ -232,21 +234,24 @@ impl Camp {
             return 0;
         };
 
-        let doctors: Vec<usize> = (0..self.colonists.len()).filter(|&i| self.is_able_doctor(i, now)).collect();
+        let mut doctors: Vec<usize> = (0..self.colonists.len()).filter(|&i| self.is_able_doctor(i, now) && !is_ill(&self.colonists[i])).collect();
         let mut pool: Vec<usize> = (0..self.colonists.len())
             .filter(|&i| {
                 let c = &self.colonists[i];
                 free(c)
-                    && c.body.disease.is_none()
+                    && !is_ill(c)
                     && c.body.dosed_left <= 0.0
-                    && !c.body.conditions.iter().any(|c| c.kind.passes())
-                    && (starter || doctors != [i])
                     && w.colonist_pos(c.id).is_some()
             })
             .collect();
         let mut struck = 0;
         while struck < count && !pool.is_empty() {
             let i = pool.swap_remove((roll(seed ^ (struck as u64 + 1)) % pool.len() as u64) as usize);
+            // The last healthy doctor is spared; a starter settlement gets over everything it can catch.
+            if !starter && doctors == [i] {
+                continue;
+            }
+            doctors.retain(|&d| d != i);
             let c = &mut self.colonists[i];
             match ailment {
                 Ailment::Disease(kind) => c.body.disease = Some(Disease::new(kind)),
@@ -276,23 +281,40 @@ impl Camp {
         }
     }
 
+    fn take_dose(&mut self, w: &mut dyn World, from: Pos, medicine: &str) -> bool {
+        if self.available(w, from, medicine) == 0 {
+            return false;
+        }
+        if !self.is_terminal(from) {
+            return w.stock_take(from, medicine, 1) > 0;
+        }
+        let taken = w.network_remove(from, medicine, 1);
+        self.net_took(medicine, taken);
+        taken > 0
+    }
+
+    /// Whether what happens to colonist `i` is played out: they are loaded, or on the road with a caravan.
+    pub(crate) fn is_observed(&self, i: usize, w: &dyn World) -> bool {
+        w.colonist_pos(self.colonists[i].id).is_some() || self.colonist_away_on_caravan(i)
+    }
+
     /// While the settlement gives preventive doses, everyone healthy gets one from the stockpile whenever the last wears off.
     pub(crate) fn dose_pass(&mut self, w: &mut dyn World) {
         if !self.preventive_doses || !self.rt.rules.diseases {
             return;
         }
+        let grades = [super::body::HERBAL_MEDICINE, super::body::INDUSTRIAL_MEDICINE];
+        let places: Vec<Pos> = self.supply_containers(w).into_iter().filter(|&p| self.is_stock(p) && self.reachable(p)).collect();
+        let mut spare = grades.map(|m| places.iter().map(|&p| self.available(w, p, m)).sum::<u32>().saturating_sub(DOSE_RESERVE));
         for i in 0..self.colonists.len() {
             let c = &self.colonists[i];
             if c.prisoner.is_some() || c.leaving.is_some() || c.body.dosed_left > 0.0 || c.body.disease.is_some() || c.body.is_dead() || c.on_caravan() || w.colonist_pos(c.id).is_none() {
                 continue;
             }
             let policy = self.medicine_policy_of(c);
-            let grades = [super::body::HERBAL_MEDICINE, super::body::INDUSTRIAL_MEDICINE];
-            let dose = grades.into_iter().filter(|m| policy.allows(Medicine::of_item(m)) && self.stock(w, m) > DOSE_RESERVE).find_map(|m| {
-                let from = self.rt.stockpiles.iter().copied().find(|&p| self.available(w, p, m) > 0)?;
-                Some((from, m))
-            });
-            if dose.is_some_and(|(from, m)| w.stock_take(from, m, 1) > 0) {
+            let Some(g) = (0..grades.len()).find(|&g| spare[g] > 0 && policy.allows(Medicine::of_item(grades[g]))) else { continue };
+            if places.iter().any(|&p| self.take_dose(w, p, grades[g])) {
+                spare[g] -= 1;
                 self.colonists[i].body.dosed_left = DOSE_HOURS;
             }
         }

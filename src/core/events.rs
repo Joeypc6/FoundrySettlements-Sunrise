@@ -428,6 +428,7 @@ impl Camp {
             let c = &mut self.colonists[i];
             c.begin_offering(skill, level);
             c.memory.record(now, EventKind::Welcomed);
+            self.bring_conditions(i);
         }
         self.rt.trade.renames.push((g.uuid, g.name));
         Some(id)

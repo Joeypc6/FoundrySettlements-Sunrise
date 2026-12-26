@@ -49,6 +49,12 @@ fn an_outbreak_grows_with_the_settlement_and_leaves_two_thirds_well() {
             c.body.disease = Some(Disease::new(DiseaseKind::Flu));
         }
         assert_eq!(camp.disease_outbreak(&mut m, 0, 3, 1), 0);
+        // Passing conditions fill the third as well.
+        heal_all(&mut camp);
+        for c in camp.colonists.iter_mut().take((people / 3).max(1)) {
+            sicken(&mut c.body, "muscle_cramps");
+        }
+        assert_eq!(camp.disease_outbreak(&mut m, 0, 3, 1), 0);
     }
 }
 
@@ -61,6 +67,11 @@ fn a_starter_settlement_only_catches_what_it_survives() {
     let mut m = Mock::default();
     let mut camp = camp_with(6, &mut m);
     assert!(kinds(&mut camp, &mut m).contains(&DiseaseKind::Plague));
+    for c in camp.colonists.iter_mut().skip(2) {
+        c.child_until = Some(MC_DAY);
+    }
+    let seen = kinds(&mut camp, &mut m);
+    assert!(!seen.is_empty() && seen.iter().all(|k| *k == DiseaseKind::Flu), "children do not make it a big settlement: {seen:?}");
 }
 
 #[test]
@@ -79,6 +90,49 @@ fn the_only_doctor_is_spared_and_a_doctor_by_name_alone_is_not_one() {
     assert!(camp.is_able_doctor(2, 0));
     camp.colonists[2].disabled_work = u32::MAX as _;
     assert!(!camp.is_able_doctor(2, 0), "their past rules caring out");
+}
+
+#[test]
+fn an_outbreak_always_leaves_a_healthy_doctor() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(6, &mut m);
+    for c in camp.colonists.iter_mut().skip(2) {
+        c.priorities.set(Work::Doctor, 0);
+    }
+    let healthy = |camp: &Camp, i: usize| camp.colonists[i].body.needing_tend().is_empty();
+    let mut one_struck = false;
+    for seed in 0..300 {
+        heal_all(&mut camp);
+        assert_eq!(camp.disease_outbreak(&mut m, 0, 2, seed), 2);
+        assert!(healthy(&camp, 0) || healthy(&camp, 1), "seed {seed}");
+        one_struck |= !healthy(&camp, 0);
+        for first in ["plague", "gut_parasites"] {
+            heal_all(&mut camp);
+            sicken(&mut camp.colonists[0].body, first);
+            camp.disease_outbreak(&mut m, 0, 2, seed);
+            assert!(healthy(&camp, 1), "the other doctor is ill already, seed {seed}");
+        }
+    }
+    assert!(one_struck);
+}
+
+#[test]
+fn newcomers_and_guests_bring_no_conditions_when_the_rule_is_off() {
+    use crate::core::events::{Guest, Role};
+    let conditions = |on: bool| {
+        let mut n = 0;
+        for u in 0..300_u128 {
+            let mut camp = Camp::new(1, "Oak", [0, 64, 0]);
+            camp.rt.rules.chronic_conditions = on;
+            camp.recruit(9_000 + u, "Ada", 100).unwrap();
+            let guest = Guest { uuid: 40_000 + u, name: "Bo".into(), role: Role::Hireable { skill: Work::Mine, level: 4, fee: 1, tavern: false }, ..Guest::default() };
+            camp.add_guest_prisoner(50_000 + u, &guest, None, [0, 64, 0], 100);
+            n += camp.colonists.iter().map(|c| c.body.conditions.len()).sum::<usize>();
+        }
+        n
+    };
+    assert_eq!(conditions(false), 0);
+    assert!(conditions(true) > 30);
 }
 
 #[test]
@@ -183,6 +237,92 @@ fn preventive_doses_take_spare_medicine_and_keep_illness_away() {
 }
 
 #[test]
+fn preventive_doses_leave_a_forbidden_chest_alone() {
+    let chest = [2, 64, 2];
+    for (forbidden, reserve, left) in [(true, 0, 20), (true, DOSE_RESERVE, 20), (false, 0, 18)] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(2, &mut m);
+        camp.preventive_doses = true;
+        m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+        m.containers.insert(chest, [(HERBAL_MEDICINE.to_owned(), 20)].into_iter().collect());
+        camp.rt.stockpiles = vec![chest, STOCK];
+        if forbidden {
+            camp.colony_chests.kept_out.insert(chest);
+        } else {
+            camp.colony_chests.known.insert(chest);
+        }
+        stock(&mut m, HERBAL_MEDICINE, reserve);
+        camp.dose_pass(&mut m);
+        assert_eq!(m.containers[&chest][HERBAL_MEDICINE], left, "forbidden {forbidden}");
+        assert_eq!(m.containers[&STOCK].get(HERBAL_MEDICINE).copied().unwrap_or(0), reserve, "its content does not count towards the reserve");
+        assert_eq!(camp.colonists.iter().filter(|c| c.body.dosed_left > 0.0).count(), if forbidden { 0 } else { 2 });
+    }
+}
+
+#[test]
+fn an_illness_waits_while_the_colonist_is_unloaded() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    let body = &mut camp.colonists[0].body;
+    body.disease = Some(Disease { tended_q: Some(0.5), tended_left: 6.0, ..Disease::new(DiseaseKind::Plague) });
+    body.dosed_left = 10.0;
+    sicken(body, "gut_parasites");
+    let state = |camp: &Camp| (camp.colonists[0].body.disease, camp.colonists[0].body.dosed_left, camp.colonists[0].body.conditions.clone());
+    let before = state(&camp);
+    m.pos.remove(&id);
+    for t in 0..5 * HOUR {
+        m.time = t;
+        camp.tick(&mut m);
+    }
+    assert_eq!(state(&camp), before);
+    m.pos.insert(id, [0.5, 64.0, 0.5]);
+    for t in 5 * HOUR..8 * HOUR {
+        m.time = t;
+        camp.tick(&mut m);
+    }
+    let after = state(&camp);
+    assert!(after.0.unwrap().severity > before.0.unwrap().severity && after.1 < before.1 && after.2 != before.2);
+}
+
+#[test]
+fn a_lone_doctor_keeps_up_their_own_care_and_wastes_nothing() {
+    for (skill, wounded) in [(2, false), (2, true), (9, false)] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let id = camp.colonists[0].id;
+        m.health.insert(id, (20.0, 20.0));
+        camp.colonists[0].priorities = Priorities([0; WORKS]);
+        camp.colonists[0].priorities.set(Work::Doctor, 1);
+        camp.colonists[0].set_skill(Work::Doctor, skill);
+        sicken(&mut camp.colonists[0].body, "asthma");
+        sicken(&mut camp.colonists[0].body, "bad_back");
+        if wounded {
+            let arm = camp.colonists[0].body.find(crate::core::body::Kind::Arm, crate::core::body::Side::Left).unwrap();
+            camp.colonists[0].body.hurt(arm, 3.0, crate::core::body::Damage::Cut);
+        }
+        m.cargo.entry(id).or_default().insert(HERBAL_MEDICINE.to_owned(), 5);
+        camp.colonists[0].asleep = true;
+        if !wounded {
+            camp.send_self_tenders(&mut m, 0);
+            assert!(!camp.tends_self(0), "nobody gets up for it");
+        }
+        camp.colonists[0].asleep = false;
+        let cared = |c: &Camp| c.colonists[0].body.conditions.iter().all(|x| x.tended_left > 0.0);
+        assert!(run(&mut camp, &mut m, 2000, |c, _| cared(c)), "skill {skill}: {}", camp.colonists[0].status);
+        run(&mut camp, &mut m, 2000, |_, _| false);
+        assert_eq!(total(&m, HERBAL_MEDICINE), 4, "skill {skill}: one medicine for the visit, none after it");
+        assert_eq!(camp.colonists[0].body.untended_wounds(), usize::from(wounded), "a wound still waits below the gate");
+        // Someone who does no doctoring leaves it be.
+        camp.colonists[0].set_skill(Work::Doctor, 2);
+        camp.colonists[0].priorities.set(Work::Doctor, 0);
+        camp.colonists[0].body.conditions.iter_mut().for_each(|x| x.tended_left = 0.0);
+        camp.send_self_tenders(&mut m, 0);
+        assert!(!camp.tends_self(0));
+    }
+}
+
+#[test]
 fn an_illness_and_a_dose_wait_while_the_settlement_is_paused() {
     let mut m = Mock::default();
     let mut camp = camp_with(3, &mut m);
@@ -218,7 +358,7 @@ fn a_plague_is_lost_over_days_with_a_warning_and_never_between_two_logins() {
     });
     let died = died.expect("nobody tended it");
     assert!(died >= 2 * MC_DAY, "{died} ticks");
-    assert!(warned.is_none_or(|w| w + 20 * HOUR < died), "{warned:?} {died}");
+    assert!(warned.is_some_and(|w| w + 20 * HOUR < died), "{warned:?} {died}");
 }
 
 #[test]

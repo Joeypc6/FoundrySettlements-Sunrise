@@ -75,7 +75,7 @@ impl Camp {
         }
     }
 
-    /// Who can be struck: the earlier-joined half of the loaded adults (a doctor cannot reach the others); "older" is a tenure proxy (no age exists), and `joined = 0` legacy saves tie on id.
+    /// Who can be struck: the earlier-joined half of the loaded adults (a doctor cannot reach the others); age plays no part (blocked arteries cover it, `chronic.rs`), and `joined = 0` legacy saves tie on id.
     pub(crate) fn cardiac_candidates(&self, w: &dyn World, now: u64) -> Vec<usize> {
         let mut out: Vec<usize> = (0..self.colonists.len())
             .filter(|&i| {
