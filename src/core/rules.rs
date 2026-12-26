@@ -78,6 +78,10 @@ pub struct Rules {
     pub raid_break_doors: bool,
     /// Off: doctors stay on duty during raids instead of sheltering.
     pub raid_doctors_shelter: bool,
+    /// RAID2 (#852): raids may also come as sappers, sieges, landings and from several sides.
+    pub raid_tactics: bool,
+    /// The most blocks the breachers of one raid dig away; 0: no sapper raids.
+    pub raid_breach_blocks: i32,
     /// #192: the lowest colony rank that may draft and command colonists.
     pub draft_permission_rank: String,
     /// #192: colonists carry the downed to a bed on their own.
@@ -462,6 +466,8 @@ impl Default for Rules {
             raid_break_blocks: true,
             raid_break_doors: true,
             raid_doctors_shelter: false,
+            raid_tactics: true,
+            raid_breach_blocks: 48,
             draft_permission_rank: "officer".into(),
             rescue_downed: true,
             diseases: true,
@@ -748,6 +754,8 @@ const KEYS: [(&str, Kind); 259] = [
     ("raid_break_blocks", Kind::Bool),
     ("raid_break_doors", Kind::Bool),
     ("raid_doctors_shelter", Kind::Bool),
+    ("raid_tactics", Kind::Bool),
+    ("raid_breach_blocks", Kind::Int(0, 256)),
     ("draft_permission_rank", Kind::Choice(&["owner", "officer", "member", "friend"])),
     ("rescue_downed", Kind::Bool),
     ("diseases", Kind::Bool),
@@ -1037,6 +1045,7 @@ impl Rules {
             "threat_min_percent" => &mut self.threat_min_percent,
             "threat_max_percent" => &mut self.threat_max_percent,
             "cap_raids_server" => &mut self.cap_raids_server,
+            "raid_breach_blocks" => &mut self.raid_breach_blocks,
             "fire_spread_percent" => &mut self.fire_spread_percent,
             "burn_severity_percent" => &mut self.burn_severity_percent,
             "filth_tracking_percent" => &mut self.filth_tracking_percent,
@@ -1170,6 +1179,7 @@ impl Rules {
             "raid_break_blocks" => &mut self.raid_break_blocks,
             "raid_break_doors" => &mut self.raid_break_doors,
             "raid_doctors_shelter" => &mut self.raid_doctors_shelter,
+            "raid_tactics" => &mut self.raid_tactics,
             "rescue_downed" => &mut self.rescue_downed,
             "diseases" => &mut self.diseases,
             "chronic_conditions" => &mut self.chronic_conditions,

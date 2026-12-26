@@ -5,6 +5,7 @@ use super::body::Rng;
 use super::camp::Camp;
 use super::line::Line;
 use super::permissions::Action;
+use super::raid_tactics::{self, Tactic};
 use super::raiders;
 use super::raids::{self, Active, Bar, Culture, Horde, Member, Phase, Replaced, Spawn};
 use super::{BlockView, Pos, World};
@@ -112,9 +113,11 @@ fn victory(initial: u32) -> &'static str {
     if initial <= SMALL { "foundry_settlements:raid.raid_won_early" } else { "foundry_settlements:raid.raid_won" }
 }
 
-fn bar(camp: &Camp, raid: &Active) -> Bar {
+pub(super) fn bar(camp: &Camp, raid: &Active) -> Bar {
     let from = raid.points.first().map_or(colony_heart(camp), |p| p.spawn);
-    let progress = if super::raid_ships::has_ship(raid) {
+    let progress = if raid.landing.is_some() {
+        1.0
+    } else if super::raid_ships::has_ship(raid) {
         let left = super::raid_ships::spawners_left(raid);
         if left > 0 {
             (left as f32 / super::raid_ships::spawners_initial(raid).max(1) as f32).min(1.0)
@@ -124,15 +127,20 @@ fn bar(camp: &Camp, raid: &Active) -> Bar {
     } else {
         (alive(raid) as f32 / raid.initial.max(1) as f32).min(1.0)
     };
+    let side = direction(colony_heart(camp), from);
+    let title = match raid.tactic {
+        Tactic::Assault => line!("raid.foundry_settlements.bar", "%s - %s", raid.culture.title(), side),
+        way => line!("raid.foundry_settlements.bar_tactic", "%s - %s - %s", raid.culture.title(), way.title(), side),
+    };
     Bar {
         key: (camp.center, raid.bar_id()),
-        title: line!("raid.foundry_settlements.bar", "%s - %s", raid.culture.title(), direction(colony_heart(camp), from)),
+        title,
         progress,
         players: receivers(camp),
     }
 }
 
-fn centred(p: Pos) -> [f64; 3] {
+pub(super) fn centred(p: Pos) -> [f64; 3] {
     [f64::from(p[0]) + 0.5, f64::from(p[1]), f64::from(p[2]) + 0.5]
 }
 
@@ -166,10 +174,41 @@ pub(super) fn light_fires(w: &mut dyn World, spawn: Pos, size: u32, rng: &mut Rn
     (fires, restore)
 }
 
+/// Spawns a unit into `members`; how many came, its rider included.
+pub(super) fn bring(w: &mut dyn World, members: &mut Vec<Member>, spawn: &Spawn) -> usize {
+    let kinds = std::iter::once((spawn.kind, spawn.elite)).chain(spawn.rider.map(|r| (r, false)));
+    let before = members.len();
+    members.extend(w.raider_spawn(spawn).into_iter().zip(kinds).map(|(uuid, (kind, elite))| Member { uuid, kind: kind.to_owned(), elite, turned_record: None }));
+    members.len() - before
+}
+
+/// The warnings, the horn and the boss bar of a raid that is out.
+fn announce(camp: &mut Camp, w: &mut dyn World, raid: &Active) {
+    let heart = colony_heart(camp);
+    if raid.landing.is_none() {
+        for point in &raid.points {
+            let note = warning(raid.culture, &point.horde, direction(heart, point.spawn), &camp.name);
+            camp.rt.jail.notes.push(note);
+        }
+    }
+    let way = raid_tactics::notice(camp, raid);
+    camp.rt.jail.notes.extend(way);
+    w.raid_sound(&receivers(camp), horn(raid.culture, raid.initial));
+    w.raid_bar(&bar(camp, raid));
+}
+
 /// Puts a planned raid into the world (camp fires, raiders, warnings); true once it is out.
 /// `raids::start` records it then.
 pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
     let mut rng = Rng::new(raid.started ^ (camp.center[0] as u64).rotate_left(24) ^ (camp.center[2] as u64).rotate_left(48) ^ 0x5241_4944);
+    if raid.tactic == Tactic::Skyfall {
+        if super::raid_pods::prepare(camp, w, raid, &mut rng) {
+            raid.updated = raid.started;
+            announce(camp, w, raid);
+            return true;
+        }
+        raid.tactic = Tactic::Assault;
+    }
     let hordes: Vec<Horde> = raid.points.iter().map(|p| p.horde).collect();
     let units = raiders::units(raid.culture, &hordes, raid.tier, raid.amount);
     let heart = colony_heart(camp);
@@ -231,11 +270,7 @@ pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
                 }
             }
             let spawn = Spawn { kind: unit.kind, at, level: raid.level, diff_mod: raid.diff_mod, tier: raid.tier, elite: unit.elite, rider: unit.rider };
-            let kinds = std::iter::once((unit.kind, unit.elite)).chain(unit.rider.map(|r| (r, false)));
-            for (uuid, (kind, elite)) in w.raider_spawn(&spawn).into_iter().zip(kinds) {
-                point.members.push(Member { uuid, kind: kind.to_owned(), elite, turned_record: None });
-                room -= 1;
-            }
+            room -= bring(w, &mut point.members, &spawn);
         }
         point.campfires = fires;
         point.restore = restore;
@@ -256,12 +291,20 @@ pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
         return false;
     }
     raid.updated = raid.started;
-    for point in &raid.points {
-        let note = warning(raid.culture, &point.horde, direction(heart, point.spawn), &camp.name);
-        camp.rt.jail.notes.push(note);
+    match raid.tactic {
+        Tactic::Siege => {
+            if !super::raid_siege::pitch(camp, w, raid, &mut rng) {
+                raid.tactic = Tactic::Assault;
+            }
+        }
+        Tactic::Sappers => {
+            for point in &mut raid.points {
+                point.waypoints = super::raid_sappers::waypoints(camp, w, point.spawn);
+            }
+        }
+        _ => {}
     }
-    w.raid_sound(&receivers(camp), horn(raid.culture, raid.initial));
-    w.raid_bar(&bar(camp, raid));
+    announce(camp, w, raid);
     true
 }
 
@@ -424,7 +467,7 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     let spawners = super::raid_ships::spawners_left(&raid);
     let over = if raid.mercy {
         Some(Ending::Mercy)
-    } else if (is_ship && spawners == 0 && left == 0) || (!is_ship && (left == 0 || left < raid.initial / 10)) {
+    } else if raid.landing.is_none() && ((is_ship && spawners == 0 && left == 0) || (!is_ship && (left == 0 || left < raid.initial / 10))) {
         Some(Ending::Defeated)
     } else if raid.nights_left < 0 {
         Some(Ending::Nightfall)
@@ -435,12 +478,28 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
         camp.raids.active = Some(raid);
         return end(camp, w, why);
     }
-    if raid.phase == Phase::Preparing && now >= raid.started + prepare_ticks(camp, &raid) {
+    if raid.landing.is_some() {
+        super::raid_pods::step(camp, w, &mut raid);
+        w.raid_bar(&bar(camp, &raid));
+        camp.raids.active = Some(raid);
+        return;
+    }
+    if raid.siege.is_some() {
+        super::raid_siege::step(camp, w, &mut raid);
+    }
+    let charge_at = if raid.charge_at == 0 { raid.started + prepare_ticks(camp, &raid) } else { raid.charge_at };
+    if raid.phase == Phase::Preparing && raid.siege.is_none() && now >= charge_at {
         raid.phase = Phase::Raiding;
+        if raid.tactic == Tactic::Split {
+            camp.rt.jail.notes.push(line!("message.foundry_settlements.raid_split_charge", "The raiders are charging from every side!"));
+        }
     }
     if now >= raid.updated + UPDATE {
         raid.updated = now;
-        respawn(camp, w, &mut raid);
+        // Besiegers out of sight wait at their camp instead of turning up nearer.
+        if raid.siege.is_none() {
+            respawn(camp, w, &mut raid);
+        }
         let heart = colony_heart(camp);
         let cap = camp.rt.raid_settings.max_raiders.max(0) as usize + 1;
         let mut room = cap.saturating_sub(alive(&raid) as usize);

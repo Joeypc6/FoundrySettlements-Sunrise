@@ -275,9 +275,9 @@ fn a_due_raid_comes_at_nightfall_with_the_raiders_its_points_buy() {
 fn a_poor_settlement_is_raided_by_few_and_a_tiny_one_by_nobody() {
     let m = world();
     let camp = colony(4);
-    assert_eq!(raids::plan(&camp, &m, false, None, None).unwrap().0.amount, 1);
+    assert_eq!(raids::plan(&camp, &m, false, None, None, None).unwrap().0.amount, 1);
     let mut tiny = colony(2);
-    assert_eq!(raids::plan(&tiny, &m, false, None, None).unwrap_err(), Start::TooSmall);
+    assert_eq!(raids::plan(&tiny, &m, false, None, None, None).unwrap_err(), Start::TooSmall);
     due(&mut tiny, MajorKind::Raid);
     tiny.story_tick(&m, NOW);
     assert_eq!(tiny.raids.next, None);
@@ -289,7 +289,7 @@ fn wealth_past_the_raider_cap_makes_the_raiders_stronger() {
     let mut camp = colony(8);
     let m = world();
     camp.story.wealth = rich(1_000_000.0);
-    let (a, adjust) = raids::plan(&camp, &m, false, None, None).unwrap();
+    let (a, adjust) = raids::plan(&camp, &m, false, None, None, None).unwrap();
     assert_eq!((a.amount, adjust), (24, 2.0));
 }
 

@@ -375,7 +375,7 @@ fn lie_there(camp: &mut Camp, w: &mut dyn World, now: u64) {
 
 /// One morale group for each spawn point of the running raid, kept to its living members.
 fn morale(camp: &mut Camp, now: u64) {
-    let Some(raid) = camp.raids.active.as_ref() else { return };
+    let Some(raid) = camp.raids.active.as_ref().filter(|r| r.landing.is_none()) else { return };
     let (started, faction, preparing) = (raid.started, raid.faction.unwrap_or(0), raid.phase == Phase::Preparing);
     let points: Vec<Vec<u64>> = raid.points.iter().map(|p| p.members.iter().map(|m| handle(m.uuid)).collect()).collect();
     let seed = started ^ (camp.center[0] as u64).rotate_left(21) ^ (camp.center[2] as u64).rotate_left(42);

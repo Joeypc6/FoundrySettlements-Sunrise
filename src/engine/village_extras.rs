@@ -422,6 +422,7 @@ mod tests {
             initial: 4,
             updated: 0,
             few_said: false,
+            ..Active::default()
         };
 
         let mut w = DummyWorld;

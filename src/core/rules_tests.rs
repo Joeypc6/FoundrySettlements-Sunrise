@@ -36,6 +36,7 @@ fn defaults_match_the_table() {
     assert!(!r.revival_serum_craftable);
     assert!(r.revival_side_effects);
     assert!(!r.raid_doctors_shelter);
+    assert_eq!((r.raid_tactics, r.raid_breach_blocks), (true, 48));
     // VILLAGES-V1
     assert_eq!((r.villages_vanilla, r.villages_convert, r.zombie_infection), (false, true, false));
     // ANIMALS

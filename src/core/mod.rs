@@ -259,8 +259,12 @@ pub mod raid_fire;
 // RAIDS-R4B
 pub mod raid_fire_units;
 pub mod raid_move;
+pub mod raid_pods;
 pub mod raid_run;
+pub mod raid_sappers;
 pub mod raid_ships;
+pub mod raid_siege;
+pub mod raid_tactics;
 pub mod raiders;
 pub mod raids;
 pub mod recreation;
@@ -1919,6 +1923,8 @@ pub trait World {
         let _ = uuid;
     }
     /// The sound of a mortar shell landing at `at`.
+    /// Smoke from the sky where raiders are about to land.
+    fn skyfall_smoke(&mut self, _at: Pos) {}
     fn mortar_burst(&mut self, at: Pos) {
         let _ = at;
     }
