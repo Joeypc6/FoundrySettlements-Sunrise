@@ -11,7 +11,8 @@ use super::body::Rng;
 use super::camp::{Camp, MAX_COLONISTS};
 use super::factions::FactionBook;
 use super::line::Line;
-use super::mobs::illagers;
+use super::mobs::{constructs, illagers};
+use super::raid_tactics::{self, Tactic};
 use super::{BlockView, ColonistId, Pos, Vec3, Work, World, manhattan};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,8 @@ const MIN_DIFF_MOD: f64 = 0.2;
 /// A raid of this many splits into several spawn points (`BIG_HORDE_SIZE`).
 pub const BIG_HORDE: u32 = 20;
 const SPAWN_RETRIES: u32 = 10;
+/// Tries to find a split raid's sides.
+const SPLIT_TRIES: u32 = 16;
 /// `MIN_BUILDING_SPAWN_DIST`.
 const SPAWN_DIST: u32 = 35;
 /// The nightfalls a horde raid has after the one it started at; below zero it is over (HRE:293-300).
@@ -66,6 +69,10 @@ pub struct Settings {
     pub break_blocks: bool,
     pub break_doors: bool,
     pub doctors_shelter: bool,
+    /// RAID2: raids may come in other ways than an open assault.
+    pub tactics: bool,
+    /// The most blocks the breachers of one raid dig away.
+    pub breach_blocks: u32,
 }
 
 impl Settings {
@@ -81,6 +88,8 @@ impl Settings {
             break_blocks: r.raid_break_blocks,
             break_doors: r.raid_break_doors,
             doctors_shelter: r.raid_doctors_shelter,
+            tactics: r.raid_tactics,
+            breach_blocks: r.raid_breach_blocks.max(0) as u32,
         }
     }
 }
@@ -104,10 +113,11 @@ pub enum Culture {
     Norsemen,
     Amazon,
     Illager,
+    Construct,
 }
 
 impl Culture {
-    pub const ALL: [Culture; 6] = [Culture::Barbarian, Culture::Pirate, Culture::Egyptian, Culture::Norsemen, Culture::Amazon, Culture::Illager];
+    pub const ALL: [Culture; 7] = [Culture::Barbarian, Culture::Pirate, Culture::Egyptian, Culture::Norsemen, Culture::Amazon, Culture::Illager, Culture::Construct];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -117,6 +127,7 @@ impl Culture {
             Culture::Norsemen => "norsemen",
             Culture::Amazon => "amazon",
             Culture::Illager => "illager",
+            Culture::Construct => "construct",
         }
     }
 
@@ -132,6 +143,7 @@ impl Culture {
             Culture::Norsemen => line!("raid.foundry_settlements.norsemen", "Norsemen"),
             Culture::Amazon => line!("raid.foundry_settlements.amazon", "Amazons"),
             Culture::Illager => line!("raid.foundry_settlements.illager", "Illagers"),
+            Culture::Construct => line!("raid.foundry_settlements.construct", "Clockwork Remnant"),
         }
     }
 
@@ -148,8 +160,8 @@ pub enum Role {
     Chief,
 }
 
-/// The 15 raider entity types (MineColonies' ids in this mod's namespace; R1 adds them).
-pub const RAIDERS: [(&str, Culture, Role); 15] = [
+/// The raider entity types: MineColonies' 15 in this mod's namespace, then the constructs.
+pub const RAIDERS: [(&str, Culture, Role); 19] = [
     ("foundry_settlements:barbarian", Culture::Barbarian, Role::Melee),
     ("foundry_settlements:archerbarbarian", Culture::Barbarian, Role::Archer),
     ("foundry_settlements:chiefbarbarian", Culture::Barbarian, Role::Chief),
@@ -165,6 +177,10 @@ pub const RAIDERS: [(&str, Culture, Role); 15] = [
     ("foundry_settlements:amazonspearman", Culture::Amazon, Role::Melee),
     ("foundry_settlements:amazon", Culture::Amazon, Role::Archer),
     ("foundry_settlements:amazonchief", Culture::Amazon, Role::Chief),
+    (constructs::BLADE_STALKER, Culture::Construct, Role::Melee),
+    (constructs::ARC_MARKSMAN, Culture::Construct, Role::Archer),
+    (constructs::SIEGE_BOMBARD, Culture::Construct, Role::Archer),
+    (constructs::DREADNOUGHT_GOLEM, Culture::Construct, Role::Chief),
 ];
 
 /// The culture and role of a raider entity type; None for anything else.
@@ -186,6 +202,7 @@ pub fn culture_of_faction(id: u8) -> Option<Culture> {
         7 => Culture::Egyptian,
         8 => Culture::Norsemen,
         10 => Culture::Illager,
+        11 => Culture::Construct,
         _ => return None,
     })
 }
@@ -203,6 +220,7 @@ pub fn raid_faction(picked: Option<u8>, culture: Culture) -> Option<u8> {
     picked.or_else(|| match culture {
         Culture::Pirate => Some(FactionKind::Pirates.slot()),
         Culture::Illager => Some(FactionKind::Illagers.slot()),
+        Culture::Construct => Some(FactionKind::Clockwork.slot()),
         _ => None,
     })
 }
@@ -282,6 +300,12 @@ pub fn spawn_adjust(amount: u32, max: i32) -> f64 {
     if amount >= max as u32 { f64::from(amount) / f64::from(max) } else { 1.0 }
 }
 
+/// The raiders STORY's points pay for, before the cap.
+pub fn amount_for_points(points: u32, players: u32, size_mult: f64) -> u32 {
+    let n = f64::from(points) / f64::from(super::storyteller::POINTS_PER_RAIDER) * (1.0 + f64::from(players) * PER_PLAYER) * size_mult;
+    (n as u32).max(1)
+}
+
 /// Spawn points a raid of `amount` asks for.
 pub fn spawn_points_wanted(amount: u32) -> u32 {
     (amount / BIG_HORDE).max(1)
@@ -306,6 +330,11 @@ impl Horde {
         let archers = (f64::from(n) * 0.3) as u32;
         let (chiefs, archers) = (chiefs.max(1), archers.max(1));
         Horde { melee: n.saturating_sub(chiefs + archers), archers, chiefs }
+    }
+
+    /// The make-up of `n` raiders of `culture`: the Remnant's squads have their own.
+    pub fn of_culture(culture: Culture, n: u32) -> Horde {
+        if culture == Culture::Construct { constructs::squad(n) } else { Horde::of(n) }
     }
 
     /// At least one chief and one archer: a horde of one is two.
@@ -503,8 +532,10 @@ pub fn spawn_point(w: &dyn World, own: Pos, buildings: &[Site], rng: &mut Rng) -
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Pending {
-    /// An operator asked for it: the rank, switch and level checks are skipped.
+    /// An operator or a Bad Omen asked for it: the rank, switch and level checks are skipped.
     pub forced: bool,
+    /// A Bad Omen did: the server's raid cap still holds.
+    pub omen: bool,
     /// With `raid_night_only` off: the day time (0..13000) it comes at.
     pub day_at: Option<u32>,
 }
@@ -527,6 +558,13 @@ pub struct Replaced {
     /// What the raid put there: anything else found later is somebody's and stays.
     #[serde(default)]
     pub placed: String,
+}
+
+impl Replaced {
+    /// Whether the block `now` standing there is the raid's: a filled cauldron is still its mortar.
+    pub fn is_placed(&self, now: &str) -> bool {
+        now == self.placed || (self.placed == super::raid_siege::MORTAR && super::raid_siege::is_mortar(now))
+    }
 }
 
 /// A raider in the raid.
@@ -571,6 +609,9 @@ pub struct Active {
     pub culture: Culture,
     pub faction: Option<u8>,
     pub started: u64,
+    /// The start tick its boss bar is named by, once a pause has moved `started` (0: it has not).
+    #[serde(skip_serializing_if = "super::animals::is_zero")]
+    pub bar: u64,
     pub nights_left: i8,
     pub phase: Phase,
     /// The rolled raider count.
@@ -593,6 +634,30 @@ pub struct Active {
     pub updated: u64,
     /// "Only %s raiders left" was said.
     pub few_said: bool,
+    pub tactic: Tactic,
+    /// When all of them leave their camp fires; 0: each raid's usual preparation.
+    pub charge_at: u64,
+    /// Blocks its breachers have dug away.
+    pub breached: u32,
+    /// The siege works, until the besiegers charge.
+    pub siege: Option<super::raid_siege::Works>,
+    /// The landing still to come.
+    pub landing: Option<super::raid_pods::Landing>,
+}
+
+impl Active {
+    /// What names its boss bar: the tick it began at, whatever pauses came after.
+    pub fn bar_id(&self) -> u64 {
+        if self.bar == 0 { self.started } else { self.bar }
+    }
+
+    /// Its deadlines, for a settlement whose time stood still.
+    pub(super) fn stamps(&mut self) -> impl Iterator<Item = &mut u64> {
+        [&mut self.started, &mut self.updated, &mut self.charge_at]
+            .into_iter()
+            .chain(self.siege.iter_mut().map(|s| &mut s.next))
+            .chain(self.landing.iter_mut().map(|l| &mut l.at))
+    }
 }
 
 /// A past raid.
@@ -801,22 +866,53 @@ pub enum Start {
     TooSmall,
     CannotRaid,
     NoSpawnPoint,
+    /// A siege was asked for, but the settlement's cap holds no more.
+    NoSiegeRoom,
 }
 
 /// `canRaid` (RM): not peaceful, raids on in the world and the colony, the owner or an officer online.
 pub fn can_raid(camp: &Camp, w: &dyn World) -> bool {
-    !w.peaceful() && camp.has_free_colonist() && camp.rt.raid_settings.enabled && camp.raids.enabled && w.any_online(&camp.permissions.managers(camp.owner))
+    !w.peaceful() && camp.has_free_colonist() && camp.rt.raid_settings.enabled && camp.raids.enabled && camp.has_room(super::scheduler::Cap::Threats, camp.active_threats()) && server_has_room(camp) && w.any_online(&camp.permissions.managers(camp.owner))
+}
+
+/// Whether the server's cap leaves room for one more raid.
+pub(super) fn server_has_room(camp: &Camp) -> bool {
+    i64::from(camp.rt.raids_elsewhere) < i64::from(camp.rt.rules.cap_raids_server)
 }
 
 fn seed(camp: &Camp, now: u64) -> u64 {
     (camp.owner as u64) ^ ((camp.owner >> 64) as u64) ^ now.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (camp.center[0] as u64).rotate_left(17) ^ (camp.center[2] as u64).rotate_left(41)
 }
 
+/// How big a raid is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Size {
+    /// What the settlement calls for.
+    Own,
+    /// A command's count.
+    Count(u32),
+    /// A share of what the settlement calls for.
+    Share(f32),
+}
+
+impl From<Option<u32>> for Size {
+    fn from(count: Option<u32>) -> Size {
+        count.map_or(Size::Own, Size::Count)
+    }
+}
+
+pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, count: Option<u32>, tactic: Option<Tactic>) -> Result<(Active, f64), Start> {
+    plan_sized(camp, w, forced, culture, count.into(), tactic)
+}
+
 /// What a raid will be, before any raider exists (RM `raiderEvent`). `forced` skips the rank, switch
-/// and level checks, never peaceful; `culture` and `count` are a command's.
-pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, count: Option<u32>) -> Result<(Active, f64), Start> {
+/// and level checks, never peaceful; `culture` and `tactic` are a command's.
+pub fn plan_sized(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, size: Size, tactic: Option<Tactic>) -> Result<(Active, f64), Start> {
     if w.peaceful() || camp.raids.active.is_some() || (!forced && !can_raid(camp, w)) {
         return Err(Start::CannotRaid);
+    }
+    if tactic == Some(Tactic::Siege) && !camp.has_room(super::scheduler::Cap::Sieges, camp.sieges()) {
+        return Err(Start::NoSiegeRoom);
     }
     let rules = camp.rt.raid_settings;
     let mods = raid_mods(camp.rt.evolution);
@@ -825,25 +921,65 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
     let beds = camp.raids.beds;
     let level = colony_level(camp, beds);
     let world = w.difficulty_id();
-    let (total, adjust) = match count {
-        Some(n) => (n.max(1), 1.0),
-        None => {
-            let previous = diff_mod(camp.raids.difficulty, rules.difficulty, world, camp.raids.spawn_adjust);
+    let told = camp.rt.rules.storyteller;
+    // The storyteller adapts through its points, so the old adaptive step stays out of the raiders' stats.
+    let difficulty = if told { START_DIFFICULTY } else { camp.raids.difficulty };
+    let remnant = culture == Some(Culture::Construct) || culture.is_none() && constructs::picks(camp, now, seed(camp, now));
+    // What pays for `raiders` common raiders pays for fewer constructs.
+    let paid_for = |raiders: u32| if remnant { constructs::squad_size(raiders * super::storyteller::POINTS_PER_RAIDER) } else { raiders };
+    let (total, adjust, strength) = match size {
+        Size::Count(n) => (n.max(1), 1.0, 0),
+        Size::Own | Size::Share(_) => {
             let receivers = camp.permissions.who_can(camp.owner, super::permissions::Action::ReceiveMessages);
             let players = w.colony_players(&receivers, camp.hall.unwrap_or(camp.center), camp.claim_radius);
-            let n = amount(level, previous, players, f64::from(rng.f32()), rules.max_raiders, mods.size_mult);
-            if !forced && level < MIN_RAID_LEVEL {
-                return Err(Start::TooSmall);
+            if told {
+                let points = match size {
+                    Size::Share(share) => camp.raid_points(share, now),
+                    _ => camp.planned_points(now),
+                };
+                if !forced && points == 0 {
+                    return Err(Start::TooSmall);
+                }
+                let max = rules.max_raiders.max(1) as u32;
+                let paid = paid_for(amount_for_points(points, players, mods.size_mult));
+                // What the cap keeps out makes the others up to twice as strong.
+                (paid.min(max), spawn_adjust(paid.min(max * 2), rules.max_raiders), points)
+            } else {
+                let previous = diff_mod(difficulty, rules.difficulty, world, camp.raids.spawn_adjust);
+                let share = if let Size::Share(share) = size { f64::from(share) } else { 1.0 };
+                let raiders = amount(level, previous, players, f64::from(rng.f32()), rules.max_raiders, mods.size_mult * share);
+                let n = paid_for(raiders);
+                if !forced && level < MIN_RAID_LEVEL {
+                    return Err(Start::TooSmall);
+                }
+                (n, spawn_adjust(n, rules.max_raiders), raiders * super::storyteller::POINTS_PER_RAIDER)
             }
-            (n, spawn_adjust(n, rules.max_raiders))
         }
     };
+    // A command's count keeps to the open assault unless it names another way; the roll leaves the others alone.
+    let mut plan_rng = Rng::new(seed(camp, now) ^ 0x5441_4354_4943);
+    let mut way = tactic.unwrap_or_else(|| raid_tactics::choose(strength, plan_rng.next_u64(), |t| raid_tactics::allowed(camp, t, total)));
     let sites = buildings(camp);
+    let heart = camp.hall.unwrap_or(camp.center);
     let mut spawns: Vec<Pos> = Vec::new();
-    let (wanted, mut retries) = (spawn_points_wanted(total), 0);
-    let mut tried = 0;
-    while tried < wanted {
-        match spawn_point(w, camp.hall.unwrap_or(camp.center), &sites, &mut rng) {
+    let (mut wanted, mut retries) = (way.points_wanted(total), 0);
+    if way == Tactic::Split {
+        for _ in 0..SPLIT_TRIES {
+            if spawns.len() as u32 >= wanted {
+                break;
+            }
+            if let Some(p) = spawn_point(w, heart, &sites, &mut rng).filter(|&p| spawns.iter().all(|&q| raid_tactics::apart(heart, p, q))) {
+                spawns.push(p);
+            }
+        }
+        if spawns.len() < 2 {
+            way = Tactic::Assault;
+            wanted = way.points_wanted(total);
+        }
+    }
+    let mut tried = spawns.len() as u32;
+    while way != Tactic::Split && tried < wanted {
+        match spawn_point(w, heart, &sites, &mut rng) {
             Some(p) => {
                 if !spawns.contains(&p) {
                     spawns.push(p);
@@ -859,6 +995,7 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
     }
     let picked = match culture {
         Some(_) => None,
+        None if remnant => Some(constructs::faction()),
         None => illagers::pick(camp, now, rng.next_u64()).or_else(|| pick_faction(&camp.factions, rng.next_u64())),
     };
     let want = culture.or_else(|| picked.and_then(culture_of_faction));
@@ -867,11 +1004,15 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
     // One culture per raid (the saved state), rolled at the first point; the ship test is per point.
     let (rand, coin) = ((rng.next_u64() % 100) as u32, f64::from(rng.f32()));
     let (chosen, _) = choose_culture(want, biome, rand, coin, |c| super::raid_ships::fits(w, spawns[0], c, each));
+    // Who comes by ship lands and fights as ever; only a command sends them another way by land.
+    if tactic.is_none() && chosen.sails() && spawns.iter().any(|&p| super::raid_ships::fits(w, p, chosen, each)) {
+        way = Tactic::Assault;
+    }
     let points: Vec<Point> = spawns
         .iter()
         .map(|&spawn| {
-            let ship = chosen.sails() && super::raid_ships::fits(w, spawn, chosen, each);
-            Point { spawn, horde: Horde::of(each), ship, ship_amount: if ship { each } else { 0 }, ..Point::default() }
+            let ship = way == Tactic::Assault && chosen.sails() && super::raid_ships::fits(w, spawn, chosen, each);
+            Point { spawn, horde: Horde::of_culture(chosen, each), ship, ship_amount: if ship { each } else { 0 }, ..Point::default() }
         })
         .collect();
     let nights_left = if points.iter().any(|p| p.ship) { super::raid_ships::SHIP_NIGHTS_LEFT } else { NIGHTS_LEFT };
@@ -882,34 +1023,71 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
         nights_left,
         amount: total,
         level,
-        diff_mod: diff_mod(camp.raids.difficulty, rules.difficulty, world, adjust),
+        diff_mod: diff_mod(difficulty, rules.difficulty, world, adjust),
         tier: mods.tier,
         beds: max_colonists(beds),
         points,
+        tactic: way,
+        charge_at: if way == Tactic::Split { now + raid_tactics::MUSTER_MIN + plan_rng.next_u64() % (raid_tactics::MUSTER_MAX - raid_tactics::MUSTER_MIN + 1) } else { 0 },
         ..Active::default()
     };
     Ok((active, adjust))
 }
 
-/// Plans a raid and hands it to the runtime (`raid_run::launch`); records it once it is out.
+/// Starts a raid that is a major threat of its own.
 pub fn start(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Option<Culture>, count: Option<u32>) -> Start {
-    let (mut active, adjust) = match plan(camp, w, forced, culture, count) {
+    start_as(camp, w, forced, culture, count, None)
+}
+
+/// [`start`] with the archetype a command names.
+pub fn start_as(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Option<Culture>, count: Option<u32>, tactic: Option<Tactic>) -> Start {
+    let result = send(camp, w, forced, culture, count, tactic);
+    if result == Start::Started {
+        camp.story_struck(w.time());
+    }
+    result
+}
+
+pub(super) fn send(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Option<Culture>, count: Option<u32>, tactic: Option<Tactic>) -> Start {
+    send_sized(camp, w, forced, culture, count.into(), tactic)
+}
+
+/// Plans a raid and hands it to the runtime (`raid_run::launch`); records it once it is out.
+pub(super) fn send_sized(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Option<Culture>, size: Size, tactic: Option<Tactic>) -> Start {
+    let (mut active, adjust) = match plan_sized(camp, w, forced, culture, size, tactic) {
         Ok(p) => p,
         Err(e) => return e,
     };
     if !super::raid_run::launch(camp, w, &mut active) {
         return Start::NoSpawnPoint;
     }
+    if let Some(landing) = active.landing.as_mut() {
+        landing.thinned = !matches!(size, Size::Count(_));
+    }
+    let mut amount = active.amount;
+    if active.landing.is_some() {
+        (amount, active.initial) = super::raid_pods::expected(camp, &active);
+    }
     camp.raids.spawn_adjust = adjust;
-    camp.chronicle_add(super::chronicle::What::Raid, active.amount.to_string(), active.started);
+    camp.chronicle_add(super::chronicle::What::Raid, amount.to_string(), active.started);
     illagers::launched(camp, active.culture);
     camp.raids.begin(active);
+    if let Some(record) = camp.raids.history.last_mut() {
+        record.amount = amount;
+    }
     Start::Started
 }
 
 fn try_waiting(camp: &mut Camp, w: &mut dyn World, forced: bool) {
+    if camp.raids.next.as_ref().is_some_and(|p| p.omen) && !server_has_room(camp) {
+        return;
+    }
     let result = start(camp, w, forced, None, None);
     camp.raids.settle(result);
+    // With nobody near, the ground was not searched: the raid waits for a nightfall when it can be.
+    if result == Start::NoSpawnPoint && ticking_with_margin(w, camp.hall.unwrap_or(camp.center)) {
+        camp.story_raid_failed(w.time());
+    }
 }
 
 /// Once per camp tick: the nightfall edge, a daytime raid that is due, and the running raid.
@@ -945,7 +1123,8 @@ fn nightfall(camp: &mut Camp, w: &mut dyn World) {
     let (min_nights, average_nights) = spacing(camp);
     let mut rng = Rng::new(seed(camp, w.time()) ^ 0x4e49_4748_5446_414c);
     let cx = NightCx {
-        can_raid: can_raid(camp, w),
+        // The storyteller books its own raids.
+        can_raid: !camp.rt.rules.storyteller && can_raid(camp, w),
         night_only: rules.night_only,
         min_nights,
         average_nights,
@@ -965,7 +1144,7 @@ pub fn book(camp: &mut Camp, w: &dyn World) -> bool {
     if w.peaceful() {
         return false;
     }
-    camp.raids.next = Some(Pending { forced: true, day_at: None });
+    camp.raids.next = Some(Pending { forced: true, ..Pending::default() });
     true
 }
 
@@ -993,7 +1172,7 @@ pub fn status(camp: &Camp, w: &dyn World) -> Status {
         extra_days: s.extra_days,
         waiting: s.next.is_some(),
         active: s.active.is_some(),
-        chance: s.chance(can_raid(camp, w), min, average),
+        chance: s.chance(!camp.rt.rules.storyteller && can_raid(camp, w), min, average),
     }
 }
 
@@ -1003,6 +1182,7 @@ impl Camp {
         let Some(c) = self.colonists.iter().find(|c| c.id == id).filter(|c| c.prisoner.is_none()) else { return };
         let guard = c.hired == Some(Work::Guard);
         self.raids.lost_colonist(guard);
+        self.story_loss(super::storyteller::Loss::Gone, self.rt.last_tick.unwrap_or(0));
     }
 }
 
@@ -1053,6 +1233,12 @@ pub enum Note {
     Captured { uuid: u128 },
     /// R4: a hard hit comes back at the player who dealt it.
     Thorns { attacker: u32, amount: f32 },
+    /// MECHS: a shock charge burst here.
+    ShockBurst { at: Vec3, by: u32 },
+    /// MECHS: lightning struck a construct.
+    Shocked { entity: u32 },
+    /// MECHS: a bombard's shell came down.
+    Shell { projectile: u32, owner: u32, at: Vec3 },
 }
 
 /// The static id of a raider type (hooks carry a borrowed one).

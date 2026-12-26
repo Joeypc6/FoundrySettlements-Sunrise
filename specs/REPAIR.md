@@ -157,7 +157,7 @@ Repair is ordinary builder work. The camp turns a damaged building's ghosts into
 
 Everything else is already there: `plan_builds` stages it (solid, attached, decoration), clears what is in the way (ash and rubble filth read as blocks, so they are dug out first), missing materials are requested, one builder claims it, and the work orders window lists it. Items come from colony stock like any builder order.
 
-* **When:** with `repair_auto`, once the building has taken no damage for `repair_delay_seconds` and no fire burns near it. Without it, from the Repair button (section 6).
+* **When:** with `repair_auto`, once the building has taken no damage for `repair_delay_seconds` and no fire burns near it, and only for ghosts in the settlement's home area (#897, `FILTH.md` 6.1). A player's own repair order works anywhere. Without it, from the Repair button (section 6).
 * **Fire:** "near" = any fire record within 8 blocks of the building's bounds [chosen]. No order is made, and `plan_builds` puts no job of a `ghosts` order (or any `Kind::Repair`) on the board and stops the builders already on one (`drop_order_work`), while one burns; status "Waiting for the fire to go out". This hold is REPAIR's (RP4), not FIRE F5's.
 * **Priority** (`BuildOrder.priority`, so repairs go before new work; the window's arrows change it) [chosen]: town hall 8; builder hut and warehouse 7; farm, cook, fisher 6; residences and hospital 5; guard buildings 4; everything else 3. A later damage pass does not reset a priority the player changed.
 * **More damage** while the order is open appends parts (indexes of existing parts do not move).

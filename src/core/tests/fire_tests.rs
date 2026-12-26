@@ -441,7 +441,7 @@ fn catches(set: impl Fn(&mut Camp, &mut Land)) -> (u32, u32) {
 }
 
 fn climate(biome_t: f32) -> Climate {
-    Climate { biome_t, frozen: false, raining: false, day_time: 8000, dim: Dim::Overworld, y: 64 }
+    Climate { biome_t, frozen: false, raining: false, day_time: 8000, dim: Dim::Overworld, y: 64, season_c: 0.0 }
 }
 
 #[test]

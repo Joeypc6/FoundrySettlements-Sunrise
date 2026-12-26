@@ -181,6 +181,18 @@ impl Cargo {
         Some(one)
     }
 
+    /// Takes up to `n` of `item` out of one stack, components and all.
+    pub fn split_off(&mut self, host: &dyn Host, item: &str, n: u32) -> Option<ItemStack> {
+        let i = self.pick(host, item)?;
+        let have = self.stacks[i].count();
+        if have <= n {
+            return Some(self.stacks.remove(i));
+        }
+        let part = ItemResource::of(&self.stacks[i]).to_stack(n)?;
+        self.stacks[i].set_count(have - n).ok()?;
+        Some(part)
+    }
+
     pub fn counts(&self, host: &dyn Host) -> crate::core::Counts {
         let mut counts = crate::core::Counts::new();
         for s in &self.stacks {
@@ -298,6 +310,8 @@ pub struct State {
     pub lights: crate::core::lights::LightStore,
     /// #462: the world's sealed crypt is taken, persisted in `world.json`.
     pub crypt_found: bool,
+    /// HAZARDS3: the sealed ruin vaults, persisted in `world.json`.
+    pub vaults: crate::core::ruin_vaults::Vaults,
     /// Per-player tutorial progress, persisted in `world.json`.
     pub tutorial: std::collections::BTreeMap<u128, crate::core::tutorial::Progress>,
     /// MOBS G6: every elder guardian that has fallen.

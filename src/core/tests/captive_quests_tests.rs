@@ -21,18 +21,24 @@ const OWNER: u128 = 0xBB00_0001;
 const OUTSIDER: u128 = 0xBB00_0002;
 const STOCK: Pos = [2, 64, 0];
 
-struct QuestWorld {
-    time: u64,
+pub(crate) struct QuestWorld {
+    pub(crate) time: u64,
     seed: u64,
-    peaceful: bool,
+    pub(crate) peaceful: bool,
     online: Vec<u128>,
-    players: HashMap<u128, Vec3>,
-    stock: HashMap<Pos, Counts>,
-    blocks: HashMap<Pos, (String, Vec<(String, String)>)>,
-    unloaded_chunks: HashSet<[i32; 2]>,
+    pub(crate) players: HashMap<u128, Vec3>,
+    pub(crate) stock: HashMap<Pos, Counts>,
+    pub(crate) blocks: HashMap<Pos, (String, Vec<(String, String)>)>,
+    /// What lies on the ground after an event or a full stockpile.
+    pub(crate) dropped: Vec<(Pos, String, u32)>,
+    pub(crate) unloaded_chunks: HashSet<[i32; 2]>,
+    /// Room left in a container; one that is not listed takes everything.
+    pub(crate) room: HashMap<Pos, u32>,
+    /// Chests colonists use only with leave, each with its other half.
+    pub(crate) chests: HashMap<Pos, Vec<Pos>>,
     next_uuid: u128,
-    guards: HashMap<u128, Spawn>,
-    captives: HashMap<u128, (String, Vec3, bool)>,
+    pub(crate) guards: HashMap<u128, Spawn>,
+    pub(crate) captives: HashMap<u128, (String, Vec3, bool)>,
     renames: Vec<(u128, String)>,
     removed_raiders: Vec<u128>,
     removed_guests: Vec<u128>,
@@ -49,7 +55,10 @@ impl Default for QuestWorld {
             players: HashMap::new(),
             stock: HashMap::new(),
             blocks: HashMap::new(),
+            dropped: Vec::new(),
             unloaded_chunks: HashSet::new(),
+            room: HashMap::new(),
+            chests: HashMap::new(),
             next_uuid: 0x8100_0000,
             guards: HashMap::new(),
             captives: HashMap::new(),
@@ -126,7 +135,15 @@ impl World for QuestWorld {
         true
     }
     fn container(&self, p: Pos) -> Option<Counts> {
-        self.stock.get(&p).cloned()
+        // Both halves of a double chest show what the first one holds.
+        let at = self.chests.get(&p).map_or(p, |members| members[0]);
+        self.stock.get(&at).filter(|_| self.is_loaded(p)).cloned()
+    }
+    fn is_colony_storage(&self, p: Pos) -> bool {
+        self.chests.contains_key(&p)
+    }
+    fn storage_members(&self, p: Pos) -> Vec<Pos> {
+        self.chests.get(&p).cloned().unwrap_or_else(|| vec![p])
     }
     fn cargo(&self, _: ColonistId) -> Counts {
         Counts::new()
@@ -153,6 +170,9 @@ impl World for QuestWorld {
         Ok(())
     }
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        if !self.is_loaded(at) {
+            return 0;
+        }
         let Some(c) = self.stock.get_mut(&at) else { return 0 };
         let have = c.get(item).copied().unwrap_or(0);
         let take = have.min(n);
@@ -165,6 +185,25 @@ impl World for QuestWorld {
             }
         }
         take
+    }
+    fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        if !self.is_loaded(at) {
+            return 0;
+        }
+        let Some(c) = self.stock.get_mut(&at) else { return 0 };
+        let room = self.room.entry(at).or_insert(u32::MAX);
+        let fits = n.min(*room);
+        *room -= fits;
+        *c.entry(item.to_owned()).or_default() += fits;
+        fits
+    }
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        self.dropped.push((at, item.to_owned(), n));
+        n
+    }
+    fn spawn_event_items(&mut self, at: Pos, _: Option<&str>, item: Option<&str>, count: u32, _: bool) -> u32 {
+        self.dropped.push((at, item.unwrap_or_default().to_owned(), count));
+        1
     }
     fn player_pos(&self, uuid: u128) -> Option<Vec3> {
         self.players.get(&uuid).copied()
@@ -273,11 +312,11 @@ fn one_of_each() {
     assert_eq!(camp.quests.iter().filter(|q| q.kind == QuestKind::Rescue).count(), 1);
     assert_eq!(camp.quests.len(), 1);
 
-    // Triggering a Stranger quest gives 1 Rescue + 1 Stranger (total 2 = QUEST_CAP).
+    // Triggering a Stranger quest gives 1 Rescue + 1 Stranger (total 2, the default cap).
     captive_quests::force_stranger(&mut camp, &w, 2_000).expect("stranger quest starts");
     assert_eq!(camp.quests.iter().filter(|q| q.kind == QuestKind::Rescue).count(), 1);
     assert_eq!(camp.quests.iter().filter(|q| q.kind == QuestKind::Stranger).count(), 1);
-    assert_eq!(camp.quests.len(), captive_quests::QUEST_CAP);
+    assert_eq!(camp.quests.len(), camp.cap_of(super::super::scheduler::Cap::Quests) as usize);
 
     // A second stranger quest is refused, and another pass never adds a second rescue quest.
     assert!(captive_quests::force_stranger(&mut camp, &w, 3_000).is_err());

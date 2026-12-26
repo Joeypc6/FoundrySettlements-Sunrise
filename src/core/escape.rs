@@ -823,7 +823,7 @@ impl Camp {
             let Some(rim) = outside
                 .iter()
                 .copied()
-                .find(|p| !super::infest::keeps_out(self, &self.colonists[j], *p) && route(&read, at, *p, self.rt.rules.task_queue.then(|| w.traversal(self.colonists[j].id))) == Verdict::Free)
+                .find(|p| !super::infest::hive_keeps_out(self, &self.colonists[j], *p) && route(&read, at, *p, self.rt.rules.task_queue.then(|| w.traversal(self.colonists[j].id))) == Verdict::Free)
             else {
                 continue;
             };
@@ -935,7 +935,7 @@ impl Camp {
         }
         w.stop(id);
         w.place_colonist(id, centre(spot));
-        if let Some(ai) = &mut self.rt.ai { ai.rescue(id); }
+        if let Some(ai) = &mut self.ai { ai.rescue(id); }
         true
     }
 

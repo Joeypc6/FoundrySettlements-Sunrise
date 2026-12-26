@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "S S",
+    "SIS",
+    "SRS"
+  ],
+  "key": {
+    "S": "foundry_settlements:steel",
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "foundry_settlements:launch_tube",
+    "count": 1
+  }
+}

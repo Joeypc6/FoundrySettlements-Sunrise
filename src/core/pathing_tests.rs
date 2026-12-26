@@ -819,3 +819,28 @@ fn a_walker_plans_again_when_road_preference_changes() {
     let (roads, _) = walker.drive_on_roads(&read, Some(&cost), at, [20, 1, 0], 1, Traversal::default());
     assert_eq!((z(&plain), z(&roads)), (Some(0), Some(3)));
 }
+
+#[test]
+fn a_walker_keeps_inside_its_area_while_a_way_inside_exists() {
+    use crate::core::areas::{Cells, Cuboid};
+    let land = Land::flat();
+    let (from, to) = ([-6, 1, 0], [6, 1, 0]);
+    // A bent area: down, across and up again.
+    let bent = Cells::default().with(Cuboid(-6, 0, 0, -5, 3, 8)).with(Cuboid(-6, 0, 7, 6, 3, 8)).with(Cuboid(5, 0, 0, 6, 3, 8));
+    let walk = |cells: &Cells| find_within(&land.read(), None, cells, mid(from, 1.0), to, Traversal::default());
+    let path = walk(&bent).expect("a way inside");
+    assert!(path.nodes.iter().all(|p| bent.contains(*p)), "{:?}", path.nodes);
+    let cut = bent.without(Cuboid(0, 0, 7, 0, 3, 8));
+    assert!(walk(&cut).is_none());
+
+    let mut walker = Walker::default();
+    let shared = std::sync::Arc::new(bent.clone());
+    walker.keep_in(Some(shared));
+    let at = mid(from, 1.0);
+    walker.drive(&land.read(), at, to, 0);
+    assert!(walker.nodes.iter().all(|p| bent.contains(*p)) && walker.nodes.last() == Some(&to), "{:?}", walker.nodes);
+    // No way inside: it still gets there.
+    walker.keep_in(Some(std::sync::Arc::new(cut)));
+    walker.drive(&land.read(), at, to, 100);
+    assert_eq!(walker.nodes.last(), Some(&to));
+}

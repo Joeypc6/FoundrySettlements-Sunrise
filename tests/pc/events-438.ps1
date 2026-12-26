@@ -168,7 +168,7 @@ function Next-Bolt([int] $seconds) {
     }
 }
 $first = Next-Bolt 40
-$checks['storm letter'] = Letter 'A lightning storm is gathering'
+$checks['storm letter'] = Letter 'A dry lightning storm hangs over'
 Note "first bolt: $first"
 $checks['lightning strikes'] = $null -ne $first
 if ($first) {

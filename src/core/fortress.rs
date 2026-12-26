@@ -252,8 +252,9 @@ impl Camp {
             return;
         };
         let faction = fortress.faction;
+        let smoke = &self.smoke;
         fortress.operate(&live, &targets, now, |action| match action {
-            Action::Sees { from, to } => raid_move::clear_ray(&*w, from, to),
+            Action::Sees { from, to } => !super::utility_gear::smoked(smoke, from, to) && raid_move::clear_ray(&*w, from, to),
             Action::Shoot { from, velocity } => w.turret_shoot(from, velocity),
             Action::Guard(at) if faction.culture().is_some() => {
                 w.siege_crew(kind_of(culture_of(faction), Role::Melee), at).is_some()

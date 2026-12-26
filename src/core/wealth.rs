@@ -3,7 +3,53 @@
 //! scale with their craft quality.
 
 use super::beauty::{self, Quality};
+use super::camp::Camp;
 use super::rooms::{Cls, Item, classify};
+use super::silver::SILVER;
+use super::stock::{StockEntry, StorageKind};
+use super::{World, raids, stock, traders};
+use serde::{Deserialize, Serialize};
+
+/// What a colonist is worth to raiders.
+pub const COLONIST: f32 = 1_000.0;
+/// A building's worth per square of its level.
+const BUILDING: f32 = 400.0;
+/// More of one item than a chest holds adds nothing: a network full of cobblestone is no treasure.
+const COUNTED: u32 = 1_728;
+
+/// STORY1 (#881): what a settlement owns, in silver.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SettlementWealth {
+    pub items: f32,
+    pub buildings: f32,
+    pub colonists_and_animals: f32,
+}
+
+impl SettlementWealth {
+    pub fn total(&self) -> f32 {
+        self.items + self.buildings + self.colonists_and_animals
+    }
+}
+
+/// The worth of what is stored. Placed art is left out, since its room already counts it.
+fn stored(entries: &[StockEntry]) -> f32 {
+    let worth = |e: &StockEntry| {
+        let placed: u32 = e.locations.iter().filter(|l| l.kind == StorageKind::Placed).map(|l| l.count).sum();
+        let each = if e.item == SILVER { 1 } else { traders::value(&e.item).unwrap_or(0) };
+        each as f32 * e.count.saturating_sub(placed).min(COUNTED) as f32
+    };
+    entries.iter().map(worth).sum()
+}
+
+/// Counts everything `camp` owns: a pass over all its storage, so not for every tick.
+pub fn count(camp: &Camp, w: &dyn World) -> SettlementWealth {
+    let rooms: f32 = camp.rt.rooms.rooms.iter().map(|r| r.stats.wealth).sum();
+    let built: f32 = raids::buildings(camp).iter().map(|s| BUILDING * (s.level * s.level) as f32).sum();
+    let people = camp.colonists.iter().filter(|c| c.prisoner.is_none()).count() as f32 * COLONIST;
+    let animals: f32 = camp.herd.iter().map(|a| traders::animal_value(&a.kind) as f32).sum();
+    SettlementWealth { items: stored(&stock::aggregate(camp, w, false)), buildings: rooms + built, colonists_and_animals: people + animals }
+}
 
 /// Base wealth of a small / large / grand sculpture.
 pub const SCULPTURES: [(&str, f32); 3] = [

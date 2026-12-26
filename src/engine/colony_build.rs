@@ -11,6 +11,7 @@ use super::state::try_with_state;
 use super::world;
 use crate::core::Pos;
 use crate::core::claims::Claim;
+use crate::core::quest_sites::{self, Places};
 use crate::core::colony_build::{
     BuildJob, Footprint, TerrainVerdict, apply_placed, centring, evaluate_terrain, footprint, plan_queue, sample_columns,
     skip_growth_slot,
@@ -159,9 +160,11 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
     if host.level(DIMENSION) != Some(level) {
         return;
     }
-    let Some((enabled, faction_clock, evo, roster, claims)) = try_with_state(|s| {
+    let Some((enabled, faction_clock, evo, roster, claims, wild_places)) = try_with_state(|s| {
         let claims: Vec<Claim> = s.camps.iter().map(Claim::of).collect();
-        (s.rules.factions_enabled, s.faction_clock, s.evolution.evolution.factor(), s.roster.clone(), claims)
+        // What quests and captives' camps hold in the wild: faction pieces keep off it.
+        let wild_places: Vec<Pos> = s.camps.iter().map(Places::of).flat_map(|p| p.quests.into_iter().chain(p.camps)).collect();
+        (s.rules.factions_enabled, s.faction_clock, s.evolution.evolution.factor(), s.roster.clone(), claims, wild_places)
     }) else {
         return;
     };
@@ -191,6 +194,15 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
     let queue = plan_queue(&candidates, &players);
     for job in queue {
         if with_tracker(|t| t.held.get(&(job.region, job.key)).is_some_and(|&until| time < until)) {
+            continue;
+        }
+        if quest_sites::crowds(&wild_places, job.piece_pos, job.sample_radius) {
+            // A first piece moves elsewhere; a growth slot waits, as a quest's place goes again.
+            if job.is_initial {
+                refuse(&job, seed, &claims, time);
+            } else {
+                with_tracker(|t| t.held.insert((job.region, job.key), time + HOLD_TICKS));
+            }
             continue;
         }
         let base_y = match sample_terrain(&*host, level, &job) {

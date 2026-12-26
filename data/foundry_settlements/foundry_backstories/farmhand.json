@@ -1,0 +1,9 @@
+{
+  "stage": "adulthood",
+  "title": "Farmhand",
+  "description": "Worked other people's fields for a bed and a bowl.",
+  "skills": {
+    "farm": 3,
+    "haul": 1
+  }
+}

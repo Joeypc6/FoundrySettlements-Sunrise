@@ -171,6 +171,9 @@ pub struct Fx {
     pub tint: Option<[f32; 4]>,
 }
 
+/// The golden glint over the head of an inspired colonist (#872).
+pub const INSPIRED: Fx = Fx { id: "minecraft:wax_on", at: [0.0, 2.3, 0.0], spread: [0.2, 0.05, 0.2], speed: 0.0, count: 1, every: 20, tint: None };
+
 /// A body part's x, y and z rotation, radians.
 pub type Rot = [f32; 3];
 

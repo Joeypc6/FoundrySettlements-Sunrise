@@ -3,7 +3,7 @@
 use super::{DEFEATED_INFESTATION, HIVE_BLOCK, INSECTS, KEEP_OUT_RADIUS, Open, Settings, Site, SiteKind, drop_site_at, is_infested_block};
 use crate::core::camp::{BACKOFF_TICKS, Camp, Colonist, Task, TaskKind, block_of, job_tool, melee_rank};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{BlockView, ColonistId, Counts, Line, Pos, Reason, Slot, Vec3, Work, World, Creature, dig_time, hand_use, ores, ranged};
+use crate::core::{BlockView, ColonistId, Counts, Line, Pos, Reason, Slot, Vec3, Work, World, Creature, areas, dig_time, hand_use, ores, ranged};
 use crate::line;
 
 /// A guard below this health falls back and stays off the job.
@@ -169,18 +169,24 @@ fn set_stages(camp: &mut Camp, i: usize, stages: Vec<Stage>, now: u64) {
 
 /// Whether a place these stages still walk to lies in a keep-out `c` may not enter; in-place actions walk nowhere.
 pub(crate) fn barred<'a>(camp: &Camp, c: &Colonist, stages: impl IntoIterator<Item = &'a Stage>) -> bool {
-    stages
-        .into_iter()
-        .filter(|s| !matches!(s.action, Action::Eat { .. } | Action::Equip { .. } | Action::Unequip { .. }))
-        .any(|s| forbids(camp, c, s.at))
+    stages.into_iter().filter(|s| walks_to(s)).any(|s| forbids(camp, c, s.at))
 }
 
-/// Whether `c` may not be sent to `at`: a hive keeps it away and no player drafted it.
+/// [`barred`] by a hive alone, for what is done wherever it is.
+pub(crate) fn hive_barred<'a>(camp: &Camp, c: &Colonist, stages: impl IntoIterator<Item = &'a Stage>) -> bool {
+    !c.drafted && stages.into_iter().filter(|s| walks_to(s)).any(|s| hive_keeps_out(camp, c, s.at))
+}
+
+fn walks_to(s: &Stage) -> bool {
+    !matches!(s.action, Action::Eat { .. } | Action::Equip { .. } | Action::Unequip { .. })
+}
+
+/// Whether `c` may not be sent to `at`: a hive or its allowed area keeps it away and no player drafted it.
 pub(crate) fn forbids(camp: &Camp, c: &Colonist, at: Pos) -> bool {
     !c.drafted && keeps_out(camp, c, at)
 }
 
-/// `reason`, or [`Reason::HiveNearby`] when what is short lies by a hive: that bars this colonist, not the job.
+/// `reason`, or the keep-out's when what is short lies past one: that bars this colonist, not the job.
 pub(crate) fn shortage(camp: &mut Camp, i: usize, job: &Job, reason: Reason, now: u64) -> Reason {
     let hid = std::mem::take(camp.rt.hive_hid.get_mut());
     let lacked = match &reason {
@@ -189,19 +195,20 @@ pub(crate) fn shortage(camp: &mut Camp, i: usize, job: &Job, reason: Reason, now
             Detail::Place { item, .. } => Some(item),
             _ => None,
         },
-        Reason::NoFood if !hid.is_empty() => return Reason::HiveNearby,
-        Reason::NoStorageSpace if camp.rt.stockpiles.iter().any(|p| forbids(camp, &camp.colonists[i], *p)) => return Reason::HiveNearby,
+        Reason::NoFood if !hid.is_empty() => return areas::reason(camp, &camp.colonists[i]),
+        Reason::NoStorageSpace if camp.rt.stockpiles.iter().any(|p| forbids(camp, &camp.colonists[i], *p)) => return areas::reason(camp, &camp.colonists[i]),
         _ => None,
     };
     let Some(what) = lacked.filter(|what| hid.contains(*what)).cloned() else { return reason };
     camp.rt.hive_lacks.entry(camp.colonists[i].id).or_default().insert(what, now + BACKOFF_TICKS);
-    Reason::HiveNearby
+    areas::reason(camp, &camp.colonists[i])
 }
 
-/// Whether `j` needs something `c` lately found only past a hive that still keeps it away.
+/// Whether `j` needs something `c` lately found only past a hive or an area that still keeps it away.
 pub(crate) fn lacking(camp: &Camp, c: &Colonist, j: &Job, w: &dyn World) -> bool {
     let Some(held) = camp.rt.hive_lacks.get(&c.id) else { return false };
-    if c.drafted || c.guards() || !camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive) {
+    let hive = !c.guards() && camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive);
+    if c.drafted || !hive && areas::of(camp, c).is_none() {
         return false;
     }
     let cargo = w.cargo(c.id);
@@ -249,6 +256,7 @@ fn needs<'a>(camp: &'a Camp, j: &'a Job, w: &dyn World) -> Vec<&'a str> {
             all
         }
         Detail::Decorate { recipe } | Detail::Prepare { recipe, .. } => recipe.inputs.iter().map(|(item, _)| item.as_str()).collect(),
+        Detail::Bill { work } => work.recipe.inputs.iter().map(|(item, _)| item.as_str()).collect(),
         Detail::CraftStep { job, step, .. } => camp.craft_jobs.iter().find(|c| c.id == *job).and_then(|c| c.steps.get(*step as usize)).map_or_else(Vec::new, |s| s.inputs.iter().map(|(item, _)| item.as_str()).collect()),
         _ => Vec::new(),
     }
@@ -268,31 +276,38 @@ pub(crate) fn hive_free(camp: &mut Camp, i: usize, task: Task) -> Option<Task> {
 /// A walk that is no task (a break, a prison round, a carry): a civilian stops short of a keep-out.
 pub(crate) fn civil_walk(camp: &Camp, i: usize, w: &mut dyn World, to: Pos, speed: f64) {
     let c = &camp.colonists[i];
-    if forbids(camp, c, to) {
+    if !c.drafted && hive_keeps_out(camp, c, to) {
         w.stop(c.id);
     } else {
         w.walk_to(c.id, to, speed);
     }
 }
 
-/// Drops civilian tasks a hive now covers; fleeing, a fight already joined and a sleeper are left be.
+/// Drops tasks a hive or an allowed area now rules out; fleeing, a fight already joined and a sleeper are left be.
 fn leave_zone(camp: &mut Camp, w: &mut dyn World) {
-    if !camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive) {
+    if camp.areas.list.is_empty() && !camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive) {
         return;
     }
     for i in 0..camp.colonists.len() {
         let c = &camp.colonists[i];
         let Some(t) = c.task.as_ref() else { continue };
-        if c.asleep || matches!(t.kind, TaskKind::Flee | TaskKind::Job(JobKey::Defend { .. })) {
+        // The panic switch wakes who sleeps outside the safe area, but no patient.
+        let woken = c.asleep && !c.sick && camp.areas.panic && t.stages.iter().any(|s| areas::outside(camp, c, s.at));
+        if c.asleep && !woken || matches!(t.kind, TaskKind::Flee | TaskKind::Job(JobKey::Defend { .. })) {
             continue;
         }
         let job_at = match &t.kind {
             TaskKind::Job(key) => camp.rt.board.iter().find(|j| j.key == *key).map(|j| j.at),
             _ => None,
         };
-        if barred(camp, c, &t.stages) || (!c.drafted && job_at.is_some_and(|at| keeps_out(camp, c, at))) {
+        let lifted = areas::lifted(camp, c);
+        let stages = if lifted { hive_barred(camp, c, &t.stages) } else { barred(camp, c, &t.stages) };
+        if stages || (!c.drafted && job_at.is_some_and(|at| if lifted { hive_keeps_out(camp, c, at) } else { keeps_out(camp, c, at) })) {
             let id = c.id;
             camp.abort(i);
+            if std::mem::take(&mut camp.colonists[i].asleep) {
+                let _ = w.sleep(id, None);
+            }
             w.stop(id);
         }
     }
@@ -360,8 +375,13 @@ pub(crate) fn near_hive(camp: &Camp, at: Pos) -> bool {
     camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive && near(s.pos))
 }
 
-pub(crate) fn keeps_out(camp: &Camp, c: &Colonist, at: Pos) -> bool {
+pub(crate) fn hive_keeps_out(camp: &Camp, c: &Colonist, at: Pos) -> bool {
     !c.guards() && near_hive(camp, at)
+}
+
+/// Whether `at` is by a hive a civilian keeps away from, or outside the allowed area of `c`.
+pub(crate) fn keeps_out(camp: &Camp, c: &Colonist, at: Pos) -> bool {
+    hive_keeps_out(camp, c, at) || areas::outside(camp, c, at)
 }
 
 pub(crate) fn hive_insect(camp: &Camp, t: &Creature) -> bool {

@@ -1,0 +1,12 @@
+{
+  "stage": "childhood",
+  "title": "Sickly Child",
+  "description": "Weak lungs kept them in bed with a sketchbook. Smoke still stops their breath.",
+  "skills": {
+    "research": 1,
+    "art": 1
+  },
+  "incapable": [
+    "firefighting"
+  ]
+}

@@ -8,9 +8,8 @@ use crate::core::claims::Claim;
 use crate::core::{Pos, Work};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
-use crate::core::short;
 use crate::core::ui::build::Targets;
-use crate::core::ui::paper::{PaperView, Row, Rows, Tone, targets};
+use crate::core::ui::paper::{Opt, PaperView, Row, Rows, Tile, Tone, targets};
 use crate::core::ui::sheet::NO_TAB;
 use crate::core::ui::view::{Body, Txt, View};
 
@@ -146,29 +145,22 @@ pub(crate) fn toggle_training(def: &AnimalDef, data: &mut AnimalData) {
     data.train_want = if data.train_want.contains(&true) { [false; 4] } else { learnable(def) };
 }
 
-fn name_of(kind: &str) -> String {
-    short(kind).replace('_', " ")
-}
-
 fn key(name: &str) -> Txt {
     Txt::key(&format!("screen.foundry_settlements.{name}"))
 }
 
-fn button(b: &mut Rows, lead: Option<Txt>, label: Txt, tip: Option<Txt>, click: Click, enabled: bool, marked: bool) {
-    b.act(Row::Button { lead, label, tip, enabled, marked }, click);
+/// An option of the animal's window: whether it may be pressed is the caller's rule (a player's own animal needs no
+/// colony right).
+fn option(label: Txt, tip: Option<Txt>, click: Click, enabled: bool, marked: bool) -> Opt {
+    Opt { ok: enabled, tip, ..Opt::new(label, click).marked(marked).anyone() }
 }
 
-fn health_row(health: Option<(f32, f32)>) -> Row {
-    Row::pair(key("animal_health"), health.map_or_else(|| key("herd_unavailable"), |(h, m)| Txt::lit(format!("{h:.1}/{m:.1}"))))
-}
-
-fn owner_row(camp: &Camp, player: u128, data: &AnimalData) -> Row {
-    let owner = match data.owner {
+fn owner_name(camp: &Camp, player: u128, data: &AnimalData) -> Txt {
+    match data.owner {
         Some(Owner::Player(uuid)) if uuid == player => key("animal_you"),
         Some(Owner::Player(_)) => key("animal_other_player"),
         _ => Txt::lit(camp.name.clone()),
-    };
-    Row::pair(key("animal_owner"), owner)
+    }
 }
 
 fn master_name(camp: &Camp, player: u128, master: MasterRef) -> Txt {
@@ -180,7 +172,6 @@ fn master_name(camp: &Camp, player: u128, master: MasterRef) -> Txt {
 }
 
 fn state_rows(b: &mut Rows, camp: &Camp, player: u128, a: &AnimalLive) {
-    b.push(owner_row(camp, player, &a.data));
     let state = if a.downed {
         "animal_downed"
     } else if a.health.is_some_and(|(h, m)| h < m) {
@@ -188,11 +179,18 @@ fn state_rows(b: &mut Rows, camp: &Camp, player: u128, a: &AnimalLive) {
     } else {
         "animal_fine"
     };
-    b.push(Row::Pair { left: key(if a.baby { "herd_young" } else { "herd_adult" }), right: key(state), tone: if state == "animal_fine" { Tone::Good } else { Tone::Bad } });
-    b.push(health_row(a.health));
-    b.push(Row::pair(key("herd_food"), Txt::lit(format!("{:.1}", a.data.food))));
+    let tone = if state == "animal_fine" { Tone::Good } else { Tone::Bad };
+    let share = a.health.map_or(100, |(h, m)| (h / m.max(0.1) * 100.0).round().clamp(0.0, 100.0) as u8);
+    let health = a.health.map_or_else(|| key("herd_unavailable"), |(h, m)| Txt::lit(format!("{h:.1}/{m:.1}")));
+    let card = |icon: &str, name: &str, value: Txt| Tile::new(icon, key(name), value);
+    let mut cards = vec![
+        card("minecraft:golden_apple", "animal_health", health).tone(tone).bar(share).tip(key(state)),
+        card("minecraft:wheat", "herd_food", Txt::lit(format!("{:.1}", a.data.food))),
+        card(&super::ui_tab::egg(&a.kind), "animal_age", key(if a.baby { "herd_young" } else { "herd_adult" })),
+        card("minecraft:name_tag", "animal_owner", owner_name(camp, player, &a.data)),
+    ];
     if let Some(bonded) = a.data.bonded {
-        b.push(Row::pair(key("animal_bonded"), master_name(camp, player, bonded)));
+        cards.push(card("minecraft:poppy", "animal_bonded", master_name(camp, player, bonded)));
     }
     for (idx, product) in a.def.products().iter().enumerate() {
         if product.result.is_empty() || product.interval == 0 {
@@ -207,25 +205,25 @@ fn state_rows(b: &mut Rows, camp: &Camp, player: u128, a: &AnimalLive) {
         } else {
             Txt::Key { key: "screen.foundry_settlements.animal_product_in".into(), args: vec![Txt::lit(wait.div_ceil(1200).to_string())] }
         };
-        b.push(Row::pair(Txt::lit(name_of(&product.result)), right));
+        cards.push(Tile::new(&product.result, Txt::item(&product.result), right).tone(if ready { Tone::Good } else { Tone::Ink }));
     }
+    b.tiles(3, cards.into_iter().map(|t| (t, Click::Nothing)).collect());
 }
 
 fn order_rows(b: &mut Rows, a: &AnimalLive, manage: bool) {
-    b.push(Row::Header(key("animal_orders")));
-    for (order, name) in [(Order::Follow, "animals_follow"), (Order::Stay, "animals_stay"), (Order::Free, "animals_free")] {
-        button(b, None, key(name), None, Click::Animal(AnimalClick::SetOrder { uuid: a.uuid, order }), manage, a.data.order == order);
-    }
+    let orders = [(Order::Follow, "animals_follow"), (Order::Stay, "animals_stay"), (Order::Free, "animals_free")];
+    let options = orders.map(|(order, name)| option(key(name), None, Click::Animal(AnimalClick::SetOrder { uuid: a.uuid, order }), manage, a.data.order == order));
+    b.choice(key("animal_orders"), None, options.into());
 }
 
 fn master_rows(b: &mut Rows, camp: &Camp, player: u128, a: &AnimalLive, manage: bool) {
-    b.push(Row::Header(key("animal_master")));
     let colonists = camp.colonists.iter().filter(|c| c.prisoner.is_none()).map(|c| MasterRef::Colonist(c.id.0));
     let choices = [None, Some(MasterRef::Player(player))].into_iter().chain(colonists.take(MASTER_CHOICES).map(Some));
-    for master in choices {
+    let options = choices.map(|master| {
         let label = master.map_or_else(|| key("animal_master_none"), |m| master_name(camp, player, m));
-        button(b, None, label, None, Click::Animal(AnimalClick::SetMaster { uuid: a.uuid, master }), manage, a.data.master == master);
-    }
+        option(label, None, Click::Animal(AnimalClick::SetMaster { uuid: a.uuid, master }), manage, a.data.master == master)
+    });
+    b.choice(key("animal_master"), None, options.collect());
 }
 
 fn training_rows(b: &mut Rows, a: &AnimalLive, manage: bool) {
@@ -237,33 +235,35 @@ fn training_rows(b: &mut Rows, a: &AnimalLive, manage: bool) {
         let line = trainable.line();
         let lead = Txt::Template { en: "%s %s/%s".into(), args: vec![Txt::from(line), Txt::lit(done.to_string()), Txt::lit(train::steps(trainable).to_string())] };
         let tip = (!can && !want).then(|| key("animal_train_cannot"));
-        button(b, Some(lead), key(if want { "animal_train_on" } else { "animal_train_off" }), tip, Click::Animal(AnimalClick::ToggleTraining { uuid: a.uuid, trainable }), manage && (can || want), want);
+        let label = key(if want { "animal_train_on" } else { "animal_train_off" });
+        b.choice(lead, None, vec![option(label, tip, Click::Animal(AnimalClick::ToggleTraining { uuid: a.uuid, trainable }), manage && (can || want), want)]);
     }
 }
 
 fn action_rows(b: &mut Rows, camp: &Camp, player: u128, a: &AnimalLive, manage: bool) {
     let uuid = a.uuid;
     let caravan = camp.animal_on_caravan(uuid);
-    b.push(Row::Header(key("animal_actions")));
+    let mut acts = Vec::new();
     if matches!(a.data.owner, Some(Owner::Colony(_))) {
         let row = camp.herd.iter().find(|r| r.uuid == uuid);
         let marked = row.is_some_and(|r| r.marks.slaughter);
         let tip = a.data.bonded.is_some().then(|| key("herd_bonded_confirm"));
         let label = key(if a.slaughter_armed { "animal_slaughter_again" } else { "animals_slaughter" });
-        button(b, None, label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage && row.is_some() && (marked || !caravan && super::herd::may_slaughter(&a.data, Some(&a.def))), marked);
+        acts.push(option(label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage && row.is_some() && (marked || !caravan && super::herd::may_slaughter(&a.data, Some(&a.def))), marked));
     } else {
         if may_give(camp, player, a.op, &a.data) {
-            button(b, None, key("animals_give"), Some(key("animal_give_tip")), Click::Animal(AnimalClick::GiveToColony { uuid }), true, false);
+            acts.push(option(key("animals_give"), Some(key("animal_give_tip")), Click::Animal(AnimalClick::GiveToColony { uuid }), true, false));
         }
         let marked = camp.player_slaughter.iter().any(|o| o.uuid == uuid);
         if marked || may_order_slaughter(camp, player, a.op, &a.data, Some(&a.def)) {
             let tip = a.data.bonded.is_some().then(|| key("herd_bonded_confirm"));
             let label = key(if a.slaughter_armed { "animal_slaughter_again" } else { "animals_slaughter" });
-            button(b, None, label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage, marked);
+            acts.push(option(label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage, marked));
         }
     }
     let label = key(if a.release_armed { "animal_release_again" } else { "animals_release" });
-    button(b, None, label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), manage && !caravan, a.release_armed);
+    acts.push(option(label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), manage && !caravan, a.release_armed));
+    b.choice(key("animal_actions"), None, acts);
 }
 
 fn paper_view(camp: &Camp, player: u128, manage: bool, title: Txt, sub: Txt, rows: Vec<Row>, back: bool, scroll: u16) -> View {
@@ -282,6 +282,9 @@ pub(crate) fn view(camp: &Camp, uuid: u128, player: u128, live: &Live, scroll: u
     state_rows(&mut b, camp, player, a);
     order_rows(&mut b, a, manage);
     if colony {
+        if camp.herd.iter().any(|r| r.uuid == uuid) {
+            crate::core::ui::areas::animal_row(&mut b, uuid, crate::core::ui::areas::animal_label());
+        }
         master_rows(&mut b, camp, player, a, manage);
         if a.training_on {
             training_rows(&mut b, a, manage);
@@ -313,34 +316,37 @@ pub(crate) fn hut_view(camp: &Camp, wp: u32, player: u128, live: &Live, scroll: 
         let current = live.herd.iter().find(|l| l.uuid == animal.uuid && l.data.owner == animal.data.owner && l.data.corpse.is_none());
         let data = current.map_or(&animal.data, |l| &l.data);
         let uuid = animal.uuid;
-        b.push(Row::Header(super::ui_tab::named_kind(&animal.name, &animal.kind)));
-        b.push(health_row(current.and_then(|l| l.health)));
-        b.push(Row::pair(key("herd_food"), Txt::lit(format!("{:.1}", data.food))));
+        let health = current.and_then(|l| l.health);
+        let mut about: Vec<Txt> = health.map(|(h, m)| Txt::lit(format!("{h:.0}/{m:.0} HP"))).into_iter().collect();
+        about.push(Txt::Template { en: "%s: %s".into(), args: vec![key("herd_food"), Txt::lit(format!("{:.1}", data.food))] });
         let loaded = current.is_some();
+        if !loaded {
+            about.insert(0, key("herd_away"));
+        }
         let may = manage && loaded;
-        button(&mut b, None, key("animals_open"), None, Click::Open(Screen::Animal(uuid)), loaded, false);
-        let (now, order) = match data.order {
-            Order::Free => ("animals_free", Order::Follow),
-            Order::Follow => ("animals_follow", Order::Stay),
-            Order::Stay => ("animals_stay", Order::Free),
-        };
-        button(&mut b, Some(key(now)), key("herd_change_order"), None, Click::Animal(AnimalClick::SetOrder { uuid, order }), may, false);
+        let mut acts = vec![
+            option(key("animals_open"), None, Click::Open(Screen::Animal(uuid)), loaded, false),
+            Opt { ok: may, ..super::ui_tab::order_option(uuid, data.order).anyone() },
+        ];
         let wanted = data.train_want.contains(&true);
         if live.herd_training_on {
-            button(&mut b, None, key("animals_train"), None, Click::Animal(AnimalClick::Train { uuid }), may && (trains || wanted), wanted);
+            acts.push(option(key("animals_train"), None, Click::Animal(AnimalClick::Train { uuid }), may && (trains || wanted), wanted));
         }
         let tip = data.bonded.is_some().then(|| key("herd_bonded_confirm"));
-        button(&mut b, None, key("animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid }), may && (animal.marks.slaughter || !camp.animal_on_caravan(uuid) && !data.never_butcher), animal.marks.slaughter);
+        acts.push(option(key("animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid }), may && (animal.marks.slaughter || !camp.animal_on_caravan(uuid) && !data.never_butcher), animal.marks.slaughter));
         let armed = live.release_armed.contains(&uuid);
         let label = key(if armed { "animal_release_again" } else { "animals_release" });
-        button(&mut b, None, label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), may && !camp.animal_on_caravan(uuid), armed);
+        acts.push(option(label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), may && !camp.animal_on_caravan(uuid), armed));
+        let weak = health.is_some_and(|(h, m)| h < m);
+        let title = super::ui_tab::named_kind(&animal.name, &animal.kind);
+        b.entry(&super::ui_tab::egg(&animal.kind), title, super::ui_tab::joined(about), if weak { Tone::Bad } else { Tone::Muted }, None, acts);
     }
     if herd.len() > HUT_ANIMALS {
         let more = (herd.len() - HUT_ANIMALS).to_string();
         b.push(Row::text(Txt::Key { key: "screen.foundry_settlements.animal_more".into(), args: vec![Txt::lit(more)] }, Tone::Muted));
     }
     if b.rows.is_empty() {
-        b.push(Row::text(key("nothing"), Tone::Muted));
+        b.empty("minecraft:lead", "screen.foundry_settlements.hut_animals_none", "screen.foundry_settlements.hut_animals_none_hint");
     }
     let title = Txt::from(crate::line!("screen.foundry_settlements.hut_title", "%s - level %s", crate::core::building::title(hut.building_id()), hut.tier));
     let view = paper_view(camp, player, manage, title, key("animals_title"), b.rows, true, scroll);

@@ -21,7 +21,7 @@ fn solid(id: &str) -> BlockView {
 fn residence(biome_t: f32, fires: &[Pos]) -> (Mock, Camp) {
     let mut m = Mock::default();
     m.time = 1_000_000;
-    m.climate = Some(Climate { biome_t, frozen: false, raining: false, day_time: 6000, dim: Dim::Overworld, y: 100 });
+    m.climate = Some(Climate { biome_t, frozen: false, raining: false, day_time: 6000, dim: Dim::Overworld, y: 100, season_c: 0.0 });
     for x in -20..=20 {
         for z in 12..=44 {
             m.blocks.insert([x, 99, z], solid("minecraft:grass_block"));

@@ -20,6 +20,21 @@ fn put(m: &mut Mock, p: Pos, id: &str) {
 }
 
 #[test]
+fn quest_places_and_faction_sites_keep_off_each_other() {
+    use crate::core::quest_sites::{Elsewhere, Places, SPACING, crowds};
+    let place = [[0, 64, 0]];
+    assert!(crowds(&place, [38, 0], 10) && crowds(&place, [0, -38], 10));
+    assert!(!crowds(&place, [39, 0], 10));
+
+    let sites = Elsewhere::of(&[Places::faction_sites(vec![[2_000, 64, 2_000]])], 1);
+    assert_eq!(sites.counted, 0, "not one of the server's quest places");
+    let mut camp = Camp::new(1, "Home", [500, 64, 500]);
+    camp.rt.quests.elsewhere = sites;
+    assert!(!crate::core::quest_sites::free(&camp, [2_000 + SPACING - 1, 64, 2_000], None));
+    assert!(crate::core::quest_sites::free(&camp, [2_000 + SPACING, 64, 2_000], None));
+}
+
+#[test]
 fn a_faction_piece_covers_wild_ground_and_trees() {
     let mut m = Mock::default();
     m.raid.on = true; // the mock reads block states only then

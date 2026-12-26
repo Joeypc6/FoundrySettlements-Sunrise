@@ -441,6 +441,26 @@ fn a_colony_short_of_meals_orders_bread() {
 }
 
 #[test]
+fn a_paused_steak_bill_does_not_keep_the_bread_away() {
+    use crate::core::bills::{Bench, BillMode};
+    let (mut m, mut camp) = setup(1);
+    publish(&mut m, vec![recipe("test:bread", &[("minecraft:wheat", 3)], "minecraft:bread")]);
+    stock(&mut m, "minecraft:wheat", 24);
+    stock(&mut m, "minecraft:beef", 9);
+    stock(&mut m, "minecraft:cooked_beef", 2);
+    camp.answer_craft("minecraft:bread", Some(Answer::Allowed));
+    camp.colonists[0].priorities.set(Work::Cook, 1);
+    camp.rt.stations = vec![[-5, 64, 0]];
+    let paused = |is_paused| BillMode::DoUntilCount { target: 2, pause_when_satisfied: true, unpause_at: 1, is_paused };
+    let id = camp.order_production(&m, Bench::Cook, "minecraft:cooked_beef", paused(false)).unwrap();
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    assert!(camp.craft_jobs.is_empty(), "steaks are on the way");
+    camp.bills.get_mut(id).unwrap().mode = paused(true);
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    assert_eq!(camp.craft_jobs.iter().map(|j| j.item.as_str()).collect::<Vec<_>>(), ["minecraft:bread"]);
+}
+
+#[test]
 fn a_builds_missing_item_is_made_by_the_colony_and_asked_about_once() {
     let (mut m, mut camp) = setup(1);
     camp.rt

@@ -1,0 +1,282 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "plank": "minecraft:block/oak_planks",
+    "post": "minecraft:block/oak_log",
+    "particle": "minecraft:block/oak_planks"
+  },
+  "elements": [
+    {
+      "from": [
+        1,
+        0,
+        5
+      ],
+      "to": [
+        4,
+        14,
+        11
+      ],
+      "faces": {
+        "north": {
+          "texture": "#post",
+          "uv": [
+            1,
+            2,
+            4,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#post",
+          "uv": [
+            1,
+            2,
+            4,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#post",
+          "uv": [
+            5,
+            2,
+            11,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#post",
+          "uv": [
+            5,
+            2,
+            11,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#post",
+          "uv": [
+            1,
+            5,
+            4,
+            11
+          ]
+        },
+        "down": {
+          "texture": "#post",
+          "uv": [
+            1,
+            5,
+            4,
+            11
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        12,
+        0,
+        5
+      ],
+      "to": [
+        15,
+        14,
+        11
+      ],
+      "faces": {
+        "north": {
+          "texture": "#post",
+          "uv": [
+            12,
+            2,
+            15,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#post",
+          "uv": [
+            12,
+            2,
+            15,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#post",
+          "uv": [
+            5,
+            2,
+            11,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#post",
+          "uv": [
+            5,
+            2,
+            11,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#post",
+          "uv": [
+            12,
+            5,
+            15,
+            11
+          ]
+        },
+        "down": {
+          "texture": "#post",
+          "uv": [
+            12,
+            5,
+            15,
+            11
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        2,
+        6
+      ],
+      "to": [
+        16,
+        6,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            10,
+            16,
+            14
+          ]
+        },
+        "south": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            10,
+            16,
+            14
+          ]
+        },
+        "east": {
+          "texture": "#plank",
+          "uv": [
+            6,
+            10,
+            10,
+            14
+          ]
+        },
+        "west": {
+          "texture": "#plank",
+          "uv": [
+            6,
+            10,
+            10,
+            14
+          ]
+        },
+        "up": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            6,
+            16,
+            10
+          ]
+        },
+        "down": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            6,
+            16,
+            10
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        8,
+        6
+      ],
+      "to": [
+        16,
+        12,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            4,
+            16,
+            8
+          ]
+        },
+        "south": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            4,
+            16,
+            8
+          ]
+        },
+        "east": {
+          "texture": "#plank",
+          "uv": [
+            6,
+            4,
+            10,
+            8
+          ]
+        },
+        "west": {
+          "texture": "#plank",
+          "uv": [
+            6,
+            4,
+            10,
+            8
+          ]
+        },
+        "up": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            6,
+            16,
+            10
+          ]
+        },
+        "down": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            6,
+            16,
+            10
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -253,6 +253,7 @@ pub fn faction_for_culture(culture: Culture) -> u8 {
         Culture::Egyptian => FactionKind::DesertRaiders.slot(),
         Culture::Norsemen => FactionKind::Norsemen.slot(),
         Culture::Illager => FactionKind::Illagers.slot(),
+        Culture::Construct => FactionKind::Clockwork.slot(),
     }
 }
 
@@ -317,6 +318,7 @@ pub fn slim(c: &mut Colonist) {
     c.duty = None;
     c.thoughts = Default::default();
     c.mind.active = None;
+    c.inspiration = None;
     c.hand = None;
     c.asleep = false;
     c.sick = false;
@@ -417,7 +419,7 @@ pub(crate) fn drop_belongings(camp: &mut Camp, w: &mut dyn World, id: ColonistId
     let worn: Vec<(Slot, String)> = w.equipment(id).into_iter().collect();
     for (slot, item) in worn {
         if w.equip(id, slot, None).is_err() {
-            w.stock_spill(at, &item, 1);
+            camp.drop_or_queue(w, at, &item, 1);
         }
     }
     for (item, n) in w.cargo(id) {
@@ -584,6 +586,7 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     follow_and_check(camp, w, now);
     super::ransom::process_queue(camp, w, now);
     super::captive_quests::process_queue(camp, w, now);
+    super::quests::tick(camp, w, now);
     super::rumour::process_spy_queue(camp, w, now);
     if now % STEP != 0 {
         return;

@@ -516,8 +516,7 @@ fn the_hut_window_chooses_the_level_the_miners_work() {
         crate::core::ui::build::view(&camp, screens::Screen::Hut(wp), camp.owner, &live, 0)
             .unwrap();
     let choose = targets
-        .rows
-        .iter()
+        .clicks()
         .find(|c| matches!(c, screens::Click::Custom { arg: 2, .. }))
         .cloned()
         .expect("a button for level 2");
@@ -636,7 +635,7 @@ fn the_built_in_mine_keeps_one_shaft_and_its_tunnels_through_an_upgrade_in_every
             assert_eq!(m.block(grown.at(y)).id(), Some("minecraft:ladder"), "rot {rot} y {y}");
         }
         for (p, was) in first {
-            assert_eq!(m.block(p), was, "rot {rot}: level 1 at {p:?}");
+            assert!(m.block(p) == was || m.filth_at(p).is_some(), "rot {rot}: level 1 at {p:?}, but for dirt trodden in");
         }
     }
 }

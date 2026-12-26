@@ -79,6 +79,8 @@ const LAY_PER_TICK: usize = 4;
 const CHECK_PER_PASS: usize = 8;
 /// Blocks around a spot where a body's things fell that haulers still look for them.
 const PILE_REACH: i32 = 3;
+/// Blocks from the camp's centre haulers look for lying items.
+const COLLECT_REACH: i32 = 24;
 
 const fn def(key: &'static str, lang: &'static str, en: &'static str, raw: i32, span: u64, stack_limit: u8, stack_mult: f32, nullified_by: &'static [Trait]) -> ThoughtDef {
     ThoughtDef { key, lang, en, raw, span, stack_limit, stack_mult, nullified_by }
@@ -541,9 +543,19 @@ impl Camp {
         }
     }
 
-    /// Lying items the haulers are sent for: those near the camp, and a body's things wherever they fell.
+    /// A product left at `at`: remembered when it lies where haulers would not look.
+    pub(crate) fn note_far_drop(&mut self, at: Pos) {
+        // `World::items` looks six blocks up and down, whatever the radius.
+        let within = |from: Pos, reach: i32| (at[0] - from[0]).abs() <= reach && (at[2] - from[2]).abs() <= reach && (at[1] - from[1]).abs() <= 5;
+        if !within(self.center, self.radius.min(COLLECT_REACH) - 1) && !self.body_piles.iter().any(|&p| within(p, PILE_REACH - 2)) {
+            self.note_body_pile(at);
+        }
+    }
+
+    /// Lying items the haulers are sent for: those near the camp, and a body's things and bills' products
+    /// wherever they lie.
     pub(crate) fn collectable(&self, w: &dyn World) -> Vec<Loose> {
-        let mut out = w.items(self.center, self.radius.min(24));
+        let mut out = w.items(self.center, self.radius.min(COLLECT_REACH));
         for &pile in &self.body_piles {
             for item in w.items(pile, PILE_REACH) {
                 if out.iter().all(|l| l.handle != item.handle) {
@@ -898,6 +910,10 @@ impl Camp {
         let mut c = self.corpses.remove(k);
         if let Some(m) = self.memorials.iter_mut().find(|m| m.name == c.name && m.died == c.died) {
             m.buried = Some(to);
+            // One funeral each, however often the body is moved: only one that was held counts.
+            if let Some(person) = c.person.filter(|_| c.origin == Origin::Colonist && !m.funeral) {
+                self.await_funeral(&c.name, person, to, now);
+            }
         }
         self.rt.jail.notes.push(line!("message.foundry_settlements.buried", "%s was laid to rest.", c.name.clone()));
         c.pos = to;

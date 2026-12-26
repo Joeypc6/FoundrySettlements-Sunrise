@@ -517,7 +517,11 @@ impl Camp {
         colonist.sick = false;
         colonist.sickbed = None;
         colonist.bitten = None;
+        // Whatever the weather did to them would kill them again at the next pass.
+        colonist.ash_sickness = 0.0;
+        colonist.exposure = Default::default();
         colonist.status = idle();
+        colonist.tonics.renew(now);
 
         // Heal lethal wounds, restore vital organs, set recovery blood floor, apply sickness and decay roll.
         let side_effects_on = self.rt.rules.revival_side_effects;

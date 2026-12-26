@@ -38,7 +38,7 @@ fn freezer_room(inside: Pos, t_c: f32) -> Room {
     Room {
         building: 1,
         role: Role::Room,
-        cells,
+        cells: cells.into(),
         floor: 9,
         doors: vec![],
         beds: vec![],

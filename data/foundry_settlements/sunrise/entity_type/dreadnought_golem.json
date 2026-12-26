@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:zombie",
+  "allowed_in_peaceful": false,
+  "sounds": {
+    "ambient": "minecraft:block.blastfurnace.fire_crackle",
+    "hurt": "minecraft:entity.iron_golem.hurt",
+    "death": "minecraft:entity.iron_golem.death",
+    "step": "minecraft:entity.iron_golem.step"
+  }
+}

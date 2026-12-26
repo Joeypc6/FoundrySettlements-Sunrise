@@ -61,7 +61,13 @@ fn every_vanilla_creature_and_foundry_entity_has_an_entry() {
     }
     let mut ours = 0;
     for file in std::fs::read_dir(root().join("sunrise/entity_type")).expect("entity types") {
-        let name = file.expect("entry").path().file_stem().expect("name").to_string_lossy().into_owned();
+        let path = file.expect("entry").path();
+        let name = path.file_stem().expect("name").to_string_lossy().into_owned();
+        let kind: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+        // A thrown item has no body.
+        if kind.get("item").is_some() {
+            continue;
+        }
         assert!(data.entry(&format!("foundry_settlements:{name}")).is_some(), "{name}");
         ours += 1;
     }

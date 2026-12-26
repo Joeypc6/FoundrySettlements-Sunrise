@@ -1890,3 +1890,69 @@ fn pickup_in_way_at_rim_cell_steps_closer_reversibly() {
     s.camp.run_stage(0, &mut s.m, center, 1_000_021);
     assert!(s.m.loose.is_empty());
 }
+
+/// A builder whose body reaches into the cell it is to fill from the side, its planned spot two blocks north.
+fn builder_in_the_cell(x: f64) -> (Site, Pos, Vec3) {
+    let mut s = site(false);
+    s.camp.rt.rules.task_queue = true;
+    let (cell, spot) = ([-8, 101, 23], [-7, 100, 21]);
+    let key = JobKey::Place { order: s.order, part: 0 };
+    let item = "minecraft:oak_planks".to_owned();
+    let action = jobs::Action::Place { pos: cell, item: item.clone(), block: item.clone(), yaw: None, props: Vec::new() };
+    let at = [x, 100., 23.5];
+    s.m.pos.insert(s.id, at);
+    s.m.cargo.insert(s.id, Counts::from([(item, 4)]));
+    s.camp.rt.claims.insert(key.clone(), s.id);
+    s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key), vec![jobs::Stage::new(spot, action)], vec![], s.m.time));
+    (s, cell, at)
+}
+
+/// Ticks until the work starts, the builder walking `speed` blocks a tick toward where it was last sent, and the
+/// step-asides used.
+fn ticks_to_work(s: &mut Site, mut at: Vec3, speed: f64) -> (u64, u8) {
+    let mut asides = 0;
+    for tick in 1..=30 {
+        let now = s.m.time + tick;
+        s.camp.run_stage(0, &mut s.m, at, now);
+        match s.camp.colonists[0].task.as_ref() {
+            Some(task) if task.worked == 0 => asides = task.step_asides,
+            _ => return (tick, asides),
+        }
+        let goal = s.m.target[&s.id];
+        let (dx, dz) = (f64::from(goal[0]) + 0.5 - at[0], f64::from(goal[2]) + 0.5 - at[2]);
+        let step = (speed / dx.hypot(dz)).min(1.0);
+        at = [at[0] + dx * step, at[1], at[2] + dz * step];
+        s.m.pos.insert(s.id, at);
+    }
+    panic!("the work never started: {:?}", s.camp.colonists[0].task);
+}
+
+#[test]
+fn a_builder_in_the_cell_it_fills_is_out_within_five_ticks() {
+    // Toward its planned spot it would walk two thirds of a block before it is out: it goes aside instead.
+    let (mut s, _, at) = builder_in_the_cell(-6.8);
+    let (ticks, asides) = ticks_to_work(&mut s, at, 0.12);
+    assert!(ticks <= 5, "{ticks}");
+    assert_eq!(asides, 1);
+}
+
+#[test]
+fn a_builder_already_walking_out_of_the_cell_is_left_to_walk() {
+    let (mut s, _, at) = builder_in_the_cell(-6.75);
+    let (ticks, asides) = ticks_to_work(&mut s, at, 0.12);
+    assert!(ticks <= 5, "{ticks}");
+    assert_eq!(asides, 0);
+}
+
+#[test]
+fn a_builder_that_does_not_move_out_of_the_cell_is_sent_aside_after_two_ticks() {
+    let (mut s, _, at) = builder_in_the_cell(-6.75);
+    let spot = s.camp.colonists[0].task.as_ref().unwrap().stages[0].at;
+    let moved = (1..=8).find(|&tick| {
+        let now = s.m.time + tick;
+        s.camp.run_stage(0, &mut s.m, at, now);
+        s.camp.colonists[0].task.as_ref().unwrap().stages[0].at != spot
+    });
+    assert!(moved.is_some_and(|tick| tick <= 4), "{moved:?}");
+    assert!(s.m.repaths.iter().any(|&(c, _)| c == s.id), "the walker keeps its old path to a goal this near");
+}

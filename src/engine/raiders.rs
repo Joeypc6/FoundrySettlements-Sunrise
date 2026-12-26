@@ -1,4 +1,4 @@
-//! RAIDS R1: the 15 raider entity types (data: `sunrise/entity_type`) in the world: spawned with
+//! RAIDS R1: the raider entity types (data: `sunrise/entity_type`) in the world: spawned with
 //! their stats and gear ([`crate::core::raiders`]), their goals, their experience, and the
 //! `living_conversion_pre` and `finalize_spawn` vetoes that keep the zombie and skeleton templates'
 //! own spawn rules off them (RAIDS 9).
@@ -25,7 +25,7 @@ static SPAWNER_BORN: Mutex<Vec<(&'static str, [f64; 3])>> = Mutex::new(Vec::new(
 const SPAWNER_BORN_CAP: usize = 64;
 
 /// The raiders whose type file copies the skeleton; the rest copy the zombie.
-const SKELETONS: [&str; 7] = [
+const SKELETONS: [&str; 9] = [
     "foundry_settlements:archerbarbarian",
     "foundry_settlements:archerpirate",
     "foundry_settlements:archermummy",
@@ -33,6 +33,8 @@ const SKELETONS: [&str; 7] = [
     "foundry_settlements:norsemenarcher",
     "foundry_settlements:amazon",
     "foundry_settlements:amazonchief",
+    crate::core::mobs::constructs::ARC_MARKSMAN,
+    crate::core::mobs::constructs::SIEGE_BOMBARD,
 ];
 
 fn template(kind: &str) -> &'static str {
@@ -52,6 +54,7 @@ pub fn register(r: &mut dyn Registrar) {
     declare_entity_attributes(r);
     super::raider_render::register(r);
     super::raider_body::register(r);
+    super::gear::register(r);
 }
 
 /// Spawns one raider (or a vanilla extra) with what its raid gives it, and its rider; their UUIDs in
@@ -201,7 +204,7 @@ fn quality(q: beauty::Quality) -> garments::Quality {
     garments::Quality::ALL[(q as usize).min(garments::Quality::ALL.len() - 1)]
 }
 
-/// Raiders hunt players and colonists (never mind the sun, wolves or the template's other prey).
+/// Raiders hunt players and colonists, a construct only whom `constructs::sync` picks (never mind the sun, wolves or the template's other prey).
 /// Goals are not saved, so this runs at every join and may run twice.
 pub(super) fn behave(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     if raids::raider(kind).is_none() && kind != crate::core::turned::ENTITY {
@@ -210,9 +213,11 @@ pub(super) fn behave(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     let Some(mob) = host.mob(entity) else { return };
     super::raider_goals::door_paths(host, mob);
     let _ = mob.remove_target_goal(host, "nearest_target");
-    let hunt = |prey| GoalSpec::NearestTarget { prey, must_see: false, must_reach: false, interval: 10 };
-    let _ = mob.add_target_goal(host, 2, &hunt(MobFilter::Player));
-    let _ = mob.add_target_goal(host, 3, &hunt(MobFilter::Species(vec![super::COLONIST.to_owned()])));
+    if !crate::core::mobs::constructs::is_construct(kind) {
+        let hunt = |prey| GoalSpec::NearestTarget { prey, must_see: false, must_reach: false, interval: 10 };
+        let _ = mob.add_target_goal(host, 2, &hunt(MobFilter::Player));
+        let _ = mob.add_target_goal(host, 3, &hunt(MobFilter::Species(vec![super::COLONIST.to_owned()])));
+    }
     for goal in ["flee_sun", "restrict_sun", "avoid_entity"] {
         let _ = mob.remove_goal(host, goal);
     }

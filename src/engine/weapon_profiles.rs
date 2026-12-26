@@ -311,6 +311,9 @@ pub fn note_weapon(host: &dyn Host, weapon: Option<ItemKey>) {
 
 /// Fixed penetration of the hit's weapon, or of a bare mob's bound attack; native values add none.
 pub fn hit_penetration(hit: &crate::core::Hit) -> f32 {
+    if let Some(own) = crate::core::defences::penetration(&hit.source) {
+        return own;
+    }
     let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
     let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
     let guesses = GUESSES.read().unwrap_or_else(|e| e.into_inner());
@@ -321,6 +324,9 @@ fn penetration_of(hit: &crate::core::Hit, profiles: &Registry, bindings: &Bindin
     use crate::core::weapon_profiles::NativeOrFixed;
     if !crate::core::body_armour::weapon_strikes(&hit.source) {
         return 0.0;
+    }
+    if hit.attacker.as_deref() == Some(crate::core::mobs::constructs::ARC_MARKSMAN) {
+        return crate::core::mobs::constructs::BOLT_PENETRATION;
     }
     let force = hit.ray.map_or(1.0, |r| r.force);
     let id = match (&hit.weapon, &hit.attacker) {

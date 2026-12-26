@@ -15,8 +15,11 @@
 //! meant to do (its intent), its memory, bonds and levels are saved.
 
 use super::blueprint::{self, Blueprint};
+use super::event_scope::Sky;
+use super::fertility::BedKind;
 use super::hostility::{self, React, Response};
 use super::jobs::{Action, BED2, Detail, Job, JobKey, MELEE2, REACH2, Stage};
+use super::scheduler::Part;
 use super::{Arg, Line};
 use super::trip_load::TripLoad;
 use super::people::{self, Bonds, CauseKind, EventKind, Memorial, Memory, Trait};
@@ -375,6 +378,14 @@ pub struct Colonist {
     pub traits: Vec<Trait>,
     #[serde(default)]
     pub passions: super::passions::Passions,
+    /// PASSION3: how long its high skills have gone unpractised.
+    #[serde(default, skip_serializing_if = "super::passions::Fading::is_clear")]
+    pub fading: super::passions::Fading,
+    #[serde(default)]
+    pub backstory: super::backstories::Backstory,
+    /// The work its past rules out, one bit per `Work::ALL` index (`settle_story`).
+    #[serde(skip)]
+    pub disabled_work: u32,
     #[serde(default)]
     pub perks: Vec<String>,
     #[serde(default)]
@@ -430,6 +441,11 @@ pub struct Colonist {
     /// AP1-AP3: which garments it may wear and how it picks them (anything, worker, soldier).
     #[serde(default)]
     pub outfit: super::garments::Policy,
+    /// GEAR: the combat device worn, and which one it should be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utility: Option<super::utility_gear::Worn>,
+    #[serde(default, skip_serializing_if = "super::utility_gear::GearChoice::is_auto")]
+    pub gear_choice: super::utility_gear::GearChoice,
     /// MED: per-colonist medicine allowance rule (defaults to `Smart`).
     #[serde(default)]
     pub medicine_policy: super::medical_policy::MedicinePolicy,
@@ -448,6 +464,12 @@ pub struct Colonist {
     /// MB1: mental breaks, mood buffs and resentment of the leader.
     #[serde(default)]
     pub mind: super::mind::Mind,
+    /// #872: what it is inspired to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspiration: Option<super::inspirations::Inspiration>,
+    /// DRUGS (#855): doses, tolerance, dependence and its policy.
+    #[serde(default, skip_serializing_if = "super::tonics::TonicState::is_clear")]
+    pub tonics: super::tonics::TonicState,
     /// B-1: timed mood thoughts.
     #[serde(default)]
     pub thoughts: super::thoughts::ThoughtBook,
@@ -507,6 +529,9 @@ pub struct Colonist {
     pub on_caravan: Option<super::caravan::CaravanId>,
     #[serde(default, skip_serializing_if = "super::schedule::DayPlan::is_clear")]
     pub day_plan: super::schedule::DayPlan,
+    /// #896: the allowed area it keeps to; none is unrestricted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<u32>,
 }
 
 /// The placeholder generator of a colonist saved before BP1: [`Camp::body_pass`] seeds it from the UUID.
@@ -689,6 +714,13 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    /// The kinds of tonic in the stores, as of the last social pass.
+    pub tonic_stock: Vec<super::tonics::Tonic>,
+    /// Barrels with mash that the last cask pass did not find among the stockpiles.
+    pub casks_missed: std::collections::BTreeSet<Pos>,
+    /// What to tell the player whose click was just refused.
+    pub click_reply: Option<Line>,
+    pub endgame: super::endgame::Live,
     pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
     pub(crate) freed: std::collections::BTreeMap<ColonistId, super::benefits::Handoff>,
     pub(crate) totem_spent: bool,
@@ -714,6 +746,10 @@ pub struct Runtime {
     pub wood_row: i32,
     /// #678: recipes found per item.
     pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
+    /// #849: the last stock count for the bills, their recipes and when they were read, and why a bill waits.
+    pub bill_stock: Option<super::bills::BillStock>,
+    pub bill_recipes: super::bills::BillRecipes,
+    pub bill_holds: super::bills::BillHolds,
     /// #497: the table recipes of the Foundry bows, best bow first, and when they were read.
     pub bow_recipes: Option<(u64, Vec<super::Recipe>)>,
     pub station_scans: super::craft_orders::StationScans,
@@ -797,6 +833,10 @@ pub struct Runtime {
     /// Revived bodies still to get their burst and chime.
     pub revival_bursts: Vec<Pos>,
     pub powered_telegraphs: Vec<Pos>,
+    pub greenhouse: std::sync::Arc<super::hydroponics::Greenhouse>,
+    pub defences: super::defences::DefenceRuntime,
+    pub powered_beacons: Vec<Pos>,
+    pub comms: super::comms::CommsRt,
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
     pub worn_converters: Vec<Pos>,
@@ -829,6 +869,12 @@ pub struct Runtime {
     /// Wild (unpenned, harmless) animals near the camp hunters may take.
     pub wild: Vec<Creature>,
     pub last_tick: Option<u64>,
+    /// How far the world's day clock is ahead of the game time.
+    pub day_ahead: i64,
+    /// SCALE2: the id its passes are spread by (`scheduler::mark`); the world sets it.
+    pub stagger: Option<u32>,
+    /// SCALE2: what this tick costs, while the world times it.
+    pub laps: Option<super::scheduler::Laps>,
     pub last_plan: Option<u64>,
     pub last_dispatch: Option<u64>,
     pub last_threats: Option<u64>,
@@ -888,11 +934,22 @@ pub struct Runtime {
     pub(crate) hive_wait: HashMap<ColonistId, HashMap<JobKey, u64>>,
     /// Items and tools a colonist lately found only past a hive, until when.
     pub(crate) hive_lacks: HashMap<ColonistId, HashMap<String, u64>>,
+    /// When a colonist outside its allowed area may next be walked back.
+    pub(crate) area_back: HashMap<ColonistId, u64>,
+    /// Herd animals starving with nothing to eat in their allowed area: they may leave it.
+    pub(crate) area_starved: HashSet<u128>,
+    pub(crate) home: super::areas::HomeCache,
+    /// Herd animals held in an allowed area, to be let go when it ends.
+    pub(crate) area_held: HashSet<u128>,
     /// When garments last wore.
     pub last_wear: Option<u64>,
     /// When each colonist last looked through the wardrobe and found nothing to change.
     pub outfit_checked: HashMap<ColonistId, u64>,
+    pub gear: super::utility_gear::GearRt,
     pub last_modules: Option<u64>,
+    pub last_wealth: Option<u64>,
+    /// Raids under way in the world's other settlements.
+    pub raids_elsewhere: u32,
     /// B3: items a finished remove order gives back, paid into the stockpile on the next tick.
     pub refunds: Counts,
     /// M1: a cancel waiting for its confirming click (order, tick), and staging containers to empty.
@@ -900,8 +957,6 @@ pub struct Runtime {
     pub returns: Vec<Pos>,
     /// Attempts per placement, to rotate the builder's standing spot.
     pub attempts: HashMap<JobKey, u32>,
-    /// #680: behaviour counters while `/foundry debug ai` has them on.
-    pub ai: Option<Box<super::ai_counters::AiCounters>>,
     /// The last few "no path" failures (for `/foundry debug`): who, what and where.
     pub fails: Vec<String>,
     /// Stuck colonists already logged, by where they were heading.
@@ -968,6 +1023,11 @@ pub struct Runtime {
     pub force_play: Vec<(ColonistId, super::recreation::Activity)>,
     /// When this camp last planned (sister sites' needs date from their last plan).
     pub planned_at: u64,
+    /// Block ids the survey has no use for, and the blocks the events asked for when it learnt that.
+    pub dull: std::collections::HashSet<String>,
+    pub dull_for: std::collections::BTreeSet<String>,
+    /// This camp's place in the log of changed blocks.
+    pub changes_read: u64,
     /// Courier loads put down at sister sites: site, item, count, when. They count toward a sister's
     /// need until its next plan has seen them.
     pub sent: Vec<(String, String, u32, u64)>,
@@ -981,7 +1041,7 @@ pub struct Runtime {
     /// What the camp is short of against its stock targets, as of the last plan.
     pub needs: Counts,
     /// The leader's other sites, as of this tick.
-    pub sisters: Vec<Sister>,
+    pub sisters: Vec<std::sync::Arc<Sister>>,
     /// Chairs, game blocks, snow, water and shelves for recreation, as of the last rescan.
     pub grounds: super::recreation::Grounds,
     /// The prison's runtime state (RC1).
@@ -1014,6 +1074,7 @@ pub struct Runtime {
     // KIDNAP (begin)
     pub rules: super::rules::Rules,
     pub captivity: super::captivity::CaptiveRt,
+    pub quests: super::quests::QuestRt,
     // KIDNAP (end)
     // REPAIR-RP1
     /// The repair rules, the watch on attached blocks and what the cap dropped.
@@ -1038,6 +1099,9 @@ pub struct Runtime {
     pub animal_spots: Vec<Pos>,
     pub feed_troughs: Vec<Pos>,
     pub feeding_spots: Vec<Pos>,
+    pub wedding_spots: Vec<Pos>,
+    /// Dining tables and campfires.
+    pub party_spots: Vec<Pos>,
     pub infest_rules: super::infest::Settings,
     /// Rotting animal bodies that stink (published by engine::animals::corpse).
     pub rotting_animals: Vec<Pos>,
@@ -1105,6 +1169,11 @@ pub struct Camp {
     pub meal_target: u32,
     #[serde(default)]
     pub loadouts: super::loadout::Loadouts,
+    /// GEAR: smoke clouds, and the devices of the dead still to be laid down.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub smoke: Vec<super::utility_gear::Smoke>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gear_drops: Vec<super::utility_gear::GearDrop>,
     /// The Work window shows on/off boxes instead of priority numbers.
     #[serde(default)]
     pub simple_work: bool,
@@ -1120,6 +1189,15 @@ pub struct Camp {
     /// MED: default medicine policy for tamed animals.
     #[serde(default = "super::medical_policy::default_animal_policy")]
     pub default_animal_med: super::medical_policy::MedicinePolicy,
+    /// Everyone healthy gets medicine from the stockpile against illnesses (`dose_pass`).
+    #[serde(default)]
+    pub preventive_doses: bool,
+    /// DRUGS3: who takes which tonic.
+    #[serde(default, skip_serializing_if = "super::tonic_policy::PolicyBook::is_stock")]
+    pub tonic_policies: super::tonic_policy::PolicyBook,
+    /// DRUGS1: mash turning into ale.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub casks: Vec<super::tonic_casks::Cask>,
     pub next_id: u32,
     #[serde(default)]
     pub workplaces: Vec<Workplace>,
@@ -1138,7 +1216,7 @@ pub struct Camp {
     pub next_corpse: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub burials: Vec<super::corpses::Burial>,
-    /// Where a body's things fell; haulers look there however far it is.
+    /// Where a body's things fell or a bill's product was left; haulers look there however far it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub body_piles: Vec<Pos>,
     /// Things off bodies that have not landed yet.
@@ -1212,6 +1290,15 @@ pub struct Camp {
     /// H2-permissions: ranks and what each may do.
     #[serde(default)]
     pub permissions: super::permissions::Permissions,
+    /// SCALE1: whether the settlement's time runs.
+    #[serde(default, skip_serializing_if = "super::timing::SettlementClock::is_new")]
+    pub clock: super::timing::SettlementClock,
+    /// SCALE2: an operator's own caps for this settlement.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub caps: super::scheduler::CapOverrides,
+    /// STORY: the storyteller, its next major threat, the adaptation and the counted wealth.
+    #[serde(default)]
+    pub story: super::storyteller::StoryState,
     /// #192: the colony's default hostility response.
     #[serde(default)]
     pub response: super::hostility::Response,
@@ -1292,6 +1379,12 @@ pub struct Camp {
     /// PVP1: colony opt-in and server-observed activity timestamps.
     #[serde(default)]
     pub pvp: super::pvp::ColonyPvpState,
+    /// #858: pacts, offers, deliveries and cargo pods.
+    #[serde(default, skip_serializing_if = "super::comms::Comms::is_empty")]
+    pub comms: super::comms::Comms,
+    /// #849: production bills, highest priority first.
+    #[serde(default, skip_serializing_if = "super::bills::BillBook::is_empty")]
+    pub bills: super::bills::BillBook,
     /// RAIDS R4: the raiding groups' morale (B-downed).
     #[serde(default)]
     pub raid_ai: super::raid_ai::RaidAi,
@@ -1315,6 +1408,9 @@ pub struct Camp {
     pub quests: Vec<super::captive_quests::CaptiveQuest>,
     #[serde(default, skip_serializing_if = "super::captive_quests::QuestState::is_empty")]
     pub quest_state: super::captive_quests::QuestState,
+    /// #859: what the neighbours ask of the settlement.
+    #[serde(default, skip_serializing_if = "super::quests::Board::is_new")]
+    pub quest_board: super::quests::Board,
     #[serde(default)]
     pub last_birth_day: u64,
     #[serde(default)]
@@ -1373,6 +1469,9 @@ pub struct Camp {
     pub dangers: Vec<super::mobs::Danger>,
     #[serde(default, skip_serializing_if = "super::mobs::illagers::IllagerState::is_empty")]
     pub illagers: super::mobs::illagers::IllagerState,
+    /// MECHS: constructs stunned by a shock, or still adapted to the last one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shocked: Vec<super::mobs::constructs::Shocked>,
     /// #371: known bats and when each last left guano.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roosts: Vec<(u128, u64)>,
@@ -1383,6 +1482,9 @@ pub struct Camp {
     pub infest_sites: Vec<super::infest::Site>,
     #[serde(default, skip_serializing_if = "super::infest::InfestState::is_empty")]
     pub infest: super::infest::InfestState,
+    /// DEF (#851): traps, turrets, mortars and poppers.
+    #[serde(default, skip_serializing_if = "super::defences::Defences::is_empty")]
+    pub defences: super::defences::Defences,
     // W1-abandoned
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub owner_name: String,
@@ -1407,6 +1509,15 @@ pub struct Camp {
     /// NET10: the colony's building terminals.
     #[serde(default, skip_serializing_if = "super::net_hub::NetHub::is_empty")]
     pub net: super::net_hub::NetHub,
+    /// #854: the allowed areas, the panic switch and the home area.
+    #[serde(default, skip_serializing_if = "super::areas::Areas::is_default")]
+    pub areas: super::areas::Areas,
+    /// #680: behaviour counters while `/foundry debug ai` has them on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai: Option<Box<super::ai_counters::AiCounters>>,
+    /// ENDGAME (#863): the ark, its startup and the Victory Chronicle.
+    #[serde(default)]
+    pub endgame: super::endgame::Endgame,
     #[serde(skip)]
     pub rt: Runtime,
 }
@@ -1489,11 +1600,16 @@ impl Camp {
             orders: Vec::new(),
             meal_target: 8,
             loadouts: Default::default(),
+            smoke: Vec::new(),
+            gear_drops: Vec::new(),
             simple_work: false,
             default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
             default_guest_med: super::medical_policy::MedicinePolicy::Smart,
             default_animal_med: super::medical_policy::default_animal_policy(),
+            preventive_doses: false,
+            tonic_policies: Default::default(),
+            casks: Vec::new(),
             chronicle: Vec::new(),
             recent: Default::default(),
             workstation_notice: false,
@@ -1536,6 +1652,10 @@ impl Camp {
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
+            clock: Default::default(),
+            caps: BTreeMap::new(),
+            story: Default::default(),
+            endgame: Default::default(),
             response: Default::default(),
             wants: BTreeMap::new(),
             visitor: None,
@@ -1546,6 +1666,7 @@ impl Camp {
             factions: Default::default(),
             studio: Default::default(),
             sewing: Default::default(),
+            bills: Default::default(),
             looming: Default::default(),
             arcana: Default::default(),
             smithy: Default::default(),
@@ -1556,6 +1677,7 @@ impl Camp {
             modules: Default::default(),
             raids: Default::default(),
             pvp: Default::default(),
+            comms: Default::default(),
             raid_ai: Default::default(),
             kidnapped: Vec::new(),
             // KIDNAP (begin)
@@ -1565,12 +1687,15 @@ impl Camp {
             ruins: Vec::new(),
             outpost_sites: Vec::new(),
             illagers: Default::default(),
+            shocked: Vec::new(),
             rumour_carriers: Vec::new(),
             quests: Vec::new(),
             quest_state: Default::default(),
+            quest_board: Default::default(),
             last_birth_day: 0,
             social: Default::default(),
             // KIDNAP (end)
+            defences: Default::default(),
             fires: Default::default(),
             // REPAIR-RP1
             damage: Default::default(),
@@ -1607,6 +1732,8 @@ impl Camp {
             caravan_draft: None,
             caravan_report: Default::default(),
             net: Default::default(),
+            areas: Default::default(),
+            ai: None,
             rt: Runtime::default(),
         }
     }
@@ -1680,23 +1807,14 @@ impl Camp {
         self.permissions.migrate(&members);
     }
 
-    pub fn migrate_passions(&mut self) {
-        for c in &mut self.colonists {
-            c.passions.ensure_rolled(c.uuid);
-        }
+    /// Gives people from older saves the passions and the past they lack.
+    pub fn migrate_people(&mut self) {
         if let Some(v) = self.visitor.as_mut() {
             v.passions.ensure_rolled(v.uuid);
         }
-        for r in &mut self.kidnapped {
-            r.colonist.passions.ensure_rolled(r.colonist.uuid);
-        }
-        for r in &mut self.infected {
-            r.colonist.passions.ensure_rolled(r.colonist.uuid);
-        }
-        for corpse in &mut self.corpses {
-            if let Some(snap) = corpse.snapshot.as_mut() {
-                snap.colonist.passions.ensure_rolled(snap.colonist.uuid);
-            }
+        for c in self.everyone_mut() {
+            c.passions.ensure_rolled(c.uuid);
+            c.migrate_story();
         }
     }
 
@@ -1736,13 +1854,12 @@ impl Camp {
         self.last_visit = now;
         let i = self.index(id)?;
         let c = &mut self.colonists[i];
-        c.xp.0[v.skill.index()] = people::xp_for(v.level);
+        c.begin_offering(v.skill, v.level);
         if v.passions.rolled {
             c.passions = v.passions;
         }
-        c.hired = None;
-        c.priorities.0[v.skill.index()] = 1;
         c.memory.record(now, EventKind::Welcomed);
+        self.bring_conditions(i);
         Some(id)
     }
 
@@ -1782,6 +1899,9 @@ impl Camp {
             workplace: None,
             traits: Trait::pick(uuid),
             passions: super::passions::Passions::roll(uuid),
+            fading: Default::default(),
+            backstory: Default::default(),
+            disabled_work: 0,
             perks: Vec::new(),
             memory,
             journal: Default::default(),
@@ -1809,6 +1929,10 @@ impl Camp {
             leaving: None,
             duty: None,
             mind: Default::default(),
+            inspiration: None,
+            tonics: Default::default(),
+            utility: None,
+            gear_choice: Default::default(),
             thoughts: Default::default(),
             room_mood: Default::default(),
             body: Default::default(),
@@ -1833,7 +1957,12 @@ impl Camp {
             carried_light_item: None,
             on_caravan: None,
             day_plan: Default::default(),
+            area: None,
         });
+        if let Some(c) = self.colonists.last_mut() {
+            c.begin_with(super::backstories::Backstory::of(uuid, None));
+        }
+        self.bring_conditions(self.colonists.len() - 1);
         id
     }
 
@@ -1861,6 +1990,7 @@ impl Camp {
             _ => cause,
         };
         self.raid_lost(id);
+        self.drop_gear(i, at);
         if let Some(p) = self.colonists[i].prisoner.clone() {
             // A prisoner's death leaves no memorial (the prison has already dealt with it), but a corpse.
             let look = super::corpses::appearance_of_colonist(&self.colonists[i], "none", self.colonists[i].look_id());
@@ -1911,6 +2041,7 @@ impl Camp {
             apparel: c.apparel.clone(),
             buried: None,
             revived: None,
+            funeral: false,
         });
         let name = c.name.clone();
         // B-4: every route of death ends here, so the mourning is applied once, here.
@@ -2116,6 +2247,9 @@ impl Camp {
                 self.colonists[i].name.clone()
             ));
         }
+        if let Some(why) = self.colonists[i].refusal(work) {
+            return Err(why);
+        }
         let wp = if work.has_hut() {
             Some(
                 self.workplaces
@@ -2160,6 +2294,9 @@ impl Camp {
                 "%s is a child and cannot take a job.",
                 self.colonists[i].name.clone()
             ));
+        }
+        if let Some(why) = self.colonists[i].refusal(wp.work) {
+            return Err(why);
         }
         let c = &mut self.colonists[i];
         if let Some(old) = c.hired {
@@ -2338,7 +2475,7 @@ impl Camp {
         self.unreserved_at(pos, item, order, || self.held(w, pos, item))
     }
 
-    fn unreserved_at(&self, pos: Pos, item: &str, order: Option<u32>, count: impl FnOnce() -> u32) -> u32 {
+    pub(crate) fn unreserved_at(&self, pos: Pos, item: &str, order: Option<u32>, count: impl FnOnce() -> u32) -> u32 {
         // TS3: ice inside an ice box is its fuel, not stock.
         if self.is_ice_stock(pos, item) {
             return 0;
@@ -2459,7 +2596,7 @@ impl Camp {
     }
 
     /// [`Camp::reachable`] for a wanted `item`, remembered when a hive hides it.
-    fn takeable(&self, p: Pos, item: &str) -> bool {
+    pub(crate) fn takeable(&self, p: Pos, item: &str) -> bool {
         !self.hides(p, item) && self.walk_open(p)
     }
 
@@ -2484,13 +2621,13 @@ impl Camp {
         }
     }
 
-    /// Whether a hive keeps the acting colonist from `p`.
+    /// Whether a hive or its allowed area keeps the acting colonist from `p`.
     pub(crate) fn hive_hides(&self, p: Pos) -> bool {
-        !self.infest_sites.is_empty()
+        (!self.infest_sites.is_empty() || !self.areas.list.is_empty())
             && self.rt.acting.and_then(|id| self.index(id)).is_some_and(|i| super::infest::forbids(self, &self.colonists[i], p))
     }
 
-    /// Unreserved stockpile `item` colonist `i` may fetch: [`Camp::stock`] less what lies by a hive.
+    /// Unreserved stockpile `item` colonist `i` may fetch: [`Camp::stock`] less what a hive or its area keeps it from.
     pub(crate) fn stock_for(&self, i: usize, w: &dyn World, item: &str) -> u32 {
         let c = &self.colonists[i];
         self.supply_containers(w)
@@ -2546,6 +2683,7 @@ impl Camp {
         let observed_tick = self.rt.last_tick.is_some_and(|t| t.checked_add(1) == Some(now));
         let dt = self.rt.last_tick.map_or(1, |t| now.saturating_sub(t).clamp(0, 200)) as f32;
         self.rt.last_tick = Some(now);
+        self.rt.day_ahead = w.day_clock() as i64 - now as i64;
         self.refresh_network(w, now);
         // W1-abandoned
         if let Some(in_range) = self.rt.managers_in_range {
@@ -2583,7 +2721,7 @@ impl Camp {
         }
         self.rt.reach.begin(now);
         if self.rt.last_threats.is_none_or(|t| now >= t + THREAT_EVERY || now < t) {
-            self.rt.last_threats = Some(now);
+            self.rt.last_threats = Some(super::scheduler::mark(now, THREAT_EVERY, self.rt.stagger, super::scheduler::Pass::Threats));
             self.refresh_carried_lights(w);
             self.watch(w);
             super::animals::tick(self, w, now);
@@ -2597,13 +2735,17 @@ impl Camp {
             self.refresh_reach(w);
         }
         super::animals::leading::tick(self, w, now);
+        self.lap(Part::Watch);
         let claim = super::claims::Claim::of(self);
         self.rt.colony_chest_scan.refresh(&mut self.colony_chests, &claim, w, now);
         if std::mem::take(&mut self.rt.replan) || self.rt.last_plan.is_none_or(|t| now >= t + PLAN_EVERY || now < t) {
-            self.rt.last_plan = Some(now);
+            self.rt.last_plan = Some(super::scheduler::mark(now, PLAN_EVERY, self.rt.stagger, super::scheduler::Pass::Plan));
             self.convert_vanilla_beds(w);
+            w.stand_still(true);
             self.plan(w);
+            w.stand_still(false);
         }
+        self.lap(Part::Plan);
         self.step_iceboxes(w);
         self.pay_refunds(w);
         self.pay_returns(w);
@@ -2611,11 +2753,16 @@ impl Camp {
         self.step_parts(w, now);
         self.corpse_pass(w);
         self.body_pass(w, now, dt);
+        let fade = self.rt.rules.skill_decay_percent.max(0) as u64;
+        self.fade_pass(dt as u64, fade, now);
         for colonist in &self.colonists {
             w.set_traversal(colonist.id, colonist.body.traversal());
+            w.set_bounds(colonist.id, super::areas::of(self, colonist).map(|a| a.cells.0.clone()));
         }
+        self.lap(Part::Upkeep);
         // FIRE-F4
         self.fight_tick(w, now);
+        self.brawl_watch(w, now);
         for i in 0..self.colonists.len() {
             self.rt.acting = Some(self.colonists[i].id);
             let busy = self.colonists[i].task.is_some();
@@ -2626,25 +2773,29 @@ impl Camp {
             }
         }
         self.rt.acting = None;
+        self.lap(Part::Colonists);
         let hold = self.queue_follow_ups(w, now);
         // A builder done with a block takes the next at once (after the plan, if that must run first).
         let next = !hold && !self.rt.replan && std::mem::take(&mut self.rt.dispatch_now);
         if next || self.rt.last_dispatch.is_none_or(|t| now >= t + DISPATCH_EVERY || now < t) {
-            self.rt.last_dispatch = Some(now);
+            self.rt.last_dispatch = Some(super::scheduler::mark(now, DISPATCH_EVERY, self.rt.stagger, super::scheduler::Pass::Dispatch));
             self.send_rescuers(w, now);
             self.send_self_tenders(w, now);
             self.send_guest_tenders(w, now);
             // FIRE-F4: after the rescues, before any other work.
             self.send_firefighters(w, now);
             let unfed = self.send_feeders(w, now);
+            w.stand_still(true);
             self.dispatch(w, now);
+            w.stand_still(false);
             self.report_unfed(&unfed, now);
             super::defence::assign(self, w);
         }
         self.note_switches();
         self.queue_tally(now);
+        self.lap(Part::Dispatch);
         if self.rt.last_social.is_none_or(|t| now >= t + SOCIAL_EVERY || now < t) {
-            self.rt.last_social = Some(now);
+            self.rt.last_social = Some(super::scheduler::mark(now, SOCIAL_EVERY, self.rt.stagger, super::scheduler::Pass::Social));
             self.exposure_pass(w, now);
             self.ash_pass(w, now);
             self.observe_corpses(w, now);
@@ -2652,26 +2803,37 @@ impl Camp {
             super::captivity::social_pass(self, w, now);
             // KIDNAP (end)
             self.social(w, now);
+            self.inspiration_pass(w, now);
+            self.social_events_pass(w, now);
+            self.tonic_pass(w, now);
             self.body_speeds(w);
         }
+        self.lap(Part::Social);
         self.ash_sweep(w, now);
         self.jail_tick(w, now, dt as u32);
         self.faction_tick(now);
+        self.story_tick(w, now);
         self.trade_tick(w, now);
+        self.comms_step(w, now);
         self.mind_walkouts(w);
         self.banish_pass(w, now);
         if self.rt.last_modules.is_none_or(|t| now >= t + super::modules::EVERY || now < t) {
-            self.rt.last_modules = Some(now);
+            self.rt.last_modules = Some(super::scheduler::mark(now, super::modules::EVERY, self.rt.stagger, super::scheduler::Pass::Modules));
             super::modules::tick(self, w, now);
         }
         super::research_tree::tick(self, w, now);
+        self.lap(Part::Events);
         // RAIDS: the schedule and the running raid (R0 and R2), movement, fate, fire, kidnapping.
         super::raids::tick(self, w);
+        super::endgame::tick(self, w, now);
         super::raid_move::tick(self, w);
         super::raid_fate::tick(self, w);
+        super::mobs::constructs::tick(self, w);
         super::raid_fire::tick(self, w);
+        self.gear_tick(w, now);
         super::pvp::camp_tick(self, w);
         super::kidnap::tick(self, w);
+        self.lap(Part::Raids);
         // FIRE-F1
         self.fire_tick(w, now);
         // FILTH-FL2
@@ -2683,6 +2845,13 @@ impl Camp {
         super::infest::tick(self, w, now);
         if self.rt.queue_snapshot_pending.is_some() { self.capture_queue_snapshot(w, now); }
         self.sample_ai(w, now);
+        self.lap(Part::Hazards);
+    }
+
+    pub(crate) fn lap(&mut self, part: Part) {
+        if let Some(laps) = &mut self.rt.laps {
+            laps.lap(part);
+        }
     }
 
     /// B-2: fills the faction book on first use and applies the daily drift.
@@ -2700,10 +2869,10 @@ impl Camp {
         self.carry_follow(w);
         super::animals::butcher::carry_follow(self, w);
         if !self.rt.downed_seen {
-            self.rt.downed_seen = true;
             for i in 0..self.colonists.len() {
                 self.update_downed(i, w, now);
             }
+            self.rt.downed_seen = true;
         }
         for i in 0..self.colonists.len() {
             let id = self.colonists[i].id;
@@ -2727,6 +2896,7 @@ impl Camp {
         for i in 0..self.colonists.len() {
             let on_barred = super::bed_convert::sleep_bed(&self.colonists[i]).is_some_and(|b| self.barred_bed(w, b));
             let away = self.colonist_away_on_caravan(i);
+            let observed = self.is_observed(i, &*w);
             let c = &mut self.colonists[i];
             let rest = if !c.asleep {
                 super::body::Rest::Active
@@ -2739,7 +2909,14 @@ impl Camp {
             };
             let (before, blood, had_sick) = (c.body.health_fraction(), c.body.blood, c.body.revival_sickness.is_some());
             let had_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
-            c.body.tick(&mut c.body_rng, hours * regen, rest);
+            if c.guarded_from_illness(now) {
+                c.body.ward_wounds();
+            }
+            let was_ill = c.body.disease;
+            c.body.heal(&mut c.body_rng, hours * regen, rest);
+            if observed {
+                c.body.sicken(hours, rest);
+            }
             let vomit = c.body.revival_sickness.is_some_and(|s| c.body_rng.chance(s.vomit_chance(hours)));
             let psych_break = c.prisoner.is_none()
                 && !away
@@ -2749,6 +2926,7 @@ impl Camp {
             let now_sick = c.body.revival_sickness.is_some();
             let now_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
             let cid = c.id;
+            self.note_illness(i, was_ill);
             if vomit {
                 if let Some(pos) = w.colonist_pos(cid).map(block_of) {
                     self.rt.vomits.push(pos);
@@ -2766,6 +2944,8 @@ impl Camp {
                 self.sync_body(i, w, now);
             }
         }
+        self.dose_pass(w);
+        self.chronic_pass(w, now, hours);
         self.part_aging(w, hours);
     }
 
@@ -2782,7 +2962,7 @@ impl Camp {
         );
         let mut finished = false;
         for hit in &hits {
-            if self.shield_blocks(i, w, hit, now) {
+            if self.gear_stops(i, w, hit, now) || self.shield_blocks(i, w, hit, now) {
                 continue;
             }
             let hit_kind = w.hit_kind(hit);
@@ -2984,6 +3164,10 @@ impl Camp {
         let name = self.colonists[i].name.clone();
         if st.is && !was {
             self.undraft(i);
+            // The first look after a load finds those who were down before.
+            if self.rt.downed_seen && self.colonists[i].prisoner.is_none() {
+                self.story_loss(super::storyteller::Loss::Downed, now);
+            }
             self.rt.downed.push(id);
             self.lower_shield(i, w);
             self.rt.crawl.insert(id, super::crawl::Crawl::new(now));
@@ -3073,7 +3257,7 @@ impl Camp {
         } else {
             let worn = w.equipment(c.id);
             let armour = worn.iter().filter(|(slot, _)| super::Slot::ARMOUR.contains(slot)).map(|(_, item)| item.as_str());
-            c.capacities().move_speed() * sick.moving * sick.consciousness * super::goods::worn_speed(armour)
+            c.capacities().move_speed() * sick.moving * sick.consciousness * super::goods::worn_speed(armour) * c.frenzy(super::inspirations::Kind::GoFrenzy, now) * c.tonics.effects(now).step
         };
         let _ = w.set_move_speed(c.id, factor);
     }
@@ -3142,21 +3326,31 @@ impl Camp {
                 self.rt.jail.notes.push(line!("message.foundry_settlements.heatstroke", "%s is suffering heatstroke.", &name));
             }
             if let Event::Died(cause) = event {
-                if !self.rt.body_dead.contains(&id) {
-                    self.rt.body_dead.push(id);
-                    self.note_positions(&*w);
-                    let msg = match cause {
-                        Cause::Hypothermia => line!("message.foundry_settlements.froze_to_death", "%s froze to death.", &name),
-                        Cause::Heatstroke => line!("message.foundry_settlements.died_heatstroke", "%s died of heatstroke.", &name),
-                    };
-                    self.rt.exposure_deaths.insert(id, cause.name());
-                    if w.kill(id, &msg).is_ok() {
-                        self.rt.jail.notes.push(msg);
-                    } else {
-                        self.rt.exposure_deaths.remove(&id);
-                    }
-                }
+                let msg = match cause {
+                    Cause::Hypothermia => line!("message.foundry_settlements.froze_to_death", "%s froze to death.", &name),
+                    Cause::Heatstroke => line!("message.foundry_settlements.died_heatstroke", "%s died of heatstroke.", &name),
+                };
+                self.die_of_exposure(w, id, msg, cause.name());
             }
+        }
+    }
+
+    /// Kills a colonist the weather was too much for, once.
+    pub(crate) fn die_of_exposure(&mut self, w: &mut dyn World, id: ColonistId, msg: Line, cause: &'static str) {
+        if self.rt.body_dead.contains(&id) {
+            return;
+        }
+        self.rt.body_dead.push(id);
+        self.note_positions(&*w);
+        self.rt.exposure_deaths.insert(id, cause);
+        // As in `kill_with`: the hooks cancel the death of a protected entity.
+        w.protect_from_death(id, false);
+        if w.kill(id, &msg).is_ok() {
+            self.rt.jail.notes.push(msg);
+        } else {
+            // Still alive, so the next pass tries again.
+            self.rt.exposure_deaths.remove(&id);
+            self.rt.body_dead.retain(|d| *d != id);
         }
     }
 
@@ -3294,6 +3488,7 @@ impl Camp {
         self.plan_net(w);
         self.plan_road_cable(w, &mut board, now);
         self.plan_battery_swaps(w, &mut board);
+        super::defences::plan(self, w, &mut board);
         self.plan_revivals(w, &mut board);
         super::caravan::plan(self, w, &mut board);
         self.rt.board = board;
@@ -3339,86 +3534,107 @@ impl Camp {
         let mut graves: Vec<Pos> = vec![];
         let mut slot_machines = vec![];
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
+        let mut launch_tubes = vec![];
         let mut animal_spots = vec![];
+        let (mut wedding_spots, mut party_spots) = (vec![], vec![]);
         let mut big_beds = BTreeMap::new();
         // FIRE-F4: the alarm sounds every bell the scan sees.
         let mut bells: Vec<Pos> = vec![];
-        for y in c[1] - 4..=c[1] + 4 {
-            for x in c[0] - r..=c[0] + r {
-                for z in c[2] - r..=c[2] + r {
-                    let p = [x, y, z];
-                    if self.machines.iter().any(|m| m.at == p) {
-                        continue;
+        // Blocks this scan has no use for wherever they stand: told once, passed over from then on (until
+        // the events ask for other blocks).
+        let mut dull = std::mem::take(&mut self.rt.dull);
+        if self.rt.dull_for != wanted {
+            dull.clear();
+            self.rt.dull_for = wanted.clone();
+        }
+        let spots = w.find_blocks([c[0] - r, c[1] - 4, c[2] - r], [c[0] + r, c[1] + 4, c[2] + r], &|id| !dull.contains(id));
+        for p in spots {
+            let [x, y, z] = p;
+            if let BlockView::Block { id, .. } = w.block(p) {
+                if dull.contains(&id) || self.machines.iter().any(|m| m.at == p) {
+                    continue;
+                }
+                let block = id.clone();
+                let mut of_use = false;
+                if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
+                    slot_machines.push((p, *kind));
+                    of_use = true;
+                }
+                super::event_ground::see(&wanted, &mut seen, &id);
+                let id = super::blueprint::acts_as(&id).to_owned();
+                if super::workstation_rule::is_production(&id) {
+                    production.push((p, id.clone()));
+                    of_use = true;
+                }
+                if super::beds::definition(&id).is_some() {
+                    if let Some(head) = super::beds::claim_pos(w, p) {
+                        if !home_beds.contains(&head) { home_beds.push(head); }
+                        if !beds.contains(&head) { beds.push(head); }
+                        if id == super::beds::HOSPITAL_BED && !medical_beds.contains(&head) { medical_beds.push(head); }
                     }
-                    if let BlockView::Block { id, .. } = w.block(p) {
-                        if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
-                            slot_machines.push((p, *kind));
-                        }
-                        super::event_ground::see(&wanted, &mut seen, &id);
-                        let id = super::blueprint::acts_as(&id).to_owned();
-                        if super::workstation_rule::is_production(&id) {
-                            production.push((p, id.clone()));
-                        }
-                        if super::beds::definition(&id).is_some() {
-                            if let Some(head) = super::beds::claim_pos(w, p) {
-                                if !home_beds.contains(&head) { home_beds.push(head); }
-                                if !beds.contains(&head) { beds.push(head); }
-                                if id == super::beds::HOSPITAL_BED && !medical_beds.contains(&head) { medical_beds.push(head); }
-                            }
-                        } else if super::animals::big_beds::is_big(&id) {
-                            super::animals::big_beds::scan(w, p, &mut animal_beds, &mut big_beds);
-                        } else if id == super::animals::ANIMAL_BED {
-                            animal_beds.push(p);
-                        } else if id == super::animals::ANIMAL_SLEEPING_SPOT {
-                            animal_spots.push(p);
-                        } else if id.ends_with("_bed") {
-                            // One claimable position per bed: skip the second half.
-                            if !beds.iter().any(|&b: &Pos| manhattan(b, p) == 1) {
-                                beds.push(p);
-                            }
-                        } else if id == "minecraft:smoker" || id == "minecraft:furnace" {
-                            stations.push(p);
-                            if id == "minecraft:furnace" {
-                                smelters.push(p);
-                            }
-                        } else if id == "minecraft:blast_furnace" || id == super::power_machines::ELECTRIC_FURNACE {
-                            smelters.push(p);
-                        } else if id == "minecraft:crafting_table" {
-                            tables.push(p);
-                        } else if id == "minecraft:lectern" {
-                            desks.push(p);
-                        } else if id == "minecraft:fire" || id == "minecraft:soul_fire" {
-                            fires.push(p);
-                        } else if id == super::icebox::ICE_BOX {
-                            iceboxes.push(p);
-                        } else if id == super::power_machines::ELECTRIC_FREEZER {
-                            electric_freezers.push(p);
-                        } else if id == super::sculpture::TABLE {
-                            sculpt_tables.push(p);
-                        } else if id == super::bionics::BENCH {
-                            benches.push(p);
-                        } else if id == super::corpses::GRAVE {
-                            graves.push(p);
-                        } else if id == super::animals::BUTCHER_TABLE {
-                            butcher_tables.push(p);
-                        } else if id == super::animals::FEED_TROUGH {
-                            feed_troughs.push(p);
-                        } else if id == super::animals::FEEDING_SPOT {
-                            feeding_spots.push(p);
-                        } else if id == super::fire_fighting::BELL {
-                            bells.push(p);
-                        } else if super::chores::ART.iter().any(|a| a.0 == id) {
-                            art.push(p);
-                        } else if super::chores::is_litter(&id, w.block([x, y - 1, z]).id()) {
-                            litter.push((p, id));
-                        }
+                } else if super::animals::big_beds::is_big(&id) {
+                    super::animals::big_beds::scan(w, p, &mut animal_beds, &mut big_beds);
+                } else if id == super::animals::ANIMAL_BED {
+                    animal_beds.push(p);
+                } else if id == super::animals::ANIMAL_SLEEPING_SPOT {
+                    animal_spots.push(p);
+                } else if id.ends_with("_bed") {
+                    // One claimable position per bed: skip the second half.
+                    if !beds.iter().any(|&b: &Pos| manhattan(b, p) == 1) {
+                        beds.push(p);
                     }
+                } else if id == "minecraft:smoker" || id == "minecraft:furnace" {
+                    stations.push(p);
+                    if id == "minecraft:furnace" {
+                        smelters.push(p);
+                    }
+                } else if id == "minecraft:blast_furnace" || id == super::power_machines::ELECTRIC_FURNACE {
+                    smelters.push(p);
+                } else if id == "minecraft:crafting_table" {
+                    tables.push(p);
+                } else if id == "minecraft:lectern" {
+                    desks.push(p);
+                } else if id == "minecraft:fire" || id == "minecraft:soul_fire" {
+                    fires.push(p);
+                } else if id == super::icebox::ICE_BOX {
+                    iceboxes.push(p);
+                } else if id == super::power_machines::ELECTRIC_FREEZER {
+                    electric_freezers.push(p);
+                } else if id == super::sculpture::TABLE {
+                    sculpt_tables.push(p);
+                } else if id == super::bionics::BENCH {
+                    benches.push(p);
+                } else if id == super::corpses::GRAVE {
+                    graves.push(p);
+                } else if id == super::animals::BUTCHER_TABLE {
+                    butcher_tables.push(p);
+                } else if id == super::animals::FEED_TROUGH {
+                    feed_troughs.push(p);
+                } else if id == super::animals::FEEDING_SPOT {
+                    feeding_spots.push(p);
+                } else if id == super::pod_launcher::LAUNCH_TUBE {
+                    launch_tubes.push(p);
+                } else if id == super::social_events::WEDDING_SPOT {
+                    wedding_spots.push(p);
+                } else if id.ends_with("dining_table") || id.ends_with("campfire") {
+                    party_spots.push(p);
+                } else if id == super::fire_fighting::BELL {
+                    bells.push(p);
+                } else if super::chores::ART.iter().any(|a| a.0 == id) {
+                    art.push(p);
+                } else if super::chores::litters_by_floor(&id) || super::chores::is_litter(&id, None) {
+                    if super::chores::is_litter(&id, w.block([x, y - 1, z]).id()) {
+                        litter.push((p, id));
+                    }
+                } else if !of_use && !wanted.contains(&block) && !wanted.contains(&id) && !super::part_spoil::is_part_block(&block) {
+                    dull.insert(block);
                 }
             }
         }
+        self.rt.dull = dull;
         // Filth in the camp's rooms is seen however far they stand from the centre.
         for room in &self.rt.rooms.rooms {
-            for &p in &room.cells {
+            for &p in room.cells.iter() {
                 let seen = (p[1] - c[1]).abs() <= 4 && (p[0] - c[0]).abs() <= r && (p[2] - c[2]).abs() <= r;
                 if let (false, BlockView::Block { id, .. }) = (seen, w.block(p)) {
                     if super::chores::is_litter(&id, w.block([p[0], p[1] - 1, p[2]]).id()) {
@@ -3514,6 +3730,9 @@ impl Camp {
         self.rt.animal_spots = animal_spots;
         self.rt.feed_troughs = feed_troughs;
         self.rt.feeding_spots = feeding_spots;
+        self.rt.wedding_spots = wedding_spots;
+        self.rt.party_spots = party_spots;
+        self.rt.comms.launch_tubes = launch_tubes;
         // TS3: ice boxes in the camp's radius are stockpile containers, whatever the zones say.
         self.sync_iceboxes(&iceboxes, w);
         self.rt.electric_freezers = electric_freezers.clone();
@@ -4083,23 +4302,36 @@ impl Camp {
     }
 
     fn plan_farms(&mut self, w: &dyn World, board: &mut Vec<Job>) {
-        let seed = CROPS
+        if !self.zones.iter().any(|z| z.kind == ZoneKind::Farm) {
+            return;
+        }
+        let mut seeds: Vec<&'static str> = CROPS
             .iter()
             .map(|(s, _)| *s)
-            .find(|s| self.stock(w, s) > 0 || self.colonists.iter().any(|c| w.cargo(c.id).contains_key(*s)))
-            .unwrap_or(CROPS[0].0);
+            .filter(|s| self.stock(w, s) > 0 || self.colonists.iter().any(|c| w.cargo(c.id).contains_key(*s)))
+            .collect();
+        if seeds.is_empty() {
+            seeds.push(CROPS[0].0);
+        }
         for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Farm) {
+            let sky = w.climate_at(z.min).map(|c| (Sky::of(self, w.time(), Some(c)), c.day_time));
             for p in z.cells() {
                 match w.block(p) {
-                    BlockView::Block { id, .. } if id == "minecraft:farmland" => {
+                    BlockView::Block { id, .. } if id == "minecraft:farmland" || BedKind::of(&id) != BedKind::Ground => {
                         let above = [p[0], p[1] + 1, p[2]];
+                        let bed = BedKind::of(&id);
                         match w.block(above) {
-                            BlockView::Air => board.push(Job {
-                                key: JobKey::Plant { pos: p },
-                                at: p,
-                                urgent: false,
-                                detail: Detail::Plant { seed: seed.to_owned() },
-                            }),
+                            BlockView::Air if bed == BedKind::Basin && !self.rt.greenhouse.basins.contains(&p) => {}
+                            BlockView::Air => {
+                                if let Some(seed) = self.seed_at(w, above, bed, &seeds, sky.as_ref()) {
+                                    board.push(Job {
+                                        key: JobKey::Plant { pos: p },
+                                        at: p,
+                                        urgent: false,
+                                        detail: Detail::Plant { seed: seed.to_owned() },
+                                    });
+                                }
+                            }
                             // The zone wand marks the soil only: the crop on it belongs to the zone too.
                             BlockView::Block { id, mature: true } if above[1] > z.max[1] && CROPS.iter().any(|(_, c)| *c == id) => {
                                 board.push(Job { key: JobKey::Harvest { pos: above }, at: above, urgent: false, detail: Detail::Harvest });
@@ -4165,7 +4397,7 @@ impl Camp {
                 if self.stock(w, item) == 0 || self.seed_spare(w, item) == 0 { return None; }
                 let recipe = super::work::cooking_recipe_cached(w, block_id, item, &mut recipe_cache)
                     .or_else(|| COOKABLE.iter().copied().chain(jelly_cook).find(|(raw, _)| *raw == item.as_str()).map(|(_, output)| super::Recipe { inputs: vec![(item.clone(), 1)], output: output.to_owned(), count: 1, execution: None }))?;
-                (is_cooked_output(&recipe.output) && super::nutrition(&recipe.output).is_some() && !self.diet.forbids(&recipe.output)).then_some(item.clone())
+                (is_cooked_output(&recipe.output) && super::nutrition(&recipe.output).is_some() && !self.diet.forbids(&recipe.output) && self.bill_standing(&recipe.output).is_none()).then_some(item.clone())
             });
             let fuel = FUELS.iter().find(|f| self.stock(w, f) > 0 || inside.contains_key(**f));
             if let (Some(raw), Some(fuel)) = (raw, fuel) {
@@ -4225,12 +4457,12 @@ impl Camp {
         {
             let base_hunger = super::food::hunger_per_tick(&self.rt.rules);
             let c = &mut self.colonists[i];
-            let hunger = base_hunger * traits::hunger_mult(&c.traits);
+            let hunger = base_hunger * c.hunger_mult();
             c.drain_hunger(hunger * dt);
             c.tick_hunger_effect(dt as u32);
-            let bed_rate = c.sickbed.or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
+            let bed_rate = c.sickbed.or_else(|| super::bed_convert::sleep_bed(c)).or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits) * bed_rate;
-            c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
+            c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * c.tire_mult() * dt).max(0.0) };
         }
         // RC1: prisoners, wardens on a round and carriers are driven by the prison (`jail_tick`).
         if self.jail_busy(i) {
@@ -4257,6 +4489,9 @@ impl Camp {
             self.draft_step(i, w, pos, now);
             return;
         }
+        if !down && self.brawl_step(i, w, pos, now) {
+            return;
+        }
         if let Some(leader) = self.caravan_leader(i).filter(|_| !down) {
             self.escort_step(i, w, pos, leader, now);
             return;
@@ -4265,6 +4500,10 @@ impl Camp {
         self.safety(i, w, pos, now);
         // RAIDS R5: a civilian shelters at home during a raid (it still fights when cornered).
         if !down && super::defence::shelter(self, i, w, now) {
+            self.run_stage(i, w, pos, now);
+            return;
+        }
+        if !down && super::areas::come_back(self, i, w, pos, now) {
             self.run_stage(i, w, pos, now);
             return;
         }
@@ -4296,10 +4535,10 @@ impl Camp {
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
         let guarding = self.colonists[i].hired == Some(Work::Guard) && (self.rt.threats.iter().any(|t| !self.rt.reach.harmless.contains(&t.handle)) || super::defence::guard_up(self, i));
         let bedtime = self.bedtime(i, w);
-        // A rescue, a fire, an operation, or tending someone in danger is finished before bed.
+        // A rescue, a fire, an operation, a wedding, tending someone in danger or fetching a last elixir is finished before bed.
         let emergency = match &kind {
             Some(TaskKind::Job(k)) if matches!(k, JobKey::Operate { .. }) || self.emergency_job(i, k) => true,
-            _ => self.fight_holds(i),
+            _ => self.fight_holds(i) || self.gathering_holds(i) || self.fetches_last_elixir(i, now),
         };
         let ordered = matches!(self.colonists[i].order, Some(DirectOrder::MoveTo(_))) || matches!(kind, Some(TaskKind::Order));
         let sleep_wait = self.rt.sleep_retry.get(&id).is_some_and(|&until| now < until);
@@ -4378,7 +4617,7 @@ impl Camp {
             let insect = !c.guards() && !c.drafted && super::infest::hive_insect(self, t);
             let response = if insect { Response::Flee } else { self.response_of(c) };
             let react = hostility::react(response, cornered, c.is_child(now), self.rt.downed.contains(&c.id));
-            if react == React::Fight && (reach == super::reach::Reach::Cover || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err()) { React::Flee } else { react }
+            if react == React::Fight && (c.incapable_of_violence() || reach == super::reach::Reach::Cover || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err()) { React::Flee } else { react }
         });
         match threat {
             Some(threat) if react == React::Fight => self.engage(i, &threat, now),
@@ -4602,8 +4841,21 @@ impl Camp {
                 task.repathed = false;
             }
             let (since, asides) = (task.since, task.step_asides);
-            if self.rt.rules.task_queue && in_way && gained.is_none() && now >= since + 8 && asides < 2 {
-                if let Some(step) = self.step_aside_for_in_way(i, &*w, pos, stage.at, &stage.action, floor, pickup_at) {
+            // In reach, and only its own body or footing is in the way (#680): it takes a quicker way out at once,
+            // and waits little when it does not move. One walking off the block is left to walk.
+            let own = in_way && up && match &stage.action {
+                Action::Place { pos: block, .. } | Action::Break { pos: block, .. } | Action::SwapBlock { pos: block, .. } => within_build_range(pos, *block),
+                _ => false,
+            };
+            let left = if own { exit_walk(&*w, pos, stage.at, &stage.action, 0.0).unwrap_or(f64::MAX) } else { 0.0 };
+            if own && closer {
+                task.since = now;
+            }
+            let stalled = gained.is_none() && !(own && closer) && now >= since + if own { 2 } else { 8 };
+            if self.rt.rules.task_queue && in_way && asides < 2 && (stalled || (asides == 0 && left > QUICK_EXIT)) {
+                let step = self.step_aside_for_in_way(i, &*w, pos, stage.at, &stage.action, floor, pickup_at)
+                    .filter(|&s| stalled || exit_walk(&*w, pos, s, &stage.action, ARRIVES).is_some_and(|d| d < left));
+                if let Some(step) = step {
                     let task = self.colonists[i].task.as_mut().expect("task checked above");
                     task.stages.front_mut().expect("stage checked above").at = step;
                     stage.at = step;
@@ -4611,6 +4863,8 @@ impl Camp {
                     task.since = now;
                     task.best = f64::INFINITY;
                     task.repathed = false;
+                    // The walker keeps its old path to a goal this near for a second otherwise (#680).
+                    w.repath(id);
                 }
             }
             let task = self.colonists[i].task.as_mut().expect("task checked above");
@@ -4641,7 +4895,7 @@ impl Camp {
                         task.since = now;
                         w.stop(id);
                         w.place_colonist(id, spot);
-                        if let Some(ai) = &mut self.rt.ai { ai.rescue(id); }
+                        if let Some(ai) = &mut self.ai { ai.rescue(id); }
                         return;
                     }
                 }
@@ -4685,7 +4939,8 @@ impl Camp {
             if urgent && self.colonists[i].body.can_sprint() {
                 w.sprint_to(id, stage.at, RUN * pace * load);
             } else {
-                w.walk_to(id, stage.at, SPEED * pace * load);
+                // Getting off the block it is to work is a quick hop, not a stroll.
+                w.walk_to(id, stage.at, if own { RUN } else { SPEED } * pace * load);
             }
             if !urgent {
                 let reserved: std::collections::HashSet<u64> = self.rt.claims.keys().filter_map(|key| match key { JobKey::Collect { handle } => Some(*handle), _ => None })
@@ -4839,7 +5094,7 @@ impl Camp {
                 if task.stages.is_empty() {
                     self.finish(i, now);
                     if let Some(order) = block {
-                        if let Some(ai) = &mut self.rt.ai { ai.block_done(id, now); }
+                        if let Some(ai) = &mut self.ai { ai.block_done(id, now); }
                         self.queue_block_done(i, order, &*w);
                     }
                     // A due errand goes first; else the next block starts now with this one's surplus work.
@@ -4922,7 +5177,9 @@ impl Camp {
                             }
                             let level = if breaking { block[1] + 1 } else { block[1] };
                             let beside = p[1] == level && (p[0] - block[0]).abs() <= 1 && (p[2] - block[2]).abs() <= 1;
-                            offer((beside, (p[1] - here[1]).abs(), manhattan(p, here)), p);
+                            // Of the cells on one level, the one it is out of the way toward soonest.
+                            let exit = exit_walk(w, pos, p, action, ARRIVES).map_or(999, |d| (d * 100.0) as i32);
+                            offer((beside, (p[1] - here[1]).abs() * 1000 + exit, manhattan(p, here)), p);
                         }
                     }
                 }
@@ -4983,14 +5240,16 @@ impl Camp {
     }
 
     /// Work done per base tick on `stage`, as a multiplier (skill, mood, body, light, poison).
-    fn stage_speed(&self, i: usize, w: &dyn World, stage: &Stage, now: u64) -> f32 {
+    pub(crate) fn stage_speed(&self, i: usize, w: &dyn World, stage: &Stage, now: u64) -> f32 {
         let work = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
             Some(TaskKind::Job(k)) => Some(k.work()),
             _ => None,
         };
         let light_mult = w.colonist_pos(self.colonists[i].id).and_then(|p| self.effective_light_level(w, block_of(p))).map_or(1.0, super::lights::work_speed_factor);
+        let fighting = matches!(stage.action, Action::Attack { .. });
+        let drive = if fighting { 1.0 } else { self.colonists[i].frenzy(super::inspirations::Kind::WorkFrenzy, now) * self.colonists[i].tonics.effects(now).work };
         match stage.action {
-            Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i),
+            Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i) * drive,
             _ => work.map_or(1.0, |wk| {
                 self.colonists[i].speed(wk)
                     * self.colonists[i].capacities().work_speed(super::body::work_class(wk))
@@ -4998,6 +5257,7 @@ impl Camp {
                     * light_mult
                     * self.workshop_power_bonus(stage.at, wk)
                     * super::colonist_requests::direction::work_speed(self, wk)
+                    * drive
             }),
         }
     }
@@ -5327,15 +5587,19 @@ impl Camp {
                 let mut ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
                 ctx.bed_bonus += self.tend_light(w, p) + super::surgery::tend_room_quality(self.tend_room_cleanliness(w, p).flatten());
                 let min_skill = self.rt.rules.self_tend_min_skill.max(0) as u32;
+                let own = if p == i { self.own_care(i, now).first().copied() } else { None };
                 let c = &mut self.colonists[p];
                 if p != i {
                     if let Some(worst) = c.body.needing_tend().first().copied() {
                         c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
                     }
-                } else if skill < min_skill {
-                    c.body.bandage();
-                } else if let Some(worst) = super::self_tend::own_wounds(&c.body).first().copied() {
-                    c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
+                } else {
+                    if skill < min_skill {
+                        c.body.bandage();
+                    }
+                    if let Some(worst) = own {
+                        c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
+                    }
                 }
                 self.sync_body(p, w, now);
                 let healer = self.colonists[i].name.clone();
@@ -5369,8 +5633,18 @@ impl Camp {
                 let done = self.do_fabricate(i, w, *bill, recipe)?;
                 if done {
                     self.note_made(i, w, &recipe.output);
+                    self.device_crafted(i, w, &recipe.output, now);
                 }
                 Ok(done)
+            }
+            Action::BillCraft { bill, recipe, runs, fuel } => self.do_bill(i, w, *bill, recipe, *runs, fuel.as_ref(), now),
+            Action::BillDrop { item, count } => {
+                let at = w.colonist_pos(id).map(block_of).ok_or(Reason::Unloaded)?;
+                let dropped = w.drop_cargo(id, at, item, *count)?;
+                if dropped > 0 {
+                    self.note_far_drop(at);
+                }
+                Ok(true)
             }
             Action::Craft { recipe } => {
                 for (item, n) in &recipe.inputs {
@@ -5393,14 +5667,7 @@ impl Camp {
                 self.arcana_crafted(i, recipe);
                 self.smith_crafted(i, recipe);
                 self.armour_order_crafted(i, &recipe.output);
-                if let Some(kind) = [ToolKind::Pickaxe, ToolKind::Axe, ToolKind::Shovel, ToolKind::Hoe, ToolKind::Shears, ToolKind::Sword]
-                    .into_iter()
-                    .find(|k| k.matches(&recipe.output))
-                {
-                    if let Some(n) = self.rt.tool_demand.get_mut(&kind) {
-                        *n = n.saturating_sub(1);
-                    }
-                }
+                self.tool_made(&recipe.output);
                 Ok(true)
             }
             Action::Study { .. } => {
@@ -5418,6 +5685,8 @@ impl Camp {
             Action::Deposit => Ok(true),
             Action::Dress { garment } => self.do_dress(i, w, *garment),
             Action::Undress { garment } => self.do_undress(i, w, *garment),
+            Action::WearGear { gear } => self.do_wear_gear(i, w, *gear, now),
+            Action::ShedGear => self.do_shed_gear(i, w),
             Action::Feed { patient, item } => self.serve_meal(i, w, ColonistId(*patient), item, now),
             Action::Carry { patient, to } => self.carry_downed(i, w, ColonistId(*patient), *to, now),
             Action::TakePart { pos } => self.do_take_part(i, w, *pos, now),
@@ -5436,6 +5705,7 @@ impl Camp {
                 w.service_converter(*pos)?;
                 Ok(true)
             }
+            Action::RearmDefence { .. } | Action::FireMortar { .. } => super::defences::act(self, i, w, action, now),
             Action::BatterySwapReturn { swap } => {
                 w.battery_swap_return(self.colonists[i].uuid, swap)?;
                 Ok(true)
@@ -5710,10 +5980,11 @@ impl Camp {
         if !matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Recreate { .. })) {
             c.thoughts.on_work(c.passions.get(work), &self.rt.rules, now, &c.traits);
         }
+        c.fading.practised(work);
         let before = c.skill(work);
         // Learning speed: whole points, and the fraction by a roll seeded from the XP so far.
         let total = n as f32 * traits::learn_mult(&c.traits) * passion_mult * xp * c.body.learning_mult();
-        let roll = ((c.xp.0[work.index()] as u64 ^ now.wrapping_mul(0x9E37_79B9)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 54) as f32 / 1024.0;
+        let roll = (super::fishing::mix(u64::from(c.xp.0[work.index()]) ^ now << 32) >> 54) as f32 / 1024.0;
         let n = (total.floor() as u32 + u32::from(roll < total.fract())).max(floor);
         c.xp.0[work.index()] += n;
         let after = c.skill(work);
@@ -5833,14 +6104,28 @@ impl Camp {
     }
 
     pub fn sync_power_with_rules(&mut self, grid: &super::power::PowerGrid, rules: &super::rules::Rules) {
+        self.sync_power_shared(grid, rules, &std::sync::Arc::new(super::hydroponics::Greenhouse::of(grid, rules)));
+    }
+
+    /// As [`Self::sync_power_with_rules`], with the tick's one greenhouse for all settlements.
+    pub fn sync_power_shared(&mut self, grid: &super::power::PowerGrid, rules: &super::rules::Rules, green: &std::sync::Arc<super::hydroponics::Greenhouse>) {
         use super::power_machines::ConsumerKind;
         self.rt.powered_lights = grid.powered_consumers(ConsumerKind::ElectricLight);
+        self.rt.powered_lights.extend_from_slice(&green.lamps);
+        self.rt.greenhouse = green.clone();
         self.rt.powered_freezers = grid.powered_consumers(ConsumerKind::ElectricFreezer);
         self.rt.powered_workshops = grid.powered_consumers(ConsumerKind::ElectricWorkshop);
         self.rt.powered_furnaces = grid.powered_consumers(ConsumerKind::ElectricFurnace);
-        self.rt.powered_telegraphs = grid.powered_consumers(ConsumerKind::RadioTelegraph);
+        // Without a grid nothing feeds a turret.
+        let fed = |t: &&super::turrets::Turret| rules.power_enabled && grid.is_powered(t.pos);
+        self.rt.defences.powered = self.defences.turrets.iter().filter(fed).map(|t| t.pos).collect();
         let (center, radius) = (self.center, self.radius);
-        self.rt.powered_telegraphs.retain(|p| (p[0] - center[0]).abs() <= radius && (p[2] - center[2]).abs() <= radius);
+        let at_home = |kind| -> Vec<Pos> {
+            let all = grid.powered_consumers(kind);
+            all.into_iter().filter(|p| (p[0] - center[0]).abs() <= radius && (p[2] - center[2]).abs() <= radius).collect()
+        };
+        self.rt.powered_telegraphs = at_home(ConsumerKind::RadioTelegraph);
+        self.rt.powered_beacons = at_home(ConsumerKind::TradeBeacon);
         self.rt.power = grid.colony_summary(self.center, self.radius, rules);
         self.rt.power_repairs = grid.repairs_in_range(self.center, self.radius);
         self.rt.worn_converters = grid.worn_converters(self.center, self.radius, rules);
@@ -5899,6 +6184,7 @@ impl Camp {
 
     /// Mood and health refresh.
     pub(crate) fn social(&mut self, w: &dyn World, now: u64) {
+        self.settle_stories();
         self.wear_garments(now);
         self.refresh_carried_lights(w);
         let light_sources = super::lights::camp_light_sources(self, w);
@@ -5971,7 +6257,7 @@ impl Camp {
                 now,
                 memory: &c.memory,
             };
-            c.mood = (people::mood(c.hunger, c.rest, frac, bonds, owner) + traits::mood_offset(&c.traits, &cx) + c.room_mood.mood + super::recreation::mood_input(&c.recreation) + guilt + c.mind.mood_effect(now) + c.thoughts.total(now, &c.traits) + super::garments::mood_offset(c.apparel.worn(), w.tainted_worn(c.id).len()) + research_mood).clamp(-100, 100);
+            c.mood = (people::mood(c.hunger, c.rest, frac, bonds, owner) + traits::mood_offset(&c.traits, &cx) + c.room_mood.mood + super::recreation::mood_input(&c.recreation) + guilt + c.mind.mood_effect(now) + c.thoughts.total(now, &c.traits) + super::garments::mood_offset(c.apparel.worn(), w.tainted_worn(c.id).len()) + research_mood + c.tonics.effects(now).mood).clamp(-100, 100);
         }
     }
 
@@ -5982,7 +6268,7 @@ impl Camp {
     pub(crate) fn cargo_for(&self, i: usize, w: &dyn World, job: &Job) -> (Counts, bool) {
         let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
         cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, self.colonists[i].hired, self.colonists[i].guards()));
-        self.keep_loadout(i, &mut cargo);
+        self.keep_loadout(i, w, &mut cargo);
         self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
         let held = cargo.clone();
         // A cable job with no cable to fetch uses no load: it would otherwise stay in the colonist's pack.
@@ -6038,8 +6324,8 @@ impl Camp {
     /// Another worker may already have the missing block in hand.
     pub(super) fn defer_shortage(&mut self, i: usize, key: &JobKey, reason: &Reason, now: u64) -> bool {
         let id = self.colonists[i].id;
-        // The keep-out bars this colonist, not the job: a guard may still take it.
-        if *reason == Reason::HiveNearby {
+        // The keep-out bars this colonist, not the job: another may still take it.
+        if matches!(reason, Reason::HiveNearby | Reason::OutsideArea) {
             self.rt.hive_wait.entry(id).or_default().insert(key.clone(), now + PLAN_EVERY);
             return true;
         }
@@ -6061,6 +6347,18 @@ impl Camp {
         true
     }
 
+    /// Ends a rest when work is open to the colonist (#680), once it has walked out of the doorway, pit or
+    /// building site it was leaving: a rest is only planned there, so it does not start again where it ends.
+    fn stop_resting(&mut self, i: usize, w: &dyn World) -> bool {
+        let id = self.colonists[i].id;
+        let Some(here) = w.colonist_pos(id).map(block_of) else { return false };
+        if self.on_building_site(here) || super::loiter::narrow(w, here) || !self.choose(i, w).is_some_and(|j| still_open(&j, w)) {
+            return false;
+        }
+        self.colonists[i].task = None;
+        true
+    }
+
     fn dispatch(&mut self, w: &dyn World, now: u64) {
         self.sync_wardrobe(w);
         let read = super::reach::reader(w);
@@ -6074,15 +6372,20 @@ impl Camp {
                 }
                 continue;
             }
-            if self.colonists[i].task.is_some() || w.colonist_pos(self.colonists[i].id).is_none() || self.colonists[i].asleep || self.off_board(i) || self.colonists[i].mind.active.is_some() || self.rt.downed.contains(&self.colonists[i].id) || self.colonists[i].is_child(now) {
+            // A rest is free for work (#680); a hurt colonist's retreat is a Loiter too, without the rest's dwell.
+            let resting = self.colonists[i].task.as_ref().is_some_and(|t| t.kind == TaskKind::Loiter && t.stages.front().is_some_and(|s| s.dwell == super::loiter::REST_TICKS));
+            if (self.colonists[i].task.is_some() && !resting) || w.colonist_pos(self.colonists[i].id).is_none() || self.colonists[i].asleep || self.off_board(i) || self.colonists[i].mind.active.is_some() || self.rt.downed.contains(&self.colonists[i].id) || self.colonists[i].is_child(now) {
                 continue;
             }
             self.rt.acting = Some(self.colonists[i].id);
+            if resting && !self.stop_resting(i, w) {
+                continue;
+            }
             self.prime_stores(i, w, now, &mut probe);
             if let Some(DirectOrder::MoveTo(p)) = self.colonists[i].order {
                 if super::infest::keeps_out(self, &self.colonists[i], p) {
                     self.colonists[i].order = None;
-                    self.colonists[i].status = Reason::HiveNearby.line();
+                    self.colonists[i].status = super::areas::reason(self, &self.colonists[i]).line();
                     continue;
                 }
                 self.colonists[i].task = Some(Task::new(TaskKind::Order, vec![Stage::new(p, Action::Hold)], vec![], now));
@@ -6103,7 +6406,7 @@ impl Camp {
                                 continue;
                             }
                             // Only the keep-out spares the job: anything else backs it off for all.
-                            Err(Reason::HiveNearby) => { self.defer_shortage(i, &job.key, &Reason::HiveNearby, now); }
+                            Err(reason @ (Reason::HiveNearby | Reason::OutsideArea)) => { self.defer_shortage(i, &job.key, &reason, now); }
                             Err(reason) => { self.rt.backoff.insert(job.key, (now + BACKOFF_TICKS, reason)); }
                         }
                     }
@@ -6161,7 +6464,7 @@ impl Camp {
                 let guard = self.colonists[i].guards();
                 let mut cargo = keepable(&w.cargo(id), hired, guard);
                 cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, hired, guard));
-                self.keep_loadout(i, &mut cargo);
+                self.keep_loadout(i, w, &mut cargo);
                 self.keep_ordered_sculptures(w, id, &mut cargo);
                 if self.orders.iter().any(|o| !o.done && o.claimed_by == Some(id)) {
                     cargo = self.surplus(cargo);
@@ -6304,6 +6607,16 @@ impl Camp {
             self.colonists[i].status = line!("status.foundry_settlements.dressing", "Changing clothes");
             return true;
         }
+        if let Some(task) = self.plan_tonic(i, w, now) {
+            self.colonists[i].task = Some(task);
+            self.colonists[i].status = line!("status.foundry_settlements.fetching_tonic", "Fetching a tonic");
+            return true;
+        }
+        if let Some(task) = self.plan_device(i, w, now) {
+            self.colonists[i].task = Some(task);
+            self.colonists[i].status = line!("status.foundry_settlements.gearing_up", "Gearing up");
+            return true;
+        }
         // Low on recreation (or broken down): play first; a colonist that refuses work waits.
         if let Some(task) = self.plan_recreation(i, w, now, false) {
             // Play is long: the queued blocks go back to the others.
@@ -6324,6 +6637,7 @@ impl Camp {
     pub(crate) fn can_rescue(&self, r: usize, patient: ColonistId) -> bool {
         let c = &self.colonists[r];
         c.id != patient
+            && !c.incapable(Work::Doctor)
             && !c.sick
             && c.mind.active.is_none()
             && !self.off_board(r)
@@ -6384,6 +6698,7 @@ impl Camp {
         let cargo = std::cell::OnceCell::new();
         let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key) && !self.rt.reach.blocks(c.id, j.at)
             && !self.retry_later(c.id, &j.key)
+            && !c.rules_out(&j.key)
             && !super::infest::civilian_keep_out(self, c, j)
             && !super::infest::lacking(self, c, j, w)
             && !self.clear_occupied_elsewhere(i, w, j)
@@ -6397,6 +6712,7 @@ impl Camp {
             }
         }
         let off = self.off_hours(i, w);
+        let first_bills = std::cell::OnceCell::new();
         // FILTH-FL4: cleaning jobs go place by place; the rank never weighs against other work.
         let place = self.rt.board.iter().filter(open).filter_map(super::chores::tidy_rank).min();
         self.rt
@@ -6408,6 +6724,7 @@ impl Camp {
             .filter(|j| super::chores::tidy_rank(j).is_none_or(|r| Some(r) == place))
             .filter(|j| self.permitted(c, j))
             .filter(|j| self.claim_allows(c, j))
+            .filter(|j| !matches!(j.key, JobKey::Bill { bill, .. } if !first_bills.get_or_init(|| self.first_bills(c, |o| open(&o))).values().any(|b| *b == bill)))
             .filter_map(|j| {
                 Some((self.job_priority(c, &j.key)?, j))
             })
@@ -6431,6 +6748,14 @@ impl Camp {
             .map(|(_, j)| j.clone())
     }
 
+    /// A tool somebody asked for was made.
+    pub(crate) fn tool_made(&mut self, item: &str) {
+        let kind = [ToolKind::Pickaxe, ToolKind::Axe, ToolKind::Shovel, ToolKind::Hoe, ToolKind::Shears, ToolKind::Sword].into_iter().find(|k| k.matches(item));
+        if let Some(n) = kind.and_then(|k| self.rt.tool_demand.get_mut(&k)) {
+            *n = n.saturating_sub(1);
+        }
+    }
+
     /// The priority colonist `c` ranks `work` at: hired work counts as 1, a direction may boost it; `None` when off.
     pub(crate) fn effective_priority(&self, c: &Colonist, work: Work) -> Option<u8> {
         let p = c.priorities.get(work)?;
@@ -6451,6 +6776,7 @@ impl Camp {
             JobKey::Craft { .. } => self.research.has("Metallurgy"),
             // BN1: the recipe's research, and a smith skilled enough.
             JobKey::Fabricate { .. } => matches!(&j.detail, Detail::Fabricate { item, .. } if super::fabrication::product(item).is_some_and(|d| self.may_fabricate(d).is_ok() && c.skill(Work::Smith) >= d.skill)),
+            JobKey::Bill { bill, .. } => self.may_work_bill(c, *bill),
             // A builder fetches for its own order: it doesn't haul to the staging chest first.
             JobKey::Deliver { order, .. } => !self.orders.iter().any(|o| o.id == *order && o.claimed_by == Some(c.id)),
             JobKey::Treat { patient } => *patient != c.id.0,
@@ -6735,8 +7061,10 @@ impl Camp {
             }
             stages.splice(0..0, front);
         }
-        if !matches!(job.key, JobKey::Defend { .. }) && super::infest::barred(self, &self.colonists[i], &stages) {
-            return Err(Reason::HiveNearby);
+        let c = &self.colonists[i];
+        let barred = if super::areas::anywhere(self, &job.key) { super::infest::hive_barred(self, c, &stages) } else { super::infest::barred(self, c, &stages) };
+        if !matches!(job.key, JobKey::Defend { .. }) && barred {
+            return Err(super::areas::reason(self, c));
         }
         for (p, item, n) in &reserved {
             if let Some(oid) = job_order_id {
@@ -6747,7 +7075,8 @@ impl Camp {
         }
         let mut task = Task::new(kind, stages, reserved, now);
         task.extra = extra;
-        task.bench = matches!(job.key, JobKey::Fabricate { .. } | JobKey::Sew { .. } | JobKey::SewOrder { .. }).then_some(job.at);
+        task.bench = matches!(job.key, JobKey::Fabricate { .. } | JobKey::Sew { .. } | JobKey::SewOrder { .. }).then_some(job.at)
+            .or_else(|| matches!(&job.detail, Detail::Bill { work } if work.beside).then_some(job.at));
         Ok(task)
     }
 
@@ -6849,6 +7178,8 @@ impl Camp {
     pub(crate) fn food_source(&self, i: usize, w: &dyn World, now: u64) -> Option<(Option<Pos>, String)> {
         let id = self.colonists[i].id;
         let hunger = self.colonists[i].hunger;
+        // Hunger opens the way out of an allowed area, after everything inside it.
+        let starving = hunger < STARVING;
         let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
         let packed = w
             .cargo(id)
@@ -6863,8 +7194,8 @@ impl Camp {
             .into_iter()
             .flat_map(|p| self.contents(w, p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0 && self.seed_spare(w, k) > 0)
-            .filter(|(p, _)| !super::infest::forbids(self, &self.colonists[i], *p))
-            .min_by_key(|(p, k)| (blocked(*p), !self.is_stock(*p), !self.is_terminal(*p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)));
+            .filter(|(p, _)| if starving { !super::infest::hive_keeps_out(self, &self.colonists[i], *p) } else { !super::infest::forbids(self, &self.colonists[i], *p) })
+            .min_by_key(|(p, k)| (super::areas::outside(self, &self.colonists[i], *p), blocked(*p), !self.is_stock(*p), !self.is_terminal(*p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)));
         // The pack is eaten away from the stores; beside one, it is saved.
         let at_home = stock.as_ref().is_some_and(|(p, _)| !blocked(*p) && manhattan(*p, here) <= super::pack_food::HOME_RANGE);
         if let Some((rank, item)) = &packed {
@@ -6894,6 +7225,9 @@ impl Camp {
             vec![(src, item, 1)],
             now,
         );
+        if self.colonists[i].hunger < STARVING && !super::infest::hive_barred(self, &self.colonists[i], &task.stages) {
+            return Some(task);
+        }
         super::infest::hive_free(self, i, task)
     }
 
@@ -7054,11 +7388,18 @@ impl Camp {
     pub(crate) fn plan_sickbed(&mut self, i: usize, now: u64) -> Option<Task> {
         let held: Vec<Pos> = self.colonists.iter().enumerate().filter(|(j, _)| *j != i).filter_map(|(_, c)| c.sickbed).collect();
         // FIRE-F4: not one in a burning room.
-        let free = self.hospital_beds().into_iter().find(|b| !held.contains(b) && !self.burning_near(*b) && !super::infest::forbids(self, &self.colonists[i], *b));
+        let c = &self.colonists[i];
+        // A patient keeps the bed it has, whatever its area.
+        let kept = |b: Pos| c.sickbed == Some(b) && !super::infest::hive_keeps_out(self, c, b);
+        let free = self.hospital_beds().into_iter().find(|b| !held.contains(b) && !self.burning_near(*b) && (kept(*b) || !super::infest::forbids(self, c, *b)));
+        let keeps = free.is_some_and(kept);
         match free {
             Some(bed) => {
                 self.colonists[i].sickbed = Some(bed);
                 let task = Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now);
+                if keeps {
+                    return Some(task);
+                }
                 super::infest::hive_free(self, i, task)
             }
             None => {
@@ -7074,13 +7415,17 @@ impl Camp {
             self.colonists[i].bed = None;
         }
         // An own bed by a hive stays theirs unless a safe one is free.
-        let bed = match own.filter(|&b| !super::infest::forbids(self, &self.colonists[i], b)) {
+        let allowed = own.filter(|&b| !super::infest::forbids(self, &self.colonists[i], b));
+        // Kept from it by an area only, they borrow another and keep their own; a panic claims none.
+        let borrows = self.areas.panic || own.is_some_and(|b| !super::infest::hive_keeps_out(self, &self.colonists[i], b));
+        let bed = match allowed {
             Some(b) => b,
             None => {
                 // Hospital beds are not anyone's own.
                 let mut taken: Vec<Pos> = self.colonists.iter().filter_map(|c| c.bed).collect();
                 taken.extend(self.hospital_beds());
                 let me = self.colonists[i].id;
+                taken.extend(self.colonists.iter().filter(|c| c.id != me).filter_map(super::bed_convert::sleep_bed));
                 let holder_of = |p: Pos| self.colonists.iter().find(|c| c.bed == Some(p)).map(|c| c.id);
                 let mate_of = |b: Pos| self.rt.bed_mates.iter().find(|(h, _)| *h == b).map(|(_, m)| *m);
                 // A double bed's second place goes to a partner only; a partner's bed is sought first.
@@ -7091,7 +7436,9 @@ impl Camp {
                         && (mate_of(*b).and_then(holder_of).is_none() || shares(*b))
                         && !super::infest::forbids(self, &self.colonists[i], *b)
                 }).min_by_key(|b| !shares(*b))?;
-                self.colonists[i].bed = Some(free);
+                if !borrows {
+                    self.colonists[i].bed = Some(free);
+                }
                 free
             }
         };
@@ -7144,7 +7491,8 @@ impl Camp {
             .iter()
             .filter_map(|(item, n)| {
                 let networked = self.net_store(id, item).filter(|_| w.plain_cargo(id, item) >= *n);
-                let (dest, beat) = match networked.map(|t| (t, false)).or_else(|| super::mine_site::unload_into(self, w, id, item).map(|chest| (chest, false))) {
+                let here = w.colonist_pos(id).map_or(self.center, block_of);
+                let (dest, beat) = match self.mash_barrel(w, item, here).or(networked).map(|t| (t, false)).or_else(|| super::mine_site::unload_into(self, w, id, item).map(|chest| (chest, false))) {
                     Some(place) => place,
                     None => self.route_store(w, id, item, spare)?,
                 };
@@ -7321,6 +7669,34 @@ pub(crate) fn within_build_range(pos: Vec3, block: Pos) -> bool {
 pub(super) fn in_cell(pos: Vec3, block: Pos) -> bool {
     let over = |at: f64, cell: i32| at + 0.3 > cell as f64 && at - 0.3 < cell as f64 + 1.0;
     over(pos[0], block[0]) && over(pos[2], block[2]) && pos[1] < block[1] as f64 + 1.0 && pos[1] + 1.95 > block[1] as f64
+}
+
+/// A way out of the block no longer than this is left to the builder walking it: about four ticks.
+const QUICK_EXIT: f64 = 0.5;
+
+/// How near on each axis the walker counts a cell's middle as reached, so where it may stop.
+const ARRIVES: f64 = 0.45;
+
+/// How far a builder at `pos` walks toward `spot` until its body (placing) or its footing (breaking) is out of
+/// the way of `action`; `None` when it is not before it stops, `arrives` short of the spot.
+fn exit_walk(w: &dyn World, pos: Vec3, spot: Pos, action: &Action, arrives: f64) -> Option<f64> {
+    let (block, breaking) = match action {
+        Action::Break { pos, .. } => (*pos, true),
+        Action::Place { pos, .. } | Action::SwapBlock { pos, .. } => (*pos, false),
+        _ => return None,
+    };
+    let (dx, dz) = (f64::from(spot[0]) + 0.5 - pos[0], f64::from(spot[2]) + 0.5 - pos[2]);
+    for k in 1..=40 {
+        let t = f64::from(k) / 40.0;
+        let q = [pos[0] + dx * t, pos[1], pos[2] + dz * t];
+        if if breaking { !supports_worker(w, q, block) } else { !in_cell(q, block) } {
+            return Some(t * dx.hypot(dz));
+        }
+        if (dx * (1.0 - t)).abs() < arrives && (dz * (1.0 - t)).abs() < arrives {
+            break;
+        }
+    }
+    None
 }
 
 pub(super) fn stands_on(pos: Vec3, block: Pos) -> bool {
@@ -7517,6 +7893,8 @@ pub fn describe(job: &Job) -> Line {
         Detail::Supply { item, .. } => line!("job.foundry_settlements.supply_ice", "Bring %s to the ice box", Arg::item(item)),
         Detail::Chill { item, .. } => line!("job.foundry_settlements.chill", "Move %s to a freezer", Arg::item(item)),
         Detail::ChillPart { item, .. } => line!("job.foundry_settlements.chill_part", "Carry %s to a freezer", Arg::item(item)),
+        Detail::Bill { work } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&work.recipe.output)),
+        Detail::Fabricate { item, .. } if super::fabrication::product(item).is_some_and(|d| d.dismantles()) => line!("job.foundry_settlements.dismantle", "Dismantle a %s at the fabrication bench", Arg::item(item)),
         Detail::Fabricate { item, .. } => line!("job.foundry_settlements.fabricate", "Make a %s at the fabrication bench", Arg::item(super::fabrication::product(item).map_or(item.as_str(), |d| d.item()))),
         Detail::Tame { .. }
         | Detail::Train { .. }
@@ -7536,6 +7914,7 @@ pub fn describe(job: &Job) -> Line {
         | Detail::BuildGolem { .. } => super::mobs::describe(job),
         Detail::PackCaravan { .. } => super::caravan::describe(job),
         Detail::RepairPower { block, .. } => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(block), at(job.at)),
+        Detail::RearmDefence { .. } | Detail::FireMortar { .. } => super::defences::describe(job),
         Detail::ServiceConverter => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(super::rf_converter::RF_CONVERTER_BLOCK), at(job.at)),
         Detail::Cable { block, .. } if block == super::net_cable::CABLE_BLOCK => line!("job.foundry_settlements.lay_cable", "Lay cable at %s", at(job.at)),
         Detail::Cable { block, .. } => line!("job.foundry_settlements.restore_floor", "Put %s back at %s", Arg::item(block), at(job.at)),
@@ -7566,7 +7945,7 @@ pub fn decode_all(text: &str) -> Result<Vec<Camp>, String> {
     }
     let mut camps = camps;
     camps.iter_mut().for_each(Camp::migrate_permissions);
-    camps.iter_mut().for_each(Camp::migrate_passions);
+    camps.iter_mut().for_each(Camp::migrate_people);
     camps.iter_mut().for_each(|c| c.research.migrate());
     camps.iter_mut().for_each(Camp::migrate_silver);
     Ok(camps)
@@ -7579,7 +7958,7 @@ pub fn decode(text: &str) -> Result<Camp, String> {
         return Err(format!("saved by a newer Foundry Settlements (format {})", camp.version));
     }
     camp.migrate_permissions();
-    camp.migrate_passions();
+    camp.migrate_people();
     camp.research.migrate();
     camp.migrate_silver();
     Ok(camp)

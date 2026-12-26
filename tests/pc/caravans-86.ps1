@@ -16,13 +16,13 @@ $checks = [ordered]@{}
 
 # Piped, not indexed: PowerShell 5.1 gives nothing for [-1] of a list that unrolled to one trip.
 function Last-Trip($camp) { $camp.caravans | Select-Object -Last 1 }
-# GUI points of the 640x360 layout: "Back to caravans", and the newest report's Read while no caravan is active.
+# Buttons are pressed by name, so a new window layout needs no new points. "Report" is the newest report's.
 # The window keeps the opened report, so it is put back to the list both before and after.
 function Read-Report([string] $label) {
     Open-Window 'foundry menu caravans'
-    foreach ($point in '240 112', '443 166') { $x, $y = $point -split ' '; Ctl click-at $x $y | Out-Null; Ctl wait 40 | Out-Null }
+    foreach ($button in 'CloseReport', 'Report') { Try-Cmd "foundry debug press $button"; Ctl wait 40 | Out-Null }
     Evidence-Shot $label
-    Ctl click-at 240 112 | Out-Null
+    Try-Cmd 'foundry debug press CloseReport'
     Ctl wait 40 | Out-Null
     Close-Windows
 }
@@ -219,7 +219,7 @@ if ($part -eq '1') {
         # The newest report's Read button, then the window is left with the report open and opened again.
         Open-Window 'foundry menu caravans'
         Evidence-Shot '4-reports-list'
-        Ctl click-at 443 166 | Out-Null
+        Say 'foundry debug press Report' | Out-Null
         Ctl wait 40 | Out-Null
         Evidence-Shot '4-report-open'
         Close-Windows

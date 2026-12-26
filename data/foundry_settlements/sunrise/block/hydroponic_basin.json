@@ -1,0 +1,33 @@
+{
+  "template": "minecraft:iron_block",
+  "properties": {
+    "hardness": 2.5,
+    "explosion_resistance": 4.0,
+    "sounds": "minecraft:iron_block",
+    "occludes": false
+  },
+  "shapes": {
+    "default": [
+      [
+        0,
+        0,
+        0,
+        1,
+        1,
+        1
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0,
+        0,
+        0,
+        1,
+        1,
+        1
+      ]
+    ]
+  }
+}

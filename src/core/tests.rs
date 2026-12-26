@@ -54,6 +54,13 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
+    /// DEF: what stands about, and the cells no sight passes through.
+    bodies: Vec<defences::Body>,
+    opaque: Vec<Pos>,
+    /// Whether `event_set_block` writes to `blocks`.
+    sets_blocks: bool,
+    /// How often a save was asked for.
+    persisted: u32,
     /// How often a block was read, and what was put one item to a slot.
     block_reads: std::cell::Cell<u64>,
     clock_reads: std::cell::Cell<u64>,
@@ -91,6 +98,9 @@ struct Mock {
     refuse_sculpture_place: bool,
     melee_recipes: Vec<Recipe>,
     making: Vec<craft_permission::Candidate>,
+    /// Items that leave something behind in crafting, and how often a container was read.
+    leaving: Vec<String>,
+    container_reads: std::cell::Cell<u32>,
     patterns: HashMap<String, Option<String>>,
     registered_recipes: HashMap<(String, String), Recipe>,
     /// Cells whose place sound the builder played.
@@ -228,6 +238,13 @@ struct Mock {
     // KIDNAP (end)
     /// RAIDS R2: the raid runtime's side of the world.
     raid: RaidMock,
+    /// GEAR: device components by item, what was shown, rockets that went off, foes of raiders and of the frenzied.
+    gear_data: HashMap<String, (garments::Quality, u32)>,
+    gear_fx: Vec<(utility_gear::GearFx, Vec3)>,
+    blasts: Vec<utility_gear::Blast>,
+    foes: HashMap<u128, (Vec3, utility_gear::Struck)>,
+    bystanders: Vec<(u128, Vec3)>,
+    turned: HashMap<u128, Option<u128>>,
     /// EV15: who stands in the world, and what was done to them.
     living: Vec<(u128, Vec3)>,
     crushed: Vec<(u128, f32)>,
@@ -275,6 +292,8 @@ struct Mock {
     child_scales: HashMap<ColonistId, bool>,
     /// TS1: the climate every position has (None: unknown).
     climate: Option<temperature::Climate>,
+    /// How far slept-through nights put the day clock ahead.
+    slept: u64,
     /// AP-quality-stack: items given with a quality (non-Normal ones), and the per-quality stock the
     /// world reports instead of the plain counts when set.
     given_quality: Vec<(ColonistId, String, garments::Quality)>,
@@ -345,6 +364,7 @@ struct RaidMock {
     walks: std::collections::BTreeMap<u128, Pos>,
     carried: Vec<(u128, u128)>,
     dismounted: Vec<u128>,
+    halts: Vec<(u128, bool)>,
     sped: std::collections::BTreeSet<u128>,
     rules: std::collections::BTreeMap<u128, (bool, f32)>,
     spilled: Vec<(Pos, String, u32)>,
@@ -400,6 +420,7 @@ impl World for Mock {
         match self.block(pos).id()? {
             "minecraft:stone" => Some(1.5),
             "minecraft:obsidian" => Some(50.0),
+            "minecraft:ender_chest" => Some(22.5),
             "minecraft:oak_wood" => Some(10.0),
             "minecraft:test_door" => Some(3.0),
             _ => None,
@@ -506,6 +527,33 @@ impl World for Mock {
         self.raid.raiders.remove(&uuid);
         self.raid.removed.push(uuid);
     }
+    fn consume_gear(&mut self, c: ColonistId, item: &str) -> Result<(garments::Quality, u32), Reason> {
+        self.consume(c, item)?;
+        Ok(self.gear_data.get(item).copied().unwrap_or_default())
+    }
+    fn give_gear(&mut self, c: ColonistId, item: &str, quality: garments::Quality, used: u32) -> Result<(), Reason> {
+        self.gear_data.insert(item.to_owned(), (quality, used));
+        self.give(c, item, None)
+    }
+    fn gear_fx(&mut self, fx: utility_gear::GearFx, at: Vec3) {
+        self.gear_fx.push((fx, at));
+    }
+    fn rocket_burst(&mut self, blast: utility_gear::Blast) {
+        self.blasts.push(blast);
+    }
+    fn players_around(&self, at: Vec3, radius: f64) -> Vec<u128> {
+        self.bystanders.iter().filter(|b| (0..3).map(|k| (b.1[k] - at[k]).powi(2)).sum::<f64>().sqrt() <= radius).map(|b| b.0).collect()
+    }
+    fn raider_turn_on(&mut self, uuid: u128, frenzied: bool, foe: Option<u128>) {
+        if frenzied {
+            self.turned.insert(uuid, foe);
+        } else {
+            self.turned.remove(&uuid);
+        }
+    }
+    fn raider_mark(&self, uuid: u128) -> Option<(Vec3, utility_gear::Struck)> {
+        self.foes.get(&uuid).copied()
+    }
     fn raider_glow(&mut self, uuid: u128) {
         self.raid.glowing.insert(uuid);
     }
@@ -568,6 +616,9 @@ impl World for Mock {
         self.raid.spawned_colonists.push((uuid, name.to_owned(), at));
         Ok(uuid)
     }
+    fn construct_halt(&mut self, uuid: u128, halt: bool) {
+        self.raid.halts.push((uuid, halt));
+    }
     fn raider_dismount(&mut self, ally: u128) {
         self.raid.dismounted.push(ally);
     }
@@ -584,6 +635,12 @@ impl World for Mock {
             sub(held, item, *n);
         }
         items
+    }
+    fn event_set_block(&mut self, at: Pos, id: &str) -> bool {
+        if self.sets_blocks {
+            self.blocks.insert(at, BlockView::Block { id: id.into(), mature: false });
+        }
+        self.sets_blocks
     }
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         if self.spill_refused {
@@ -647,6 +704,9 @@ impl World for Mock {
     }
     fn climate_at(&self, _p: Pos) -> Option<temperature::Climate> {
         self.climate
+    }
+    fn day_clock(&self) -> u64 {
+        self.time + self.slept
     }
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
         self.pos.get(&c).copied()
@@ -799,12 +859,13 @@ impl World for Mock {
     fn storage_members(&self, p: Pos) -> Vec<Pos> { self.storage_pairs.get(&p).cloned().unwrap_or_else(|| vec![p]) }
     fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign_storage.contains(&p) }
     fn is_colony_storage(&self, p: Pos) -> bool {
-        self.block(p).id() == Some("minecraft:chest")
+        matches!(self.block(p).id(), Some("minecraft:chest" | "minecraft:barrel"))
     }
     fn block_in_tag(&self, p: Pos, tag: &str) -> bool {
         matches!(self.blocks.get(&p), Some(BlockView::Block { id, .. }) if self.block_tags.contains(&(id.clone(), tag.to_owned())))
     }
     fn container(&self, p: Pos) -> Option<Counts> {
+        self.container_reads.set(self.container_reads.get() + 1);
         self.containers.get(&p).cloned()
     }
     fn container_quality(&self, p: Pos) -> Vec<(String, u8, u32)> {
@@ -883,6 +944,17 @@ impl World for Mock {
     }
     fn network_remove(&mut self, _at: Pos, item: &str, n: u32) -> u32 {
         sub(&mut self.net_items, item, n)
+    }
+    fn network_add(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        if !self.net_up.contains(&at) {
+            return 0;
+        }
+        let got = n.min(self.net_room.unwrap_or(u32::MAX));
+        if let Some(room) = self.net_room.as_mut() {
+            *room -= got;
+        }
+        add(&mut self.net_items, item, got);
+        got
     }
     fn plain_container(&self, p: Pos) -> Option<Counts> {
         let mut counts = self.container(p)?;
@@ -1081,6 +1153,15 @@ impl World for Mock {
             None => 0,
         }
     }
+    fn stock_exchange(&mut self, take: &[(Pos, String, u32)], give: &[(Pos, String, u32)]) -> bool {
+        let held = |(p, item, n): &(Pos, String, u32)| self.containers.get(p).and_then(|c| c.get(item)).is_some_and(|have| have >= n);
+        if !take.iter().all(held) || !give.iter().all(|(p, ..)| self.containers.contains_key(p)) {
+            return false;
+        }
+        take.iter().for_each(|(p, item, n)| { self.stock_take(*p, item, *n); });
+        give.iter().for_each(|(p, item, n)| { self.stock_give(*p, item, *n); });
+        true
+    }
     fn break_with(&mut self, c: ColonistId, pos: Pos, tool: Option<&str>) -> Result<(), Reason> {
         if let Some(t) = tool {
             let held = self.equipment.get(&c).and_then(|e| e.get(&Slot::MainHand)).map(String::as_str) == Some(t);
@@ -1235,6 +1316,13 @@ impl World for Mock {
         h.0 = (h.0 + amount).min(h.1);
         Ok(())
     }
+    fn bodies_in(&self, min: Pos, max: Pos) -> Vec<defences::Body> {
+        let inside = |b: &&defences::Body| (0..3).all(|k| (f64::from(min[k])..=f64::from(max[k]) + 1.0).contains(&b.feet[k]));
+        self.bodies.iter().filter(inside).cloned().collect()
+    }
+    fn clear_between(&self, from: Vec3, to: Vec3) -> bool {
+        (0..=200).all(|s| !self.opaque.contains(&[0, 1, 2].map(|k| (from[k] + (to[k] - from[k]) * f64::from(s) / 200.0).floor() as i32)))
+    }
     fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
         let r = radius as f64 + 0.5;
         self.creatures.iter().filter(|c| (c.pos[0] - around[0] as f64).abs() <= r && (c.pos[2] - around[2] as f64).abs() <= r).cloned().collect()
@@ -1293,6 +1381,12 @@ impl World for Mock {
     }
     fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {
         self.making.iter().filter(|c| c.recipe.output == output).cloned().collect()
+    }
+    fn item_tag_exists(&self, tag: &str) -> bool {
+        self.tagged.iter().any(|(_, t)| t == tag)
+    }
+    fn leaves_container(&self, item: &str) -> bool {
+        self.leaving.iter().any(|i| i == item)
     }
     fn registered_melee_rank(&self, item: &str) -> Option<u32> {
         self.melee_ranks.get(item).copied().or_else(|| (item == "test:bronze_blade").then_some(10))
@@ -1443,6 +1537,14 @@ impl World for Mock {
         self.consume(c, input)?;
         add(self.cargo.entry(c).or_default(), output, 1);
         Ok(())
+    }
+    fn drop_cargo(&mut self, c: ColonistId, at: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let got = sub(self.cargo.entry(c).or_default(), item, n);
+        if got > 0 {
+            let handle = 700_000 + self.time;
+            self.loose.push(Loose { handle, item: item.to_owned(), count: got, pos: at.map(f64::from) });
+        }
+        Ok(got)
     }
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
@@ -1673,6 +1775,14 @@ impl World for Mock {
     fn dismiss(&mut self, c: ColonistId) {
         self.dismissed.push(c);
     }
+    fn see_off(&mut self, c: ColonistId, uuid: u128) {
+        self.dismiss(c);
+        self.pos.remove(&c);
+        self.stowed_entities.remove(&uuid);
+    }
+    fn persist_soon(&mut self) {
+        self.persisted += 1;
+    }
     fn jail(&mut self, name: &str, _cot: Pos) -> Result<u128, Reason> {
         if self.jail_open { Ok(9_000 + name.len() as u128) } else { Err(Reason::Refused("not now".into())) }
     }
@@ -1838,10 +1948,11 @@ fn camp_with(n: usize, m: &mut Mock) -> Camp {
         m.pos.insert(id, [k as f64, 64.0, 0.0]);
         m.uuid_ids.insert(100 + k as u128, id);
     }
-    // No random traits or passions in tests; tests set the ones they need.
+    // No random traits, passions or pasts in tests; tests set the ones they need.
     for c in &mut camp.colonists {
         c.traits.clear();
         c.passions = super::passions::Passions::interested_all();
+        c.plain_story();
     }
     camp.rt.rules.mood_passion_interested = 0;
     m.containers.insert(STOCK, Counts::new());
@@ -3477,7 +3588,7 @@ fn couriers_carry_surplus_to_a_sister_site() {
     other.plan(&m);
     assert_eq!(other.rt.needs.get("minecraft:oak_log"), Some(&20));
     for _ in 0..600 {
-        home.rt.sisters = other.export().into_iter().collect();
+        home.rt.sisters = other.export().into_iter().map(Into::into).collect();
         home.tick(&mut m);
         m.advance();
     }
@@ -3489,7 +3600,7 @@ fn couriers_carry_surplus_to_a_sister_site() {
         if t % 200 == 0 {
             other.plan(&m);
         }
-        home.rt.sisters = other.export().into_iter().collect();
+        home.rt.sisters = other.export().into_iter().map(Into::into).collect();
         home.tick(&mut m);
         m.advance();
     }
@@ -3526,8 +3637,8 @@ fn screens_roster_priorities_stock_research() {
     let live = Live { health: vec![(ColonistId(1), 15.0, 20.0)], stock: [("minecraft:oak_log".to_string(), 80)].into(), ..Default::default() };
     // The citizens tab: one row per colonist, a press opens their screen.
     let (view, targets) = super::ui::build::view(&camp, Screen::Citizens, camp.owner, &live, 0).unwrap();
-    let super::ui::view::Body::Citizens(rows) = &view.body else { panic!("the citizens tab") };
-    assert_eq!(rows.len(), 3);
+    let super::ui::view::Body::Citizens(roster) = &view.body else { panic!("the citizens tab") };
+    assert_eq!((roster.rows.len(), roster.more), (3, 0));
     let first = camp.colonists[0].id;
     let press = |row: u16| super::ui::build::resolve(&targets, super::ui::ids::Id::new(super::ui::ids::Act::OpenCitizen, row));
     assert_eq!(press(0), Some(Click::Open(Screen::Colonist(first))));
@@ -3538,7 +3649,7 @@ fn screens_roster_priorities_stock_research() {
     assert!(en(&built(&camp, Screen::Colonist(first), &live).0.title).ends_with(&format!("level {lvl}")));
     // The skills tab: a press on a skill steps its priority, left forward and right back.
     let (_, targets) = built(&camp, super::ui::body::open(first, &super::ui::body::SKILLS), &live);
-    let click = targets.rows.iter().find(|c| **c == Click::Priority { id: first, work: Work::Guard }).cloned().unwrap();
+    let click = targets.clicks().find(|c| **c == Click::Priority { id: first, work: Work::Guard }).cloned().unwrap();
     assert_eq!(camp.colonists[0].priorities.0[Work::Guard.index()], 0);
     assert_eq!(screens::apply(&mut camp, Screen::Colonist(first), &click, false), Some(Screen::Colonist(first)));
     assert_eq!(camp.colonists[0].priorities.0[Work::Guard.index()], 1);
@@ -3707,7 +3818,7 @@ fn orders_screen_lists_orders_zones_and_workplaces() {
     };
     let (texts, targets) = sheet(&camp);
     // M1: the order rows moved to the work-order list; the orders window links to it.
-    assert_eq!(targets.rows[0], screens::Click::Open(screens::Screen::WorkOrders(0)));
+    assert_eq!(targets.clicks().next(), Some(&screens::Click::Open(screens::Screen::WorkOrders(0))));
     let (list, _) = super::ui::build::view(&camp, screens::Screen::WorkOrders(0), camp.owner, &live, 0).unwrap();
     let super::ui::view::Body::Orders(list) = list.body else { panic!("the work orders window") };
     assert_eq!((list.rows[0].placed, list.rows[0].total), (10, 83));
@@ -3716,8 +3827,8 @@ fn orders_screen_lists_orders_zones_and_workplaces() {
     camp.workplaces.push(super::camp::Workplace { id: 99, work: Work::Smith, tier: 3, origin: [0, 64, 0], rot: 0, station: [0, 65, 0], upgrading: None, style: None, building: String::new() });
     let (texts, targets) = sheet(&camp);
     let at = texts.iter().position(|t| t.starts_with("#99")).unwrap();
-    assert!(texts[at + 1].starts_with("Tier 3, "), "{texts:?}");
-    assert!(targets.rows.contains(&screens::Click::Open(screens::Screen::Hut(99))));
+    assert_eq!(texts[at + 1], "Level 3, staff 0/4", "{texts:?}");
+    assert!(targets.offers(&screens::Click::Open(screens::Screen::Hut(99))));
     // Jade's block lines: the station names the hut; an order's block what is being built.
     let card = |pos| super::jade_view::block_card(&camp, pos, super::jade_view::BlockShow::ALL);
     let hut = card([0, 65, 0]);
@@ -5028,7 +5139,7 @@ mod garment_wiring {
     #[test]
     fn the_body_sheet_shows_the_outfit_picker_and_a_click_sets_the_policy() {
         use super::super::screens::{self, Click, Screen};
-        use super::super::ui::paper_tests::{built, texts_of};
+        use super::super::ui::paper_tests::{built, control, texts_of};
         let mut m = Mock::default();
         let mut camp = camp_with(1, &mut m);
         let id = camp.colonists[0].id;
@@ -5037,11 +5148,11 @@ mod garment_wiring {
         let (tab, targets) = built(&camp, gear, &Default::default());
         let hat = camp.colonists[0].apparel.worn()[0].name();
         assert!(texts_of(&tab).contains(&hat), "{hat}: {:?}", texts_of(&tab));
-        // The picker has one button per policy; the chosen one is marked and off.
+        // The picker has one button per policy side by side; the chosen one is marked.
         for preset in [garments::Preset::Anything, garments::Preset::Worker, garments::Preset::Soldier] {
-            let row = targets.rows.iter().position(|c| *c == Click::Outfit { id, preset }).unwrap_or_else(|| panic!("no button for {preset:?}"));
-            let Row::Button { enabled, marked, .. } = &tab.rows[row] else { panic!("not a button: {:?}", tab.rows[row]) };
-            assert_eq!((*enabled, *marked), (preset != garments::Preset::Anything, preset == garments::Preset::Anything), "{preset:?}");
+            let shown = control(&tab.rows, &targets, &Click::Outfit { id, preset }).unwrap_or_else(|| panic!("no button for {preset:?}"));
+            assert_eq!((shown.on, shown.marked), (true, preset == garments::Preset::Anything), "{preset:?}");
+            assert!(!shown.tip.is_empty(), "{preset:?} says what they wear");
         }
         assert_eq!(screens::click_needs(&Click::Outfit { id, preset: garments::Preset::Worker }), Some(Action::ManageHuts));
         for preset in [garments::Preset::Soldier, garments::Preset::Worker, garments::Preset::Anything] {
@@ -5117,21 +5228,24 @@ mod garment_wiring {
     #[test]
     fn the_tailor_hut_window_orders_and_withdraws_garments() {
         use super::super::screens::{self, Click, Screen};
-        use super::super::ui::paper_tests::{built, texts_of};
+        use super::super::ui::paper_tests::{built, en, row_of};
         let mut m = Mock::default();
         let mut camp = camp_with(1, &mut m);
         let wp = tailor_hut(&mut camp);
         let click = Click::Sew { kind: GarmentKind::Shirt, material: Material::Wool };
         let (tab, targets) = built(&camp, Screen::HutTab(wp, 4), &Default::default());
-        assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::Sew { .. })).count(), 24, "every recipe");
-        let row = targets.rows.iter().position(|c| *c == click).expect("a wool shirt button");
-        assert!(matches!(tab.rows[row], Row::Button { enabled: true, marked: false, .. }));
-        assert_eq!(screens::click_needs(&click), Some(Action::ManageHuts));
+        assert_eq!(targets.clicks().filter(|c| matches!(c, Click::Sew { .. })).count(), 2 * 24, "one more and one fewer of every recipe");
+        let row = row_of(&targets, &click).expect("the wool shirt");
+        let Row::Choice { options, .. } = &tab.rows[row] else { panic!("{:?}", tab.rows[row]) };
+        // Nothing to take off yet.
+        assert_eq!(options.iter().map(|o| (o.right, o.enabled)).collect::<Vec<_>>(), [(true, false), (false, true)]);
+        assert_eq!(screens::click_needs(&click), Some(Action::ManageBills));
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
         assert_eq!(camp.sewing.ordered("foundry_settlements:wool_shirt"), 2);
-        let (tab, _) = built(&camp, Screen::HutTab(wp, 4), &Default::default());
-        assert!(texts_of(&tab).iter().any(|t| t.contains("Wool Shirt x2")), "{:?}", texts_of(&tab));
+        let (tab, targets) = built(&camp, Screen::HutTab(wp, 4), &Default::default());
+        let Row::Choice { title, sub, options, .. } = &tab.rows[row_of(&targets, &click).unwrap()] else { panic!("the wool shirt") };
+        assert_eq!((en(title).as_str(), en(sub).contains('2'), options[0].enabled), ("Wool Shirt", true, true), "{sub:?}");
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, true);
         assert_eq!(camp.sewing.ordered("foundry_settlements:wool_shirt"), 1);
         // Another hut's window has no sewing rows.
@@ -5139,7 +5253,7 @@ mod garment_wiring {
         camp.finish_order(order, 1);
         let farm = camp.workplaces.iter().find(|w| w.work == Work::Farm).unwrap().id;
         let (_, targets) = built(&camp, Screen::HutTab(farm, 4), &Default::default());
-        assert!(!targets.rows.iter().any(|c| matches!(c, Click::Sew { .. })));
+        assert!(!targets.clicks().any(|c| matches!(c, Click::Sew { .. })));
     }
 }
 
@@ -5153,6 +5267,7 @@ mod damage_kinds_tests;
 mod hit_height_tests;
 mod raider_body_tests;
 mod medical_tests;
+mod disease_camp_tests;
 mod medicine_policy_tests;
 mod loadout_tests;
 mod medicine_pack_tests;
@@ -5169,6 +5284,7 @@ mod decor_tests;
 mod downed_fate_tests;
 mod downed_camp_tests;
 mod shield_tests;
+mod gear_tests;
 mod crawl_tests;
 mod escape_tests;
 mod carried_tests;
@@ -5204,6 +5320,7 @@ mod builder_stall_tests;
 mod reach_tests;
 mod site_tests;
 mod cleaning_tests;
+mod areas_tests;
 mod rot_camp_tests;
 mod spill_tests;
 mod filth_tests;
@@ -5278,6 +5395,11 @@ mod work_spot_tests;
 mod relic_tests;
 mod bleeding_tests;
 mod raids_tests;
+mod raid_tactics_tests;
+#[path = "tests/storyteller_tests.rs"]
+mod storyteller_tests;
+#[path = "tests/endgame_tests.rs"]
+mod endgame_tests;
 #[path = "tests/faction_demand_tests.rs"]
 mod faction_demand_tests;
 mod defence_tests;
@@ -5292,7 +5414,8 @@ mod raid_fire_units_tests;
 mod infected_tests;
 // KIDNAP (begin)
 mod births_tests;
-mod captive_quests_tests;
+pub(crate) mod captive_quests_tests;
+mod quests_tests;
 mod captive_thoughts_tests;
 mod captivity_tests;
 mod kinship_tests;
@@ -5311,10 +5434,14 @@ mod bed_convert_tests;
 mod bed_definition_tests;
 mod hospital_bed_tests;
 mod crops_tests;
+mod seasons_tests;
 mod care_scenario_tests;
 mod friend_visit_tests;
 mod mob_parity_tests;
 mod tool_tests;
+mod bills_tests;
+mod defences_tests;
+mod construct_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {
@@ -5404,6 +5531,9 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
     }
 }
 mod task_queue_tests;
+mod inspiration_tests;
+mod social_events_tests;
+mod tonic_tests;
 mod caravan_field_tests;
 mod caravan_rescue_tests;
 mod caravan_tests;
@@ -5833,4 +5963,38 @@ fn a_skilled_colonists_blow_seeks_the_head_and_neck() {
     };
     let (low, high) = (share(100), share(101));
     assert!(low < 0.15 && high > 0.35, "skill 1: {low}, skill 10: {high}");
+}
+
+/// #867: the survey learns which blocks it has no use for; what it does use must still be found on every pass.
+#[test]
+fn the_survey_passes_over_plain_ground_and_finds_every_new_station() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let put = |m: &mut Mock, p: Pos, id: &str| {
+        m.blocks.insert(p, BlockView::Block { id: id.into(), mature: false });
+    };
+    let base = CENTER;
+    let at = |x: i32, y: i32, z: i32| [base[0] + x, base[1] + y, base[2] + z];
+    for x in 5..9 {
+        put(&mut m, at(x, 0, 5), "minecraft:stone_bricks");
+    }
+    camp.scan(&m);
+    assert!(camp.rt.dull.contains("minecraft:stone_bricks"));
+    let tables = camp.rt.tables.len();
+    put(&mut m, at(6, 0, 5), "minecraft:crafting_table");
+    put(&mut m, at(7, 1, 5), "minecraft:snow");
+    put(&mut m, at(8, 1, 5), "minecraft:cobweb");
+    camp.scan(&m);
+    assert_eq!(camp.rt.tables.len(), tables + 1);
+    assert!(camp.rt.litter.iter().any(|l| l.0 == at(7, 1, 5)), "snow on a built floor");
+    assert!(camp.rt.litter.iter().any(|l| l.0 == at(8, 1, 5)));
+    put(&mut m, at(7, 0, 5), "minecraft:grass_block");
+    camp.scan(&m);
+    assert!(!camp.rt.litter.iter().any(|l| l.0 == at(7, 1, 5)), "snow on grass is weather");
+    assert!(!camp.rt.dull.contains("minecraft:snow") && !camp.rt.dull.contains("minecraft:crafting_table"));
+    // What the events ask for is looked at anew when that changes.
+    camp.rt.dull_for = ["mymod:other".to_owned()].into();
+    camp.rt.dull = ["minecraft:crafting_table".to_owned()].into();
+    camp.scan(&m);
+    assert_eq!(camp.rt.tables.len(), tables + 1);
 }

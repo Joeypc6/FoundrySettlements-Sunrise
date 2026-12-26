@@ -195,6 +195,7 @@ pub fn illnesses(camp: &Camp, c: &Colonist) -> Vec<(Line, Line)> {
     if let Some(l) = disease_line(c) {
         out.push((l, line!("ui.foundry_settlements.affects_exposure", "Consciousness, Moving, Manipulation")));
     }
+    out.extend(c.body.conditions.iter().map(|x| (x.sheet_line(), x.kind.affects())));
     if let Some(stage) = c.poison.as_ref().and_then(|p| super::poison::stage(p, now)) {
         out.push((
             line!("screen.foundry_settlements.food_poisoning", "Food poisoning (%s)", stage.line()),
@@ -224,6 +225,7 @@ pub fn lines(camp: &Camp, c: &Colonist) -> Vec<Line> {
     out.extend(wound_lines(camp, c));
     out.extend(revival_lines(c));
     out.extend(disease_line(c));
+    out.extend(c.body.conditions.iter().map(|x| x.sheet_line()));
     out.extend(downed_lines(camp, c));
     out.extend(hand_limit_line(camp, c));
     out
@@ -285,7 +287,7 @@ pub fn downed_lines(camp: &Camp, c: &Colonist) -> Vec<Line> {
 pub fn wound_lines(camp: &Camp, c: &Colonist) -> Vec<Line> {
     use super::body::Medicine;
     use super::medical_policy::MedicinePolicy;
-    let untended = c.body.needing_tend().len();
+    let untended = c.body.untended_wounds();
     if c.body.is_unhurt() {
         return Vec::new();
     }

@@ -6,7 +6,7 @@ use super::*;
 use crate::core::temperature::{Climate, Dim, TempWho, outdoor_c};
 
 fn climate(biome_t: f32, day_time: u64) -> Climate {
-    Climate { biome_t, frozen: false, raining: false, day_time, dim: Dim::Overworld, y: 64 }
+    Climate { biome_t, frozen: false, raining: false, day_time, dim: Dim::Overworld, y: 64, season_c: 0.0 }
 }
 
 fn told(camp: &Camp, key: &str) -> bool {

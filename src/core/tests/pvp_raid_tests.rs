@@ -486,7 +486,7 @@ fn a_held_captive_cannot_be_sold_to_a_slaver_through_the_trade_window() {
     let cot = camps[0].jail_cells()[0].cot;
     let own = camps[0].add_prisoner(701, "Raider", PrisonKind::Raider, cot, now);
     camps[0].trade.caravan = Some(Caravan {
-        kind: Kind::Slaver,
+        kind: Kind::Slaver, sky: false,
         name: "Oswin".into(),
         uuid: 0x9999,
         arrived: 0,
@@ -504,8 +504,8 @@ fn a_held_captive_cannot_be_sold_to_a_slaver_through_the_trade_window() {
     });
 
     let (_, targets) = crate::core::ui::build::view(&camps[0], Screen::Trade, HOME, &screens::Live::default(), 0).unwrap();
-    assert!(targets.rows.contains(&Click::Trade(Act::TogglePrisoner(own))));
-    assert!(!targets.rows.contains(&Click::Trade(Act::TogglePrisoner(held))));
+    assert!(targets.offers(&Click::Trade(Act::TogglePrisoner(own))));
+    assert!(!targets.offers(&Click::Trade(Act::TogglePrisoner(held))));
 
     camps[0].trade_act(&Act::TogglePrisoner(held), false, now);
     assert!(!camps[0].trade_act(&Act::Accept, false, now));

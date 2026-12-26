@@ -1,3 +1,4 @@
+use super::areas::{Cuboid, Target};
 use super::camp::{Camp, MAX_ZONE_VOLUME, Zone, ZoneKind, overlaps};
 use super::claims::Claim;
 use super::{Line, Pos, Vec3};
@@ -7,12 +8,17 @@ use serde::{Deserialize, Serialize};
 pub const INVALID_COLOR: u32 = 0xFFFF_4040;
 pub const REMOVE_CONFIRM_COLOR: u32 = 0xFFFF_4040;
 pub const ZONE_REACH: f64 = 64.0;
+pub const PAINT_COLOR: u32 = 0xFFFF_80C0;
+pub const ERASE_COLOR: u32 = 0xFFFF_D060;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ZoneToolMode {
     Draw { kind: ZoneKind, first: Option<Pos> },
     Remove { pending: Option<u32> },
     Rename { pending: Option<u32> },
+    /// #854: painting or erasing an area, box after box.
+    Paint { target: Target, erase: bool, first: Option<Pos> },
+    NameArea { id: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +53,9 @@ pub struct SyncPacket {
     pub claim_heart: Pos,
     pub claim_radius: i32,
     pub zones: Vec<ZoneOutline>,
+    /// The boxes of the area being painted.
+    #[serde(default)]
+    pub area: Vec<Cuboid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +65,7 @@ pub enum ClientAction {
     SelectZone { session: u64, zone_id: Option<u32> },
     Rename { session: u64, camp: (String, String), zone_id: u32, name: String },
     CancelRename { session: u64 },
+    NameArea { session: u64, id: u32, name: String },
     Cancel,
 }
 
@@ -198,7 +208,8 @@ pub fn cancel_mode(mode: ZoneToolMode) -> Option<ZoneToolMode> {
         ZoneToolMode::Draw { first: None, .. } => None,
         ZoneToolMode::Remove { pending: Some(_) } => Some(ZoneToolMode::Remove { pending: None }),
         ZoneToolMode::Remove { pending: None } => None,
-        ZoneToolMode::Rename { .. } => None,
+        ZoneToolMode::Paint { target, erase, first: Some(_) } => Some(ZoneToolMode::Paint { target, erase, first: None }),
+        ZoneToolMode::Rename { .. } | ZoneToolMode::Paint { first: None, .. } | ZoneToolMode::NameArea { .. } => None,
     }
 }
 

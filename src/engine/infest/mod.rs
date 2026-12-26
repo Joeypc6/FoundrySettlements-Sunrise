@@ -31,13 +31,18 @@ impl BlockEntityPart for HivePart {
 }
 
 pub fn hive_to_nbt(h: &Hive) -> Compound {
-    Compound::from([
+    let mut data = Compound::from([
         (JavaString::from("born"), Tag::Long(h.born as i64)),
         (JavaString::from("next_insect"), Tag::Long(h.next_insect as i64)),
         (JavaString::from("next_spread"), Tag::Long(h.next_spread as i64)),
         (JavaString::from("next_jelly"), Tag::Long(h.next_jelly as i64)),
         (JavaString::from("outbreak"), Tag::Int(h.outbreak as i32)),
-    ])
+    ]);
+    if let Some((colony, frozen)) = h.held {
+        data.insert(JavaString::from("held_by"), Tag::Int(colony as i32));
+        data.insert(JavaString::from("held_seen"), Tag::Long(frozen as i64));
+    }
+    data
 }
 
 pub fn hive_of_nbt(data: &Compound) -> Hive {
@@ -49,7 +54,12 @@ pub fn hive_of_nbt(data: &Compound) -> Hive {
         Some(Tag::Int(v)) if *v >= 0 => *v as u32,
         _ => 0,
     };
+    let held = match data.get(&JavaString::from("held_by")) {
+        Some(Tag::Int(v)) if *v >= 0 => Some((*v as u32, long("held_seen"))),
+        _ => None,
+    };
     Hive {
+        held,
         born: long("born"),
         next_insect: long("next_insect"),
         next_spread: long("next_spread"),
@@ -170,8 +180,10 @@ mod tests {
 
     #[test]
     fn hive_data_round_trips_and_old_or_bad_data_loads_unscheduled() {
-        let h = Hive { born: 5, next_insect: 6_000, next_spread: 48_000, next_jelly: 11_000, outbreak: 3 };
-        assert_eq!(hive_of_nbt(&hive_to_nbt(&h)), h);
+        for held in [None, Some((0, 0)), Some((7, 90_000))] {
+            let h = Hive { born: 5, next_insect: 6_000, next_spread: 48_000, next_jelly: 11_000, outbreak: 3, held };
+            assert_eq!(hive_of_nbt(&hive_to_nbt(&h)), h);
+        }
         assert_eq!(hive_of_nbt(&Compound::new()), Hive::default());
         let bad = Compound::from([(JavaString::from("born"), Tag::Long(-4)), (JavaString::from("outbreak"), Tag::Long(2))]);
         assert_eq!(hive_of_nbt(&bad), Hive::default());

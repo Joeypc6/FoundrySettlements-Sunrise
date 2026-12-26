@@ -116,7 +116,9 @@ impl Hooks for Mod {
     }
 
     fn explosion_detonate(&self, host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_>) {
+        engine::mobs::constructs::detonate(&*host, event);
         engine::animals::explosion_detonate(host, event);
+        engine::gear::detonate(host, event);
         // FILTH-FL2: queued only; the tick lays the rubble once the blocks are gone.
         engine::filth::explosion(event.dimension, event.blocks);
     }
@@ -217,6 +219,7 @@ impl Hooks for Mod {
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.extend(engine::commands::all());
         event.commands.extend(engine::caravan_commands::all());
+        event.commands.extend(engine::comms::commands());
         // FILTH-FL1
         event.commands.extend(engine::filth::commands());
         event.commands.extend(engine::animals::commands::all());
@@ -235,6 +238,7 @@ impl Hooks for Mod {
         engine::armour_data::add_reload_listener(event.listeners);
         engine::data_tabs::add_reload_listener(event.listeners);
         engine::unarmed::add_reload_listener(event.listeners);
+        engine::backstories::add_reload_listener(event.listeners);
         engine::tutorial::add_reload_listener(event.listeners);
     }
 
@@ -267,6 +271,7 @@ impl Hooks for Mod {
             engine::power::sync_converter_recipe(host);
             engine::recipes::refresh(host);
             engine::shots::fire_queued(host);
+            engine::mobs::constructs::fire_queued(host);
             engine::drops::drop_pending(host);
             engine::caravan_commands::open_windows(host);
             engine::potion_execution::tick(host);
@@ -424,6 +429,7 @@ impl Hooks for Mod {
     fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
         engine::weapon_profiles::begin_strike(&*level, event.entity, event.source);
         if engine::colonist_shielded(event.kind)
+            || engine::timing::shielded(event.entity)
             || engine::raider_body::handless_blow(event.source.damage_type, event.source.causing, event.source.direct)
         {
             return Flow::Cancel;
@@ -441,6 +447,10 @@ impl Hooks for Mod {
             return Flow::Cancel;
         }
         engine::mobs::golems::snowball(event);
+        if matches!(engine::mobs::constructs::incoming(event.kind, event.source.damage_type, event.entity), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        engine::mobs::constructs::bolt(&*level, event);
         if crate::core::raids::raider(event.kind).is_some() || event.kind == crate::core::turned::ENTITY {
             return engine::raid_damage::incoming(level, event);
         }
@@ -669,6 +679,10 @@ impl Hooks for Mod {
         engine::window::wheel(event)
     }
 
+    fn screen_mouse_button_released_pre(&self, host: &mut dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+        engine::window::released(host, event)
+    }
+
     fn screen_mouse_dragged_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenMouseDraggedPreEvent<'_>) -> Flow {
         engine::window::drag(event)
     }
@@ -734,6 +748,7 @@ impl Hooks for Mod {
     fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
         engine::damage::block_changed(level, event);
         engine::power::block_changed(level, event);
+        engine::defences::block_changed(level, event);
         engine::lights::block_changed(level, event);
     }
 
@@ -773,6 +788,7 @@ impl Hooks for Mod {
             engine::infest::break_block(host, event);
             engine::battery::break_block(host, event);
             engine::power::break_block(host, event);
+            engine::defences::break_block(host, event);
         }
         flow
     }
@@ -887,10 +903,20 @@ impl Hooks for Mod {
     }
     // FIRE-F4 (end)
 
+    /// MECHS: poison and its like do nothing to a construct.
+    fn mob_effect_applicable(&self, host: &mut dyn ServerHost, event: &mut MobEffectApplicableEvent) -> Option<EffectApplicable> {
+        engine::mobs::constructs::effect_applicable(&*host, event)
+    }
+
     // RAIDS-R4B + Hit-scan (#93): burning arrows ignite blocks; arrows hitting colonists resolve struck body part.
     fn projectile_impact(&self, host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) -> Flow {
+        // DEF4: cover beside the victim.
+        if engine::defences::cover_stops(host, event) {
+            return Flow::Cancel;
+        }
         engine::hitscan::projectile_impact(host, event);
         engine::raid_fire::projectile_impact(host, event);
+        engine::mobs::constructs::projectile_impact(&*host, event);
         Flow::Continue
     }
 
@@ -924,9 +950,17 @@ impl Hooks for Mod {
                     if !matches!(meter, Flow::Continue) {
                         return meter;
                     }
-                    let radio = engine::radio_telegraph::right_click_block(host, event);
-                    if !matches!(radio, Flow::Continue) {
-                        return radio;
+                    let console = engine::comms::right_click_block(host, event);
+                    if !matches!(console, Flow::Continue) {
+                        return console;
+                    }
+                    let tube = engine::pod_launcher::right_click_block(host, event);
+                    if !matches!(tube, Flow::Continue) {
+                        return tube;
+                    }
+                    let ark = engine::endgame::right_click_block(host, event);
+                    if !matches!(ark, Flow::Continue) {
+                        return ark;
                     }
                     // LIGHT2: coloured lamp dyeing / lighting tool & raid alarm inspection.
                     let lamp = engine::lights::right_click_block(host, event);
@@ -937,6 +971,11 @@ impl Hooks for Mod {
                     let bat = engine::battery::right_click_block(host, event);
                     if !matches!(bat, Flow::Continue) {
                         return bat;
+                    }
+                    // DEF: a device's readout and switch.
+                    let device = engine::defences::right_click_block(host, event);
+                    if !matches!(device, Flow::Continue) {
+                        return device;
                     }
                     // FIRE-F2
                     engine::fire::right_click(host, event);
@@ -985,6 +1024,7 @@ impl Hooks for Mod {
         engine::zone_tool::reset();
         engine::damage::reset();
         engine::power::reset();
+        engine::defences::reset();
         engine::townhall::refresh(&[]);
         engine::map::reset();
         engine::markers::reset();
@@ -1009,6 +1049,8 @@ impl Hooks for Mod {
         engine::lids::reset();
         engine::build_contribution::reset();
         engine::crops::reset();
+        engine::timing::reset();
+        engine::scheduler::reset();
     }
 
     fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {

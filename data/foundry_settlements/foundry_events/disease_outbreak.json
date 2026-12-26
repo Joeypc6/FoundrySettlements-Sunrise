@@ -1,7 +1,7 @@
 {
   "category": "threat_small",
   "weight": 0.5,
-  "cooldown_days": 30,
+  "cooldown_days": 12,
   "min_colonists": 3,
   "effects": [
     {

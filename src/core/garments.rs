@@ -135,10 +135,11 @@ impl Coverage {
 }
 
 /// Quality, awful to legendary. Scales hit points, insulation, armour and value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Quality {
     Awful,
     Poor,
+    #[default]
     Normal,
     Good,
     Excellent,

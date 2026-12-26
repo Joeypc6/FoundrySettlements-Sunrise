@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "II ",
+    "SPS",
+    "SWS"
+  ],
+  "key": {
+    "I": "minecraft:iron_block",
+    "S": "foundry_settlements:steel",
+    "P": "minecraft:piston",
+    "W": "foundry_settlements:copper_cable_4x"
+  },
+  "result": {
+    "id": "foundry_settlements:heavy_autocannon",
+    "count": 1
+  }
+}

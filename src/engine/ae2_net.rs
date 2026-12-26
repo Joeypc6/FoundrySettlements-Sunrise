@@ -8,7 +8,7 @@ use crate::core::net_cable::CABLE_BLOCK;
 use crate::core::net_hub::{HUB_BLOCK, TERMINAL_BLOCK};
 use crate::core::power::PowerGrid;
 use mod_api::{
-    CreativeTabOutput, CreativeTabVisibility, Host, HostSide, ItemResource, LevelRef, ServerHost,
+    CreativeTabOutput, CreativeTabVisibility, Host, HostSide, ItemResource, ItemStack, LevelRef, ServerHost,
 };
 
 /// Takes the network blocks out of the creative tabs, and so out of item lists, while AE2 is absent.
@@ -190,6 +190,20 @@ pub(super) fn remove(host: &mut dyn ServerHost, at: Pos, item: &str, n: u32) -> 
         }
     });
     taken
+}
+
+/// Puts up to `n` of what `one` is into the network; the count it accepted.
+#[cfg_attr(not(feature = "ae2"), allow(unused_variables))]
+pub(super) fn add(host: &mut dyn ServerHost, at: Pos, one: &ItemStack, n: u32) -> u32 {
+    #[allow(unused_mut)]
+    let mut moved = 0;
+    mod_api::if_installed!(host, ae2, {
+        use ::ae2::api::{Actionable, storage};
+        let key = storage::key_of_stack(&*host, one);
+        let got = storage::insert(host, at, &key, i64::from(n), Actionable::Modulate);
+        moved = u32::try_from(got).unwrap_or(0).min(n);
+    });
+    moved
 }
 
 #[cfg(feature = "ae2")]

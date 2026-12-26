@@ -176,6 +176,10 @@ pub enum JobKey {
     RepairGolem { golem: u64 },
     BuildGolem { order: u32 },
     RepairPower { pos: Pos },
+    /// DEF: arm, fill or load the device at `pos`.
+    RearmDefence { pos: Pos, work: Work },
+    /// DEF3: load, aim and fire the mortar at `pos`.
+    FireMortar { pos: Pos },
     /// Lay cable at `pos` under a road or terminal, or put the floor back where a terminal moved from.
     Cable { pos: Pos },
     Trade { trader: u128 },
@@ -187,13 +191,15 @@ pub enum JobKey {
     MachineRun { run: u32 },
     /// #711: a hand step of colony craft job `job`.
     CraftStep { job: u32, step: u32, work: Work },
+    /// #849: one trip for production bill `bill`.
+    Bill { bill: u32, work: Work },
 }
 
 impl JobKey {
     pub fn work(&self) -> Work {
         match self {
             JobKey::BatterySwap { .. } => Work::Haul,
-            JobKey::CraftStep { work, .. } => *work,
+            JobKey::CraftStep { work, .. } | JobKey::Bill { work, .. } | JobKey::RearmDefence { work, .. } => *work,
             JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. } | JobKey::Prepare { .. } | JobKey::Cable { .. } => Work::Build,
             JobKey::Deliver { .. } | JobKey::Courier { .. } | JobKey::Collect { .. } => Work::Haul,
             JobKey::Till { .. } | JobKey::Plant { .. } | JobKey::Harvest { .. } => Work::Farm,
@@ -202,7 +208,7 @@ impl JobKey {
             JobKey::Dig { .. } | JobKey::MineSet { .. } => Work::Mine,
             JobKey::MineHaul { .. } => Work::Haul,
             JobKey::SmeltLoad { .. } | JobKey::SmeltUnload { .. } | JobKey::Craft { .. } | JobKey::Fabricate { .. } => Work::Smith,
-            JobKey::Defend { .. } | JobKey::Patrol { .. } | JobKey::ClearSite { .. } => Work::Guard,
+            JobKey::Defend { .. } | JobKey::Patrol { .. } | JobKey::ClearSite { .. } | JobKey::FireMortar { .. } => Work::Guard,
             JobKey::Treat { .. } | JobKey::Revive { .. } => Work::Doctor,
             JobKey::Study { .. } => Work::Research,
             JobKey::Breed { .. } | JobKey::Shear { .. } => Work::Ranch,
@@ -341,6 +347,7 @@ pub enum Detail {
     ChillPart { item: String, to: Pos },
     /// BN1: one piece of `item` for fabrication order `bill`, at the job's position.
     Fabricate { bill: u32, item: String },
+    Bill { work: super::bills::BillWork },
     // ---- ANIMALS
     Tame { kind: String, food: String },
     Train { kind: String, food: String, trainable: Trainable },
@@ -362,6 +369,8 @@ pub enum Detail {
     BuildGolem { kind: super::mobs::GolemKind, pos: Pos },
     RepairPower { block: String, props: Vec<(String, String)>, clear_burnt: bool },
     ServiceConverter,
+    RearmDefence { items: Option<(String, u32)>, ticks: u32 },
+    FireMortar { shell: super::mortars::Shell },
     MineSet { want: super::mine_site::Want },
     MineHaul { item: String, to: Pos, count: u32 },
 }
@@ -374,6 +383,8 @@ pub enum Action {
     BatterySwap { swap: BatterySwap },
     BatterySwapReturn { swap: BatterySwap },
     ServiceConverter { pos: Pos },
+    RearmDefence { pos: Pos },
+    FireMortar { pos: Pos, shell: super::mortars::Shell },
     Trade { trader: u128, item: String, count: u32, buy: bool },
     /// Load, watch and empty the machine at the stage's position.
     MachineRun { run: u32 },
@@ -434,6 +445,10 @@ pub enum Action {
     Craft { recipe: Recipe },
     /// BN1: craft one piece of fabrication order `bill` from cargo.
     Fabricate { bill: u32, recipe: Recipe },
+    /// #849: craft for production bill `bill` from cargo, `runs` times.
+    BillCraft { bill: u32, recipe: Recipe, runs: u32, fuel: Option<(String, u32)> },
+    /// Leave a bill's product on the floor at the bench.
+    BillDrop { item: String, count: u32 },
     /// Earn research points at a desk (uses a sheet of paper).
     Study { desk: Pos },
     /// Stay here (a direct move order) until the order is cleared.
@@ -456,6 +471,9 @@ pub enum Action {
     Dress { garment: u32 },
     /// Take the worn garment `garment` off into cargo (the colonist's policy no longer allows it).
     Undress { garment: u32 },
+    /// Put on the carried device; what was worn goes into cargo.
+    WearGear { gear: super::utility_gear::Gear },
+    ShedGear,
     /// Carry the downed colonist `patient` to the bed at `to`: the first run lifts them, the second
     /// (at the bed) lays them down (C-downed-colonists).
     Carry { patient: u32, to: Pos },
@@ -520,7 +538,7 @@ pub struct Stage {
 impl Action {
     /// Work done standing beside a bench.
     pub fn at_bench(&self) -> bool {
-        matches!(self, Action::Fabricate { .. } | Action::Craft { .. })
+        matches!(self, Action::Fabricate { .. } | Action::Craft { .. } | Action::BillCraft { .. } | Action::BillDrop { .. })
     }
 }
 

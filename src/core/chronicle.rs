@@ -77,11 +77,36 @@ impl Recent {
     }
 }
 
+/// How a settlement's people left the world.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Means {
+    /// The ark they built at home.
+    #[default]
+    Ark,
+    /// The dormant ark a caravan woke.
+    Dormant,
+}
+
+/// A page of the Victory Chronicle (#928): written once and never dropped.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Victory {
+    pub at: u64,
+    pub settlement: String,
+    pub leader: String,
+    pub means: Means,
+    pub launched: Vec<String>,
+    /// The days the settlement had lived.
+    pub days: u64,
+    pub peak_wealth: u64,
+    pub fallen: Vec<String>,
+}
+
 impl Camp {
     pub(crate) fn note_made(&mut self, i: usize, w: &dyn super::World, item: &str) {
         let c = &self.colonists[i];
         let Some(task) = &c.task else { return };
-        if !matches!(task.kind, TaskKind::Job(JobKey::Craft { .. } | JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } | JobKey::BrewOrder { .. } | JobKey::EnchantOrder { .. } | JobKey::SmithOrder { .. } | JobKey::Sculpt { .. } | JobKey::Fabricate { .. })) {
+        if !matches!(task.kind, TaskKind::Job(JobKey::Craft { .. } | JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } | JobKey::BrewOrder { .. } | JobKey::EnchantOrder { .. } | JobKey::SmithOrder { .. } | JobKey::Sculpt { .. } | JobKey::Fabricate { .. } | JobKey::Bill { .. })) {
             return;
         }
         let Some(pos) = task.bench.or_else(|| task.stages.front().map(|s| s.at)) else { return };

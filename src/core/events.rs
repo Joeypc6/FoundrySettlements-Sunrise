@@ -13,9 +13,8 @@ use super::event_registry::{
     PowerAction, SpawnAt,
 };
 use super::factions::{FactionKind, Status as FactionStatus, Why};
-use super::heart_attack::{HeartAttack, WINDOW};
 use super::jail::Duty;
-use super::people::{self, EventKind};
+use super::people::EventKind;
 use super::prison;
 use super::recreation::roll;
 use super::thoughts::{self, DEFAULT_MULT};
@@ -131,16 +130,26 @@ pub enum Role {
     // KIDNAP K7b (begin): rumour messenger walking in with a letter.
     Messenger,
     // KIDNAP K7b (end)
+    /// Sent by an allied faction to fight off a raid (`comms.rs`).
+    Fighter,
     /// Roams until tamed or knocked down (`wild.rs`).
     Wild { skill: Work, level: u32, next_try: u64 },
 }
 
 impl Role {
+    /// The skill they join with and its level.
+    pub fn offers(&self) -> Option<(Work, u32)> {
+        match *self {
+            Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } | Role::Wild { skill, level, .. } => Some((skill, level)),
+            Role::Escort | Role::Cured | Role::Messenger | Role::Fighter => None,
+        }
+    }
+
     pub fn hire_fee(&self) -> Option<u32> {
         match self {
             Role::Hireable { fee, .. } => Some(*fee),
             Role::Settler { .. } | Role::Cured => Some(0),
-            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger | Role::Wild { .. } => None,
+            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger | Role::Fighter | Role::Wild { .. } => None,
         }
     }
 }
@@ -236,10 +245,6 @@ pub struct GrowthStopEffect {
     pub until: u64,
 }
 
-pub fn growth_stopped(stops: &[(Pos, u32)], pos: Pos) -> bool {
-    stops.iter().any(|&(c, r)| (pos[0] - c[0]).unsigned_abs() <= r && (pos[2] - c[2]).unsigned_abs() <= r)
-}
-
 /// Colour-cycling festival light while `until` is in the future.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FestivalEffect {
@@ -255,19 +260,6 @@ pub struct WildlifeEffect {
     pub id: String,
     pub percent: u8,
     pub until: u64,
-}
-
-/// Overlapping camps take the lowest share rather than multiplying.
-pub fn wildlife_percent_at(camps: &[(Pos, u8)], pos: Pos) -> Option<u8> {
-    camps
-        .iter()
-        .filter(|(c, _)| (pos[0] - c[0]).abs() <= 128 && (pos[2] - c[2]).abs() <= 128)
-        .map(|&(_, percent)| percent)
-        .min()
-}
-
-pub fn wildlife_snapshot(camps: &[Camp], now: u64) -> Vec<(Pos, u8)> {
-    camps.iter().filter_map(|c| Some((c.center, c.event_wildlife_percent(now)?))).collect()
 }
 
 pub fn is_wild_animal_spawn(animal: bool, def: Option<&AnimalDef>) -> bool {
@@ -294,6 +286,10 @@ pub struct EventMarker {
     pub label_fallback: String,
     pub colour: u32,
     pub expires_at: u64,
+}
+
+fn none_left(n: &u32) -> bool {
+    *n == 0
 }
 
 /// The event schedule: when the next one rolls, and when each kind last fired.
@@ -341,6 +337,11 @@ pub struct EventState {
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
     pub ash: super::ash_fall::AshState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hums: Vec<super::hazards::Hum>,
+    /// Sleepers freed from a ruin vault who are still on their way here.
+    #[serde(default, skip_serializing_if = "none_left")]
+    pub sleepers: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blight: Option<super::easy_events::Blight>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -408,22 +409,12 @@ pub fn ticks_until_its_hour(def: &EventDef, day_time: u64) -> u64 {
     }
 }
 
-/// Camps whose cold snap (-10 C or colder) stops crops under the open sky.
-pub fn cold_snap_centers(camps: &[Camp], now: u64) -> Vec<Pos> {
-    camps.iter().filter(|c| c.event_temp_offset(now) <= -10.0).map(|c| c.center).collect()
-}
-
 /// An event sky offset this low is an eclipse: solar panels stop and the sky is darkened on screen.
 pub const ECLIPSE_OFFSET: i32 = -10;
 
 /// Light as colonists see it under an event's sky offset (eclipse, long winter); block light is untouched.
 pub fn daylight_level(block: i32, sky: i32, darken: i32, offset: i32) -> u8 {
     block.max(sky - darken + offset).clamp(0, 15) as u8
-}
-
-/// Whether column `at` is inside the box a camp's sky and weather events reach.
-pub fn in_event_box(at: [i32; 2], center: [i32; 2]) -> bool {
-    (at[0] - center[0]).abs() <= 128 && (at[1] - center[1]).abs() <= 128
 }
 
 impl Camp {
@@ -441,19 +432,17 @@ impl Camp {
     pub fn join_guest(&mut self, uuid: u128, now: u64) -> Option<ColonistId> {
         let gi = self.trade.guests.iter().position(|g| g.uuid == uuid)?;
         let g = self.trade.guests[gi].clone();
-        let (skill, level) = match g.role {
-            Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } | Role::Wild { skill, level, .. } => (skill, level),
-            Role::Cured => return super::infected::hire(self, uuid, now),
-            Role::Escort | Role::Messenger => return None,
-        };
+        if g.role == Role::Cured {
+            return super::infected::hire(self, uuid, now);
+        }
+        let (skill, level) = g.role.offers()?;
         let id = self.recruit(g.uuid, &g.name, now)?;
         self.trade.guests.remove(gi);
         if let Some(i) = self.index(id) {
             let c = &mut self.colonists[i];
-            c.xp.0[skill.index()] = people::xp_for(level);
-            c.hired = None;
-            c.priorities.0[skill.index()] = 1;
+            c.begin_offering(skill, level);
             c.memory.record(now, EventKind::Welcomed);
+            self.bring_conditions(i);
         }
         self.rt.trade.renames.push((g.uuid, g.name));
         Some(id)
@@ -509,7 +498,9 @@ impl Camp {
     }
 
     pub fn event_settings(&self) -> EventSettings {
-        EventSettings::of(&self.rt.rules)
+        let world = EventSettings::of(&self.rt.rules);
+        let (narrator, difficulty) = self.story_event_choice();
+        EventSettings { narrator: narrator.unwrap_or(world.narrator), difficulty: difficulty.unwrap_or(world.difficulty), ..world }
     }
 
     /// Approximate colony wealth from scanned rooms plus colonist baseline.
@@ -521,7 +512,7 @@ impl Camp {
 
     /// Sum of active event temperature offsets at `now`.
     pub fn event_temp_offset(&self, now: u64) -> f32 {
-        self.trade.events.temp_offsets.iter().filter(|o| o.until > now).map(|o| o.delta_c).sum()
+        self.trade.events.temp_offsets.iter().filter(|o| o.until > now).map(|o| o.delta_c).sum::<f32>() + super::quests::temp_offset(self, now)
     }
 
     pub fn event_light_offset(&self, now: u64) -> i32 {
@@ -591,6 +582,10 @@ impl Camp {
     /// Cooldown and requirements of `def`, without the category switches.
     pub(crate) fn event_conditions_ok(&self, def: &EventDef, now: u64) -> bool {
         if def.category.threat_cost() > 0.0 && !self.has_free_colonist() {
+            return false;
+        }
+        let threat = matches!(def.category, EventCategory::ThreatBig | EventCategory::ThreatSmall);
+        if threat && !self.has_room(super::scheduler::Cap::Threats, self.active_threats()) {
             return false;
         }
         if def.effects.iter().any(|step| matches!(step, EffectStep::RansomOffer {}))
@@ -711,10 +706,36 @@ impl Camp {
         Some((def.id.clone(), def.category, at))
     }
 
-    fn pick_scheduled_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64, fits: impl Fn(&EventDef) -> bool) -> Option<&'a EventDef> {
-        let settings = self.event_settings();
+    /// The budget of random events; a settlement that just lost people has less to fear.
+    fn event_budget(&self, now: u64, settings: EventSettings) -> f32 {
         let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
         let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
+        if self.rt.rules.storyteller { budget * self.story.adaptation } else { budget }
+    }
+
+    /// Fires the big event the storyteller has planned, or puts it off when none fits here now.
+    fn story_event(&mut self, w: &mut dyn World, now: u64, reg: &EventRegistry) {
+        let seed = self.seed() ^ now;
+        let day_time = w.day_time();
+        let fits = |d: &EventDef| d.category.is_big_threat() && ticks_until_its_hour(d, day_time) == 0;
+        let fired = match self.pick_event(reg, now, seed, fits).cloned() {
+            Some(def) => self.fire_event_def(w, now, &def, None, false),
+            None => false,
+        };
+        if !fired {
+            self.story_postpone(now);
+        }
+    }
+
+    /// An event for the schedule; big threats are the storyteller's while there is one.
+    fn pick_scheduled_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64, fits: impl Fn(&EventDef) -> bool) -> Option<&'a EventDef> {
+        let told = self.rt.rules.storyteller;
+        self.pick_event(reg, now, seed, |d| !(told && d.category.is_big_threat()) && fits(d))
+    }
+
+    fn pick_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64, fits: impl Fn(&EventDef) -> bool) -> Option<&'a EventDef> {
+        let settings = self.event_settings();
+        let budget = self.event_budget(now, settings);
         let eligible: Vec<&EventDef> = reg.all().filter(|d| self.event_def_ok(d, now) && fits(d)).collect();
         event_registry::pick_weighted_scaled(&eligible, budget, self.trade.events.last_big_threat_at, now, settings, seed, |d| super::colonist_requests::direction::event_scale(self, d.category.key()))
     }
@@ -752,6 +773,10 @@ impl Camp {
             w.guest_remove(uuid);
         }
         self.weather_events_step(w, now);
+        self.hum_step(w, now);
+        if self.trade.events.sleepers > 0 && self.room() && !self.has_active_guest("wanderer") && self.begin_guest_event(w, now, Kind::Wanderer) {
+            self.trade.events.sleepers -= 1;
+        }
         self.roof_collapse_step(w, now);
         self.rescue_scan(w, now);
         // Nobody free, no heart attack: its window pauses until someone is (see `cardiac_pass`).
@@ -780,6 +805,11 @@ impl Camp {
             return;
         }
         let reg = self.event_registry();
+        let told = self.rt.rules.storyteller;
+        if told && self.raids.active.is_none() && self.story.due(now) == Some(super::storyteller::MajorKind::Event) {
+            self.story_event(w, now, &reg);
+            return;
+        }
         let seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37);
         if self.trade.events.next_at == 0 {
             let at = now + FIRST_EVENT_DAY * DAY + roll(seed) % DAY;
@@ -801,12 +831,8 @@ impl Camp {
             .as_ref()
             .and_then(|p| reg.get(&p.id))
             .filter(|d| self.event_def_ok(d, now))
-            .filter(|d| !d.category.is_big_threat() || event_registry::can_schedule_big_threat(self.trade.events.last_big_threat_at, now, settings))
-            .filter(|d| {
-                let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
-                let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
-                d.category.threat_cost() == 0.0 || d.category.threat_cost() <= budget
-            });
+            .filter(|d| !d.category.is_big_threat() || !told && event_registry::can_schedule_big_threat(self.trade.events.last_big_threat_at, now, settings))
+            .filter(|d| d.category.threat_cost() == 0.0 || d.category.threat_cost() <= self.event_budget(now, settings));
         // An event waits for its hour once. If the hour never comes (a stopped clock, a night slept through),
         // another event takes its place.
         let day_time = w.day_time();
@@ -934,6 +960,7 @@ impl Camp {
         }
         if def.category.is_big_threat() {
             self.trade.events.last_big_threat_at = Some(now);
+            self.story_struck(now);
         }
     }
 
@@ -1002,10 +1029,7 @@ impl Camp {
                         return true;
                     }
                     let i = pool[(roll(seed) % pool.len() as u64) as usize];
-                    self.colonists[i].body.heart_attack = Some(HeartAttack { until: now + WINDOW, failed: false, seen: now });
-                    let name = self.colonists[i].name.clone();
-                    self.rt.jail.notes.push(line!("message.foundry_settlements.heart_attack", "%s is having a heart attack and needs a doctor now.", name));
-                    self.sync_body(i, w, now);
+                    self.start_heart_attack(i, w, now);
                     return true;
                 }
                 let mut indices: Vec<usize> = (0..self.colonists.len())
@@ -1221,7 +1245,7 @@ impl Camp {
                 true
             }
             EffectStep::AirshipTrader { duration_ticks } => {
-                let span = duration_ticks.or(rolled_duration).unwrap_or(super::airship_trader::PASS_TICKS);
+                let span = duration_ticks.or(rolled_duration).unwrap_or_else(|| super::orbital_trade::pass_ticks(seed));
                 self.begin_airship(now, span, seed)
             }
             EffectStep::Drought { duration_ticks } => {
@@ -1235,6 +1259,11 @@ impl Camp {
             EffectStep::AshFall { duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(super::ash_fall::ASH_TICKS);
                 self.trade.events.ash.start(now, span);
+                true
+            }
+            EffectStep::Hum { kind, tier, duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(super::hazards::HUM_TICKS);
+                self.start_hum(w, *kind, tier.unwrap_or_else(|| super::hazards::HumTier::rolled(seed)), now, span);
                 true
             }
             EffectStep::LavaFlow {} => self.start_lava_flow(w, now, seed, at),
@@ -1458,7 +1487,7 @@ impl Camp {
         ok
     }
 
-    fn begin_guest_event(&mut self, w: &mut dyn World, now: u64, kind: Kind) -> bool {
+    pub(super) fn begin_guest_event(&mut self, w: &mut dyn World, now: u64, kind: Kind) -> bool {
         let seed = self.seed() ^ now.wrapping_mul(31) ^ (kind as u64);
         let Some(edge) = self.edge_spot(w, 0xE7E0 ^ (kind as u64) << 8) else { return false };
         match kind {
@@ -1706,6 +1735,7 @@ impl Camp {
                 }
             }
             // KIDNAP K7b (end)
+            Role::Fighter => g.leaving = now >= g.leaves || self.fighter_step(w, g.uuid, pos),
             Role::Wild { next_try, .. } => {
                 if now >= g.leaves {
                     g.leaving = true;
@@ -1844,10 +1874,10 @@ impl Camp {
         let Some(gi) = self.trade.guests.iter().position(|g| g.uuid == guest) else { return };
         w.guest_remove(guest);
         let gone = self.trade.guests.remove(gi);
-        let (name, faction) = (gone.name, gone.faction);
+        let (name, faction) = (gone.name.clone(), gone.faction);
         match w.jail(&name, cot) {
             Ok(uuid) => {
-                self.add_guest_prisoner(uuid, &name, faction, cot, now);
+                self.add_guest_prisoner(uuid, &gone, faction, cot, now);
                 self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_jailed", "%s was locked in a cell.", name));
             }
             Err(_) => self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_lost", "%s slipped away.", name)),

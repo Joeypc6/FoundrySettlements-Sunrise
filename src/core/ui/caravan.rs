@@ -1,6 +1,6 @@
 use crate::core::camp::{Camp, KnownState};
 use crate::core::caravan::{
-    AnimalId, Caravan, CaravanDraft, CaravanEventKind as Event, CaravanId, CaravanState, ExpeditionKind, Purpose, Terrain, TravelMode,
+    AnimalId, Caravan, CaravanDraft, CaravanError, CaravanEventKind as Event, CaravanSummary, CaravanId, CaravanState, ExpeditionKind, Purpose, Terrain, TravelMode,
     animal_pack_slots, colonist_carry_capacity, eligible_colonist, eligible_pack_animal,
     pack_animal_carry_capacity, summarize_route,
 };
@@ -10,8 +10,8 @@ use crate::core::caravan_trade::{self, Deal, Market};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ui::build::Targets;
-use crate::core::ui::paper::{PaperView, Row, RowButton, Rows, Tone, targets};
-use crate::core::ui::sheet::NO_TAB;
+use crate::core::ui::paper::{Opt, PaperView, Pill, Row, RowButton, Rows, Tile, Tone, targets};
+use crate::core::ui::sheet::tab_of;
 use crate::core::traders::SILVER;
 use crate::core::ui::view::{Body, Txt, View};
 use crate::core::{ColonistId, short};
@@ -33,6 +33,8 @@ pub enum CaravanClick {
     ToggleAnimal(AnimalId),
     CyclePurpose,
     ToggleMode,
+    /// On foot, or wait at the Launch Tubes for pods.
+    TogglePods,
     SelectKnown(usize),
     AdjustItem { item: String, step: u32, max: u32 },
     AdjustSilver { step: u32 },
@@ -54,6 +56,8 @@ pub enum CaravanClick {
     Target(usize),
     /// A held colonist to bring home, by record.
     Rescue(u32),
+    /// The dormant ark.
+    DormantArk,
     /// The destination moves east (or south); a right press moves it back.
     Shift { east: bool },
 }
@@ -75,6 +79,7 @@ pub fn default_draft(camp: &Camp) -> CaravanDraft {
         manifest: Default::default(),
         silver: 0,
         trade_orders: Vec::new(),
+        by_pod: false,
     }
 }
 
@@ -84,7 +89,9 @@ fn purpose_key(p: Purpose) -> &'static str {
         Purpose::Expedition { .. } => "screen.foundry_settlements.caravan_purpose_expedition",
         Purpose::Rescue { .. } => "screen.foundry_settlements.caravan_purpose_rescue",
         Purpose::Travel { .. } => "screen.foundry_settlements.caravan_purpose_travel",
+        Purpose::Delivery { .. } => "screen.foundry_settlements.caravan_purpose_delivery",
         Purpose::PeaceTalks { .. } => "screen.foundry_settlements.caravan_purpose_peace_talks",
+        Purpose::DormantArk => "screen.foundry_settlements.caravan_purpose_dormant_ark",
     }
 }
 
@@ -117,7 +124,7 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
 
     b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_active")));
     if active.is_empty() {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_none"), Tone::Muted));
+        b.empty("minecraft:chest_minecart", "screen.foundry_settlements.caravan_none", "screen.foundry_settlements.caravan_none_hint");
     } else {
         for c in &active {
             let hours = (c.travel_ticks as f32 / crate::core::caravan::TICKS_PER_HOUR).max(0.5);
@@ -130,38 +137,19 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
                     Txt::lit(format!("{hours:.1}")),
                 ],
             };
-            b.push(Row::Item { title, sub, tone: Tone::Ink, act: false });
-            progress_rows(&mut b, &caravan_route::progress(camp, c, now), c.state);
+            let press = |label: &str, click: CaravanClick| Opt::new(Txt::key(&format!("screen.foundry_settlements.{label}")), Click::Caravan(click));
+            let mut orders = Vec::new();
             if c.state.is_away() && matches!(c.mode, TravelMode::PlayerLed { .. }) {
-                b.button(
-                    None,
-                    Txt::key("screen.foundry_settlements.caravan_send_home"),
-                    None,
-                    Click::Caravan(CaravanClick::SendHome(c.id)),
-                    manage && !c.trip.recall,
-                    false,
-                );
+                orders.push(press("caravan_send_home", CaravanClick::SendHome(c.id)).ok_or(!c.trip.recall, Txt::key("screen.foundry_settlements.caravan_progress_home")));
             }
             if c.state == CaravanState::Packing {
                 if c.is_packed() {
-                    b.button(
-                        None,
-                        Txt::key("screen.foundry_settlements.caravan_depart"),
-                        None,
-                        Click::Caravan(CaravanClick::Depart(c.id)),
-                        true,
-                        true,
-                    );
+                    orders.push(press("caravan_depart", CaravanClick::Depart(c.id)).marked(true));
                 }
-                b.button(
-                    None,
-                    Txt::key("screen.foundry_settlements.caravan_cancel"),
-                    None,
-                    Click::Caravan(CaravanClick::Cancel(c.id)),
-                    true,
-                    false,
-                );
+                orders.push(press("caravan_cancel", CaravanClick::Cancel(c.id)));
             }
+            b.entry("minecraft:chest_minecart", title, sub, Tone::Muted, None, orders);
+            progress_rows(&mut b, &caravan_route::progress(camp, c, now), c.state);
         }
     }
 
@@ -169,62 +157,50 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
     if !done.is_empty() {
         b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_reports")));
         for c in done {
-            b.button(
-                Some(row_title(c)),
-                Txt::key("screen.foundry_settlements.caravan_read"),
-                None,
-                Click::Caravan(CaravanClick::Report(c.id)),
-                true,
-                false,
-            );
+            let read = Opt::new(Txt::key("screen.foundry_settlements.caravan_read"), Click::Caravan(CaravanClick::Report(c.id)));
+            b.entry("minecraft:written_book", row_title(c), Txt::lit(""), Tone::Muted, None, vec![read]);
         }
     }
 
     b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_form")));
-    b.button(
-        Some(Txt::key("screen.foundry_settlements.caravan_purpose")),
-        Txt::key(purpose_key(draft.purpose)),
-        None,
-        Click::Caravan(CaravanClick::CyclePurpose),
-        true,
-        false,
-    );
+    // What the plan comes to, and the button that sends it off, before the choices that change it.
+    let trading = draft.purpose.is_trade();
+    let market = caravan_trade::market(camp, draft.purpose);
+    launch_rows(&mut b, camp, &draft, &summary, trading && market.is_none(), active.len(), max_active, now);
+
+    let cycle = |label: &str, now: &str, click: CaravanClick| {
+        let next = Opt::new(Txt::key(now), Click::Caravan(click)).tip(Txt::key("screen.foundry_settlements.caravan_next_choice"));
+        (Txt::key(&format!("screen.foundry_settlements.{label}")), vec![next])
+    };
+    let (title, options) = cycle("caravan_purpose", purpose_key(draft.purpose), CaravanClick::CyclePurpose);
+    b.choice(title, None, options);
     let mode_key = match draft.mode {
         TravelMode::Autonomous => "screen.foundry_settlements.caravan_mode_alone",
         TravelMode::PlayerLed { .. } => "screen.foundry_settlements.caravan_mode_follow",
     };
-    b.button(
-        Some(Txt::key("screen.foundry_settlements.caravan_mode")),
-        Txt::key(mode_key),
-        None,
-        Click::Caravan(CaravanClick::ToggleMode),
-        true,
-        false,
-    );
+    let (title, options) = cycle("caravan_mode", mode_key, CaravanClick::ToggleMode);
+    b.choice(title, None, options);
+    if draft.mode == TravelMode::Autonomous && camp.rt.rules.pods_enabled && !camp.rt.comms.launch_tubes.is_empty() {
+        let (title, options) = cycle("caravan_leaves", if draft.by_pod { "screen.foundry_settlements.caravan_by_pod" } else { "screen.foundry_settlements.caravan_on_foot" }, CaravanClick::TogglePods);
+        b.choice(title, None, options);
+    }
     let kind = match draft.purpose {
         Purpose::Expedition { kind, .. } => Some(kind),
         _ => None,
     };
     if let Some(kind) = kind {
-        b.button(
-            Some(Txt::key("screen.foundry_settlements.caravan_kind")),
-            Txt::key(kind_key(kind)),
-            None,
-            Click::Caravan(CaravanClick::CycleKind),
-            true,
-            false,
-        );
+        let (title, options) = cycle("caravan_kind", kind_key(kind), CaravanClick::CycleKind);
+        b.choice(title, None, options);
     }
-    b.push(Row::pair(
-        Txt::key("screen.foundry_settlements.caravan_destination"),
-        Txt::lit(format!("{}, {}", draft.destination[0], draft.destination[2])),
-    ));
     let terrain = if live.caravan_route.is_empty() {
         Txt::lit("-")
     } else {
         Txt::key(caravan_route::terrain_key(caravan_route::main_terrain(&live.caravan_route)))
     };
-    b.push(Row::pair(Txt::key("screen.foundry_settlements.caravan_terrain"), terrain));
+    b.tiles(2, vec![
+        (Tile::new("minecraft:compass", Txt::key("screen.foundry_settlements.caravan_destination"), Txt::lit(format!("{}, {}", draft.destination[0], draft.destination[2]))), Click::Nothing),
+        (Tile::new("minecraft:grass_block", Txt::key("screen.foundry_settlements.caravan_terrain"), terrain), Click::Nothing),
+    ]);
     if matches!(draft.purpose, Purpose::Expedition { .. } | Purpose::Travel { .. }) {
         for (east, key, at) in [
             (true, "screen.foundry_settlements.caravan_coord_x", draft.destination[0]),
@@ -246,103 +222,59 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         }
     }
     let places = if kind.is_some() { caravan_route::targets(camp, now) } else { Vec::new() };
-    if !places.is_empty() {
-        b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_targets")));
-        for (idx, target) in places.iter().enumerate() {
-            let selected = kind == Some(target.kind) && draft.destination[0] == target.pos[0] && draft.destination[2] == target.pos[1];
-            b.button(
-                Some(target.name.txt()),
-                Txt::key(if selected { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" }),
-                None,
-                Click::Caravan(CaravanClick::Target(idx)),
-                true,
-                selected,
-            );
-        }
-    }
+    let here = |at: [i32; 2]| draft.destination[0] == at[0] && draft.destination[2] == at[1];
+    let spots = places.iter().enumerate().map(|(idx, t)| pick(t.name.txt(), CaravanClick::Target(idx), kind == Some(t.kind) && here(t.pos)));
+    places_row(&mut b, "minecraft:filled_map", "caravan_targets", spots.collect());
     let held = caravan_rescue::captives(camp);
-    if !held.is_empty() {
-        b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_captives")));
-        for captive in held {
-            let selected = draft.purpose == (Purpose::Rescue { captive_id: captive.record });
-            b.button(
-                Some(Txt::lit(captive.name)),
-                Txt::key(if selected { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" }),
-                None,
-                Click::Caravan(CaravanClick::Rescue(captive.record)),
-                true,
-                selected,
-            );
-        }
+    let captives = held.into_iter().map(|c| pick(Txt::lit(c.name), CaravanClick::Rescue(c.record), draft.purpose == (Purpose::Rescue { captive_id: c.record })));
+    places_row(&mut b, "minecraft:iron_bars", "caravan_captives", captives.collect());
+    if camp.endgame.vessel.is_some() {
+        let selected = draft.purpose == Purpose::DormantArk;
+        let board = pick(Txt::key(if selected { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" }), CaravanClick::DormantArk, selected);
+        let board = board.tip(Txt::key("screen.foundry_settlements.caravan_dormant_ark_note")).ok_or(camp.can(viewer, Action::StartReactor), Txt::from(CaravanError::OwnerOnly.line()));
+        b.entry("foundry_settlements:helm_console", Txt::key("screen.foundry_settlements.caravan_dormant_ark"), Txt::key("screen.foundry_settlements.caravan_dormant_ark_note"), Tone::Muted, None, vec![board]);
     }
-    let trading = draft.purpose.is_trade();
     let markets: Vec<Market> = if trading { caravan_trade::markets(camp) } else { Vec::new() };
     let settlements = markets.iter().filter(|m| m.faction.is_some()).take(MAX_MARKET_ROWS);
     let colonies = markets.iter().filter(|m| m.faction.is_none()).take(MAX_MARKET_ROWS);
-    for m in settlements.chain(colonies) {
-        let selected = m.purpose == draft.purpose;
-        b.button(
-            Some(Txt::lit(m.name.clone())),
-            Txt::key(if selected { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" }),
-            None,
-            Click::Caravan(CaravanClick::SelectMarket(m.purpose)),
-            true,
-            selected,
-        );
-    }
-    for (idx, site) in camp.known.iter().take(if trading { 0 } else { 6 }).enumerate() {
-        let selected = draft.destination[0] == site.pos[0] && draft.destination[2] == site.pos[1];
-        b.button(
-            Some(Txt::lit(site.name.clone())),
-            Txt::key(if selected { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" }),
-            None,
-            Click::Caravan(CaravanClick::SelectKnown(idx)),
-            true,
-            selected,
-        );
-    }
+    let markets = settlements.chain(colonies).map(|m| pick(Txt::lit(m.name.clone()), CaravanClick::SelectMarket(m.purpose), m.purpose == draft.purpose));
+    places_row(&mut b, "minecraft:emerald", "caravan_markets", markets.collect());
+    let known = camp.known.iter().take(if trading { 0 } else { 6 }).enumerate();
+    let known = known.map(|(idx, site)| pick(Txt::lit(site.name.clone()), CaravanClick::SelectKnown(idx), here(site.pos)));
+    places_row(&mut b, "minecraft:filled_map", "caravan_known", known.collect());
 
     b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_party")));
-    let mut any_member = false;
-    for c in camp.colonists.iter().filter(|c| eligible_colonist(camp, c, now)) {
-        any_member = true;
-        let selected = draft.members.contains(&c.id);
-        let cap = colonist_carry_capacity(c).round() as u32;
-        b.button(
-            Some(Txt::lit(format!("{} ({cap} kg)", c.name))),
-            Txt::key(if selected { "screen.foundry_settlements.caravan_remove" } else { "screen.foundry_settlements.caravan_add" }),
-            None,
-            Click::Caravan(CaravanClick::ToggleMember(c.id)),
-            true,
-            selected,
-        );
-    }
-    if !any_member {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_no_colonists"), Tone::Muted));
+    // Everyone who may go, by name with what they carry: a press picks them or leaves them at home.
+    let party: Vec<Opt> = camp
+        .colonists
+        .iter()
+        .filter(|c| eligible_colonist(camp, c, now))
+        .map(|c| pick(Txt::lit(format!("{} ({} kg)", c.name, colonist_carry_capacity(c).round() as u32)), CaravanClick::ToggleMember(c.id), draft.members.contains(&c.id)))
+        .collect();
+    if party.is_empty() {
+        b.empty("workers", "screen.foundry_settlements.caravan_no_colonists", "screen.foundry_settlements.caravan_no_colonists_hint");
+    } else {
+        b.choice(Txt::lit(""), None, party);
     }
 
     b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_animals")));
-    let mut any_animal = false;
-    for animal in camp.herd.iter().filter(|a| eligible_pack_animal(camp, a, None)) {
-        any_animal = true;
-        let selected = draft.animals.contains(&animal.uuid);
-        let slots = animal_pack_slots(animal, None);
-        let cap = pack_animal_carry_capacity(&animal.kind, slots).round() as u32;
-        let label = if animal.name.is_empty() { Txt::entity(&animal.kind) } else { Txt::lit(animal.name.clone()) };
-        b.button(
-            Some(Txt::Template { en: "%s (+%s kg)".into(), args: vec![label, Txt::lit(cap.to_string())] }),
-            Txt::key(if selected { "screen.foundry_settlements.caravan_remove" } else { "screen.foundry_settlements.caravan_add" }),
-            None,
-            Click::Caravan(CaravanClick::ToggleAnimal(animal.uuid)),
-            true,
-            selected,
-        );
-    }
-    if !any_animal {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_no_animals"), Tone::Muted));
+    let animals: Vec<Opt> = camp
+        .herd
+        .iter()
+        .filter(|a| eligible_pack_animal(camp, a, None))
+        .map(|animal| {
+            let cap = pack_animal_carry_capacity(&animal.kind, animal_pack_slots(animal, None)).round() as u32;
+            let label = if animal.name.is_empty() { Txt::entity(&animal.kind) } else { Txt::lit(animal.name.clone()) };
+            let label = Txt::Template { en: "%s (+%s kg)".into(), args: vec![label, Txt::lit(cap.to_string())] };
+            pick(label, CaravanClick::ToggleAnimal(animal.uuid), draft.animals.contains(&animal.uuid))
+        })
+        .collect();
+    if animals.is_empty() {
+        b.empty("minecraft:lead", "screen.foundry_settlements.caravan_no_animals", "screen.foundry_settlements.caravan_no_animals_hint");
+    } else {
+        b.choice(Txt::lit(""), None, animals);
     }
 
-    let market = caravan_trade::market(camp, draft.purpose);
     if let Some(m) = &market {
         order_rows(&mut b, camp, &draft, m, live, manage, now);
     }
@@ -378,74 +310,68 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         b.act(row, Click::Caravan(CaravanClick::AdjustItem { item: item.clone(), step: 4, max: avail }));
     }
 
-    b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_summary")));
-    let pct = if summary.capacity > 0.0 {
+    let sub = Txt::Key {
+        key: "screen.foundry_settlements.caravan_sub".into(),
+        args: vec![Txt::lit(active.len().to_string()), Txt::lit(max_active.to_string())],
+    };
+    Some(page(camp, viewer, sub, b, scroll))
+}
+
+/// A place, person or animal that a press picks for the plan or takes back out of it.
+fn pick(label: Txt, click: CaravanClick, picked: bool) -> Opt {
+    let tip = if picked { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" };
+    Opt::new(label, Click::Caravan(click)).tip(Txt::key(tip)).marked(picked)
+}
+
+/// A kind of destination with a button per place; nothing without places.
+fn places_row(b: &mut Rows, icon: &str, title: &str, places: Vec<Opt>) {
+    if !places.is_empty() {
+        b.entry(icon, Txt::key(&format!("screen.foundry_settlements.{title}")), Txt::lit(""), Tone::Muted, None, places);
+    }
+}
+
+/// The plan at a glance (load, way, food) and "Form and pack", greyed out with the first thing in its way.
+#[allow(clippy::too_many_arguments)]
+fn launch_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, summary: &CaravanSummary, no_market: bool, active: usize, max_active: usize, now: u64) {
+    let load = if summary.capacity > 0.0 {
         ((summary.load / summary.capacity) * 100.0).round().clamp(0.0, 100.0) as u8
     } else if summary.load > 0.0 {
         100
     } else {
         0
     };
-    b.push(Row::Meter {
-        label: Txt::key("screen.foundry_settlements.caravan_load"),
-        value: Txt::lit(format!("{:.1}/{:.1} kg", summary.load, summary.capacity)),
-        pct,
-        tone: if summary.overweight { Tone::Bad } else { Tone::Good },
-    });
     let hours = (summary.travel_ticks as f32 / crate::core::caravan::TICKS_PER_HOUR).max(0.5);
-    b.push(Row::pair(
-        Txt::key("screen.foundry_settlements.caravan_eta"),
-        Txt::Key {
-            key: "screen.foundry_settlements.caravan_hours_each_way".into(),
-            args: vec![Txt::lit(format!("{hours:.1}"))],
-        },
-    ));
-    b.push(Row::Pair {
-        left: Txt::key("screen.foundry_settlements.caravan_rations"),
-        right: Txt::Key {
-            key: "screen.foundry_settlements.caravan_days_ratio".into(),
-            args: vec![
-                Txt::lit(format!("{:.1}", summary.rations.food_days)),
-                Txt::lit(format!("{:.1}", summary.rations.required_days)),
-            ],
-        },
-        tone: if summary.rations.low_food { Tone::Bad } else { Tone::Good },
-    });
+    let (have, need) = (summary.rations.food_days, summary.rations.required_days);
+    let food = if need > 0.0 { (have / need * 100.0).round().clamp(0.0, 100.0) as u8 } else { 100 };
+    let say = |key: &str, args: Vec<String>| Txt::Key { key: format!("screen.foundry_settlements.{key}"), args: args.into_iter().map(Txt::lit).collect() };
+    let mut rations = Tile::new("minecraft:bread", Txt::key("screen.foundry_settlements.caravan_rations"), say("caravan_days_ratio", vec![format!("{have:.1}"), format!("{need:.1}")]));
+    rations = rations.tone(if summary.rations.low_food { Tone::Bad } else { Tone::Good }).bar(food);
+    b.tiles(3, vec![
+        (Tile::new("minecraft:chest", Txt::key("screen.foundry_settlements.caravan_load"), Txt::lit(format!("{:.0} / {:.0} kg", summary.load, summary.capacity + 0.0))).tone(if summary.overweight { Tone::Bad } else { Tone::Good }).bar(load), Click::Nothing),
+        (Tile::new("minecraft:clock", Txt::key("screen.foundry_settlements.caravan_eta"), say("caravan_hours_each_way", vec![format!("{hours:.1}")])), Click::Nothing),
+        (rations, Click::Nothing),
+    ]);
     if summary.rations.spoilage_warning {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_spoil_warn"), Tone::Bad));
+        b.pills(vec![Pill::new(Txt::key("screen.foundry_settlements.caravan_spoil_warn"), Tone::Bad)]);
     }
-
-    let no_market = trading && market.is_none();
-    let refused = caravan_route::check_draft(camp, &draft, now).err();
-    let can_form = !draft.members.is_empty() && !summary.overweight && active.len() < max_active && !no_market && refused.is_none();
-    let tip = if draft.members.is_empty() {
+    let refused = caravan_route::check_draft(camp, draft, now)
+        .err()
+        .or_else(|| (draft.purpose == Purpose::DormantArk && !camp.can(b.viewer, Action::StartReactor)).then_some(CaravanError::OwnerOnly));
+    let why = if draft.members.is_empty() {
         Some(Txt::key("error.foundry_settlements.caravan_no_members"))
     } else if summary.overweight {
         Some(Txt::key("error.foundry_settlements.caravan_overweight"))
-    } else if active.len() >= max_active {
-        Some(Txt::Key {
-            key: "error.foundry_settlements.caravan_cap".into(),
-            args: vec![Txt::lit(max_active.to_string())],
-        })
+    } else if active >= max_active {
+        Some(Txt::Key { key: "error.foundry_settlements.caravan_cap".into(), args: vec![Txt::lit(max_active.to_string())] })
     } else if no_market {
         Some(Txt::key("error.foundry_settlements.caravan_no_market"))
     } else {
         refused.map(|e| Txt::from(e.line()))
     };
-    b.button(
-        None,
-        Txt::key("screen.foundry_settlements.caravan_launch"),
-        tip,
-        Click::Caravan(CaravanClick::Form),
-        can_form,
-        can_form,
-    );
-
-    let sub = Txt::Key {
-        key: "screen.foundry_settlements.caravan_sub".into(),
-        args: vec![Txt::lit(active.len().to_string()), Txt::lit(max_active.to_string())],
-    };
-    Some(page(camp, viewer, sub, b, scroll))
+    let state = why.clone().unwrap_or_else(|| Txt::key("screen.foundry_settlements.caravan_ready"));
+    let tone = if why.is_some() { Tone::Bad } else { Tone::Good };
+    let go = Opt::new(Txt::key("screen.foundry_settlements.caravan_launch"), Click::Caravan(CaravanClick::Form)).marked(why.is_none());
+    b.entry("minecraft:chest_minecart", state, Txt::lit(""), tone, None, vec![go.ok_or(why.is_none(), why.unwrap_or_else(|| Txt::lit("")))]);
 }
 
 fn kind_key(kind: ExpeditionKind) -> &'static str {
@@ -519,21 +445,18 @@ fn goods(item: &str, sub: Txt, value: String, buttons: Vec<RowButton>) -> Row {
 /// The stall in front of a led trading party.
 fn stall_rows(b: &mut Rows, camp: &Camp, c: &Caravan, manage: bool) {
     let Some(stall) = &c.trip.stall else { return };
-    let level = caravan_trade::caravan_level(camp, c);
+    let terms = caravan_trade::caravan_terms(camp, c);
     b.push(Row::Header(Txt::Key {
         key: "screen.foundry_settlements.caravan_stall".into(),
         args: vec![Txt::lit(c.id.to_string())],
     }));
-    b.push(Row::pair(
-        Txt::key("screen.foundry_settlements.caravan_stall_silver"),
-        Txt::lit(c.cargo.get(SILVER).copied().unwrap_or(0).to_string()),
-    ));
-    b.push(Row::pair(
-        Txt::key("screen.foundry_settlements.caravan_stall_purse"),
-        Txt::lit(stall.purse.to_string()),
-    ));
+    let card = |icon: &str, key: &str, n: u32| (Tile::new(icon, Txt::key(key), Txt::lit(n.to_string())), Click::Nothing);
+    b.tiles(2, vec![
+        card(SILVER, "screen.foundry_settlements.caravan_stall_silver", c.cargo.get(SILVER).copied().unwrap_or(0)),
+        card("minecraft:gold_nugget", "screen.foundry_settlements.caravan_stall_purse", stall.purse),
+    ]);
     for (offer, ware) in stall.offers.iter().enumerate() {
-        let price = caravan_trade::price_to_buy(camp, stall.faction, &ware.item, ware.lot, level);
+        let price = caravan_trade::price_to_buy(camp, stall.faction, &ware.item, ware.lot, terms);
         if price.is_none() {
             continue;
         }
@@ -543,19 +466,13 @@ fn stall_rows(b: &mut Rows, camp: &Camp, c: &Caravan, manage: bool) {
     }
     for (item, &have) in c.cargo.iter().filter(|(item, _)| *item != SILVER && stall.kind.accepts_item(item)) {
         let n = have.min(SELL_STEP);
-        let price = caravan_trade::price_to_sell(camp, stall.faction, item, n, level);
+        let price = caravan_trade::price_to_sell(camp, stall.faction, item, n, terms);
         let sell = press(Txt::key("screen.foundry_settlements.caravan_sell"), false, manage);
         let row = goods(item, lot_price(n, price), have.to_string(), vec![sell]);
         b.act(row, Click::Caravan(CaravanClick::StallSell { id: c.id, item: item.clone() }));
     }
-    b.button(
-        None,
-        Txt::key("screen.foundry_settlements.caravan_stall_done"),
-        None,
-        Click::Caravan(CaravanClick::StallDone(c.id)),
-        true,
-        true,
-    );
+    let done = Opt::new(Txt::key("screen.foundry_settlements.caravan_stall_done"), Click::Caravan(CaravanClick::StallDone(c.id))).marked(true);
+    b.choice(Txt::lit(""), None, vec![done]);
 }
 
 /// The queued orders of the caravan being formed, against the market's wares of today.
@@ -563,7 +480,7 @@ fn order_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, market: &Market, 
     let Some((kind, _, offers)) = caravan_trade::wares(camp, market, now) else { return };
     // The price the drafted party would get, as at the market.
     let party: Vec<usize> = draft.members.iter().filter_map(|&m| camp.index(m)).collect();
-    let level = caravan_trade::party_level(camp, &party);
+    let terms = caravan_trade::party_terms(camp, &party);
     let ordered = |item: &str, buy: bool| {
         draft.trade_orders.iter().find(|o| o.item == item && o.buy == buy).map_or(0, |o| o.count)
     };
@@ -593,7 +510,7 @@ fn order_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, market: &Market, 
             continue;
         }
         let count = ordered(item, true);
-        let price = caravan_trade::price_to_buy(camp, market.faction, item, lot, level);
+        let price = caravan_trade::price_to_buy(camp, market.faction, item, lot, terms);
         let row = goods(
             item,
             lot_price(lot, price),
@@ -611,7 +528,7 @@ fn order_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, market: &Market, 
     for (item, &avail) in sellable.take(MAX_STOCK_ROWS) {
         let count = ordered(item, false);
         let n = avail.min(SELL_STEP);
-        let price = caravan_trade::price_to_sell(camp, market.faction, item, n, level);
+        let price = caravan_trade::price_to_sell(camp, market.faction, item, n, terms);
         let row = goods(
             item,
             lot_price(n, price),
@@ -630,7 +547,7 @@ fn page(camp: &Camp, viewer: u128, sub: Txt, b: Rows, scroll: u16) -> (View, Tar
     let title = Txt::key("screen.foundry_settlements.caravan_title");
     let paper = PaperView {
         offer_base: 0,
-        tab: NO_TAB,
+        tab: tab_of(Screen::Caravans),
         title: title.clone(),
         sub,
         row_h: 18,
@@ -680,28 +597,31 @@ fn event_key(kind: Event) -> &'static str {
         Event::NoDeal => "screen.foundry_settlements.caravan_log_no_deal",
         Event::Rescued => "screen.foundry_settlements.caravan_log_rescued",
         Event::Missed => "screen.foundry_settlements.caravan_log_missed",
+        Event::Boarded => "screen.foundry_settlements.caravan_log_boarded",
     }
 }
 
 fn report(camp: &Camp, viewer: u128, c: &Caravan, scroll: u16) -> (View, Targets) {
     let hour = crate::core::caravan_travel::HOUR;
     let mut b = Rows::new(camp, viewer);
-    b.button(None, Txt::key("screen.foundry_settlements.caravan_close_report"), None, Click::Caravan(CaravanClick::CloseReport), true, false);
-    for (key, value) in [
-        ("screen.foundry_settlements.caravan_hours_away", (c.trip.returned_tick.saturating_sub(c.departed_tick) / hour).to_string()),
-        ("screen.foundry_settlements.caravan_eaten", c.trip.eaten.to_string()),
-        ("screen.foundry_settlements.caravan_spoiled", c.trip.spoiled.to_string()),
-        ("screen.foundry_settlements.caravan_injured", c.trip.injured.join(", ")),
-        ("screen.foundry_settlements.caravan_dead", c.trip.dead.join(", ")),
-    ] {
-        let value = if value.is_empty() { "-".to_owned() } else { value };
-        b.push(Row::pair(Txt::key(key), Txt::lit(value)));
+    b.choice(Txt::lit(""), None, vec![Opt::new(Txt::key("screen.foundry_settlements.caravan_close_report"), Click::Caravan(CaravanClick::CloseReport))]);
+    if c.trip.waiting {
+        b.push(Row::text(Txt::from(crate::core::caravan_travel::waits_line(c)), Tone::Bad));
     }
+    let card = |icon: &str, key: &str, value: String, bad: bool| {
+        let tile = Tile::new(icon, Txt::key(&format!("screen.foundry_settlements.{key}")), Txt::lit(if value.is_empty() { "-".to_owned() } else { value }));
+        (tile.tone(if bad { Tone::Bad } else { Tone::Ink }), Click::Nothing)
+    };
+    b.tiles(3, vec![
+        card("minecraft:clock", "caravan_hours_away", (c.trip.returned_tick.saturating_sub(c.departed_tick) / hour).to_string(), false),
+        card("minecraft:bread", "caravan_eaten", c.trip.eaten.to_string(), false),
+        card("minecraft:rotten_flesh", "caravan_spoiled", c.trip.spoiled.to_string(), c.trip.spoiled > 0),
+        card("minecraft:paper", "caravan_injured", c.trip.injured.join(", "), !c.trip.injured.is_empty()),
+        card("minecraft:skeleton_skull", "caravan_dead", c.trip.dead.join(", "), !c.trip.dead.is_empty()),
+    ]);
     if !c.trip.loot.is_empty() {
         b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_found")));
-        for (item, n) in &c.trip.loot {
-            b.push(Row::pair(Txt::lit(short(item).replace('_', " ")), Txt::lit(n.to_string())));
-        }
+        b.tiles(3, c.trip.loot.iter().map(|(item, n)| (Tile::new(item, words(item), Txt::lit(format!("x{n}"))), Click::Nothing)).collect());
     }
     b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_journal")));
     for e in &c.log {
@@ -755,7 +675,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                 Purpose::Trade { .. } | Purpose::AllyTrade { .. } => {
                     draft.purpose = Purpose::Travel { target: draft.destination };
                 }
-                Purpose::Travel { .. } | Purpose::Rescue { .. } | Purpose::PeaceTalks { .. } => {
+                Purpose::Travel { .. } | Purpose::Rescue { .. } | Purpose::PeaceTalks { .. } | Purpose::Delivery { .. } | Purpose::DormantArk => {
                     draft.purpose = Purpose::Expedition { site: None, kind: ExpeditionKind::Scout };
                 }
             }
@@ -766,6 +686,10 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                 TravelMode::Autonomous => TravelMode::PlayerLed { player_uuid: player },
                 TravelMode::PlayerLed { .. } => TravelMode::Autonomous,
             };
+        }
+        CaravanClick::TogglePods => {
+            let draft = draft_mut(camp);
+            draft.by_pod = !draft.by_pod;
         }
         CaravanClick::SelectKnown(index) => {
             if let Some(site) = camp.known.get(*index).cloned() {
@@ -814,7 +738,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
         }
         CaravanClick::Form => {
             let draft = camp.caravan_draft.clone().unwrap_or_else(|| default_draft(camp));
-            if camp.dispatch_caravan(draft, now).is_ok() {
+            if camp.dispatch_caravan_by(player, draft, now).is_ok() {
                 camp.caravan_draft = None;
             }
         }
@@ -869,6 +793,13 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
         }
         CaravanClick::Target(index) => {
             caravan_route::pick_target(camp, *index, now);
+        }
+        CaravanClick::DormantArk => {
+            if let Some(at) = camp.endgame.vessel {
+                let draft = draft_mut(camp);
+                draft.purpose = Purpose::DormantArk;
+                draft.destination = at;
+            }
         }
         CaravanClick::Rescue(record) => {
             caravan_rescue::pick(camp, *record);

@@ -7,6 +7,7 @@ use super::camp::Camp;
 use super::corpses::Origin;
 use super::downed_fate::{self, BLEED_OUT, DAY, Fate, HIT_WINDOW, HitCtx, RollCtx};
 use super::line::Line;
+use super::mobs::constructs::is_construct;
 use super::prison::{self, Kind};
 use super::raid_ai::{self, LOOT_RADIUS, LOOT_STACKS};
 use super::raid_run;
@@ -76,6 +77,9 @@ pub struct Down {
     /// KIDNAP K10: captive record id when this downed raider is a turned colonist.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turned_record: Option<u32>,
+    /// GEAR: stunned until then, whatever its health.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stunned: Option<u64>,
 }
 
 /// Supplies a fleeing raider carries.
@@ -136,20 +140,21 @@ pub fn fleeing(camp: &Camp, uuid: u128) -> bool {
 
 /// Downed, running or busy kidnapping: not to be marched on the colony.
 pub fn out_of_action(camp: &Camp, uuid: u128) -> bool {
-    camp.raid_ai.fates.is_down(uuid) || fleeing(camp, uuid) || super::kidnap::busy(camp, uuid)
+    camp.raid_ai.fates.is_down(uuid) || fleeing(camp, uuid) || super::kidnap::busy(camp, uuid) || camp.raid_ai.frenzied.iter().any(|f| f.uuid == uuid)
 }
 
-/// What a dead raider's body is called; None for a beast, which leaves none.
+/// What a dead raider's body is called; None for a beast or a machine, which leaves none.
 pub fn body_name(kind: &str) -> Option<&'static str> {
     if let Some((culture, _)) = raids::raider(kind) {
-        return Some(match culture {
-            Culture::Barbarian => "Barbarian",
-            Culture::Pirate => "Pirate",
-            Culture::Egyptian => "Mummy",
-            Culture::Norsemen => "Norse raider",
-            Culture::Amazon => "Amazon",
-            Culture::Illager => "Illager",
-        });
+        return match culture {
+            Culture::Barbarian => Some("Barbarian"),
+            Culture::Pirate => Some("Pirate"),
+            Culture::Egyptian => Some("Mummy"),
+            Culture::Norsemen => Some("Norse raider"),
+            Culture::Amazon => Some("Amazon"),
+            Culture::Illager => Some("Illager"),
+            Culture::Construct => None,
+        };
     }
     match short(kind) {
         "witch" => Some("Witch"),
@@ -237,12 +242,15 @@ pub fn died(camp: &mut Camp, uuid: u128, kind: &str, at: Option<Vec3>, now: u64)
     camp.raid_ai.fates.forget(uuid);
     camp.raid_ai.fire.torches.retain(|t| t.uuid != uuid);
     drop_loot(camp, uuid, at.unwrap_or(camp.center));
+    camp.rocketeer_died(uuid, at.unwrap_or(camp.center));
     if let Some(pos) = filth_at {
         // Fuel goes first so blood spills beside it rather than being overwritten.
         if torch {
             camp.defer_filth(pos, super::filth::Kind::Fuel, 1);
         }
-        camp.defer_filth(pos, super::filth::Kind::Blood, DEATH_BLOOD);
+        if !is_construct(kind) {
+            camp.defer_filth(pos, super::filth::Kind::Blood, DEATH_BLOOD);
+        }
     }
     if let Some(rec_id) = turned_record {
         let info = camp.kidnapped.iter().find(|r| r.info.record_id == rec_id).map(|r| {
@@ -330,43 +338,65 @@ fn go_down(camp: &mut Camp, w: &mut dyn World, now: u64) {
         };
         match fate {
             Fate::Dies => w.raider_kill(uuid),
-            Fate::Downed => {
-                let betrayed = camp.kidnapped.iter().find_map(|r| match r.state {
-                    super::kidnap::CaptiveState::Betrayed { entity } if entity == uuid => Some((r.info.faction, r.info.record_id)),
-                    _ => None,
-                });
-                let faction = betrayed
-                    .map(|(f, _)| f)
-                    .or_else(|| camp.raids.active.as_ref().and_then(|r| r.faction));
-                let turned_record = betrayed.map(|(_, id)| id).or_else(|| {
-                    camp.raids
-                        .active
-                        .as_ref()
-                        .and_then(|r| r.points.iter().flat_map(|p| &p.members).find(|m| m.uuid == uuid))
-                        .and_then(|m| m.turned_record)
-                });
-                camp.raid_ai.fates.downed.push(Down { uuid, kind, faction, since: now, turned_record });
-                let dropped: Vec<u128> = camp.raid_ai.fates.carrying.iter().filter(|c| c.0 == uuid).map(|c| c.1).collect();
-                if !dropped.is_empty() {
-                    camp.raid_ai.fates.carrying.retain(|c| c.0 != uuid);
-                    for ally in dropped {
-                        w.raider_dismount(ally);
-                    }
-                }
-                let at = w.raider_pos(uuid).map(block_of).unwrap_or(camp.center);
-                drop_loot(camp, uuid, at);
-                w.raider_down(uuid, true);
-            }
+            Fate::Downed => lay_down(camp, w, uuid, kind, now, None),
         }
     }
+}
+
+/// GEAR: a stun rod's arc lays a raider down unhurt.
+pub(super) fn stun(camp: &mut Camp, w: &mut dyn World, uuid: u128, now: u64) {
+    let Some((_, kind)) = roster(camp).into_iter().find(|m| m.0 == uuid) else { return };
+    if !camp.raid_ai.fates.is_down(uuid) {
+        lay_down(camp, w, uuid, kind, now, Some(now + super::utility_gear::STUN_TICKS));
+    }
+}
+
+/// GEAR: whoever only a stun keeps down leaves with the raid that ends.
+pub(super) fn drop_stunned(camp: &mut Camp, w: &mut dyn World) {
+    for down in camp.raid_ai.fates.downed.clone().into_iter().filter(|d| d.stunned.is_some()) {
+        let hurt = w.raider_health(down.uuid).is_some_and(|(health, max)| prison::is_downed(health, max)) || w.raider_body_down(down.uuid);
+        if !hurt {
+            camp.raid_ai.fates.forget(down.uuid);
+            w.raider_remove(down.uuid);
+        }
+    }
+}
+
+fn lay_down(camp: &mut Camp, w: &mut dyn World, uuid: u128, kind: String, now: u64, stunned: Option<u64>) {
+    let betrayed = camp.kidnapped.iter().find_map(|r| match r.state {
+        super::kidnap::CaptiveState::Betrayed { entity } if entity == uuid => Some((r.info.faction, r.info.record_id)),
+        _ => None,
+    });
+    let faction = betrayed
+        .map(|(f, _)| f)
+        .or_else(|| camp.raids.active.as_ref().and_then(|r| r.faction));
+    let turned_record = betrayed.map(|(_, id)| id).or_else(|| {
+        camp.raids
+            .active
+            .as_ref()
+            .and_then(|r| r.points.iter().flat_map(|p| &p.members).find(|m| m.uuid == uuid))
+            .and_then(|m| m.turned_record)
+    });
+    camp.raid_ai.fates.downed.push(Down { uuid, kind, faction, since: now, turned_record, stunned });
+    let dropped: Vec<u128> = camp.raid_ai.fates.carrying.iter().filter(|c| c.0 == uuid).map(|c| c.1).collect();
+    if !dropped.is_empty() {
+        camp.raid_ai.fates.carrying.retain(|c| c.0 != uuid);
+        for ally in dropped {
+            w.raider_dismount(ally);
+        }
+    }
+    let at = w.raider_pos(uuid).map(block_of).unwrap_or(camp.center);
+    drop_loot(camp, uuid, at);
+    w.raider_down(uuid, true);
 }
 
 /// The downed: up again if healed, held down, dead when their time runs out.
 fn lie_there(camp: &mut Camp, w: &mut dyn World, now: u64) {
     for down in camp.raid_ai.fates.downed.clone() {
         let carried = camp.raid_ai.fates.carrying.iter().any(|c| c.1 == down.uuid);
+        let stunned = down.stunned.is_some_and(|t| now < t);
         match w.raider_health(down.uuid) {
-            Some((health, max)) if health > 0.0 && !prison::is_downed(health, max) && !w.raider_body_down(down.uuid) => {
+            Some((health, max)) if !stunned && health > 0.0 && !prison::is_downed(health, max) && !w.raider_body_down(down.uuid) => {
                 camp.raid_ai.fates.downed.retain(|d| d.uuid != down.uuid);
                 if carried {
                     camp.raid_ai.fates.carrying.retain(|c| c.1 != down.uuid);
@@ -385,13 +415,15 @@ fn lie_there(camp: &mut Camp, w: &mut dyn World, now: u64) {
 
 /// One morale group for each spawn point of the running raid, kept to its living members.
 fn morale(camp: &mut Camp, now: u64) {
-    let Some(raid) = camp.raids.active.as_ref() else { return };
+    let Some(raid) = camp.raids.active.as_ref().filter(|r| r.landing.is_none()) else { return };
     let (started, faction, preparing) = (raid.started, raid.faction.unwrap_or(0), raid.phase == Phase::Preparing);
+    let machines = raid.culture == Culture::Construct;
     let points: Vec<Vec<u64>> = raid.points.iter().map(|p| p.members.iter().map(|m| handle(m.uuid)).collect()).collect();
     let seed = started ^ (camp.center[0] as u64).rotate_left(21) ^ (camp.center[2] as u64).rotate_left(42);
     if camp.raid_ai.fates.raid != Some(started) {
         camp.raid_ai.groups.clear();
-        for (i, members) in points.iter().enumerate() {
+        // Machines know no fear: without a group they neither run nor carry anybody off.
+        for (i, members) in points.iter().enumerate().filter(|_| !machines) {
             camp.raid_ai.register(i as u32, faction, members.clone(), now, seed);
         }
         camp.raid_ai.fates.raid = Some(started);
@@ -545,12 +577,13 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
         fates.rolled.retain(|u| down.contains(u) || betrayed.contains(u));
         camp.raid_ai.groups.clear();
     }
-    for (uuid, _) in roster(camp) {
+    for (uuid, kind) in roster(camp) {
+        let bleeds = !is_construct(&kind);
         let pos = w.raider_pos(uuid).map(super::filth_sources::feet_cell);
         for hit in w.raider_hits(uuid) {
             let positive = hit.amount > 0.0;
             let heavy = hit.amount >= 8.0;
-            if hurt(camp, uuid, hit) && positive {
+            if hurt(camp, uuid, hit) && positive && bleeds {
                 let p = (HIT_BLOOD_P * camp.rt.filth.settings.blood_scale()).min(1.0);
                 if p > 0.0 {
                     if let Some(at) = pos.filter(|_| camp.filth_roll(p)) {

@@ -97,7 +97,7 @@ fn person_interact_target(s: &State, uuid: u128, viewer: u128) -> Option<(CampKe
         if let Some(id) = camp.by_uuid(uuid) {
             return Some((key, if !camp.admits(viewer) || camp.colonists[camp.index(id)?].prisoner.is_some() { PersonRoute::Card } else { PersonRoute::Colonist(id) }));
         }
-        if camp.trade.guests.iter().any(|guest| guest.uuid == uuid) {
+        if camp.trade.guests.iter().any(|guest| guest.uuid == uuid) || camp.visitor.as_ref().is_some_and(|v| v.uuid == uuid) {
             return Some((key, PersonRoute::Card));
         }
         None
@@ -458,7 +458,7 @@ fn refusal(camp: &crate::core::camp::Camp, uuid: u128, screen: Screen, click: &C
     if !camp.admits(uuid) || matches!(screen, Screen::Butcher(pos) if !crate::core::claims::Claim::of(camp).holds(pos)) {
         return Some(None);
     }
-    screens::click_needs(click).is_some_and(|need| !camp.can(uuid, need)).then_some(Some(screen))
+    (!screens::may_click(camp, uuid, click)).then_some(Some(screen))
 }
 
 /// Applies `click` for `uuid` in their camp and says what to show next (`None` closes). Only the
@@ -636,6 +636,9 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) -> 
     if matches!(click, Click::ZoneRemoveMode) {
         return handle_zone_mode(host, player, uuid, camp_id, screen, false);
     }
+    if let Click::Area(ref act) = click {
+        return handle_area(host, player, uuid, camp_id, screen, act, id);
+    }
     if matches!(click, Click::ZoneRename) {
         return handle_zone_mode(host, player, uuid, camp_id, screen, true);
     }
@@ -661,9 +664,16 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) -> 
     }
     let lookup = &*host;
     let fence = matches!(click, Click::Draft { .. }).then(super::potion_execution::fence_orders);
-    let (next, changed) = with_state(|s| run_click_tracking_draft(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
+    let ((next, changed), reply) = with_state(|s| {
+        let done = run_click_tracking_draft(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l));
+        let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1);
+        (done, camp.and_then(|c| c.rt.click_reply.take()))
+    });
     if let Some(actor) = changed { super::potion_execution::cancel(actor); }
     drop(fence);
+    if let Some(why) = reply {
+        let _ = player.tell(host, super::lang::text(&why));
+    }
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
     allowed
 }
@@ -824,6 +834,45 @@ fn handle_zone_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, ca
     if rename { super::zone_tool::start_rename(host, player, camp_id.clone()); }
     else { super::zone_tool::start_remove(host, player, camp_id.clone()); }
     go_next(host, player, uuid, camp_id, screen, None, 0);
+    true
+}
+
+/// A press in the areas windows; what can't be done is told to the player.
+fn handle_area(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, act: &crate::core::areas::AreaClick, id: Id) -> bool {
+    use crate::core::areas::AreaClick;
+    let done = with_state(|s| {
+        let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        if refusal(camp, uuid, screen, &Click::Area(act.clone())).is_some() {
+            return None;
+        }
+        let done = camp.click_area(act, id.right);
+        s.dirty |= done.is_ok();
+        Some(done)
+    });
+    let Some(done) = done else {
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
+        return false;
+    };
+    if let AreaClick::Paint { .. } | AreaClick::Rename { .. } = act {
+        with_state(|s| s.build_selections.clear(uuid));
+        super::deconstruct::cancel_for_player(host, player);
+        // The window is shut first: the naming screen opens in its place.
+        go_next(host, player, uuid, camp_id.clone(), screen, None, 0);
+        match *act {
+            AreaClick::Paint { target, erase } => super::zone_tool::start_paint(host, player, camp_id, target, erase),
+            AreaClick::Rename { id } => super::zone_tool::start_name_area(host, player, camp_id, id),
+            _ => {}
+        }
+        return true;
+    }
+    let next = match done {
+        Ok(next) => next.unwrap_or(screen),
+        Err(why) => {
+            let _ = player.tell(host, super::lang::text(&why));
+            screen
+        }
+    };
+    go_next(host, player, uuid, camp_id, screen, Some(next), id.scroll);
     true
 }
 
@@ -1097,11 +1146,16 @@ pub(crate) fn debug_press(host: &mut dyn ServerHost, uuid: u128, find: impl FnOn
     Some(id.is_some_and(|id| window_button(host, uuid, id.encode())))
 }
 
-/// The id a real press of `row` carries in this window: sheets, paper windows and pack offers differ.
-fn press_id(shown: &Shown, row: u16) -> Option<Id> {
+/// The id a real press of the `at`th place ([`ui::paper::placed`]) carries in this window: sheets, paper windows
+/// and pack offers differ.
+fn press_id(shown: &Shown, at: u16) -> Option<Id> {
     use ui::ids::Act;
     let (Shown::Window(targets) | Shown::CargoWindow(targets, _) | Shown::Seller(targets, _)) = shown;
-    let click = targets.rows.get(usize::from(row)).filter(|c| **c != Click::Nothing)?;
+    let (row, cell, click) = ui::paper::placed(&targets.rows).nth(usize::from(at)).filter(|(_, _, c)| **c != Click::Nothing)?;
+    if let Some(cell) = cell {
+        return u16::try_from(row * ui::paper::MAX_OPTIONS + cell).ok().map(|row| Id::new(Act::Cell, row));
+    }
+    let row = u16::try_from(row).ok()?;
     if let (Shown::CargoWindow(_, base), Click::CargoDrop { .. }) = (shown, click) {
         let offer = base.checked_add(u32::from(row))?;
         return Some(Id::new(Act::CargoOffer, (offer & 0xfff) as u16).with_scroll((offer >> 12) as u16));
@@ -1112,15 +1166,15 @@ fn press_id(shown: &Shown, row: u16) -> Option<Id> {
         .find(|&id| ui::build::resolve(targets, id).as_ref() == Some(click))
 }
 
-/// The row of the `nth` click whose variant, or the variant it wraps, is `name`.
+/// The place ([`ui::paper::placed`]) of the `nth` click whose variant, or the variant it wraps, is `name`.
 pub(crate) fn named_row(clicks: &[Click], name: &str, nth: usize) -> Option<u16> {
     let is_named = |click: &Click| {
         let text = format!("{click:?}");
         let mut words = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty());
         words.next() == Some(name) || (text.contains('(') && words.next() == Some(name))
     };
-    let row = clicks.iter().enumerate().filter(|(_, click)| is_named(click)).nth(nth)?.0;
-    u16::try_from(row).ok()
+    let at = ui::paper::placed(clicks).enumerate().filter(|(_, (_, _, click))| is_named(click)).nth(nth)?.0;
+    u16::try_from(at).ok()
 }
 
 /// The click a button id stands for in the window `uuid` has open (`None`: they have none, or the id isn't one of its).
@@ -1150,10 +1204,12 @@ pub(crate) fn click_allowed() -> bool {
     !super::state::held()
 }
 
-/// The queued redraws; a research window waits until the camp's tick has answered its clicks.
+/// The queued redraws; a research or ark window waits until the camp's tick has answered its clicks.
 pub(crate) fn take_redraws(s: &mut State) -> Vec<(u128, CampKey, Screen, u16)> {
     let (wait, ready): (Vec<_>, Vec<_>) = std::mem::take(&mut s.redraw).into_iter().partition(|(_, camp_id, screen, _)| {
-        *screen == Screen::Research && s.camps.iter().any(|c| c.owner == camp_id.0 && c.name == camp_id.1 && !c.research.requests.is_empty())
+        let ark = Some(*screen) == crate::core::ui::ark::screen();
+        (ark || *screen == Screen::Research)
+            && s.camps.iter().any(|c| c.owner == camp_id.0 && c.name == camp_id.1 && if ark { !c.rt.endgame.asks.is_empty() } else { !c.research.requests.is_empty() })
     });
     s.redraw = wait;
     ready
@@ -1303,7 +1359,7 @@ mod window_tests {
         let part = PartRef { kind: Kind::Arm, side: Side::Left, index: 0 };
         let sheets = [
             Screen::Stock, Screen::StockStorage(0), Screen::Orders, Screen::Trade, Screen::Operations(colonist), Screen::OperationPart(colonist, part),
-            Screen::Bench, Screen::Butcher([0, 64, 0]), Screen::Activity, Screen::Infestation, Screen::Corpse(1), Screen::Memorials,
+            Screen::Bench, Screen::Bills(None), Screen::BillAdd(crate::core::bills::Bench::Cook), Screen::Bill(1), Screen::Tonics, Screen::TonicPolicy(1), Screen::TonicRule(1, crate::core::tonics::Tonic::Feverbane), Screen::Areas, Screen::Area(1), Screen::Butcher([0, 64, 0]), Screen::Activity, Screen::Infestation, Screen::Corpse(1), Screen::Memorials,
             Screen::CraftPermissions, Screen::MakeList(None), Screen::Recipe(RecipeRef::Request(1)), Screen::Seller { mob: 1 },
         ];
         assert!(sheets.iter().all(|&screen| ui::sheet::is_sheet(screen)));
@@ -1433,6 +1489,28 @@ mod window_tests {
     }
 
     #[test]
+    fn a_member_or_friend_only_looks_at_the_areas() {
+        use crate::core::areas::AreaClick;
+        const MEMBER: u128 = 0x3E3B;
+        let (mut s, key, owner) = state();
+        s.camps[0].permissions.set_rank(MEMBER, Rank::Member);
+        let (at, id) = (s.camps[0].center, s.camps[0].colonists[0].id);
+        let yard = s.camps[0].area_add(Some("Yard")).unwrap();
+        s.camps[0].area_paint(crate::core::areas::Target::Area(yard), at, at, false).unwrap();
+        s.camps[0].area_safe(Some(yard)).unwrap();
+        let before = s.camps[0].areas.clone();
+        for who in [MEMBER, FRIEND, STRANGER] {
+            for act in [AreaClick::Add, AreaClick::Panic, AreaClick::HomeAuto, AreaClick::Invert { id: yard }, AreaClick::Delete { id: yard }, AreaClick::Colonist { id }] {
+                run_click(&mut s, who, &key, Screen::Areas, &Click::Area(act), false, NO_STYLE);
+            }
+            assert!(s.camps[0].areas == before && s.camps[0].colonists[0].area.is_none() && !s.dirty, "{who:x}");
+        }
+        assert_eq!(run_click(&mut s, MEMBER, &key, Screen::Orders, &Click::Open(Screen::Areas), false, NO_STYLE), Some(Screen::Areas));
+        assert_eq!(run_click(&mut s, owner, &key, Screen::Areas, &Click::Area(AreaClick::Panic), false, NO_STYLE), Some(Screen::Areas));
+        assert!(s.camps[0].areas.panic && s.dirty);
+    }
+
+    #[test]
     fn guest_medicine_default_clicks_are_checked_on_the_server_and_saved() {
         use crate::core::medical_policy::{MedGroup, MedicinePolicy};
         let (mut s, key, owner) = state();
@@ -1496,8 +1574,8 @@ mod window_tests {
         let (s, key, owner) = state();
         // A player with no window.
         assert!(window_click(&s, 0xDEAD, Id::new(Act::Close, 0)).is_none());
-        // An id the open window does not offer: another window's action, a row past the list, a tab on the prison.
-        for id in [Id::new(Act::SheetTab, 1), Id::new(Act::PermToggle, 0), Id::new(Act::ArrestGuest, 0), Id::new(Act::PrisonerOrder, 4 * 9), Id::new(Act::PrisonerOps, 9), Id::new(Act::OpenCitizen, 0)] {
+        // An id the open window does not offer: another window's action, a row past the list, a tab past the rail.
+        for id in [Id::new(Act::SheetTab, 99), Id::new(Act::PermToggle, 0), Id::new(Act::ArrestGuest, 0), Id::new(Act::PrisonerOrder, 4 * 9), Id::new(Act::PrisonerOps, 9), Id::new(Act::OpenCitizen, 0)] {
             assert!(window_click(&s, owner, id).is_none(), "{id:?}");
         }
         let _ = key;
@@ -1547,8 +1625,8 @@ mod window_tests {
         use crate::core::traders::{Caravan, Kind};
         let mut first = camp();
         let mut second = crate::core::camp::Camp::new(8, "Second", [900, 64, 0]);
-        first.trade.caravan = Some(Caravan { uuid: 0xA001, kind: Kind::Bulk, name: "First trader".into(), faction: 0, arrived: 0, leaves: 100, purse: 0, offers: Vec::new(), captives: Vec::new(), spot: [0, 64, 0], edge: [0, 64, 0], departing: false, met: true, missing: 0, pack_animals: Vec::new() });
-        second.trade.caravan = Some(Caravan { uuid: 0xB001, kind: Kind::Bulk, name: "Second trader".into(), faction: 0, arrived: 0, leaves: 100, purse: 0, offers: Vec::new(), captives: Vec::new(), spot: [900, 64, 0], edge: [900, 64, 0], departing: false, met: true, missing: 0, pack_animals: Vec::new() });
+        first.trade.caravan = Some(Caravan { sky: false, uuid: 0xA001, kind: Kind::Bulk, name: "First trader".into(), faction: 0, arrived: 0, leaves: 100, purse: 0, offers: Vec::new(), captives: Vec::new(), spot: [0, 64, 0], edge: [0, 64, 0], departing: false, met: true, missing: 0, pack_animals: Vec::new() });
+        second.trade.caravan = Some(Caravan { sky: false, uuid: 0xB001, kind: Kind::Bulk, name: "Second trader".into(), faction: 0, arrived: 0, leaves: 100, purse: 0, offers: Vec::new(), captives: Vec::new(), spot: [900, 64, 0], edge: [900, 64, 0], departing: false, met: true, missing: 0, pack_animals: Vec::new() });
         let first_key = (first.owner, first.name.clone());
         let second_key = (second.owner, second.name.clone());
         let mut s = State::default();

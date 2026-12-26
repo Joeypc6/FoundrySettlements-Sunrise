@@ -1,0 +1,9 @@
+{
+  "stage": "adulthood",
+  "title": "Machinist",
+  "description": "Kept an old mill turning with wire and stubbornness.",
+  "skills": {
+    "operate": 2,
+    "electrician": 2
+  }
+}

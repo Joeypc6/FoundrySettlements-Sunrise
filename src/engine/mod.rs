@@ -10,9 +10,14 @@ pub mod ae2_net;
 mod net_terminal;
 pub mod animals;
 pub mod ae2;
+pub mod backstories;
 pub mod battery;
 pub mod bench;
 pub mod big_beds;
+mod area_commands;
+mod bill_commands;
+mod tonic_commands;
+mod quest_commands;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;
@@ -32,6 +37,7 @@ mod crossbow;
 mod hand_release;
 pub(crate) use crossbow::projectile_joined as crossbow_arrow_joined;
 pub mod shots;
+pub mod gear;
 pub mod bow_identity;
 mod limp;
 pub mod citizens;
@@ -51,6 +57,8 @@ pub mod corpse_render;
 pub mod crops;
 // REPAIR-RP2
 pub mod damage;
+pub mod defence_commands;
+pub mod defences;
 pub mod deconstruct;
 // FACTIONS-EVO WS
 pub mod events;
@@ -136,19 +144,28 @@ pub mod preview;
 pub mod prone;
 pub mod recipes;
 pub mod resync;
-pub mod radio_telegraph;
+pub mod comms;
+pub mod pod_launcher;
+pub mod endgame;
 pub mod roads;
 pub mod roof_collapse;
 pub mod rooms;
+pub mod ruin_vaults;
+/// SCALE2 (#865): `/foundry perf` and `/foundry cap`.
+pub mod scheduler;
 pub mod screens;
 pub mod sculpture_keep;
 pub mod sculpture_stack;
+mod seen;
 pub mod stack_quality;
 pub mod taint;
 pub mod stack_limits;
 pub mod state;
+mod still;
 pub mod titles;
 pub mod colonist_titles;
+/// SCALE1 (#864): paused settlements and slept-away nights.
+pub mod timing;
 pub mod townhall;
 pub mod turned;
 pub mod tutorial;
@@ -171,6 +188,7 @@ mod window_c_tests;
 mod window_d_tests;
 
 use crate::core::ColonistId;
+use crate::core::scheduler::{Laps, Part};
 use crate::{tr, trx};
 use mod_api::*;
 use state::{steering, with_state};
@@ -288,11 +306,14 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     part_player::register(r);
     raiders::register(r);
     raider_goals::register(r);
+    mobs::constructs::register(r);
     filth::register(r);
     roads::register(r);
     // FIRE-F2
     fire::register(r);
     event_marks::register(r);
+    defences::register(r);
+    pod_launcher::register(r);
     burns::register(r);
     power::register(r);
     lights::register(r);
@@ -420,7 +441,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     let day = level.day_time(&*host).unwrap_or(0).rem_euclid(24000);
     let night = (13000..23000).contains(&day);
     let mut village_writes = Vec::new();
+    let mut defence_effects = Vec::new();
     with_state(|state| {
+        let mut laps = Laps::start();
         if !state.loaded {
             state::load(host, state);
             if state.loaded {
@@ -453,6 +476,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         crops::publish(&state.rules);
         ores::ensure_loaded(&*host);
         ores::publish_difficulty(level.difficulty(&*host));
+        if state.loaded {
+            timing::level_tick(host, level, state, time);
+        }
         if state.loaded && time % 200 == 0 {
             crops::publish_climates(&*host, level, &state.camps, time);
         }
@@ -463,15 +489,23 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             ae2::pass(host, level, state, time);
         }
         if state.loaded {
+            laps.lap(Part::Other);
             animals::level_tick(host, level, state, time);
+            laps.lap(Part::Animals);
             infest::level_tick(host, level, state, time);
+            laps.lap(Part::Infestations);
             mobs::level_tick(host, level, state, time);
             wild::publish(&*host, level, &state.camps);
+            laps.lap(Part::Mobs);
             power::level_tick(host, level, state, time);
             // NET6: after the grid took this tick's block changes.
             ae2_net::level_tick(host, level, &mut state.power, time);
+            laps.lap(Part::Power);
             battery::recover_shipments(host, level, state, time);
             lights::level_tick(state, time);
+        }
+        if state.loaded {
+            ruin_vaults::level_tick(host, level, state, time, night);
         }
         // Event fluids end on their own, even while the camps can't be read.
         river_flood::level_tick(host, level, state, time);
@@ -496,6 +530,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 state.last_save = time;
                 state::save(host, state);
             }
+            laps.lap(Part::Other);
+            scheduler::end_tick(&laps.spent);
             return;
         }
         let now = time;
@@ -549,6 +585,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 let shown = state.screens.iter().filter(|(_, open)| open.screen == crate::core::screens::Screen::Camp);
                 state.redraw.extend(shown.map(|(&uuid, open)| (uuid, open.camp.clone(), open.screen, 0)));
             }
+            comms::watch(state);
+            if crate::core::comms::tick(&mut state.camps, &online, time) {
+                state.dirty = true;
+                townhall::refresh(&state.camps);
+                comms::redraw(state);
+            }
         }
         let mut camps = std::mem::take(&mut state.camps);
         // VILLAGES-V2: adopt loaded overworld strays every SCAN ticks, outside Camp::trade_tick.
@@ -569,8 +611,27 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 state.dirty = true;
             }
         }
+        // DEF: its hits land once the state is free.
+        let defence_notes = defences::take_notes();
+        {
+            let mut w = world::SunriseWorld { traversal: Default::default(),
+                host: RefCell::new(&mut *host),
+                level,
+                entities: HashMap::new(),
+                cargo: &mut state.cargo,
+                known: RefCell::new(&mut state.creatures),
+                uuids: HashMap::new(),
+                hands,
+                time,
+                night,
+                power: None,
+            };
+            state.dirty |= !defence_notes.is_empty();
+            defence_effects = crate::core::defences::step(&mut camps, &mut w, defence_notes, time);
+            state.dirty |= defence_effects.iter().any(crate::core::defences::Effect::is_lasting);
+        }
         // Each site sees what its sister sites (same leader) are short of, for couriers.
-        let exports: Vec<(u128, crate::core::camp::Sister)> = camps.iter().filter_map(|c| c.export().map(|s| (c.owner, s))).collect();
+        let exports: Vec<(u128, std::sync::Arc<crate::core::camp::Sister>)> = camps.iter().filter_map(|c| c.export().map(|s| (c.owner, s.into()))).collect();
         let mut out = Vec::with_capacity(camps.len());
         // FIRE-F1: the record cap and the block writes are per world.
         let mut fire_records: usize = camps.iter().map(|c| c.fires.fires.len()).sum();
@@ -592,6 +653,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             })
             .collect();
         let mut allies = crate::core::caravan_trade::allies(&camps).into_iter();
+        for i in 0..camps.len() {
+            let enemies = if camps[i].carries_launcher() { crate::core::event_scope::enemy_players(&camps, i) } else { Default::default() };
+            camps[i].rt.gear.enemies = enemies;
+        }
+        let mut friends = crate::core::caravan_trade::friends(&camps).into_iter();
         let lands: Vec<(u32, crate::core::Pos, i32)> = camps.iter().map(|c| (c.colony_id, c.hall.unwrap_or(c.center), c.claim_radius)).collect();
         // FIRE-F2: what the fire hooks queued, by the camp whose ground it is.
         let mut fire_asks = fire::take(&camps).into_iter();
@@ -618,13 +684,35 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let politics_ready = state.rules.factions_enabled && state.roster.as_ref().is_some_and(|r| crate::core::faction_politics::ready(r, time));
         let mut politics: Option<u64> = None;
         let mut crypt_found = crate::core::sealed_crypt::found(state.crypt_found, &camps);
+        // STORY2: raids under way on the server, for its cap.
+        let mut raids_on = camps.iter().filter(|c| !c.clock.paused() && c.raids.active.is_some()).count() as u32;
+        let mut quest_places: Vec<crate::core::quest_sites::Places> = camps.iter().map(crate::core::quest_sites::Places::of).collect();
+        quest_places.push(crate::core::quest_sites::Places::faction_sites(discovery::site_spots()));
+        laps.lap(Part::Other);
         for mut camp in camps {
+            if camp.clock.paused() {
+                // Its share of what the hooks queued is dropped: nothing burns or gets hurt meanwhile.
+                let _ = (allies.next(), friends.next(), fire_asks.next(), raid_arrow_hits.next());
+                camp.rt.rules = state.rules.clone();
+                camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
+                camp.rt.day_ahead = level.day_time(&*host).unwrap_or(0).max(0) as i64 - time as i64;
+                camp.tick_paused(time);
+                crypt_found |= camp.trade.events.crypt.is_some();
+                abandon_notices.extend(camp.rt.abandon_notice.take());
+                ae2_net::terminal_tick(host, level, &mut camp);
+                out.push(camp);
+                continue;
+            }
+            camp.rt.laps = Some(Laps::start());
+            camp.rt.stagger = Some(camp.colony_id);
             // An unread `world.json` may already say the crypt is taken.
             camp.rt.crypt_elsewhere = (crypt_found || !state.world_loaded) && camp.trade.events.crypt.is_none();
             camp.rt.politics_ready = politics_ready;
             camp.rt.ae2 = ae2_net::installed(&*host);
             camp.rt.caravan.allies = allies.next().unwrap_or_default();
+            camp.rt.caravan.friends = friends.next().unwrap_or_default();
             camp.rt.caravan.claims = lands.iter().filter(|l| l.0 != camp.colony_id).map(|l| (l.1, l.2)).collect();
+            camp.rt.quests.elsewhere = crate::core::quest_sites::Elsewhere::of(&quest_places, camp.colony_id);
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();
             let mut uuids = HashMap::new();
@@ -675,7 +763,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.mob_rules = crate::core::mobs::Settings::of(&state.rules);
             // RAIDS: the world's raid rules, and the evolution its `raid_mods` reads.
             camp.rt.raid_settings = crate::core::raids::Settings::of(&state.rules);
+            camp.rt.raid_settings.max_raiders = camp.cap_of(crate::core::scheduler::Cap::Raiders) as i32;
             camp.rt.evolution = state.evolution.evolution.factor();
+            raids_on -= u32::from(camp.raids.active.is_some());
+            camp.rt.raids_elsewhere = raids_on;
             // FIRE-F1
             fire_records -= camp.fires.fires.len();
             // FIRE-F1
@@ -707,15 +798,21 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             // W1-abandoned
             camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
             horse_nav::begin_camp(state.rules.horse_riding, state.rules.vehicle_riding);
+            camp.lap(Part::Other);
             townhall::with_crew_camp(camp.owner, camp.name.clone(), || camp.tick(&mut w));
             horse_nav::finish_camp(&camp);
+            raids_on += u32::from(camp.raids.active.is_some());
             crypt_found |= camp.trade.events.crypt.is_some();
+            if let Some(own) = quest_places.iter_mut().find(|p| p.colony == camp.colony_id) {
+                *own = crate::core::quest_sites::Places::of(&camp);
+            }
             for note in std::mem::take(&mut camp.rt.notices) {
                 camp_notices.extend(online_managers.iter().filter(|(player, _)| camp.is_manager(*player)).map(|(player, _)| (*player, note.clone())));
             }
             if let Some(note) = camp.rt.abandon_notice.take() {
                 abandon_notices.push(note);
             }
+            abandon_notices.append(&mut camp.rt.endgame.news);
             if day_ended {
                 days.push(crate::core::evolution::camp_day(&camp, &w));
             }
@@ -729,9 +826,23 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                     }
                 }
             }
+            if std::mem::take(&mut camp.rt.trade.redraw) {
+                state.dirty = true;
+                let shown = state.screens.iter().filter(|(_, open)| open.camp.0 == camp.owner && open.camp.1 == camp.name && open.screen == crate::core::screens::Screen::Trade);
+                state.redraw.extend(shown.map(|(&uuid, open)| (uuid, open.camp.clone(), open.screen, 0)));
+            }
             state.dirty |= std::mem::take(&mut camp.rt.escape.repair_dirty);
             state.dirty |= std::mem::take(&mut camp.rt.totem_spent);
             state.dirty |= std::mem::take(&mut camp.rt.drops_landed);
+            state.dirty |= std::mem::take(&mut camp.rt.gear.changed);
+            camp_notices.append(&mut camp.rt.gear.answers);
+            state.dirty |= std::mem::take(&mut camp.rt.comms.save);
+            if std::mem::take(&mut camp.rt.comms.redraw) {
+                let tab = crate::core::ui::comms::screen();
+                let shown = state.screens.iter().filter(|(_, open)| open.camp.0 == camp.owner && open.camp.1 == camp.name && open.screen == tab);
+                state.redraw.extend(shown.map(|(&uuid, open)| (uuid, open.camp.clone(), open.screen, 0)));
+            }
+            state.dirty |= std::mem::take(&mut camp.rt.quests.changed);
             fire_records += camp.fires.fires.len();
             // FILTH-FL1: commands between ticks write unlimited.
             filth_writes = camp.rt.filth.allowance.take().unwrap_or(0);
@@ -744,7 +855,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             for note in std::mem::take(&mut camp.rt.jail.notes) {
                 tell(host, &camp, || lang::text(&note));
             }
-            if time % 20 == 0 {
+            if crate::core::scheduler::due(time, 20, camp.colony_id) {
                 let titles = crate::core::titles::data();
                 for (name, title) in camp.new_titles(&titles, time / 24_000) {
                     state.dirty = true;
@@ -759,6 +870,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);
             politics = politics.or(camp.rt.politics.take());
+            if let Some(mut spent) = camp.rt.laps.take() {
+                spent.lap(Part::Other);
+                scheduler::settlement(camp.colony_id, &spent.spent);
+                laps.take_over(&spent.spent);
+            }
             out.push(camp);
         }
         if let Some((seed, roster)) = politics.zip(state.roster.as_mut()) {
@@ -788,6 +904,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             end_day(host, state, &days);
         }
         raid_world::sweep_bars(host, &state.camps);
+        mobs::constructs::sync(host, level, &state.camps, time);
         // RAIDS-R4B
         raid_fire::sync(state.rules.arson, &state.camps);
         // REPAIR-RP2
@@ -805,9 +922,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             townhall::refresh(&state.camps);
             state::save(host, state);
         }
+        laps.lap(Part::Other);
+        scheduler::end_tick(&laps.spent);
     });
     // #148: outside the state lock, since hurting fires hooks
     power::shock_tick(host, level, time);
+    defences::apply(host, level, defence_effects);
     horse_nav::tick(host, level, time);
     build_contribution::publish(host, time);
     mobs::cure::drain(host, level, time);
@@ -1020,6 +1140,10 @@ fn visitors(host: &mut dyn ServerHost, level: LevelRef, camp: &mut crate::core::
             lang::lit(wants.clone())
         ),
     );
+    let past = crate::core::backstories::Backstory::of(v.uuid, Some(v.skill));
+    for about in past.line().into_iter().chain(past.incapable_line()) {
+        tell(host, camp, || lang::text(&about));
+    }
 }
 
 /// A line to the camp's leader and every player whose rank has RECEIVE_MESSAGES, who are online.
@@ -1349,7 +1473,7 @@ mod tests {
         other.factions.set(faction, 90.0);
 
         let trader_uuid = 0xBB01;
-        camp.trade.caravan = Some(Caravan {
+        camp.trade.caravan = Some(Caravan { sky: false,
             uuid: trader_uuid,
             kind: TraderKind::Bulk,
             name: "T".into(),
@@ -1436,6 +1560,10 @@ mod tests {
             let stem = path.file_stem().unwrap().to_str().unwrap();
             let id = format!("foundry_settlements:{stem}");
             let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            // A thrown item is no living entity, so it has no attributes.
+            if file.get("item").is_some() {
+                continue;
+            }
             let expected = file["template"].as_str().unwrap();
             assert_eq!(declared.get(&id).map(String::as_str), Some(expected), "{id}: missing or mismatched declare_entity_attributes");
             assert!(file.get("attributes").is_none(), "{id}: declared row replaces inline attributes");
