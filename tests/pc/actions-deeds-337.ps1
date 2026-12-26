@@ -235,11 +235,10 @@ Part 'shield' {
     $p = At $f
     Note "shield colonist drafted at $($p -join ' ')"
     Cmd "tp @s $($p[0]) 101 $($p[1] + 6)" | Out-Null
-    Say 'foundry debug raider barbarian melee' | Out-Null
+    # A shield takes no wear from a blow under 3: a raider's own is 2, a chief's is 3.
+    Say 'foundry debug raider barbarian chief' | Out-Null
     Try-Cmd "attribute $foe minecraft:max_health base set 1000"
     Try-Cmd "data merge entity $foe {Health:1000f,PersistenceRequired:1b}"
-    # A shield takes no wear from a blow under 3, and this raider's own is 2.
-    Try-Cmd "attribute $foe minecraft:attack_damage base set 8"
     Cmd "tp $foe $($p[0]) 100 $($p[1] + 3) 180 0" | Out-Null
     # Seen from the side, so the shield arm shows.
     Try-Cmd "setblock $([math]::Floor($p[0] - 3.5)) 100 $([math]::Floor($p[1] + 1)) minecraft:glass"
