@@ -39,15 +39,6 @@ function Clear-Chest { foreach ($slot in 0..26) { Try-Cmd "item replace block $s
 function Open-Window([string] $c) { Say $c | Out-Null; Ctl wait 30 | Out-Null }
 function Close-Window { Ctl close | Out-Null; Ctl wait 20 | Out-Null }
 function Press([string] $button) { Note (Say "foundry debug press $button"); Ctl wait 15 | Out-Null }
-# What a colonist carries: only its Inventory tab says.
-# "foundry menu <who> <tab>" has no name for it, so it is clicked: the eighth of the colonist window's ten tabs (as tabs-183.ps1 does).
-function Inventory-Shot([string] $name, [string] $label) {
-    Open-Window "foundry menu $name"
-    Ctl click-at 119 ([int] [math]::Floor(58 + 10 + 7 * 23 + 23 / 2)) | Out-Null
-    Ctl wait 20 | Out-Null
-    Evidence-Shot $label
-    Close-Window
-}
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'time set 6000', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4 true', 'gamemode creative') { Try-Cmd $c }
 Cmd 'tp @s 0 101 0' | Out-Null
@@ -86,8 +77,6 @@ foreach ($tier in 'herbal', 'medicine', 'advanced') {
     $q = Tended $b 60
     Note "$tier : $(Wounds $b)"
     Note "$tier after: $(Say 'foundry debug light')"
-    # A dose still in the doctor's pack means the tending used bare hands.
-    if ($tier -eq 'herbal') { Inventory-Shot $a '1-doctor-pack' }
     Check "$tier tends inside its range (got $q)" (In-Range $q $tier)
     Check "$tier item is used up" (-not (Stored $items[$tier]))
     Frame $b
@@ -179,6 +168,8 @@ Close-Window
 Say "foundry medicine $b smart" | Out-Null
 
 # Part 4 (#89): a Farmer 4 plants healing herbs and harvests herbal medicine.
+# The platform floats: without a floor the water, and the harvest's drops with it, would fall out of reach.
+Cmd 'fill 7 98 -6 13 98 -4 minecraft:stone' | Out-Null
 Cmd 'fill 8 99 -5 12 99 -5 minecraft:water' | Out-Null
 Cmd 'fill 8 99 -4 12 99 -3 minecraft:farmland' | Out-Null
 Say "foundry skill set $e farm 4" | Out-Null
@@ -214,8 +205,8 @@ foreach ($poll in 1..30) {
     if (Stored $items.herbal) { break }
     if ($poll % 10 -eq 0) { Keep-Awake }
 }
-Note "after the harvest: $(Chest-Text)"
-Inventory-Shot $e '4-farmer-inventory'
+Note "after the harvest ($($planted.Count) ripe plants, one dose each): $(Chest-Text)"
+try { Note "herbal medicine on the ground: $((Cmd "execute if entity @e[type=minecraft:item,nbt={Item:{id:`"$($items.herbal)`"}}]").chat -join ' ')" } catch { Note "herbal medicine on the ground: $_" }
 Check 'ripe healing herbs become herbal medicine in stock' (Stored $items.herbal)
 
 # Part 5 (#89): Medicine research and the fabrication bench make industrial medicine.
@@ -238,7 +229,6 @@ Check 'the bench makes medicine' (Stored $items.medicine)
 Note (Chest-Text)
 Go -3.5 100 1.5 0 30
 Evidence-Shot '5-bench'
-Inventory-Shot $e '5-smith-inventory'
 
 # The guide page and the icons.
 Open-Window 'foundry guide medicine'
