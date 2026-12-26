@@ -669,6 +669,23 @@ impl Build {
             })
             .collect();
         let of_head = hanging(solids, body, &cores, &skull);
+        // A leg that sprawls is a rod and reaches further out than ahead: a wing is a plate, and a claw is held before the mob.
+        let splays = |h: &Hanging, on: &[usize]| {
+            let past = |k: usize, among: &[usize]| {
+                let reach = among.iter().map(|&i| match k {
+                    0 => solids[i].at[0].abs() + solids[i].reach(0),
+                    _ => solids[i].high(k),
+                });
+                reach.fold(f32::MIN, f32::max)
+            };
+            let long = |k: usize| past(k, &h.boxes) - past(k, on);
+            let rod = largest(solids, h.boxes.iter().copied()).is_some_and(|i| {
+                let mut half = solids[i].half;
+                half.sort_by(f32::total_cmp);
+                half[1] <= 2.5 * half[0].max(THIN)
+            });
+            rod && long(0) > long(2)
+        };
         // Unless it is one of a pair that reaches well past the head: a leg of a body the head is one with.
         let beside: Vec<usize> = all().filter(|&i| of_head[i] && aside(i)).collect();
         let cheek = skull
@@ -682,6 +699,7 @@ impl Build {
                 let tip = h.boxes.iter().copied();
                 tip.max_by(|&a, &b| past(a).total_cmp(&past(b)))
                     .is_some_and(|i| past(i) > 1.5 * cheek && mirrored(solids, i, &beside))
+                    && splays(h, &skull)
             })
             .flat_map(|h| h.boxes)
             .collect();
@@ -710,26 +728,27 @@ impl Build {
             // Two or more that reach out and down on one side are legs that sprawl.
             let sprawls = [false, true].map(|left| {
                 let own = hang.iter().filter(|h| {
-                    side(h) == left && far(h) && h.low < under && touches(solids, h.root, &trunks)
+                    side(h) == left
+                        && far(h)
+                        && h.low < under
+                        && splays(h, &trunks)
+                        && touches(solids, h.root, &trunks)
                 });
                 own.count() > 1
             });
+            let leg = |h: &Hanging| !far(h) || sprawls[usize::from(side(h))] && splays(h, &trunks);
             let ground = hang
                 .iter()
-                .filter(|h| h.low < under && (!far(h) || sprawls[usize::from(side(h))]))
+                .filter(|h| h.low < under && leg(h))
                 .map(|h| h.low)
                 .fold(f32::MAX, f32::min);
             // Beside legs that sprawl what hangs low without standing is a fang or a flap.
             let stands = |h: &Hanging| h.low >= under || h.low <= ground + 0.05 * (top - ground);
-            let keeps = |h: &Hanging| {
-                if sprawls[usize::from(side(h))] {
-                    far(h) || stands(h)
-                } else {
-                    !far(h)
-                }
-            };
+            let keeps =
+                |h: &Hanging| leg(h) && (far(h) || !sprawls[usize::from(side(h))] || stands(h));
             // Where something hangs down close to the body the mob stands on that, not on the tips of its wings.
-            if hang.iter().any(|h| h.out <= half && h.low < under) {
+            let close = hang.iter().any(|h| h.out <= half && h.low < under);
+            if close || sprawls == [true; 2] {
                 let kept = || hang.iter().filter(|h| keeps(h));
                 let limbs = limbs.iter().copied();
                 let limbs = limbs.filter(|i| kept().any(|h| h.boxes.contains(i)));
@@ -1233,7 +1252,7 @@ fn hanging_limbs(solids: &[Solid], limbs: &[usize], trunk: &[usize]) -> Vec<Hang
 fn with_toes(solids: &[Solid], groups: &mut Vec<Vec<usize>>) {
     let flat = |&i: &usize| {
         let s = &solids[i];
-        s.reach(1) <= 0.8 * s.reach(0).max(s.reach(2))
+        s.reach(1) <= 1.001 * s.reach(0).max(s.reach(2))
     };
     let span = |g: &Vec<usize>| {
         g.iter().fold([f32::MAX, f32::MIN], |[low, high], &i| {
@@ -1251,8 +1270,9 @@ fn with_toes(solids: &[Solid], groups: &mut Vec<Vec<usize>>) {
             }
             let near = |n: usize| {
                 let [low, high] = spans[n];
-                let own_top = spans[at][1];
-                let lower = own_top < high && own_top <= low + 0.35 * (high - low);
+                let [bottom, top] = spans[at];
+                let most = 0.35 * (high - low);
+                let lower = top < high && top <= low + most && top - bottom <= most;
                 if !lower || left(&groups[n]) != left(own) {
                     return None;
                 }
@@ -1602,6 +1622,128 @@ pub(super) mod tests {
         }
     }
 
+    /// `all` with a fore and a hind wing a side, hinged apart from each other at `hip` and hanging `down` by so many degrees.
+    fn four_winged(mut all: Vec<Solid>, hip: [f32; 2], down: f32, thick: f32) -> Vec<Solid> {
+        for z in [1.0, -4.0] {
+            for side in [-1.0, 1.0] {
+                let hip = [side * hip[0], hip[1], z].map(|v| v / 16.0);
+                let turn = Op::Turn([0.0, 0.0, 1.0], -side * down, [0.0; 3]);
+                let pose = Affine::NONE.then(Op::Move(hip)).then(turn);
+                let [a, b] = [[0.0; 3], [side * 18.0, thick, 3.0]].map(|p| times(p, 1.0 / 16.0));
+                all.push(Solid::new(&pose, a, b).unwrap());
+            }
+        }
+        all
+    }
+
+    /// Pairs of legs with a knee at each `z` of a low trunk.
+    fn kneed(all: &mut Vec<Solid>, rows: &[f32]) {
+        for &z in rows {
+            let line = [[3.5, 6.0, z], [9.0, 8.0, z], [12.0, 0.0, z]];
+            all.extend(limb(&line, 1.6).into_iter().flatten());
+        }
+    }
+
+    fn boxes(all: &[Solid]) -> Vec<Vec<usize>> {
+        let mut boxes: Vec<_> = sets(&Build::new(all).unwrap())
+            .into_iter()
+            .map(|l| l.1)
+            .collect();
+        boxes.sort();
+        boxes
+    }
+
+    /// So many legs of two boxes that follow each other.
+    fn twos(first: usize, count: usize) -> Vec<Vec<usize>> {
+        (0..count)
+            .map(|n| vec![first + 2 * n, first + 2 * n + 1])
+            .collect()
+    }
+
+    #[test]
+    fn wings_apart_from_each_other_are_no_legs() {
+        let mut wrong = Vec::new();
+        for thick in [0.0, 1.0] {
+            for down in [0.0, 20.0, 30.0, 35.0, 40.0, 50.0, 60.0, 70.0] {
+                let mut two = bird();
+                two.drain(3..5);
+                let two = four_winged(two, [3.0, 10.0], down, thick);
+                if boxes(&two) != [[3, 5], [4, 6]] {
+                    wrong.push(("two legs", thick, down, boxes(&two)));
+                }
+                // A thick wing that touches a leg may still be read as one limb with it.
+                if thick > 0.0 {
+                    continue;
+                }
+                let mut six = vec![
+                    solid([-4.0, 4.0, -8.0], [8.0, 5.0, 14.0]),
+                    solid([-3.0, 4.0, 6.0], [6.0, 4.0, 4.0]),
+                ];
+                kneed(&mut six, &[4.0, 0.0, -5.0]);
+                let six = four_winged(six, [2.0, 9.0], down, thick);
+                if boxes(&six) != twos(2, 6) {
+                    wrong.push(("six legs", thick, down, boxes(&six)));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    fn claws_held_low_before_the_head_are_no_legs() {
+        let mut wrong = Vec::new();
+        // How far the elbow and the tip are out, and how far ahead of the hip; held before the head, before a body without
+        // one, and bowed out round the head.
+        let ahead = [7.0, 6.0, 3.0, 9.0];
+        for (skull, [elbow, tip, near, far]) in
+            [(true, ahead), (false, ahead), (true, [10.0, 8.0, 2.0, 8.0])]
+        {
+            for low in [1.0, 2.0, 3.0, 5.0] {
+                let long = if skull { 14.0 } else { 18.0 };
+                let mut all = vec![
+                    solid([-4.0, 4.0, -8.0], [8.0, 5.0, long]),
+                    solid([-1.0, 9.0, -12.0], [2.0, 10.0, 2.0]),
+                ];
+                if skull {
+                    all.push(solid([-3.0, 4.0, 6.0], [6.0, 4.0, 4.0]));
+                }
+                let first = all.len();
+                kneed(&mut all, &[4.0, 1.0, -2.0, -5.0]);
+                let line = [
+                    [2.5, 6.0, 9.0],
+                    [elbow, low + 2.0, 9.0 + near],
+                    [tip, low, 9.0 + far],
+                ];
+                all.extend(limb(&line, 2.0).into_iter().flatten());
+                if boxes(&all) != twos(first, 8) {
+                    wrong.push((skull, elbow, low, boxes(&all)));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    fn legs_that_sprawl_far_ahead_are_legs() {
+        for skull in [true, false] {
+            for ahead in [30.0_f32, 45.0, 60.0, 75.0] {
+                let long = if skull { 14.0 } else { 18.0 };
+                let mut all = vec![solid([-4.0, 4.0, -8.0], [8.0, 5.0, long])];
+                if skull {
+                    all.push(solid([-3.0, 4.0, 6.0], [6.0, 4.0, 4.0]));
+                }
+                let first = all.len();
+                for (z, by) in [(4.0, 1.0), (1.5, 0.33), (-1.5, -0.33), (-5.0, -1.0)] {
+                    let (sin, cos) = (ahead * by).to_radians().sin_cos();
+                    let at = |out: f32, y: f32| [3.5 + out * cos, y, z + out * sin];
+                    let line = [at(0.0, 6.0), at(6.0, 10.0), at(11.0, 0.0)];
+                    all.extend(limb(&line, 1.6).into_iter().flatten());
+                }
+                assert_eq!(boxes(&all), twos(first, 8), "{skull} {ahead}");
+            }
+        }
+    }
+
     /// A bird whose feet are three toes ahead and one behind, each a box of its own; the toes of a foot follow each other.
     pub fn clawed() -> Vec<Solid> {
         let mut all = bird();
@@ -1632,6 +1774,24 @@ pub(super) mod tests {
         let on = |part: &str| build.host(&all, part).solid;
         assert_eq!((on("right_leg"), on("left_leg")), (5, 6));
         assert_eq!((on("right_foot"), on("left_foot")), (8, 12));
+        // Toes that are cubes.
+        let mut all = bird();
+        all.truncate(7);
+        for side in [-1.8, 1.8] {
+            for (x, z) in [(-1.2, 1.0), (0.0, 1.4), (1.2, 1.0)] {
+                all.push(solid([side - 0.5 + x, 0.0, z], [1.0; 3]));
+            }
+        }
+        assert_eq!(boxes(&all), [[5, 7, 8, 9], [6, 10, 11, 12]]);
+        // Legs as short as they are thick under a pack on each side.
+        let mut all = vec![
+            solid([-5.0, 4.0, -9.0], [10.0, 8.0, 18.0]),
+            solid([-3.0, 7.0, 9.0], [6.0, 6.0, 6.0]),
+        ];
+        all.extend(pair([2.0, 0.0, 5.0], [4.0; 3]));
+        all.extend(pair([2.0, 0.0, -9.0], [4.0; 3]));
+        all.extend(pair([5.0, 3.0, -9.0], [3.0, 8.0, 18.0]));
+        assert_eq!(boxes(&all), [[2], [3], [4], [5]]);
         // Sheets without thickness on top of each other are nobody's toes, and end the search.
         let mut all = bird();
         for _ in 0..3 {

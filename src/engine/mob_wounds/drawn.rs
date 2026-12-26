@@ -765,7 +765,7 @@ pub(super) fn note_model(id: u32, layer: &str) {
 type Showing = [u64; MAX_BOXES / 64];
 
 /// The most sets of shown boxes that are kept of one model.
-const VIEWS: usize = 32;
+const VIEWS: usize = 64;
 
 /// A model of a mod's own.
 #[derive(Clone, Debug, Default)]
