@@ -40,9 +40,9 @@ pub(crate) const LINGER_TICKS: u64 = 100;
 const BODY: f64 = 0.3;
 /// The most gates looked for on each side of the one opened.
 const ROW: i32 = 8;
-/// Near enough to the line-up spot before a gateway.
 /// An earlier gate this near the animal is widened for it.
 const NEAR_GATE: f64 = 6.0;
+/// Near enough to the line-up spot before a gateway.
 const LINE_UP: f64 = 0.3;
 /// From this near, the handler walks straight at the spot.
 const STRAIGHT: f64 = 1.5;
@@ -363,15 +363,15 @@ fn widen(camp: &mut Camp, w: &mut dyn World, k: usize, n: usize, beast: Vec3) ->
     Ok(())
 }
 
-/// Widens the gates a wide animal on the lead has to cross on the way to `to`: those just taken (from
-/// `first` on), and any taken earlier, on the handler's way to it, once it is near one.
+/// Widens the gates a wide animal on the lead has to cross: those just taken (from `first` on), and
+/// any taken earlier that the handler is now through, once the animal is near.
 fn open_gateways(
     camp: &mut Camp,
     w: &mut dyn World,
     k: usize,
     first: Option<usize>,
+    pos: Vec3,
     beast: Vec3,
-    to: Pos,
     now: u64,
 ) -> Result<(), Reason> {
     let width = width(w, camp.leads[k].animal);
@@ -380,7 +380,6 @@ fn open_gateways(
     }
     let need = width.floor() as usize + 1;
     let first = first.unwrap_or(camp.leads[k].gates.len());
-    let to = [f64::from(to[0]) + 0.5, f64::from(to[1]), f64::from(to[2]) + 0.5];
     let mut n = 0;
     while n < camp.leads[k].gates.len() {
         let gate = camp.leads[k].gates[n].clone();
@@ -390,13 +389,14 @@ fn open_gateways(
             continue;
         }
         let ours = side(offsets(&gate, beast).0, 0.5);
-        let ahead = ours != 0 && side(offsets(&gate, to).0, 0.5) == -ours;
+        // Across it from the animal: the handler has gone through, and the animal has to follow.
+        let crossed = ours != 0 && side(offsets(&gate, pos).0, 0.5) == -ours;
         let widened = camp.leads[k].gates.iter().any(|g| g.beside == Some(gate.at));
-        if !new && (!ahead || widened || flat(beast, gate.at) > NEAR_GATE) {
+        if !new && (!crossed || widened || flat(beast, gate.at) > NEAR_GATE) {
             continue;
         }
         // The way through starts on the animal's side, whichever side the handler opened it from.
-        if ahead {
+        if ours != 0 {
             camp.leads[k].gates[here].from = ours;
         }
         widen(camp, w, k, here, beast)?;
@@ -528,9 +528,17 @@ fn hold(
     opened.extend(
         (camp.leads.iter())
             .filter(|l| l.colonist != colonist)
-            .flat_map(|l| l.gates.iter().map(|g| g.at))
+            .flat_map(|l| l.gates.iter().filter(|g| !g.keep).map(|g| g.at))
             .filter(|&at| in_cell(pos, at, 0.0)),
     );
+    // A wide animal's handler also holds a gate found open underfoot, to widen it; it stays open.
+    let here = block_of(pos);
+    let left = (!opened.contains(&here)
+        && width(w, animal) > 1.0
+        && w.property(here, "in_wall").is_some()
+        && w.property(here, "open").as_deref() == Some("true"))
+    .then_some(here);
+    opened.extend(left);
     if opened.is_empty() {
         return None;
     }
@@ -552,7 +560,7 @@ fn hold(
             from: 0,
             entered: false,
             beside: None,
-            keep: false,
+            keep: left == Some(at),
         };
         gate.from = side(offsets(&gate, pos).0, 0.5);
         camp.leads[k].gates.push(gate);
@@ -605,7 +613,7 @@ pub(crate) fn before_stage(
     };
     let first = new.map(|(_, first)| first);
     if camp.leads[k].walk.is_none()
-        && let Err(reason) = open_gateways(camp, w, k, first, beast, to, now)
+        && let Err(reason) = open_gateways(camp, w, k, first, pos, beast, now)
     {
         camp.fail(i, reason, now);
         w.stop(id);

@@ -746,6 +746,19 @@ fn a_gate_another_handler_has_gone_through_is_left_to_it() {
 }
 
 #[test]
+fn a_second_handler_in_a_gate_found_open_does_not_shut_it_either() {
+    let mut w = Field::new(7);
+    (w.width, w.wide, w.body, w.gate_open) = (1.4, 2, true, true);
+    let mut camp = roping(&w);
+    second_in_the_gate(&mut camp, &mut w);
+    until_done(&mut camp, &mut w, 900);
+    camp.abort(1);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert!(camp.leads.is_empty(), "{:?}", camp.leads);
+    assert!(w.gate_open && w.open_extra.is_empty(), "{} {:?}", w.gate_open, w.open_extra);
+}
+
+#[test]
 fn a_gate_is_not_shut_on_whoever_stands_in_it_until_they_have_had_time_to_leave() {
     // The animal stuck in the gateway: the job ends, the gate waits, then shuts all the same.
     let mut w = Field::new(7);
@@ -1046,6 +1059,83 @@ fn a_gate_taken_before_the_lead_goes_on_is_widened_for_the_way_back() {
         wait_out_the_doorway(&mut camp, &mut w);
         assert!(!w.gate_open && w.open_extra.is_empty(), "{width}: left open {:?}", w.open_extra);
         assert!(camp.rt.backoff.is_empty(), "{width}: {:?}", camp.rt.backoff);
+    }
+}
+
+/// Ropes the cow inside the pen and lets it go at `spot`.
+fn hauling(w: &Field, spot: Pos) -> Camp {
+    let mut camp = camp_with_cow(w);
+    let animal = handle_of(COW);
+    let stages = vec![
+        Stage::timed(block_of(w.cow), Action::Leash { target: animal }, 10),
+        Stage::timed(spot, Action::Unleash { target: animal, pen: 1 }, 10),
+    ];
+    let job = TaskKind::Job(JobKey::PackHaul { animal });
+    camp.colonists[0].task = Some(Task::new(job, stages, Vec::new(), 0));
+    camp
+}
+
+#[test]
+fn a_gate_is_widened_once_the_handler_is_through_it_wherever_the_spot_is() {
+    // The spot is past the far fence, on the animal's side of the gate's line: the way there is out and round.
+    let mut w = Field::new(7);
+    (w.width, w.wide, w.body, w.cow) = (1.4, 2, true, [2.5, 64.0, 1.5]);
+    let mut camp = hauling(&w, [10, 64, 1]);
+    while w.cow[0] + 0.7 > 0.0 {
+        assert!(w.time < 900, "never out of the pen: {:?}", w.cow);
+        tick(&mut camp, &mut w);
+    }
+    // This world's lead is a straight pull, which catches on a corner: round the pen the cow walks itself.
+    w.body = false;
+    until_done(&mut camp, &mut w, 2000);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert!(!w.in_pen(w.cow) && w.cow[0] > 7.0, "not brought round: {:?}", w.cow);
+    assert_eq!(w.beside.len(), 1, "the gate beside was not opened");
+    assert!(!w.gate_open && w.open_extra.is_empty() && camp.rt.backoff.is_empty(), "{:?}", camp.rt.backoff);
+}
+
+#[test]
+fn a_gate_the_animal_need_not_pass_is_not_widened() {
+    // The handler comes out of the pen for a stray and takes it farther off.
+    let mut w = Field::new(5);
+    (w.width, w.wide, w.body, w.handler) = (1.4, 2, true, [2.5, 64.0, 1.5]);
+    let mut camp = hauling(&w, [-14, 64, 1]);
+    until_done(&mut camp, &mut w, 900);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert!(w.cow[0] < -10.0, "{:?}", w.cow);
+    assert!(w.beside.is_empty() && !w.gate_open && camp.rt.backoff.is_empty(), "{:?}", w.beside);
+}
+
+#[test]
+fn a_handler_inside_the_pen_fetches_a_wide_stray_in_through_the_widened_gate() {
+    let mut w = Field::new(5);
+    (w.width, w.wide, w.body, w.handler) = (1.4, 2, true, [2.5, 64.0, 1.5]);
+    let mut camp = roping(&w);
+    until_done(&mut camp, &mut w, 900);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert!(w.in_pen(w.cow) && !w.gate_open && w.open_extra.is_empty(), "{:?} {:?}", w.cow, w.open_extra);
+    assert_eq!(w.beside.len(), 1);
+}
+
+#[test]
+fn a_gate_found_open_in_a_wide_animals_way_is_widened_and_stays_open() {
+    // Led in from outside, and led out from inside after coming in through the open gate.
+    for inside in [false, true] {
+        let mut w = Field::new(5);
+        (w.width, w.wide, w.body, w.gate_open) = (1.4, 2, true, true);
+        let mut camp = if inside {
+            w.cow = [2.5, 64.0, 1.5];
+            hauling(&w, [-7, 64, 1])
+        } else {
+            roping(&w)
+        };
+        until_done(&mut camp, &mut w, 900);
+        wait_out_the_doorway(&mut camp, &mut w);
+        assert_eq!(w.in_pen(w.cow), !inside, "inside {inside}: {:?}", w.cow);
+        assert_eq!(w.beside.len(), 1, "inside {inside}: the gate beside was not opened");
+        assert!(w.open_extra.is_empty() && camp.leads.is_empty(), "inside {inside}: {:?}", w.open_extra);
+        assert!(w.gate_open, "inside {inside}: shut a gate somebody else left open");
+        assert!(camp.rt.backoff.is_empty(), "inside {inside}: {:?}", camp.rt.backoff);
     }
 }
 
