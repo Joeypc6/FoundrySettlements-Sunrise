@@ -267,8 +267,10 @@ if ($part -eq '2') {
     }
 
     Run-Group '48 Illager raid' {
+        # A raid comes for a finished building.
+        Finish-Hut 'guard_hut' -12 99 10 0 -1 100 0 | Out-Null
         $said = Say 'foundry raid illager 8'
-        Ctl wait 60 | Out-Null
+        [void] (Wait-Until { (Count-Of '@e[type=minecraft:pillager]') + (Count-Of '@e[type=minecraft:vindicator]') -ge 3 } 600 20)
         $pillagers = Count-Of '@e[type=minecraft:pillager]'
         $vindicators = Count-Of '@e[type=minecraft:vindicator]'
         Note "raid: $said; $pillagers pillagers, $vindicators vindicators"
