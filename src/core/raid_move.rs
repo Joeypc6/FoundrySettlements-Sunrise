@@ -7,8 +7,10 @@ use super::body::Rng;
 use super::camp::Camp;
 use super::construction::{Class, classify};
 use super::damage::Cause;
+use super::mobs::constructs;
+use super::raid_tactics::Tactic;
 use super::raids::{self, Active, Phase, Point, Replaced, Role};
-use super::{BlockView, Pos, Vec3, World, blueprint, defence, raid_fate, raiders};
+use super::{BlockView, Pos, Vec3, World, blueprint, defence, raid_fate, raid_sappers, raiders};
 use std::collections::{HashMap, HashSet};
 
 /// Each raider thinks once in this many ticks, staggered by its id.
@@ -60,6 +62,10 @@ struct Mover {
     turns: u8,
     detour: Option<Pos>,
     door: Option<Door>,
+    /// What a breacher digs at, and when it is through.
+    dig: Option<(Vec<Pos>, u64)>,
+    /// It holds the breachers' pickaxe.
+    tool: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -74,6 +80,8 @@ pub struct MoveRt {
     /// The building the next raiders go for, and how many already do.
     shared: Option<(Pos, u32)>,
     held: HashSet<u128>,
+    /// Where each point's breachers dig, and when they last did.
+    fronts: HashMap<usize, (Pos, u64)>,
     /// The tick of the last path request and how many it saw.
     paths: (u64, u32),
 }
@@ -216,6 +224,7 @@ pub(super) fn clear_ray(w: &dyn World, a: Vec3, b: Vec3) -> bool {
 /// Whether the raider is fighting where it stands.
 fn engaged(w: &dyn World, kind: &str, at: Vec3, foe: Vec3) -> bool {
     let reach = match raids::member(kind) {
+        Some((_, Role::Archer)) if constructs::is_construct(kind) => constructs::RANGE,
         Some((_, Role::Archer)) => BOW_REACH,
         _ => MELEE_REACH,
     };
@@ -228,9 +237,9 @@ fn live_generators(camp: &Camp, w: &dyn World) -> Vec<Pos> {
         .collect()
 }
 
-/// Raiders never break huts, containers, beds, graves, bedrock, anything unbreakable, or the raid's own blocks.
+/// Raiders never break a neighbour's land, huts, containers, beds, graves, bedrock, anything unbreakable, or the raid's own blocks.
 pub fn breakable(camp: &Camp, w: &dyn World, raid: &Active, p: Pos) -> bool {
-    !(spared(camp, w, p) || raid.points.iter().any(|point| point.restore.iter().any(|r| r.pos == p) || super::raid_ships::is_ship_block(point, p)))
+    !(spared(camp, w, p) || w.foreign_claim(p, camp.hall.unwrap_or(camp.center)) || raid.points.iter().any(|point| point.restore.iter().any(|r| r.pos == p) || super::raid_ships::is_ship_block(point, p)))
 }
 
 /// What no attack breaks: air, unloaded cells, huts, containers, beds, closed-off doors and unbreakables.
@@ -240,13 +249,13 @@ pub(super) fn spared(camp: &Camp, w: &dyn World, p: Pos) -> bool {
         && w.raid_generators(camp.hall.unwrap_or(camp.center), camp.claim_radius).contains(&p);
     id.starts_with("foundry_settlements:") && !generator
         || blueprint::acts_as(&id).ends_with("_bed")
-        || matches!(id.as_str(), "minecraft:bedrock" | "minecraft:water" | "minecraft:lava")
+        || matches!(id.as_str(), "minecraft:obsidian" | "minecraft:ender_chest" | "minecraft:bedrock" | "minecraft:water" | "minecraft:lava")
         || (id.ends_with("_door") && !camp.rt.raid_settings.break_doors)
         || w.container(p).is_some()
         || w.hardness(p).is_none_or(|h| h < 0.0)
 }
 
-fn smash(camp: &mut Camp, w: &mut dyn World, raid: &Active, p: Pos) -> bool {
+pub(super) fn smash(camp: &mut Camp, w: &mut dyn World, raid: &Active, p: Pos) -> bool {
     if !breakable(camp, w, raid, p) {
         return false;
     }
@@ -363,8 +372,8 @@ fn draw_goal(rt: &mut MoveRt, buildings: &[Pos], generators: &[Pos], hall: Optio
     Some(*at)
 }
 
-/// Where the march takes the raider now, and how fast.
-fn march(mover: &mut Mover, w: &dyn World, point: &Point, who: &Raider, goal: Pos, generator: bool, rng: &mut Rng) -> Option<(Pos, f64)> {
+/// Where the march takes the raider now, and how fast. `detours`: its waypoints may lead away from the goal.
+fn march(mover: &mut Mover, w: &dyn World, point: &Point, who: &Raider, goal: Pos, generator: bool, detours: bool, rng: &mut Rng) -> Option<(Pos, f64)> {
     let now = w.time();
     if let Some(until) = mover.linger_until {
         if now >= until {
@@ -388,7 +397,7 @@ fn march(mover: &mut Mover, w: &dyn World, point: &Point, who: &Raider, goal: Po
         return None;
     }
     let left = flat(who.at, goal);
-    while point.waypoints.get(mover.leg).is_some_and(|&p| flat(who.at, p) <= ARRIVE || flat(centre(p), goal) >= left) {
+    while point.waypoints.get(mover.leg).is_some_and(|&p| flat(who.at, p) <= ARRIVE || (!detours && flat(centre(p), goal) >= left)) {
         mover.leg += 1;
         mover.step = None;
     }
@@ -519,10 +528,74 @@ fn unstick(camp: &mut Camp, w: &mut dyn World, raid: &mut Active, point: usize, 
     }
 }
 
+/// The waypoint to begin at: the first, but sappers who lost their place join their way where they stand.
+fn first_leg(raid: &Active, point: usize, at: Vec3) -> usize {
+    if raid.tactic != Tactic::Sappers {
+        return 0;
+    }
+    let way = &raid.points[point].waypoints;
+    (0..way.len()).min_by(|&a, &b| flat(at, way[a]).total_cmp(&flat(at, way[b]))).unwrap_or(0)
+}
+
+/// Where a sapper raider goes while its point digs: breachers to the wall in their way, the others to cover them.
+/// `None` when nothing is to be dug, so it marches on.
+#[allow(clippy::too_many_arguments)]
+fn sap(camp: &mut Camp, rt: &mut MoveRt, mover: &mut Mover, w: &mut dyn World, raid: &mut Active, point: usize, who: &Raider, to: Pos, rng: &mut Rng) -> Option<Pos> {
+    let (now, rules) = (w.time(), camp.rt.raid_settings);
+    let foe = w.raider_foe(who.uuid).is_some_and(|f| engaged(w, &who.kind, who.at, f));
+    if foe || !rules.break_blocks || raid.breached >= rules.breach_blocks {
+        return None;
+    }
+    let busy = |id| camp.raid_ai.fire.is_torch_carrier(id) || rt.held.contains(&id) || raid_fate::out_of_action(camp, id);
+    if !raid_sappers::breachers(&raid.points[point], busy).contains(&who.uuid) {
+        put_tool_away(mover, w, who.uuid);
+        let (at, _) = rt.fronts.get(&point).filter(|f| now <= f.1 + 3 * THINK)?;
+        if mover.roam.is_none_or(|r| flat(centre(*at), r) > f64::from(INSIDE_ROAM) * 1.5) {
+            mover.roam = Some(spot_near(w, *at, INSIDE_ROAM - 1, rng));
+        }
+        return mover.roam;
+    }
+    let front = raid_sappers::front(w, who.at, to).filter(|f| f.wall.iter().all(|&p| raid_sappers::may_dig(camp, w, raid, p)));
+    let front = front?;
+    rt.fronts.insert(point, (front.stand, now));
+    if flat(who.at, front.stand) > 1.5 {
+        return Some(front.stand);
+    }
+    match mover.dig.take() {
+        Some((wall, until)) if wall == front.wall => {
+            if now < until {
+                mover.dig = Some((wall, until));
+            } else {
+                for p in wall {
+                    if raid.breached < rules.breach_blocks && smash(camp, w, raid, p) {
+                        raid.breached += 1;
+                    }
+                }
+            }
+        }
+        _ => {
+            if !std::mem::replace(&mut mover.tool, true) {
+                w.raider_offhand(who.uuid, Some(raid_sappers::TOOL));
+            }
+            defence::alert(camp, w, front.stand, front.stand, defence::DOOR_REACH);
+            mover.dig = Some((front.wall.clone(), now + raid_sappers::dig_ticks(w, &front.wall)));
+        }
+    }
+    Some(front.stand)
+}
+
+/// A breacher that stops digging puts its pickaxe away.
+fn put_tool_away(mover: &mut Mover, w: &mut dyn World, who: u128) {
+    mover.dig = None;
+    if std::mem::take(&mut mover.tool) {
+        w.raider_offhand(who, None);
+    }
+}
+
 fn think(camp: &mut Camp, rt: &mut MoveRt, w: &mut dyn World, raid: &mut Active, point: usize, who: &Raider, buildings: &[Pos]) {
     let now = w.time();
     let mut rng = Rng::new(now ^ (who.uuid as u64) ^ ((who.uuid >> 64) as u64).rotate_left(32) ^ 0x4d4f_5645);
-    let mut mover = rt.movers.remove(&who.uuid).unwrap_or_else(|| Mover { seen: who.at, ..Mover::default() });
+    let mut mover = rt.movers.remove(&who.uuid).unwrap_or_else(|| Mover { seen: who.at, leg: first_leg(raid, point, who.at), ..Mover::default() });
     if raid.phase == Phase::Preparing {
         stroll(rt, &mut mover, w, &raid.points[point], who, &mut rng);
     } else {
@@ -553,16 +626,26 @@ fn think(camp: &mut Camp, rt: &mut MoveRt, w: &mut dyn World, raid: &mut Active,
         if raid.points[point].waypoints.is_empty() {
             raid.points[point].waypoints = waypoints(w, &raid.points[point], buildings);
         }
-        let generator_goal = mover.generator_goal;
-        let next = mover.goal.and_then(|goal| march(&mut mover, w, &raid.points[point], who, goal, generator_goal, &mut rng));
+        let (generator_goal, sappers) = (mover.generator_goal, raid.tactic == Tactic::Sappers);
+        let next = mover.goal.and_then(|goal| march(&mut mover, w, &raid.points[point], who, goal, generator_goal, sappers, &mut rng));
         if let Some((to, speed)) = next {
             let aim = w.raider_foe(who.uuid).unwrap_or_else(|| centre(to));
+            if let Some(at) = Some(to).filter(|_| sappers && mover.linger_until.is_none()).and_then(|to| sap(camp, rt, &mut mover, w, raid, point, who, to, &mut rng)) {
+                (mover.checked, mover.detour, mover.door, mover.level) = (None, None, None, 0);
+                order(&mut rt.paths, &mut mover, w, who, at, SLOW, false);
+                mover.seen = who.at;
+                rt.movers.insert(who.uuid, mover);
+                return;
+            }
+            put_tool_away(&mut mover, w, who.uuid);
             watch_door(camp, rt, &mut mover, w, who, aim);
             if mover.linger_until.is_none() {
                 unstick(camp, w, raid, point, &mut mover, who, to, &mut rng);
             }
             let to = mover.detour.unwrap_or(to);
             order(&mut rt.paths, &mut mover, w, who, to, speed, false);
+        } else {
+            put_tool_away(&mut mover, w, who.uuid);
         }
     }
     mover.seen = who.at;

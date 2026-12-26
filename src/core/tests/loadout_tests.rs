@@ -67,10 +67,10 @@ fn only_what_the_rule_keeps_stays_in_the_pack() {
     let mut m = Mock::default();
     let (mut camp, id) = miner(&mut m);
     let mut cargo = Counts::from([(TORCH.to_owned(), 150), ("minecraft:bread".to_owned(), 5)]);
-    camp.keep_loadout(0, &mut cargo);
+    camp.keep_loadout(0, &m, &mut cargo);
     assert_eq!((cargo[TORCH], cargo["minecraft:bread"]), (22, 2));
     camp.edit_loadout(id, LoadoutAct::Meals, false);
     let mut cargo = Counts::from([("minecraft:bread".to_owned(), 5)]);
-    camp.keep_loadout(0, &mut cargo);
+    camp.keep_loadout(0, &m, &mut cargo);
     assert_eq!(cargo["minecraft:bread"], 1);
 }

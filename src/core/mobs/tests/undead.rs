@@ -25,7 +25,7 @@ impl World for Night {
     fn peaceful(&self) -> bool { self.peaceful }
     fn is_water(&self, p: Pos) -> bool { self.water.contains(&p) }
     fn climate_at(&self, _p: Pos) -> Option<Climate> {
-        Some(Climate { biome_t: self.biome_t, frozen: false, raining: false, day_time: self.time % 24_000, dim: Dim::Overworld, y: 64 })
+        Some(Climate { biome_t: self.biome_t, frozen: false, raining: false, day_time: self.time % 24_000, dim: Dim::Overworld, y: 64, season_c: 0.0 })
     }
     fn colonist_pos(&self, _c: ColonistId) -> Option<Vec3> { None }
     fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}

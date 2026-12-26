@@ -77,15 +77,15 @@ fn risk_rises_with_depth_and_with_time_under_the_threshold() {
 #[test]
 fn each_tier_offers_its_own_break_types() {
     use BreakKind::*;
-    let full = PickCtx { others: 3, drinks: true, pyromaniac: true, colony: 6, min_leave: 4, rage_target: true, prisoner: false };
+    let full = PickCtx { others: 3, drinks: true, tonics: true, pyromaniac: true, colony: 6, min_leave: 4, rage_target: true, prisoner: false };
     let minor = mind::candidates(Tier::Minor, &full);
     assert_eq!(minor, vec![SadWander, HideInRoom, FoodBinge, InsultingSpree]);
     let major = mind::candidates(Tier::Major, &full);
-    assert_eq!(major, vec![Tantrum, DazedWander, HideInRoom, Bender]);
+    assert_eq!(major, vec![Tantrum, DazedWander, HideInRoom, Bender, TonicBinge]);
     let extreme = mind::candidates(Tier::Extreme, &full);
     assert_eq!(extreme, vec![Catatonic, Berserk, FireStarting, MurderousRage, RunWild, GiveUp]);
     // Conditions: insulting needs two others, a bender drinks, fire a pyromaniac, leaving a big enough camp.
-    let lone = PickCtx { others: 1, drinks: false, pyromaniac: false, colony: 2, min_leave: 4, rage_target: false, prisoner: false };
+    let lone = PickCtx { others: 1, drinks: false, tonics: false, pyromaniac: false, colony: 2, min_leave: 4, rage_target: false, prisoner: false };
     assert!(!mind::candidates(Tier::Minor, &lone).contains(&InsultingSpree));
     assert!(!mind::candidates(Tier::Major, &lone).contains(&Bender));
     let e = mind::candidates(Tier::Extreme, &lone);
@@ -103,7 +103,7 @@ fn each_tier_offers_its_own_break_types() {
 
 #[test]
 fn the_tier_pick_is_seeded_and_covers_every_candidate() {
-    let ctx = PickCtx { others: 3, drinks: true, pyromaniac: true, colony: 6, min_leave: 4, rage_target: true, prisoner: false };
+    let ctx = PickCtx { others: 3, drinks: true, tonics: true, pyromaniac: true, colony: 6, min_leave: 4, rage_target: true, prisoner: false };
     assert_eq!(mind::pick(Tier::Extreme, &ctx, 5), mind::pick(Tier::Extreme, &ctx, 5));
     for t in Tier::ALL {
         let all = mind::candidates(t, &ctx);
@@ -301,6 +301,7 @@ fn camp_ctx(camp: &Camp, _m: &Mock, i: usize) -> PickCtx {
     PickCtx {
         others: camp.colonists.len() - 1,
         drinks: false,
+        tonics: false,
         pyromaniac: camp.colonists[i].has(Trait::Pyromaniac),
         colony: camp.colonists.len(),
         min_leave: camp.mind_rules.min_leave,

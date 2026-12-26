@@ -326,6 +326,27 @@ mod tests {
         assert_eq!(burn_cfg, 400);
     }
 
+    /// #871: work at a steady pace must not get the same roll time after time.
+    #[test]
+    fn a_burning_passion_pays_at_every_working_rhythm() {
+        let mut camp = Camp::new(1, "PassRhythm", [0, 64, 0]);
+        camp.enlist(101, "Ada", 0);
+        camp.colonists[0].traits.clear();
+        camp.colonists[0].passions.set(Work::Craft, Passion::Burning);
+        for rhythm in (20..400).step_by(4) {
+            let unlucky = (0..100u64)
+                .filter(|start| {
+                    camp.colonists[0].xp.0[Work::Craft.index()] = 4;
+                    for k in 0..12 {
+                        camp.gain(0, Work::Craft, 1, 1000 + start * 37 + k * rhythm);
+                    }
+                    camp.colonists[0].xp.0[Work::Craft.index()] == 4 + 12
+                })
+                .count();
+            assert!(unlucky <= 3, "every {rhythm} ticks: {unlucky} of 100 runs of 12 without one bonus point");
+        }
+    }
+
     #[test]
     fn save_load_preserves_passions_and_old_saves_roll_once() {
         let mut camp = Camp::new(1, "PassSave", [0, 64, 0]);

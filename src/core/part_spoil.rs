@@ -508,7 +508,7 @@ impl Camp {
         let taken: Vec<Pos> = self.rt.claims.keys().filter_map(|k| if let super::jobs::JobKey::ChillPart { to, .. } = k { Some(*to) } else { None }).collect();
         let mut cells: Vec<Pos> = Vec::new();
         for room in self.rt.rooms.rooms.iter().filter(|r| r.t_c.is_some_and(|t| t < 0.0)) {
-            for &c in &room.cells {
+            for &c in room.cells.iter() {
                 if taken.contains(&c) || w.block(c) != super::BlockView::Air {
                     continue;
                 }

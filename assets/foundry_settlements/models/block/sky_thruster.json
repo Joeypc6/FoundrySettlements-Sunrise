@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "foundry_settlements:block/ark_plating",
+    "bottom": "foundry_settlements:block/sky_thruster_bottom",
+    "side": "foundry_settlements:block/sky_thruster_side"
+  }
+}

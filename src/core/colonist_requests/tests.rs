@@ -7,7 +7,7 @@ use crate::core::permissions::Rank;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::traders::DAY;
 use crate::core::ui::paper::Row;
-use crate::core::ui::paper_tests::{en, row_of};
+use crate::core::ui::paper_tests::{control, en, id_of_click, row_of};
 use crate::core::ui::{build, view::Body};
 use crate::core::wood_permission::{Answer as WoodAnswer, Scope};
 use crate::core::Work;
@@ -367,7 +367,7 @@ fn the_window_lists_requests_promises_and_past_answers_with_working_buttons() {
     let live = Live { asks: Some(std::sync::Arc::new(reg.clone())), ..Default::default() };
     let (view, t) = build::view(&camp, Screen::Asks, OWNER, &live, 0).unwrap();
     let Body::Letter(paper) = &view.body else { panic!("a paper window") };
-    assert!(paper.rows.iter().any(|r| matches!(r, Row::Text { text, .. } if en(text) == "Nobody is asking for anything.")));
+    assert!(paper.rows.iter().any(|r| matches!(r, Row::Empty { title, .. } if en(title) == "Nobody is asking for anything.")));
 
     let id = run::fire(&mut camp, &reg, "haul_hut", 0).unwrap();
     let (view, t2) = build::view(&camp, Screen::Asks, OWNER, &live, 0).unwrap();
@@ -375,22 +375,22 @@ fn the_window_lists_requests_promises_and_past_answers_with_working_buttons() {
     let shown: Vec<String> = crate::core::ui::paper_tests::texts_of(paper);
     assert!(shown.iter().any(|s| s.starts_with("Ada: ") && s.contains("hauling hut")), "the colonist is named: {shown:?}");
     assert!(shown.iter().any(|s| s.starts_with("Reason:")), "the reason is shown");
-    assert!(shown.iter().any(|s| s.contains("A promise: build it in 3 days")), "each answer's outcome is shown");
     let accept = Click::Ask(AskClick::Answer { request: id, answer: "accept".into() });
-    let row = row_of(&t2, &accept).expect("accept button");
-    assert!(matches!(&paper.rows[row], Row::Button { enabled: true, .. }));
-    let pressed = build::resolve(&t2, crate::core::ui::ids::Id::new(crate::core::ui::ids::Act::PaperRow, row as u16));
+    let button = control(&paper.rows, &t2, &accept).expect("accept button");
+    assert!(button.on && button.tip.contains("A promise: build it in 3 days"), "each answer says its outcome: {button:?}");
+    let pressed = build::resolve(&t2, id_of_click(&t2, crate::core::ui::ids::Act::PaperRow, &accept).unwrap());
     assert_eq!(pressed, Some(accept));
-    let (friend, _) = build::view(&camp, Screen::Asks, FRIEND, &live, 0).unwrap();
+    let (friend, ft) = build::view(&camp, Screen::Asks, FRIEND, &live, 0).unwrap();
     let Body::Letter(fp) = &friend.body else { panic!() };
-    assert!(fp.rows.iter().any(|r| matches!(r, Row::Button { enabled: false, .. })), "a friend may look, not answer");
+    let refused = Click::Ask(AskClick::Answer { request: id, answer: "accept".into() });
+    assert!(!control(&fp.rows, &ft, &refused).unwrap().on, "a friend may look, not answer");
     drop(t);
 
     run::answer(&mut camp, &reg, OWNER, id, "accept", 0).unwrap();
     let (view, t3) = build::view(&camp, Screen::Asks, OWNER, &live, 0).unwrap();
     let Body::Letter(paper) = &view.body else { panic!() };
     let shown = crate::core::ui::paper_tests::texts_of(paper);
-    assert!(shown.iter().any(|s| s.contains("Build a hauling hut") && s.contains("days left")));
+    assert!(shown.iter().any(|s| s.contains("Build a hauling hut")) && shown.iter().any(|s| s.contains("days left")), "{shown:?}");
     assert!(shown.iter().any(|s| s == "Promise running"));
     let change = Click::Ask(AskClick::Change { kind: "foundry_settlements:haul_hut".into(), answer: "never".into() });
     assert!(row_of(&t3, &change).is_some(), "every answer can be changed later");

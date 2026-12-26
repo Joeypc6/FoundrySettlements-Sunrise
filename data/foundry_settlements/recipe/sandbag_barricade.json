@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "SWS",
+    "SSS"
+  ],
+  "key": {
+    "S": "minecraft:sand",
+    "W": "#minecraft:wool"
+  },
+  "result": {
+    "id": "foundry_settlements:sandbag_barricade",
+    "count": 2
+  }
+}

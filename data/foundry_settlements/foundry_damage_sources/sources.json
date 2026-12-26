@@ -1,4 +1,16 @@
 {
+    "foundry_settlements:spike_trap":  {
+        "profile":  "foundry_settlements:stab"
+    },
+    "foundry_settlements:defence_blast":  {
+        "profile":  "foundry_settlements:bomb"
+    },
+    "foundry_settlements:turret_round":  {
+        "profile":  "foundry_settlements:bullet"
+    },
+    "foundry_settlements:turret_slug":  {
+        "profile":  "foundry_settlements:bullet"
+    },
     "minecraft:arrow":  {
                             "profile":  "foundry_settlements:stab"
                         },
@@ -29,6 +41,9 @@
     "minecraft:lightning_bolt":  {
                                      "profile":  "foundry_settlements:electric"
                                  },
+    "foundry_settlements:static_surge":  {
+        "profile":  "foundry_settlements:electric"
+    },
     "minecraft:fireball":  {
                                "profile":  "foundry_settlements:burn"
                            },

@@ -45,12 +45,12 @@ impl Span {
 pub const DISEASE: Span = Span::days(20, 30);
 pub const INSPIRATION: Span = Span::days(20, 30);
 pub const SEASON: Span = Span::days(40, 50);
-/// Getting over an addiction.
-pub const WITHDRAWAL: Span = Span::days(50, 80);
+/// Getting over a dependence.
+pub const WITHDRAWAL: Span = Span::days(30, 50);
 /// The quiet between two big threats.
 pub const THREAT_GAP: Span = Span::days(15, 30);
 /// A great machine's start, such as a reactor's.
-pub const STARTUP: Span = Span::days(40, 50);
+pub const STARTUP: Span = Span::days(50, 60);
 
 /// A skip lands in the first moments of a day.
 const DAWN: u64 = 200;
@@ -187,6 +187,12 @@ impl Camp {
         // Whole days only, so the ticks left over count towards the next one.
         let days = self.clock.frozen / MC_DAY - self.clock.frozen.saturating_sub(by) / MC_DAY;
         Shift(days).all(self.social.couples.iter_mut().map(|c| &mut c.since));
+        s.all(self.social.couples.iter_mut().flat_map(|c| [&mut c.ask_after, &mut c.next_tender].into_iter().chain(&mut c.engaged)));
+        s.all([&mut self.social.next_ceremony, &mut self.social.next_party, &mut self.social.next_brawl]);
+        s.all(self.social.gathering.iter_mut().map(|g| &mut g.until));
+        s.all(self.social.funerals.iter_mut().map(|f| &mut f.lapses));
+        s.all(self.social.brawl.iter_mut().flat_map(|f| f.swing.iter_mut().chain([&mut f.until])));
+        s.all(self.casks.iter_mut().map(|c| &mut c.ready));
         s.at(&mut self.last_visit);
         s.all(self.visitor.iter_mut().map(|v| &mut v.arrived));
         s.all(self.guilt.iter_mut().map(|g| &mut g.1));
@@ -232,6 +238,7 @@ impl Camp {
         // Fire, animals, insects.
         s.all(self.fires.fires.iter_mut().map(|f| &mut f.next));
         s.all(self.fires.foamed.iter_mut().map(|f| &mut f.1).chain(&mut self.fires.rained));
+        s.all(self.defences.stamps());
         // The herd's rows go along; an animal in the world catches up by its own checkpoint.
         for a in &mut self.herd {
             a.data.shift(&s);
@@ -240,6 +247,7 @@ impl Camp {
         s.all(self.leads.iter_mut().flat_map(|l| l.stamps()));
         s.all([&mut self.pets.stray_rolled, &mut self.pets.parrot_warned].into_iter().flatten());
         s.all(self.illagers.patrol.values_mut());
+        s.all(self.shocked.iter_mut().flat_map(|x| [&mut x.until, &mut x.adapted_until]));
         s.all(self.cures.iter_mut().map(|c| &mut c.started));
         s.all([&mut self.infest.last_outbreak, &mut self.infest.last_mining, &mut self.illagers.quiet_until, &mut self.mob_events.next_at]);
         s.all(self.mob_events.last.values_mut());
@@ -248,11 +256,15 @@ impl Camp {
         s.all(self.raids.active.iter_mut().flat_map(|r| {
             // Its bar keeps the name it was put up with.
             r.bar = r.bar_id();
-            [&mut r.started, &mut r.updated]
+            r.stamps()
         }));
         s.all([&mut self.raid_ai.fates.raid, &mut self.raid_ai.fire.raid].into_iter().flatten());
         s.all(self.raid_ai.groups.iter_mut().map(|g| &mut g.started));
-        s.all(self.raid_ai.fates.downed.iter_mut().map(|d| &mut d.since));
+        s.all(self.raid_ai.fates.downed.iter_mut().flat_map(|d| [&mut d.since].into_iter().chain(&mut d.stunned)));
+        s.all(self.raid_ai.frenzied.iter_mut().map(|f| &mut f.until));
+        s.all(&mut self.raid_ai.rockets.raid);
+        s.all(self.raid_ai.rockets.list.iter_mut().filter_map(|r| r.aim.as_mut()).map(|a| &mut a.fire_at));
+        s.all(self.smoke.iter_mut().map(|x| &mut x.until));
         s.all(self.raid_ai.fire.torches.iter_mut().map(|t| &mut t.cooldown_until));
         for c in self.caravans.iter_mut().filter(|c| c.state.is_active()) {
             s.all([&mut c.formed_tick, &mut c.departed_tick, &mut c.eta_tick, &mut c.trip.hour_tick]);
@@ -271,8 +283,12 @@ impl Camp {
                 _ => {}
             }
         }
+        s.all(self.comms.stamps());
         shift_events(&mut self.trade.events, &s);
         s.all(self.story.stamps());
+        s.all(self.quest_board.stamps());
+        s.at(&mut self.endgame.founded);
+        s.all(self.endgame.startup.iter_mut().flat_map(|x| [&mut x.ready, &mut x.next_wave, &mut x.seen]));
     }
 
     /// The players slept `skipped` ticks away: the settlement lived them too. Nobody bleeds, sickens or breaks
@@ -295,24 +311,40 @@ impl Camp {
             let bored = (work + idle + if traits::night_owl(&c.traits) { anything } else { 0 }) as f32;
             let awake = play + bored;
             let (food, fun, rest) = (c.hunger, c.recreation.level, c.rest);
-            c.drain_hunger(hunger * traits::hunger_mult(&c.traits) * ticks);
+            c.drain_hunger(hunger * c.hunger_mult() * ticks);
             c.hunger = c.hunger.max(food.min(NIGHT_FLOOR));
             c.recreation.level = (fun - recreation::DECAY_PER_TICK * bored + recreation::GAIN_PER_TICK * play).clamp(fun.min(NIGHT_FLOOR), recreation::FULL);
-            let rested = rest + REST_PER_TICK * traits::rest_mult(&c.traits) * (ticks - awake) - TIRE_PER_TICK * awake;
+            let rested = rest + REST_PER_TICK * traits::rest_mult(&c.traits) * (ticks - awake) - TIRE_PER_TICK * c.tire_mult() * awake;
             c.rest = rested.clamp(rest.min(NIGHT_FLOOR), super::camp::FULL);
         }
+        self.tender_nights(now, skipped);
         let nearer = |t: &mut u64| {
             if *t > now {
                 *t = t.saturating_sub(skipped).max((now + WAKE_LEAD).min(*t));
             }
         };
         self.colonists.iter_mut().filter(|c| !c.on_caravan()).filter_map(|c| c.inspiration.as_mut()).for_each(|x| nearer(&mut x.until));
+        nearer(&mut self.social.next_party);
+        self.colonists.iter_mut().filter(|c| !c.on_caravan()).for_each(|c| c.tonics.slept(skipped, now, c.prisoner.is_some(), nearer));
+        self.casks.iter_mut().for_each(|c| nearer(&mut c.ready));
         nearer(&mut self.trade.events.next_at);
         nearer(&mut self.mob_events.next_at);
+        nearer(&mut self.quest_board.next_offer_at);
         if let Some(planned) = &mut self.trade.events.planned {
             nearer(&mut planned.at);
         }
+        // The hazards that hang over the land pass while people sleep; nobody sickens for those hours.
+        let e = &mut self.trade.events;
+        nearer(&mut e.ash.until);
+        e.hums.iter_mut().for_each(|x| nearer(&mut x.until));
+        e.storms.iter_mut().for_each(|x| nearer(&mut x.until));
+        e.temp_offsets.iter_mut().for_each(|x| nearer(&mut x.until));
+        e.light_offsets.iter_mut().for_each(|x| nearer(&mut x.until));
+        e.wildlife.iter_mut().for_each(|x| nearer(&mut x.until));
         self.story.slept(skipped, now);
+        if self.endgame.founded != 0 {
+            self.endgame.founded = self.endgame.founded.saturating_sub(skipped).max(1);
+        }
     }
 }
 
@@ -337,7 +369,9 @@ fn shift_colonist(c: &mut Colonist, s: &Shift) {
     s.all(c.mind.active.iter_mut().flat_map(|a| [&mut a.started, &mut a.until, &mut a.next]));
     s.all(c.mind.buffs.iter_mut().map(|b| &mut b.until));
     s.all(c.inspiration.iter_mut().map(|x| &mut x.until));
+    c.tonics.shift(s);
     s.all(c.hand.iter_mut().map(|h| &mut h.stamp));
+    s.all(c.utility.iter_mut().map(|u| &mut u.ward.since));
     s.all(c.memory.recent.iter_mut().map(|e| &mut e.time));
     s.all(c.duty.iter_mut().flat_map(|d| d.stamps()));
     s.at(&mut c.recreation.last_mischief);
@@ -366,11 +400,12 @@ fn shift_events(e: &mut EventState, s: &Shift) {
     s.all(e.markers.iter_mut().map(|x| &mut x.expires_at));
     s.all(e.storms.iter_mut().flat_map(|x| [&mut x.until, &mut x.next]));
     s.all(e.bandit.iter_mut().map(|x| &mut x.until));
-    s.all(e.war_machine.iter_mut().map(|x| &mut x.guards_retry_at));
+    s.all(e.war_machine.iter_mut().flat_map(|x| [&mut x.landed, &mut x.guards_retry_at]));
     s.all(e.siege.iter_mut().map(|x| &mut x.next_shell));
     s.all(e.curse.iter_mut().flat_map(|x| [&mut x.next_effect, &mut x.last]));
     s.all(e.fortress.iter_mut().flat_map(|x| [&mut x.next_shot, &mut x.next_wave]));
     s.all([&mut e.ash.until, &mut e.ash.last, &mut e.ash.next_wither, &mut e.ash.next_sweep]);
+    s.all(e.hums.iter_mut().map(|x| &mut x.until));
     s.all(e.blight.iter_mut().map(|x| &mut x.next));
     s.all(e.falling.iter_mut().map(|x| &mut x.due));
     s.all(e.mad.iter_mut().map(|x| &mut x.since));

@@ -181,7 +181,7 @@ Gameplay is identical in both modes. Only `blood`, `insect_blood` and `bile` cha
 
 ### 6.1 Who, where, order
 Colonists with the Clean priority on (default on), as today.
-**Home area** = rooms, finished buildings' footprints grown by 2 blocks, and stockpile zones, inside the claim. No painted zone. Restricted zones are never entered.
+**Home area** (#897, `core/areas.rs`) = 8 blocks round the settlement's heart and 4 round buildings, building sites, rooms, stockpiles, farms and stations, plus what players paint, less what they erase. Players can stop it from growing. Restricted zones are never entered.
 
 | Rank | Where |
 |---|---|
@@ -191,7 +191,8 @@ Colonists with the Clean priority on (default on), as today.
 | 3 | Bedroom, barracks, prison cell and barracks |
 | 4 | Every other room (halls, workshops, stores) |
 | 5 | Home area outside rooms |
-| 6 | Rest of the claim: only within 32 blocks of the camp centre, and only when ranks 0-5 are empty |
+
+Nothing outside the home area is cleaned.
 
 Ranks 0-4 are `urgent` (as today's room filth). Within a rank: nearest to the camp centre on the board, then the cleaner takes the nearest to itself. Outside the claim: never. Board size 12 filth jobs. Cobwebs and snow litter keep working (`rt.litter`), at ranks by place.
 
@@ -265,7 +266,7 @@ Order: **FL1 -> {FL2, FL3, FL4, FL5} -> FL6 -> FL7**; FL8 when FIRE and RAIDS la
 | FL1 | Model, block, index, config, commands | new `core/filth.rs`, `core/filth_sources.rs` (stub), `core/tests/filth_tests.rs`, `engine/filth.rs` (commands, stubs), `tools/make_filth.py`, block data/assets, lang; `core/mod.rs`, `engine/world.rs`, `beauty.rs` (`is_filth_block`, the table values), `camp.rs` (`FilthIndex`, `add_filth`), `rules.rs` (4 keys), `engine/commands.rs`, `reentry_tests.rs`, `fire_materials.rs`; updates the tests that pin the old decals (`spill_tests`, `wiring_tests`, `beauty_tests`) | thickness stacking (same kind to 5, `Full`, worse replaces, weaker moves aside, fuel max 1); every kind's table row; per-chunk and per-camp caps; index prunes stale entries and survives save; claim only, `burnt` anywhere; write cap; old `blood`/`vomit` convert; pseudo id never reads as air; every kind has textures, variants and both lang names; config bounds | `/foundry filth add` each kind at levels 1 and 5: screenshots; reload keeps kind and level |
 | FL2 | Sources | `core/filth_sources.rs`, tests; `camp.rs` (drip, tracking sample), `poison.rs`, `corpses.rs`, `perish.rs`, `construction.rs`, `lib.rs` (death, explosion queues) | tracking with a seeded RNG (grass -> plank gives 1 level per about 12 plank samples while loaded; wet x2; open sky x0.3; sterile x0.5; percent 0 gives none); pick-up floors never receive; animal rate per day; drip grows a pool past 6 and stops when clotted; vomit 2; bile only while Rotting; a death under the held state is queued, not locked | a bleeding colonist leaves a thick pool; a mined block leaves rock rubble |
 | FL3 | Effects | `beauty.rs` (labels, floors), `rooms.rs` (`adjust`), `poison.rs`, `surgery.rs`, `body.rs` (`tend_room`), `room_info.rs`, speed pass in `engine/filth.rs`; updates `poison_tests`, `surgery_tests`, `room_info_tests` | cleanliness average and label boundaries; `adjust` equals a full rescan; `p_kitchen` at -2, -3.5, -5, -10, outdoors; infect factor at -5, 0, 0.6; tend room multiplies once, never on a surgery cut; old save tends at 1.0; speed factor by kind and level; player rule off clears players only | `/foundry filth fill vomit` in a kitchen raises `/foundry filth kitchen` from 0% to 5%; walking over rubble is slower, and not slower with `rubble_slows_players false` |
-| FL4 | Cleaning | `chores.rs`, `jobs.rs`, `camp.rs` (stage action), tests `cleaning_tests.rs` | priority order across all 7 ranks; rank 6 only when idle; home area edges; restricted never; time = work x 0.4 x floor / speed per level; partial clean stays | filth in a hospital, a kitchen and outside is cleaned in that order |
+| FL4 | Cleaning | `chores.rs`, `jobs.rs`, `camp.rs` (stage action), tests `cleaning_tests.rs` | priority order across all 6 ranks; home area edges; restricted never; time = work x 0.4 x floor / speed per level; partial clean stays | filth in a hospital, a kitchen and outside is cleaned in that order |
 | FL5 | Weathering and look | `engine/filth.rs` (random tick, snapshot), `engine/gore_client.rs`, `gore.rs` + tests, `guide_pages.rs` | sheltered never weathers; rain takes a level from washing kinds only; decay probability per kind; `decal_tint`: only the three body kinds change, OFF grey; gameplay equal in both modes | level 1 filth, then `/foundry filth weather` in rain: outdoor blood goes, outdoor ash and indoor blood stay; gore OFF shows grey stains, ON red |
 | FL6 | Sterile tiles | `research_tree.rs`, block data/assets, recipe, `lib.rs` (`prepare_item_craft`), `fire_materials.rs` | research gate (member with, member without, outsider, state held); +0.6 cleanliness; drop and time factors; recipe differs from every vanilla quartz recipe | without research the grid gives nothing (click and shift-click), with it 8 tiles; a tiled room reads Sterile |
 | FL7 | Final PC proof | `the PC test script` step `filth` | - | below |

@@ -8,6 +8,7 @@
 use super::paper::{MAX_PAPER_ROWS, PaperView, Row};
 use super::data_tabs::{StripTab, read_strip, write_strip};
 use super::registry::Window;
+use super::roster::Citizens;
 use super::wire::{Reader, Writer};
 use crate::core::{Arg, Line};
 
@@ -145,8 +146,8 @@ impl BuildPalette {
 }
 
 /// The format's version: a client that gets another one draws nothing and closes.
-// 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149), 12 = shown names (#506) and order shortages (#712), 13 = overview rows (#468) and data tabs (#469), 14 = work passion (#186), 15 = research queue (#568), 16 = skill passion (#510), 17 = work ruled out by a past (#869).
-pub const VERSION: u8 = 17;
+// 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149), 12 = shown names (#506) and order shortages (#712), 13 = overview rows (#468) and data tabs (#469), 14 = work passion (#186), 15 = research queue (#568), 16 = skill passion (#510), 17 = work ruled out by a past (#869), 18 = why a skill is dead (#871), 19 = cards, options and badges, and the colonists' shared texts (UX1).
+pub const VERSION: u8 = 19;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;
@@ -410,17 +411,10 @@ pub struct Overview {
     pub abandoned: u8,
     /// W1-abandoned: whole hours with no manager in range (0 when active).
     pub away_hours: u32,
+    /// The season and its day.
+    pub season: Txt,
     /// Rows features add to the page (`registry::SECTIONS`).
     pub rows: Vec<Row>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct CitizenRow {
-    pub name: Txt,
-    pub job: Txt,
-    pub mood: i32,
-    pub health: Option<(u16, u16)>,
-    pub food: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -472,7 +466,7 @@ pub struct BatteryBufferView {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body {
     Overview(Overview),
-    Citizens(Vec<CitizenRow>),
+    Citizens(Citizens),
     Permissions(Permissions),
     Prison(Vec<PrisonerRow>),
     Arrest(Vec<GuestRow>),
@@ -541,8 +535,12 @@ impl Body {
             Body::Hut(_) => Some(Window::Hut),
             Body::Colonist(_) => Some(Window::Body),
             Body::Build(_) | Body::BuildPalette(_) => Some(Window::Build),
-            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Work(_) | Body::Schedule(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => Some(Window::Colony),
-            Body::Prison(_) | Body::Arrest(_) | Body::Factions(_) | Body::Letter(_) | Body::Person(_) | Body::BatteryBuffer(_) => None,
+            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Work(_) | Body::Schedule(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) | Body::Prison(_) | Body::Arrest(_) => Some(Window::Colony),
+            // Also shown to a player without a colony.
+            Body::Factions(f) => f.has_camp.then_some(Window::Colony),
+            // A page under a tab, or a letter by itself.
+            Body::Letter(p) => (p.tab != super::sheet::NO_TAB).then_some(Window::Colony),
+            Body::Person(_) | Body::BatteryBuffer(_) => None,
         }
     }
 }
@@ -570,7 +568,7 @@ impl View {
     pub fn rows(&self) -> usize {
         match &self.body {
             Body::Overview(o) => o.rows.len(),
-            Body::Citizens(r) => r.len(),
+            Body::Citizens(c) => c.rows.len(),
             Body::Permissions(p) => p.actions.len(),
             Body::Prison(r) => r.len(),
             Body::Arrest(r) => r.len(),
@@ -627,28 +625,15 @@ impl View {
                 write_args(&mut w, &o.events);
                 w.u8(o.abandoned);
                 w.u32(o.away_hours);
+                o.season.write(&mut w);
                 w.u16(o.rows.len().min(MAX_PAPER_ROWS) as u16);
                 for row in o.rows.iter().take(MAX_PAPER_ROWS) {
                     row.write(&mut w);
                 }
             }
-            Body::Citizens(rows) => {
+            Body::Citizens(c) => {
                 w.u8(1);
-                w.u16(rows.len().min(MAX_ROWS) as u16);
-                for c in rows.iter().take(MAX_ROWS) {
-                    c.name.write(&mut w);
-                    c.job.write(&mut w);
-                    w.i32(c.mood);
-                    match c.health {
-                        Some((h, m)) => {
-                            w.bool(true);
-                            w.u16(h);
-                            w.u16(m);
-                        }
-                        None => w.bool(false),
-                    }
-                    w.u8(c.food);
-                }
+                c.write(&mut w);
             }
             Body::Permissions(p) => {
                 w.u8(2);
@@ -822,6 +807,7 @@ impl View {
                 events: read_args(&mut r, 0)?,
                 abandoned: r.u8()?,
                 away_hours: r.u32()?,
+                season: Txt::read(&mut r, 0)?,
                 rows: {
                     let n = r.count(1)?;
                     if n > MAX_PAPER_ROWS {
@@ -834,20 +820,7 @@ impl View {
                     rows
                 },
             }),
-            1 => {
-                let n = r.count(8)?;
-                let mut rows = Vec::with_capacity(n);
-                for _ in 0..n {
-                    rows.push(CitizenRow {
-                        name: Txt::read(&mut r, 0)?,
-                        job: Txt::read(&mut r, 0)?,
-                        mood: r.i32()?,
-                        health: if r.bool()? { Some((r.u16()?, r.u16()?)) } else { None },
-                        food: r.u8()?,
-                    });
-                }
-                Body::Citizens(rows)
-            }
+            1 => Body::Citizens(Citizens::read(&mut r)?),
             2 => {
                 let rank = r.u8()?;
                 let n = usize::from(r.u8()?);

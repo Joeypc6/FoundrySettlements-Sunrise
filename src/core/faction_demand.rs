@@ -41,7 +41,8 @@ fn hostile(camp: &Camp) -> Vec<u8> {
     camp.factions
         .hostile_ids()
         .into_iter()
-        .filter(|&id| raids::culture_of_faction(id).is_some())
+        // Machines ask for nothing.
+        .filter(|&id| raids::culture_of_faction(id).is_some_and(|c| c != raids::Culture::Construct))
         .collect()
 }
 
@@ -189,7 +190,7 @@ fn raid(camp: &mut Camp, w: &mut dyn World, d: &Demand) -> bool {
         return false;
     }
     // The demand itself was the major threat; its raid is not another.
-    if raids::send(camp, w, true, raids::culture_of_faction(d.faction), None) != Start::Started {
+    if raids::send(camp, w, true, raids::culture_of_faction(d.faction), None, None) != Start::Started {
         return false;
     }
     if let Some(active) = camp.raids.active.as_mut() {

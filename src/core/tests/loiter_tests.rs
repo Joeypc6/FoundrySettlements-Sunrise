@@ -157,6 +157,15 @@ fn a_resting_colonist_takes_open_work_at_once() {
 }
 
 #[test]
+fn a_hurt_colonists_retreat_is_not_ended_for_work() {
+    let mut m = Mock::default();
+    let mut camp = resting_with_work(&mut m);
+    camp.colonists[0].task.as_mut().unwrap().stages[0].dwell = 0;
+    camp.tick(&mut m);
+    assert_eq!(kind(&camp), Some(TaskKind::Loiter));
+}
+
+#[test]
 fn a_resting_colonist_walks_out_of_the_pit_before_it_takes_work() {
     let mut m = Mock::default();
     let mut camp = resting_with_work(&mut m);

@@ -42,7 +42,24 @@ struct M {
     storage: std::collections::HashSet<Pos>,
     foreign: std::collections::HashSet<Pos>,
     reject_destination: Option<Pos>,
+    /// COMMS: columns with no open sky, pods that landed or rose, chunks kept loaded and raiders.
+    roofs: std::collections::HashSet<[i32; 2]>,
+    pods: Vec<Pos>,
+    barrels: Vec<Pos>,
+    full: bool,
+    barrel_holds: Option<u32>,
+    placed: HashMap<Pos, &'static str>,
+    reads: std::cell::Cell<u32>,
+    no_guests: bool,
+    launched: Vec<Pos>,
+    far_unloaded: bool,
+    held: std::collections::HashSet<Pos>,
+    foes: HashMap<u128, Vec3>,
+    hurt: Vec<(u128, f32)>,
 }
+
+#[path = "tests/comms_tests.rs"]
+mod comms_tests;
 
 fn add(c: &mut Counts, item: &str, n: u32) {
     *c.entry(item.to_owned()).or_default() += n;
@@ -65,15 +82,29 @@ impl World for M {
         self.target.remove(&c);
     }
     fn block(&self, p: Pos) -> BlockView {
+        if let Some(id) = self.placed.get(&p) { return BlockView::Block { id: (*id).into(), mature: false }; }
         if self.bed && p == BED {
             return BlockView::Block { id: "minecraft:red_bed".into(), mature: false };
         }
         if p[1] < 64 { BlockView::Block { id: "minecraft:dirt".into(), mature: false } } else { BlockView::Air }
     }
     fn container(&self, p: Pos) -> Option<Counts> {
+        self.reads.set(self.reads.get() + 1);
         self.containers.get(&p).cloned()
     }
     fn is_colony_storage(&self, p: Pos) -> bool { self.storage.contains(&p) }
+    fn open_sky(&self, p: Pos) -> bool { p[1] >= 64 && !self.roofs.contains(&[p[0], p[2]]) }
+    fn chunk_ticking(&self, p: Pos) -> bool { !self.far_unloaded || p[0].abs().max(p[2].abs()) < 200 }
+    fn hold_chunk(&mut self, at: Pos, hold: bool) -> bool { if hold { self.held.insert(at) } else { self.held.remove(&at) } }
+    fn surface(&self, _x: i32, _z: i32) -> Option<i32> { Some(64) }
+    fn pod_land(&mut self, at: Pos) { self.pods.push(at); }
+    fn event_set_block(&mut self, at: Pos, id: &str) -> bool {
+        self.barrels.push(at);
+        id == "minecraft:barrel" && self.containers.insert(at, Counts::new()).is_none()
+    }
+    fn pod_launch(&mut self, tubes: &[Pos]) { self.launched.extend(tubes); }
+    fn raider_pos(&self, uuid: u128) -> Option<Vec3> { self.foes.get(&uuid).copied() }
+    fn raider_hurt(&mut self, uuid: u128, amount: f32) { self.hurt.push((uuid, amount)); }
     fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign.contains(&p) }
     fn cargo(&self, c: ColonistId) -> Counts {
         self.cargo.get(&c).cloned().unwrap_or_default()
@@ -115,6 +146,7 @@ impl World for M {
         Ok(7_000 + self.next)
     }
     fn guest_spawn(&mut self, name: &str, at: Vec3) -> Result<u128, Reason> {
+        if self.no_guests { return Err(Reason::Unloaded); }
         self.next += 1;
         let uuid = 1_000 + self.next;
         self.guests.insert(uuid, at);
@@ -160,6 +192,8 @@ impl World for M {
         got
     }
     fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        if self.full { return 0; }
+        let n = if self.barrels.contains(&at) { n.min(self.barrel_holds.unwrap_or(n)) } else { n };
         let Some(c) = self.containers.get_mut(&at) else { return 0 };
         add(c, item, n);
         n
@@ -413,7 +447,7 @@ fn each_kind_brings_its_own_goods() {
         assert!(offers.iter().all(|o| o.lot >= 1 && (1..=3).contains(&o.left) && traders::value(&o.item).is_some()));
     }
     let combat: Vec<_> = traders::make_offers(Tr::Combat, 7).into_iter().map(|o| o.item).collect();
-    assert!(combat.iter().all(|i| ["sword", "bow", "arrow", "helmet", "chestplate", "leggings", "boots", "shield", "crossbow", "apple", "axe", "beef"].iter().any(|k| i.contains(k))), "{combat:?}");
+    assert!(combat.iter().all(|i| ["sword", "bow", "arrow", "helmet", "chestplate", "leggings", "boots", "shield", "crossbow", "apple", "axe", "beef", "medicine", "ward_belt", "smoke_satchel"].iter().any(|k| i.contains(k))), "{combat:?}");
     let exotic: Vec<_> = traders::make_offers(Tr::Exotic, 7).into_iter().map(|o| o.item).collect();
     assert!(exotic.iter().all(|i| !i.contains("wheat") && !i.contains("cobble")), "{exotic:?}");
     assert!(Tr::Exotic.purse(5) > Tr::Combat.purse(5));
@@ -1075,7 +1109,7 @@ fn the_trade_page_lists_goods_hirelings_and_what_the_colony_can_sell() {
     arrived(&mut camp, &mut m, Tr::Slaver);
     run(&mut camp, &mut m, 2, |_, _| false);
     let (_, page) = crate::core::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &screens::Live::default(), 0).unwrap();
-    let clicks: Vec<_> = page.rows.iter().filter_map(|c| if let screens::Click::Trade(a) = c { Some(a.clone()) } else { None }).collect();
+    let clicks: Vec<_> = page.clicks().filter_map(|c| if let screens::Click::Trade(a) = c { Some(a.clone()) } else { None }).collect();
     let first_offer = camp.trade.caravan.as_ref().unwrap().offers[0].item.clone();
     assert!(clicks.iter().any(|a| matches!(a, Act::AdjustItem { item, .. } if *item == first_offer)), "the trader's goods");
     assert!(clicks.iter().any(|a| matches!(a, Act::ToggleCaptive(0))), "the slaver's captives");
@@ -1483,13 +1517,13 @@ fn trade_window_shows_settlers_cured_and_pages_hundreds_without_capping() {
     let (v0, t0) = super::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &live, 0).unwrap();
     let super::ui::view::Body::Trade(p0) = v0.body else { panic!("trade sheet") };
     assert!(p0.rows.len() < super::ui::paper::MAX_PAPER_ROWS);
-    let hires0: Vec<_> = t0.rows.iter().filter(|c| matches!(c, screens::Click::Trade(Act::Hire(_)))).collect();
+    let hires0: Vec<_> = t0.clicks().filter(|c| matches!(c, screens::Click::Trade(Act::Hire(_)))).collect();
     assert_eq!(hires0.len(), super::ui::trade::GUESTS_PER_PAGE);
     // Paging does not return true (never counts as a trade) and reaches the last page with the Cured guest.
     let last_page = 250usize.div_ceil(super::ui::trade::GUESTS_PER_PAGE) - 1;
     assert!(!camp.trade_act(&Act::GuestPage(last_page), false, 0));
     let (_, t_last) = super::ui::build::view(&camp, screens::Screen::Trade, camp.owner, &live, 0).unwrap();
-    assert!(t_last.rows.iter().any(|c| matches!(c, screens::Click::Trade(Act::Hire(u)) if *u == 5249)));
+    assert!(t_last.clicks().any(|c| matches!(c, screens::Click::Trade(Act::Hire(u)) if *u == 5249)));
 }
 
 #[test]
@@ -1670,7 +1704,7 @@ fn a_pack_animal_out_with_a_caravan_cannot_be_sold() {
     });
     let listed = |camp: &Camp| {
         let (_, targets) = super::ui::build::view(camp, screens::Screen::Trade, camp.owner, &screens::Live::default(), 0).unwrap();
-        targets.rows.iter().any(|c| matches!(c, screens::Click::Trade(Act::ToggleAnimal(88002))))
+        targets.clicks().any(|c| matches!(c, screens::Click::Trade(Act::ToggleAnimal(88002))))
     };
     assert!(listed(&camp), "listed while it is home");
     camp.trade_act(&Act::ToggleAnimal(donkey), false, m.time);

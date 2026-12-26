@@ -78,8 +78,12 @@ fn env_floor() {
 #[test]
 fn raiders_are_captives() {
     for (kind, culture, _) in raids::RAIDERS {
-        let want = if culture == Culture::Pirate { Kind::Raider } else { Kind::Barbarian };
-        assert_eq!(Kind::of_entity(kind), Some(want), "{kind}");
+        let want = match culture {
+            Culture::Construct => None,
+            Culture::Pirate => Some(Kind::Raider),
+            _ => Some(Kind::Barbarian),
+        };
+        assert_eq!(Kind::of_entity(kind), want, "{kind}");
     }
     assert_eq!(Kind::of_entity("minecraft:ravager"), None);
 }
@@ -101,7 +105,7 @@ fn death_leaves_corpse_once_and_caps() {
     camp.add_corpse("Ann".into(), crate::core::corpses::Origin::Colonist, true, None, [1, 64, 1], 0);
     for i in 0..CORPSE_CAP as u128 + 5 {
         let uuid = 50_000 + i;
-        camp.raid_ai.fates.downed.push(raid_fate::Down { uuid, kind: "foundry_settlements:pirate".into(), faction: None, since: 0, turned_record: None });
+        camp.raid_ai.fates.downed.push(raid_fate::Down { uuid, kind: "foundry_settlements:pirate".into(), faction: None, since: 0, turned_record: None, stunned: None });
         assert!(raid_fate::died(&mut camp, uuid, "foundry_settlements:pirate", fell, 2000 + i as u64));
     }
     let raiders: Vec<_> = camp.corpses.iter().filter(|c| c.origin == crate::core::corpses::Origin::Raider).collect();

@@ -18,6 +18,10 @@ struct TestWorld {
     restrictions: Vec<(u64, Option<(Pos, i32)>)>,
     slaughters: Vec<(ColonistId, u64)>,
     animal_data: HashMap<u64, AnimalData>,
+    /// Ground below y 64.
+    ground: bool,
+    walks: Vec<(u64, Pos)>,
+    busy: Vec<u64>,
 }
 
 impl World for TestWorld {
@@ -35,8 +39,14 @@ impl World for TestWorld {
     }
     fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
     fn stop(&mut self, _c: ColonistId) {}
-    fn block(&self, _p: Pos) -> BlockView {
-        BlockView::Air
+    fn block(&self, p: Pos) -> BlockView {
+        if self.ground && p[1] < 64 { BlockView::Block { id: "minecraft:dirt".into(), mature: false } } else { BlockView::Air }
+    }
+    fn walk_animal(&mut self, handle: u64, to: Pos) {
+        self.walks.push((handle, to));
+    }
+    fn animal_busy(&self, handle: u64) -> bool {
+        self.busy.contains(&handle)
     }
     fn container(&self, _p: Pos) -> Option<Counts> {
         None
@@ -475,4 +485,80 @@ fn grass_columns_count_each_grazeable_column_once() {
     let foliage = |p: Pos| p == [0, 64, 0] || p == [0, 65, 0] || p == [3, 63, 0];
     let ground = |p: Pos| p == [0, 63, 0] || p == [1, 63, 0];
     assert_eq!(super::super::pens::grass_columns(&z, foliage, ground), 2);
+}
+
+#[test]
+fn an_animal_keeps_to_its_allowed_area_unless_busy_ordered_or_starving() {
+    use crate::core::areas::Target;
+    let mut camp = Camp::new(1, "AreaCamp", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.zones.push(pasture(1, [0, 64, 0], [10, 64, 10]));
+    let mut w = TestWorld { ground: true, ..Default::default() };
+    w.defs.insert("minecraft:cow".into(), cow_def());
+    w.defs.insert("minecraft:wolf".into(), AnimalDef { hunger: Some(1.0), ..wolf_def() });
+    let (cow, wolf) = (1u128, 2u128);
+    camp.herd.push(row(cow, "minecraft:cow", [5, 64, 5], Some(1), None));
+    camp.herd.push(row(wolf, "minecraft:wolf", [25, 64, 25], None, None));
+    camp.rt.tamed_animals = vec![
+        creature(cow, "minecraft:cow", [5.5, 64.0, 5.5], true, false),
+        creature(wolf, "minecraft:wolf", [25.5, 64.0, 25.5], true, false),
+    ];
+    let area = camp.area_add(Some("Paddock")).unwrap();
+    assert!(camp.area_assign_animal(wolf, Some(area)).is_err(), "nothing painted yet");
+    camp.area_paint(Target::Area(area), [20, 60, 20], [30, 70, 30], false).unwrap();
+    for uuid in [cow, wolf] {
+        camp.area_assign_animal(uuid, Some(area)).unwrap();
+    }
+    assert!(camp.area_assign_animal(99, Some(area)).is_err());
+
+    super::super::pens::tick(&mut camp, &mut w, 100);
+    assert_eq!(pen_of(&camp, cow), None, "the area takes the pen's place");
+    let (_, to) = *w.walks.iter().find(|(h, _)| *h == handle_of(cow)).expect("the stray walks back in");
+    assert!(camp.areas.get(area).unwrap().contains(to));
+    let (_, held) = *w.restrictions.iter().find(|(h, _)| *h == handle_of(wolf)).unwrap();
+    let (centre, radius) = held.expect("held inside");
+    assert!(centre[0] - radius >= 20 && centre[0] + radius <= 30 && centre[2] - radius >= 20 && centre[2] + radius <= 30);
+    assert!(!super::super::pens::may_feed(std::slice::from_ref(&camp), Some(wolf), [25, 64, 25], [5, 64, 5]));
+
+    (w.walks, w.restrictions, w.busy) = (Vec::new(), Vec::new(), vec![handle_of(cow)]);
+    super::super::pens::tick(&mut camp, &mut w, 200);
+    assert!(w.walks.is_empty(), "one on a lead is left alone");
+
+    // Starving with nothing to eat inside: it may leave.
+    w.busy.clear();
+    w.animal_data.insert(handle_of(wolf), AnimalData { owner: Some(Owner::Colony(1)), food: 0.0, ..Default::default() });
+    w.restrictions.clear();
+    super::super::pens::tick(&mut camp, &mut w, 300);
+    w.restrictions.retain(|(h, _)| *h == handle_of(wolf));
+    assert_eq!(w.restrictions, vec![(handle_of(wolf), None)]);
+    assert!(super::super::pens::area_of(&camp, wolf).is_none() && camp.herd[1].area == Some(area));
+
+    // Freed of the area, it is let go once.
+    w.animal_data.clear();
+    super::super::pens::tick(&mut camp, &mut w, 400);
+    camp.area_assign_animal(wolf, None).unwrap();
+    for (now, want) in [(500, vec![(handle_of(wolf), None)]), (600, vec![])] {
+        w.restrictions.clear();
+        super::super::pens::tick(&mut camp, &mut w, now);
+        w.restrictions.retain(|(h, _)| *h == handle_of(wolf));
+        assert_eq!(w.restrictions, want);
+    }
+    camp.herd[0].data.order = super::super::Order::Follow;
+    assert!(super::super::pens::area_of(&camp, cow).is_none(), "an order goes first");
+}
+
+#[test]
+fn an_area_without_blocks_leaves_the_animal_its_pen() {
+    let mut camp = Camp::new(1, "AreaCamp", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.zones.push(pasture(1, [0, 64, 0], [10, 64, 10]));
+    let mut w = TestWorld { ground: true, ..Default::default() };
+    w.defs.insert("minecraft:cow".into(), cow_def());
+    let cow = 1u128;
+    camp.herd.push(row(cow, "minecraft:cow", [5, 64, 5], Some(1), None));
+    camp.rt.tamed_animals = vec![creature(cow, "minecraft:cow", [5.5, 64.0, 5.5], true, false)];
+    camp.herd[0].area = Some(camp.area_add(None).unwrap());
+    super::super::pens::tick(&mut camp, &mut w, 100);
+    assert_eq!(pen_of(&camp, cow), Some(1));
+    assert!(matches!(w.restrictions[..], [(h, Some(_))] if h == handle_of(cow)));
 }

@@ -1,0 +1,7 @@
+{
+  "entity": "foundry_settlements:dreadnought_golem",
+  "body": "foundry_settlements:golem",
+  "health_scale": 5.0,
+  "body_size": 1.8,
+  "corpse_hp": "auto"
+}

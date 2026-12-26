@@ -279,7 +279,7 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     assert_eq!(r(&t, Act::WorkTab, 0), Some(Click::Open(Screen::WorkOrders(0))));
     assert_eq!(r(&t, Act::WorkTab, 2), None);
     assert_eq!(r(&t, Act::SheetTab, 0), Some(Click::Open(Screen::Camp)), "the colony side tabs work here");
-    assert_eq!(r(&t, Act::SheetTab, 7), Some(Click::Open(Screen::Permissions(2))));
+    assert_eq!(r(&t, Act::SheetTab, super::registry::slot(&super::sheet::PERMISSIONS).into()), Some(Click::Open(Screen::Permissions(2))));
     assert_eq!(r(&t, Act::Back, 0), Some(Click::Open(Screen::Camp)));
     assert_eq!(r(&t, Act::Close, 0), Some(Click::Close));
     assert_eq!(r(&t, Act::OrderStep, 3), Some(Click::OrderStep { id: ids[1], up: true }));
@@ -499,7 +499,7 @@ fn start_and_cancel_follow_the_state_and_the_rank() {
 #[test]
 fn the_order_buttons_send_their_row_and_are_off_without_the_right() {
     let all = sends(&run(&sample_orders(true, 7), 0, [0.0, 0.0]));
-    for want in [(Act::OrderStep, 0, true), (Act::OrderStep, 1, true), (Act::OrderCancel, 4, true), (Act::OrderBuilder, 0, true), (Act::WorkTab, 1, true)] {
+    for want in [(Act::OrderStep, 0, true), (Act::OrderStep, 1, true), (Act::OrderCancel, 4, true), (Act::OrderBuilder, 0, true), (Act::SheetTab, super::registry::slot(&super::sheet::REQUESTS).into(), true)] {
         assert!(all.contains(&want), "{want:?} missing in {all:?}");
     }
     assert!(!all.iter().any(|s| s.0 == Act::OrderBuilder && s.1 == 1), "an unclaimed order has no builder to open");
@@ -652,9 +652,7 @@ fn dump_the_lane_c_windows_for_the_preview() {
         windows.push(serde_json::json!({"name": name, "size": f.size, "pointer": pointer, "cmds": cmds}));
     }
     let out = serde_json::to_string_pretty(&serde_json::json!({"windows": windows, "font_px": 6.0})).unwrap();
-    if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
-        std::fs::write(root().join("tools/ui_preview_cmds_c.json"), out).unwrap();
-    }
+    super::paper_tests::rewrite("tools/ui_preview_cmds_c.json", "FOUNDRY_UI_DUMP", &out);
 }
 
 /// The texts of the research window's right page.
@@ -844,8 +842,10 @@ fn the_overview_names_the_studied_topic_in_the_viewers_language() {
         let tr = translator(code);
         let topic = tr("research.foundry_settlements.foundry.masonry").unwrap();
         let env = Env { measure: &super::no_cut_tests::mc_measure, tr: &tr, pointer: [0.0, 0.0], pressed: None };
-        let drawn = texts(&compose::compose(&shown, 0, &env));
-        assert!(drawn.contains(&topic), "{code}: {drawn:?} lacks {topic:?}");
+        let f = compose::compose(&shown, 0, &env);
+        // Drawn in full, or cut with the whole name under the pointer.
+        let named = texts(&f).contains(&topic) || f.hits.iter().any(|h| h.tip.as_deref().is_some_and(|tip| tip.contains(&topic)));
+        assert!(named, "{code}: {:?} lacks {topic:?}", texts(&f));
     }
 }
 
@@ -1009,10 +1009,11 @@ fn rp5_hut_window_repair_button_and_lang_keys() {
     camp.damage.paused.push(origin);
 
     let (view, targets) = build::view(&camp, Screen::HutTab(wp, 2), camp.owner, &Live::default(), 0).unwrap();
-    let repair_row = targets.rows.iter().position(|c| *c == Click::DamageRepair { building: origin }).expect("hut Repair button");
     let Body::Hut(paper) = &view.body else { panic!("hut") };
-    assert!(paper.rows.iter().any(|r| matches!(r, super::paper::Row::Button { label: Txt::Key { key, .. }, enabled: true, .. } if key == "ui.foundry_settlements.damage_repair_btn")));
-    let click = build::resolve(&targets, Id::new(Act::PaperRow, repair_row as u16)).unwrap();
+    let wanted = Click::DamageRepair { building: origin };
+    let repair = super::paper_tests::control(&paper.rows, &targets, &wanted).expect("hut Repair button");
+    assert!(repair.on && repair.label == english()("ui.foundry_settlements.damage_repair_btn").unwrap(), "{repair:?}");
+    let click = build::resolve(&targets, super::paper_tests::id_of_click(&targets, Act::PaperRow, &wanted).unwrap()).unwrap();
     crate::core::screens::apply(&mut camp, Screen::HutTab(wp, 2), &click, false);
     assert!(!camp.damage.paused.contains(&origin));
     assert!(camp.ghost_order(origin).is_some());

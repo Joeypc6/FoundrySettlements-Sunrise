@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " I ",
+    "CCC",
+    "IGI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "C": "minecraft:fire_charge",
+    "G": "minecraft:gunpowder"
+  },
+  "result": {
+    "id": "foundry_settlements:flame_shell",
+    "count": 2
+  }
+}

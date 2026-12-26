@@ -1,11 +1,12 @@
 //! Colonists follow the mod's own paths (`core::pathing`); the brain's walking is the fallback.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use mod_api::*;
 
 use super::state::steer;
+use crate::core::areas::Cells;
 use crate::core::pathing::{Cell, Kind, Order, Traversal, Walker};
 use crate::core::{Pos, Vec3};
 
@@ -25,11 +26,29 @@ struct Follow {
     live_seen: u64,
 }
 
+/// The allowed areas of the entities that have one.
+static BOUNDS: Mutex<Option<HashMap<EntityRef, Arc<Cells>>>> = Mutex::new(None);
+
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
 
 /// Never held across a host call: a hook fired by one may ask [`following`].
 fn follows<T>(f: impl FnOnce(&mut HashMap<EntityRef, Follow>) -> T) -> T {
     f(FOLLOWS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
+}
+
+fn bounds<T>(f: impl FnOnce(&mut HashMap<EntityRef, Arc<Cells>>) -> T) -> T {
+    f(BOUNDS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
+}
+
+pub fn set_bounds(entity: EntityRef, cells: Option<Arc<Cells>>) {
+    bounds(|m| match cells {
+        Some(cells) => {
+            m.insert(entity, cells);
+        }
+        None => {
+            m.remove(&entity);
+        }
+    });
 }
 
 /// The entities walking their own paths now.
@@ -39,6 +58,7 @@ pub fn walkers() -> Vec<EntityRef> {
 
 pub fn reset() {
     follows(HashMap::clear);
+    bounds(HashMap::clear);
 }
 
 pub fn following(entity: EntityRef) -> bool {
@@ -92,6 +112,7 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     }
     let mut follow = follows(|m| m.remove(&entity)).unwrap_or_default();
     follow.sprint_managed |= sprint.is_some();
+    follow.walker.keep_in(bounds(|m| m.get(&entity).cloned()));
     follow.cautious = cautious;
     let live = super::power::live_generation();
     if follow.live_seen != live {

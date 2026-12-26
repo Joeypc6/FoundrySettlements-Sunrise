@@ -3,6 +3,10 @@ use super::compose::{self, Cmd, Env, Target, compose};
 use super::ids::{Act, Id, Link, MAX_ROW, MAX_SCROLL};
 use super::layout::{self, TEXTURES};
 use super::list::{ListGeom, ellipsize, wheel_rows};
+use super::paper::{Pill, Tone};
+use super::registry::{self, Window};
+use super::roster::{CitizenRow, Citizens};
+use super::{event_log, sheet, tutorial};
 use super::view::*;
 use crate::core::Line;
 use crate::core::camp::Camp;
@@ -62,6 +66,7 @@ pub(crate) fn sample_overview() -> View {
             ],
             abandoned: 0,
             away_hours: 0,
+            season: Txt::from(crate::core::seasons::Calendar::at(17 * 24_000, 5).short()),
             rows: Vec::new(),
         }),
     }
@@ -80,17 +85,19 @@ pub(crate) fn sample_citizens(n: usize) -> View {
         manage: true,
         edit_perms: true,
         hidden_tabs: 0, extra_tabs: Vec::new(),
-        body: Body::Citizens(
+        body: Body::Citizens(Citizens::fitting(
             (0..n)
                 .map(|i| CitizenRow {
-                    name: Txt::lit(format!("{} the {}", names[i % names.len()], i)),
+                    name: format!("{} the {}", names[i % names.len()], i),
+                    title: None,
                     job: job(jobs[i % jobs.len()]),
                     mood: [-60, -20, 5, 30, 70][i % 5],
                     health: Some((20 - (i as u16 % 7), 20)),
                     food: (90 - (i as u8 * 7) % 80),
+                    state: Pill::new(Txt::key(&format!("ui.foundry_settlements.state_{}", ["working", "asleep", "hurt", "idle"][i % 4])), [Tone::Ink, Tone::Muted, Tone::Bad, Tone::Off][i % 4]).tip(Txt::lit("Hauling logs")),
                 })
                 .collect(),
-        ),
+        )),
     }
 }
 
@@ -187,7 +194,7 @@ fn text_survives_the_wire_in_all_three_forms() {
 
 #[test]
 fn item_names_nested_in_a_stock_tooltip_survive_the_wire() {
-    use super::paper::{PaperView, Tone};
+    use super::paper::PaperView;
     let held = Txt::Key { key: "k.held".into(), args: vec![Txt::item("mymod:iron_gear")] };
     let tip = Txt::Template { en: "%s %s".into(), args: vec![Txt::Template { en: "%s".into(), args: vec![held] }, Txt::item("minecraft:stick")] };
     let row = super::sheet::goods_tip("minecraft:stick", Txt::item("minecraft:stick"), Txt::lit(""), Txt::lit("1"), Tone::Muted, Some(tip));
@@ -301,6 +308,42 @@ pub(crate) fn camp() -> Camp {
     camp
 }
 
+/// Every tab of the colony window and the page it opens; `None` for one with nothing to show.
+pub(crate) fn colony_pages() -> Vec<(&'static registry::TabDef, Option<Screen>)> {
+    let by_id = |tab| Some(Screen::Tab { window: Window::Colony, target: 0, tab_id: registry::id_of(tab) });
+    vec![
+        (&sheet::ROSTER, Some(Screen::Camp)),
+        (&sheet::CITIZENS, Some(Screen::Citizens)),
+        (&sheet::ORDERS, Some(Screen::Orders)),
+        (&sheet::WORK_ORDERS, Some(Screen::WorkOrders(0))),
+        (&sheet::STOCK, Some(Screen::Stock)),
+        (&sheet::TRADE, Some(Screen::Trade)),
+        (&sheet::BILLS, Some(Screen::Bills(None))),
+        (&sheet::TONICS, Some(Screen::Tonics)),
+        (&sheet::REQUESTS, Some(Screen::Requests)),
+        (&sheet::RESEARCH, Some(Screen::Research)),
+        (&sheet::ROOMS, Some(Screen::Rooms)),
+        (&sheet::AREAS, Some(Screen::Areas)),
+        (&sheet::PERMISSIONS, Some(Screen::Permissions(2))),
+        (&sheet::WORK, Some(Screen::Work)),
+        (&sheet::SCHEDULE, Some(Screen::SCHEDULE)),
+        (&sheet::ASKS, Some(Screen::Asks)),
+        (&sheet::PRISON, Some(Screen::Prison)),
+        (&sheet::ACTIVITY, Some(Screen::Activity)),
+        (&crate::core::animals::ui_tab::TAB, Some(Screen::Animals(0))),
+        (&sheet::FACTIONS, Some(Screen::Factions { faction: 0, pane: 0 })),
+        (&sheet::CARAVANS, Some(Screen::Caravans)),
+        (&event_log::TAB, by_id(&event_log::TAB)),
+        (&tutorial::TAB, by_id(&tutorial::TAB)),
+        (&super::quests::TAB, by_id(&super::quests::TAB)),
+        // Nothing to show: no console, no part of an ark, no infested place, no grid.
+        (&super::comms::TAB, None),
+        (&super::ark::TAB, None),
+        (&sheet::INFESTATION, None),
+        (&super::power_tab::TAB, None),
+    ]
+}
+
 fn targets_of(camp: &Camp, screen: Screen) -> Targets {
     build::view(camp, screen, camp.owner, &Live::default(), 0).unwrap().1
 }
@@ -313,21 +356,12 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     let r = |t: &Targets, act, row| build::resolve(t, Id::new(act, row));
 
     let hall = targets_of(&camp, Screen::Camp);
-    assert_eq!(r(&hall, Act::SheetTab, 0), Some(Click::Open(Screen::Camp)));
-    assert_eq!(r(&hall, Act::SheetTab, 1), Some(Click::Open(Screen::Citizens)));
-    assert_eq!(r(&hall, Act::SheetTab, 2), Some(Click::Open(Screen::Orders)));
-    assert_eq!(r(&hall, Act::SheetTab, 3), Some(Click::Open(Screen::Stock)));
-    assert_eq!(r(&hall, Act::SheetTab, 4), Some(Click::Open(Screen::Requests)));
-    assert_eq!(r(&hall, Act::SheetTab, 5), Some(Click::Open(Screen::Research)));
-    assert_eq!(r(&hall, Act::SheetTab, 6), Some(Click::Open(Screen::Rooms)));
-    assert_eq!(r(&hall, Act::SheetTab, 7), Some(Click::Open(Screen::Permissions(2))));
-    assert_eq!(r(&hall, Act::SheetTab, 8), Some(Click::Open(Screen::Work)));
-    assert_eq!(r(&hall, Act::SheetTab, 9), Some(Click::Open(Screen::SCHEDULE)));
-    assert_eq!(r(&hall, Act::SheetTab, 10), Some(Click::Open(Screen::Activity)));
-    assert_eq!(r(&hall, Act::SheetTab, 11), Some(Click::Open(Screen::Animals(0))));
-    let events = crate::core::ui::registry::id_of(&crate::core::ui::event_log::TAB);
-    assert_eq!(r(&hall, Act::SheetTab, 12), Some(Click::Open(Screen::Tab { window: crate::core::ui::registry::Window::Colony, target: 0, tab_id: events })));
-    assert_eq!(r(&hall, Act::SheetTab, 13), None);
+    let pages = colony_pages();
+    for (tab, screen) in &pages {
+        assert_eq!(r(&hall, Act::SheetTab, registry::slot(tab).into()), screen.map(Click::Open), "{}", tab.id);
+    }
+    assert_eq!(pages.len(), registry::tabs(Window::Colony).len(), "every tab is looked at");
+    assert_eq!(r(&hall, Act::SheetTab, pages.len() as u16), None);
     assert_eq!(r(&hall, Act::Close, 0), Some(Click::Close));
     for link in Link::ALL {
         assert_eq!(r(&hall, Act::Link, link.row()), Some(Click::Open(link.screen())));
@@ -376,11 +410,12 @@ fn a_window_refuses_the_actions_of_other_windows() {
     let prison = targets_of(&camp, Screen::Prison);
     let arrest = targets_of(&camp, Screen::Arrest);
     let res = |t: &Targets, act, row| build::resolve(t, Id::new(act, row));
-    // The overview has no list rows, orders or arrests; the prison has no tabs; the arrest list no orders.
+    // The overview has no list rows, orders or arrests; the arrest list has no orders.
     assert_eq!(res(&hall, Act::OpenCitizen, 0), None);
     assert_eq!(res(&hall, Act::PrisonerOrder, 0), None);
     assert_eq!(res(&hall, Act::ArrestGuest, 0), None);
-    assert_eq!(res(&prison, Act::SheetTab, 0), None);
+    assert_eq!(res(&hall, Act::Cell, 0), None);
+    assert_eq!(res(&prison, Act::Cell, 0), None);
     assert_eq!(res(&prison, Act::PermToggle, 0), None);
     assert_eq!(res(&prison, Act::ArrestGuest, 0), None);
     assert_eq!(res(&arrest, Act::PrisonerOrder, 0), None);
@@ -514,18 +549,21 @@ fn the_citizens_list_shows_only_the_rows_in_the_window() {
     let view = sample_citizens(20);
     let f = run(&view, 0, [0.0, 0.0]);
     let names = texts(&f).into_iter().filter(|t| ["Alda", "Bran", "Cedr", "Dunm", "Eadw", "Fenw", "Gwyn", "Halv", "Isol", "Joru", "Katl", "Leof"].iter().any(|n| t.starts_with(n))).count();
-    let rows = f.list.unwrap().geom.visible();
-    assert_eq!(rows, 9);
-    assert!(names >= rows, "{names}");
-    // Scrolled to row 5, row 5 is first: the button on the first line opens citizen 5, carrying the scroll.
-    let f = run(&view, 5, [0.0, 0.0]);
+    // Two cards to a line.
+    let geom = f.list.unwrap().geom;
+    assert_eq!(names, geom.visible() * 2);
+    assert!(geom.visible() >= 5 && geom.max_scroll() == 10 - geom.visible(), "{geom:?}");
+    // Scrolled a line down, the third colonist is first: a press on their card opens them and carries the scroll.
+    let f = run(&view, 1, [0.0, 0.0]);
     let list = &f.list.as_ref().unwrap().geom;
-    let first = list.row_rect(5, 5).unwrap();
-    let hit = f.hit_at([first[0] + 20.0, first[1] + 4.0]).unwrap();
-    assert_eq!(hit.target, Target::Send(Id::new(Act::OpenCitizen, 5).with_scroll(5)));
-    assert!(hit.enabled);
+    let first = list.row_rect(1, 1).unwrap();
+    for (x, n) in [(20.0, 2), (first[2] - 20.0, 3)] {
+        let hit = f.hit_at([first[0] + x, first[1] + 14.0]).unwrap();
+        assert_eq!(hit.target, Target::Send(Id::new(Act::OpenCitizen, n).with_scroll(1)));
+        assert!(hit.enabled);
+    }
     // Scrolling past the end clamps.
-    assert_eq!(run(&view, 999, [0.0, 0.0]).scroll, 11);
+    assert_eq!(run(&view, 999, [0.0, 0.0]).scroll, geom.max_scroll());
     // Nothing is drawn outside the window.
     for c in &f.cmds {
         if let Cmd::Text { at, .. } = c {
@@ -543,7 +581,6 @@ fn the_scrollbar_buttons_scroll_and_a_short_list_has_none() {
     assert!(f.hits.iter().any(|h| h.target == Target::Track));
     let f = run(&sample_citizens(3), 0, [0.0, 0.0]);
     assert!(f.hits.iter().all(|h| !matches!(h.target, Target::Scroll(_) | Target::Track)));
-    assert!(run(&sample_overview(), 0, [0.0, 0.0]).list.is_none());
 }
 
 #[test]
@@ -556,7 +593,7 @@ fn a_viewer_without_the_right_sees_disabled_buttons_that_send_nothing() {
                 if id.act == act {
                     seen += 1;
                     assert!(!h.enabled, "{act:?}");
-                    assert_eq!(h.tip.as_deref(), Some("Your rank may not do this."));
+                    assert!(h.tip.as_deref().is_some_and(|tip| tip.ends_with("Your rank may not do this.")), "{:?}", h.tip);
                 }
             }
         }
@@ -590,8 +627,9 @@ fn the_pointer_hovers_and_the_pressed_button_shows_pressed() {
 #[test]
 fn the_active_prison_order_is_marked_and_long_names_are_cut() {
     let f = run(&sample_prison(true), 0, [0.0, 0.0]);
-    let gold = f.cmds.iter().filter(|c| matches!(c, Cmd::Fill { argb: 0xFFB8860B, .. })).count();
-    let shown = f.list.as_ref().unwrap().geom.visible().min(5);
+    let list = &f.list.as_ref().unwrap().geom;
+    let gold = f.cmds.iter().filter(|c| matches!(c, Cmd::Fill { argb: 0xFFB8860B, rect } if rect[1] >= list.rect[1])).count();
+    let shown = list.visible().min(5);
     assert_eq!(gold, 4 * shown, "one frame (four edges) per listed prisoner: {gold}");
     let t = texts(&f);
     assert!(t.iter().any(|s| s.starts_with("Odo the") && s.ends_with("...")), "{t:?}");
@@ -602,34 +640,42 @@ fn the_active_prison_order_is_marked_and_long_names_are_cut() {
 #[test]
 fn the_town_hall_tabs_open_their_pages() {
     let f = run(&sample_overview(), 0, [0.0, 0.0]);
-    let mut tabs = vec![];
-    for h in &f.hits {
-        if let Target::Send(id) = h.target {
-            if matches!(id.act, Act::SheetTab) {
-                tabs.push(id.row);
-            }
-        }
-    }
-    assert_eq!(tabs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-    let rooms = f.hits.iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::SheetTab && i.row == 6)).unwrap().rect;
-    let hovered = run(&sample_overview(), 0, [rooms[0] + 5.0, rooms[1] + 5.0]);
-    assert!(hovered.cmds.iter().any(|c| matches!(c, Cmd::Tooltip(l) if l[0] == "Rooms")), "a hovered tab names its page");
-    // The prison and arrest windows also use the paper window (without side tabs).
+    let tabs: Vec<(u16, [f32; 4])> = f.hits.iter().filter_map(|h| if let Target::Send(id) = h.target && id.act == Act::SheetTab { Some((id.row, h.rect)) } else { None }).collect();
+    // The cards further down open pages too.
+    let (rail, chips): (Vec<_>, Vec<_>) = tabs.into_iter().filter(|(_, rect)| rect[0] < 20.0 || rect[1] < 30.0).partition(|(_, rect)| rect[0] < 20.0);
+    let slots = |tabs: &[(u16, [f32; 4])]| tabs.iter().map(|t| t.0).collect::<Vec<_>>();
+    let of = |tabs: &[&registry::TabDef]| tabs.iter().map(|t| u16::from(registry::slot(t))).collect::<Vec<_>>();
+    // Six places in the rail; the open one's pages stand by name in the header.
+    assert_eq!(slots(&rail), of(&[&sheet::ROSTER, &sheet::CITIZENS, &sheet::ORDERS, &sheet::STOCK, &sheet::RESEARCH, &sheet::FACTIONS]));
+    assert_eq!(slots(&chips), of(&[&sheet::ROSTER, &sheet::PERMISSIONS, &sheet::ACTIVITY, &event_log::TAB, &tutorial::TAB]));
+    let people = rail[1].1;
+    let hovered = run(&sample_overview(), 0, [people[0] + 5.0, people[1] + 5.0]);
+    let tip = hovered.cmds.iter().find_map(|c| if let Cmd::Tooltip(lines) = c { Some(lines.join(" ")) } else { None }).expect("a hovered place says what is there");
+    assert!(tip.starts_with("People ") && tip.contains("Citizens") && tip.contains("Prison"), "{tip}");
+    // The prison and arrest windows also use the paper window.
     assert_eq!(run(&sample_prison(true), 0, [0.0, 0.0]).size, compose::size(Kind::Sheet));
 }
 
 #[test]
 fn overview_numbers_show_and_missing_beds_show_red() {
-    let t = texts(&run(&sample_overview(), 0, [0.0, 0.0]));
-    for want in ["Ironhold", "7 / 8", "6 / 7", "happy", "Masonry", "Spoiled: 3", "2 running", "Recent events", "72% / 3 days", " 40%", "Day 12: Bo joined", "Factions"] {
+    let view = sample_overview();
+    let first = run(&view, 0, [0.0, 0.0]);
+    let max = first.list.as_ref().unwrap().geom.max_scroll();
+    let t: Vec<String> = (0..=max).flat_map(|scroll| texts(&run(&view, scroll, [0.0, 0.0]))).collect();
+    for want in ["Ironhold", "7 / 8", "6 / 7", "Happy", "Masonry", "Spoiled: 3", "Recent events", "72% / 3 days", "Day 12: Bo joined", "Factions", "Enemies near: 1", "1 without a bed"] {
         assert!(t.iter().any(|s| s == want), "{want} in {t:?}");
     }
-    // The defence and the newest event are cut to fit with this test font (6 px a character).
-    for prefix in ["2 guards, 1 h", "Day 12: 1 hostil"] {
-        assert!(t.iter().any(|s| s.starts_with(prefix)), "{prefix} in {t:?}");
+    // The figures and what is wrong show without scrolling.
+    let at_once = texts(&first);
+    for want in ["7 / 8", "6 / 7", "Happy", "72% / 3 days", "Enemies near: 1"] {
+        assert!(at_once.iter().any(|s| s == want), "{want} in {at_once:?}");
     }
-    let f = run(&sample_overview(), 0, [0.0, 0.0]);
-    assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Text { text, argb, .. } if text == "6 / 7" && *argb == layout::BAD)));
+    assert!(first.cmds.iter().any(|c| matches!(c, Cmd::Text { text, argb, .. } if text == "6 / 7" && *argb == layout::BAD)));
+    // Each figure explains itself under the pointer.
+    let tips: Vec<&str> = first.hits.iter().filter_map(|h| h.tip.as_deref()).collect();
+    for want in ["23", "2 guards, 1 hostile", "40"] {
+        assert!(tips.iter().any(|s| s.contains(want)), "{want} in {tips:?}");
+    }
 }
 
 /// Every texture a frame draws is a known file that ships, at the size `layout.rs` says.
@@ -666,8 +712,8 @@ fn every_window_text_exists_in_english_and_german() {
         let mut keys = vec![];
         view.title.keys(&mut keys);
         match &view.body {
-            Body::Citizens(rows) => rows.iter().for_each(|r| {
-                r.name.keys(&mut keys);
+            Body::Citizens(roster) => roster.rows.iter().for_each(|r| {
+                r.shown_name().keys(&mut keys);
                 r.job.keys(&mut keys)
             }),
             Body::Permissions(p) => p.ranks.iter().chain(p.players.iter().map(|x| &x.1)).for_each(|t| t.keys(&mut keys)),
@@ -688,6 +734,7 @@ fn every_window_text_exists_in_english_and_german() {
     }
     let (en, de) = (lang("en_us"), lang("de_de"));
     let mut keys = asked.into_inner();
+    keys.retain(|k| k != compose::LANGUAGE_CODE && !k.contains(".minecraft."));
     keys.sort();
     keys.dedup();
     assert!(keys.len() > 40, "{} keys asked", keys.len());
@@ -750,9 +797,7 @@ fn dump_the_windows_for_the_preview() {
         windows.push(serde_json::json!({"name": name, "size": f.size, "pointer": pointer, "cmds": cmds}));
     }
     let out = serde_json::to_string_pretty(&serde_json::json!({"windows": windows, "font_px": 6.0})).unwrap();
-    if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
-        std::fs::write(root().join("tools/ui_preview_cmds.json"), out).unwrap();
-    }
+    super::paper_tests::rewrite("tools/ui_preview_cmds.json", "FOUNDRY_UI_DUMP", &out);
 }
 
 #[test]

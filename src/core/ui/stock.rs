@@ -1,4 +1,4 @@
-use super::paper::{Row, Rows, Tone};
+use super::paper::{Opt, Row, Rows, Tone};
 use super::sheet::{Sheet, goods_tip, tab_of};
 use super::view::{Body, Txt};
 use crate::core::screens::{Live, Screen};
@@ -80,7 +80,8 @@ fn entry_tip(e: &StockEntry, meta: Option<&Txt>) -> Option<Txt> {
 }
 
 pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
-    b.button(None, Txt::from(line!("ui.foundry_settlements.storage_access", "Storage access")), None, crate::core::screens::Click::Open(Screen::StockStorage(0)), true, false);
+    let open = Opt::new(Txt::key("ui.foundry_settlements.sheet_open"), crate::core::screens::Click::Open(Screen::StockStorage(0)));
+    b.entry("minecraft:chest", Txt::from(line!("ui.foundry_settlements.storage_access", "Storage access")), Txt::key("ui.foundry_settlements.storage_lore"), Tone::Muted, None, vec![open]);
     let camp = b.camp;
     let synthesized;
     let entries: &[StockEntry] = if !live.stock_entries.is_empty() {
@@ -111,8 +112,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
         }
     }
     if entries.is_empty() {
-        b.push(Row::text(Txt::from(line!("screen.foundry_settlements.empty", "Empty")), Tone::Ink));
-        b.push(Row::text(Txt::from(line!("screen.foundry_settlements.empty_lore", "Mark a stockpile zone with chests in it")), Tone::Muted));
+        b.empty("minecraft:barrel", "screen.foundry_settlements.empty", "screen.foundry_settlements.empty_lore");
     }
     let total: u64 = entries.iter().map(|e| u64::from(e.count)).sum();
     Sheet {
@@ -131,9 +131,23 @@ pub(super) fn storage_page<'a>(mut b: Rows<'a>, live: &Live, page: u16) -> Sheet
     let start = usize::from(page) * PAGE;
     for &(pos, kept_out) in live.storage_access.iter().skip(start).take(PAGE) {
         let label = if kept_out { line!("ui.foundry_settlements.storage_allow", "Allow colonists") } else { line!("ui.foundry_settlements.storage_keep_out", "Keep colonists out") };
-        b.button(Some(Txt::from(crate::core::line::coords_comma(pos))), Txt::from(label), None, crate::core::screens::Click::ToggleStorage { pos }, true, kept_out);
+        let state = Txt::key(if kept_out { "ui.foundry_settlements.storage_closed" } else { "ui.foundry_settlements.storage_open" });
+        let toggle = Opt::new(Txt::from(label), crate::core::screens::Click::ToggleStorage { pos }).marked(kept_out);
+        b.entry("minecraft:chest", Txt::from(crate::core::line::coords_comma(pos)), state, if kept_out { Tone::Bad } else { Tone::Good }, None, vec![toggle]);
     }
-    if page > 0 { b.button(None, Txt::from(line!("ui.foundry_settlements.storage_previous", "Previous")), None, crate::core::screens::Click::Open(Screen::StockStorage(page - 1)), true, false); }
-    if start + PAGE < live.storage_access.len() && page < u16::MAX { b.button(None, Txt::from(line!("ui.foundry_settlements.storage_next", "Next")), None, crate::core::screens::Click::Open(Screen::StockStorage(page + 1)), true, false); }
+    if live.storage_access.is_empty() {
+        b.empty("minecraft:chest", "ui.foundry_settlements.storage_none", "ui.foundry_settlements.storage_none_hint");
+    }
+    let more = start + PAGE < live.storage_access.len() && page < u16::MAX;
+    let mut turn = Vec::new();
+    if page > 0 {
+        turn.push(Opt::new(Txt::from(line!("ui.foundry_settlements.storage_previous", "Previous")), crate::core::screens::Click::Open(Screen::StockStorage(page - 1))));
+    }
+    if more {
+        turn.push(Opt::new(Txt::from(line!("ui.foundry_settlements.storage_next", "Next")), crate::core::screens::Click::Open(Screen::StockStorage(page + 1))));
+    }
+    if !turn.is_empty() {
+        b.choice(Txt::Key { key: "ui.foundry_settlements.storage_page".into(), args: vec![Txt::lit((u32::from(page) + 1).to_string())] }, None, turn);
+    }
     Sheet { rows: b, title: Txt::from(line!("ui.foundry_settlements.storage_access", "Storage access")), sub: Txt::lit(format!("{}", u32::from(page) + 1)), tab: tab_of(Screen::Stock), row_h: 18, back: Screen::Stock, body: Body::Zones }
 }

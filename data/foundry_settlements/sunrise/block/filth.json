@@ -25,7 +25,8 @@
         "animal_filth",
         "bile",
         "fuel",
-        "trash"
+        "trash",
+        "foam"
       ]
     },
     "level": {

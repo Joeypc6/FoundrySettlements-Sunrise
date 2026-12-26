@@ -100,7 +100,7 @@ impl Bench {
     }
 }
 
-const COOK: [&str; 7] = ["minecraft:bread", "minecraft:cooked_rabbit", "minecraft:dried_kelp", "minecraft:mushroom_stew", "minecraft:pumpkin_pie", "minecraft:cookie", "minecraft:sugar"];
+const COOK: [&str; 10] = ["foundry_settlements:hearth_mash", "foundry_settlements:brimleaf_tea", "foundry_settlements:haze_roll", "minecraft:bread", "minecraft:cooked_rabbit", "minecraft:dried_kelp", "minecraft:mushroom_stew", "minecraft:pumpkin_pie", "minecraft:cookie", "minecraft:sugar"];
 const SMITH: [&str; 20] = [
     "minecraft:iron_ingot", "minecraft:gold_ingot", "minecraft:copper_ingot", "minecraft:charcoal", "minecraft:glass", "minecraft:brick", "minecraft:smooth_stone",
     "minecraft:iron_pickaxe", "minecraft:iron_axe", "minecraft:iron_shovel", "minecraft:iron_hoe", "minecraft:iron_sword", "minecraft:shears", "minecraft:bucket",
@@ -978,7 +978,7 @@ impl Camp {
         stages.push(match bill.output_mode {
             OutputMode::DropOnFloor => Stage::new(spot, Action::BillDrop { item, count }),
             OutputMode::TakeToBestStockpile => {
-                let dest = self.net_store(self.colonists[i].id, &item).or_else(|| self.bill_stockpile(w, &item, at)).ok_or(Reason::NoStorageSpace)?;
+                let dest = self.mash_barrel(w, &item, at).or_else(|| self.net_store(self.colonists[i].id, &item)).or_else(|| self.bill_stockpile(w, &item, at)).ok_or(Reason::NoStorageSpace)?;
                 Stage::new(dest, Action::Put { to: dest, face: Face::Up, item, count })
             }
         });
@@ -1036,9 +1036,13 @@ impl Camp {
                 }
             }
         }
+        if let Some(def) = self.bills.get(id).filter(|b| b.bench == Bench::Fabrication).and_then(|b| super::fabrication::product(&b.item)) {
+            super::fabrication::hand_parts(w, who, &def, made);
+        }
         self.note_made(i, w, &recipe.output);
         for _ in 0..recipe.count * made {
             self.garment_crafted(i, w, &recipe.output, now);
+            self.device_crafted(i, w, &recipe.output, now);
         }
         self.tool_made(&recipe.output);
         if let Some(BillMode::DoXTimes(n)) = self.bills.get_mut(id).map(|b| &mut b.mode) {

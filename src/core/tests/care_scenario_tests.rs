@@ -81,7 +81,7 @@ fn order_spare_to_farm(camp: &mut Camp) {
     let click = Click::Priority { id, work: Work::Farm };
     let skills = crate::core::ui::body::open(id, &crate::core::ui::body::SKILLS);
     let (_, targets) = crate::core::ui::paper_tests::built(camp, skills, &Live::default());
-    assert!(targets.rows.contains(&click), "the skills tab offers the Farm priority");
+    assert!(targets.offers(&click), "the skills tab offers the Farm priority");
     assert_eq!(screens::apply(camp, Screen::Colonist(id), &click, false), Some(Screen::Colonist(id)));
     assert_eq!(camp.colonists[SPARE].priorities.get(Work::Farm), Some(1));
 }

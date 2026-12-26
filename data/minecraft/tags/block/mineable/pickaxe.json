@@ -1,6 +1,18 @@
 {
   "replace": false,
   "values": [
+    "foundry_settlements:stone_spike_trap",
+    "foundry_settlements:steel_spike_trap",
+    "foundry_settlements:plasteel_spike_trap",
+    "foundry_settlements:blast_mine_trap",
+    "foundry_settlements:flame_mine_trap",
+    "foundry_settlements:pulse_mine_trap",
+    "foundry_settlements:foam_mine_trap",
+    "foundry_settlements:quench_popper",
+    "foundry_settlements:sentry_turret",
+    "foundry_settlements:heavy_autocannon",
+    "foundry_settlements:longshot_turret",
+    "foundry_settlements:siege_mortar",
     "foundry_settlements:hoopstone_ring",
     "foundry_settlements:horseshoe_pin",
     "foundry_settlements:sculpture_small",
@@ -23,6 +35,8 @@
     "foundry_settlements:deepslate_uranium_ore",
     "foundry_settlements:jade_ore",
     "foundry_settlements:deepslate_jade_ore",
+    "foundry_settlements:trade_beacon",
+    "foundry_settlements:launch_tube",
     "foundry_settlements:battery_buffer_ulv_1",
     "foundry_settlements:battery_buffer_ulv_4",
     "foundry_settlements:battery_buffer_ulv_9",
@@ -75,6 +89,14 @@
     "foundry_settlements:metal_double_bed_left",
     "foundry_settlements:metal_double_bed_right",
     "foundry_settlements:metal_royal_bed_left",
-    "foundry_settlements:metal_royal_bed_right"
+    "foundry_settlements:metal_royal_bed_right",
+    "foundry_settlements:hydroponic_basin",
+    "foundry_settlements:sun_lamp",
+    "foundry_settlements:structural_keel",
+    "foundry_settlements:aether_reactor",
+    "foundry_settlements:helm_console",
+    "foundry_settlements:sky_thruster",
+    "foundry_settlements:stasis_berth",
+    "foundry_settlements:victory_plaque"
   ]
 }

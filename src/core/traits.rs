@@ -2,7 +2,7 @@
 //! one degree (natural mood, nerves, industriousness, speed, beauty, neurotic) and single traits, with
 //! their numbers scaled to Foundry's mood (-100..100) and opinions (-100..100).
 //!
-//! Left out because Foundry has nothing for them to act on: drugs, psychic sensitivity, prosthetics,
+//! Left out because Foundry has nothing for them to act on: psychic sensitivity, prosthetics,
 //! cannibalism, sexuality, gender-hostile traits, ranged-aim traits, disease immunity
 //! and the DLC-only traits.
 
@@ -18,6 +18,7 @@ pub enum Spectrum {
     Speed,
     Beauty,
     Neurotic,
+    Tonics,
 }
 
 /// What a trait is: its lang key and English name, a one-line effect, its spectrum, how common it is
@@ -53,7 +54,7 @@ use Trait as T;
 
 impl Trait {
     /// Every trait a new colonist can get (the first eight variants are old saves' names, see `canonical`).
-    pub const PICKABLE: [Trait; 46] = [
+    pub const PICKABLE: [Trait; 49] = [
         T::Sanguine, T::Optimist, T::Pessimist, T::Depressive,
         T::IronWilled, T::Steadfast, T::Nervous, T::Volatile,
         T::Industrious, T::HardWorker, T::Lazy, T::Slothful,
@@ -64,6 +65,7 @@ impl Trait {
         T::Bloodlust, T::Psychopath, T::Kind, T::Abrasive, T::AnnoyingVoice, T::CreepyBreathing, T::Recluse,
         T::Nimble, T::Brawler, T::Tough, T::Wimp, T::Delicate, T::TooSmart, T::FastLearner, T::SlowLearner,
         T::QuickSleeper, T::TorturedArtist, T::GreatMemory,
+        T::Abstainer, T::TonicCurious, T::TonicCraver,
     ];
 
     /// Old saves' traits as the trait that replaced them.
@@ -129,6 +131,9 @@ impl Trait {
             T::QuickSleeper => info!("quick_sleeper", "Quick Sleeper", "Rests 50% faster.", None, 1.1, &[]),
             T::TorturedArtist => info!("tortured_artist", "Tortured Artist", "Always a little troubled (-8 mood).", None, 0.6, &[]),
             T::GreatMemory => info!("great_memory", "Great Memory", "Unpractised skills fade half as fast.", None, 1.0, &[]),
+            T::Abstainer => info!("abstainer", "Abstainer", "Touches nothing but medicine, whatever the tonic policy says.", Some(S::Tonics), 0.8, &[]),
+            T::TonicCurious => info!("tonic_curious", "Tonic-curious", "Reaches for a drink sooner and now and then goes on a binge.", Some(S::Tonics), 0.5, &[]),
+            T::TonicCraver => info!("tonic_craver", "Tonic Craver", "Often goes on a binge and becomes dependent twice as easily.", Some(S::Tonics), 0.25, &[]),
             // `canonical` never gives an old name.
             _ => info!("unknown", "?", "", None, 0.0, &[]),
         }

@@ -28,7 +28,7 @@ pub(super) fn geom(view: &View) -> Option<ListGeom> {
 
 const CONTENT_X: f32 = paper::PX + 26.0;
 const CONTENT_W: f32 = 330.0;
-const WORK_LIST_Y: f32 = 54.0;
+const WORK_LIST_Y: f32 = 46.0;
 const ROOMS_X: f32 = CONTENT_X;
 const ROOMS_W: f32 = CONTENT_W;
 const ROOMS_LIST_Y: f32 = 48.0;
@@ -52,16 +52,16 @@ pub(super) fn compose_research(view: &View, scroll: usize, viewport: research_ma
 fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_map::Viewport>, size: [f32; 2], search: Search<'_>, env: &Env) -> Frame {
     let geom = geom(view).unwrap_or_else(empty_geom);
     let scroll = geom.clamp(scroll as i64);
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: view.extra_tabs.clone(), scroll: scroll as u16 };
+    let mut c = C::new(env, view, scroll);
     let list = match &view.body {
         Body::Orders(o) => {
-            let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Requests);
-            c.paper_page(Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &Txt::key("ui.foundry_settlements.tab_work_orders"));
+            let sub = Txt::Key { key: "ui.foundry_settlements.work_tab_orders".into(), args: vec![lit(o.total)] };
+            c.lane_page(view, crate::core::screens::Screen::WorkOrders(0), "tab_work_orders", &sub);
             c.orders(view, o, geom, scroll)
         }
         Body::Requests(q) => {
-            let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Requests);
-            c.paper_page(Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &Txt::key("ui.foundry_settlements.tab_requests"));
+            let sub = Txt::Key { key: "ui.foundry_settlements.work_tab_requests".into(), args: vec![lit(q.total)] };
+            c.lane_page(view, crate::core::screens::Screen::Requests, "tab_requests", &sub);
             c.requests(view, q, geom, scroll)
         }
         Body::Rooms(r) => {
@@ -73,11 +73,6 @@ fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_m
             let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Research);
             let page = Page { size };
             c.paper_page_on(page, Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &view.title);
-            let title = c.txt(&view.title);
-            let strip_w = page.page_w() - 54.0;
-            if c.w(&title) > strip_w {
-                c.info([paper::PX + 30.0, 16.0, strip_w, 8.0], title);
-            }
             c.research(view, r, viewport.expect("research viewport"), size, search)
         }
         _ => None,
@@ -162,22 +157,16 @@ impl C<'_> {
         lines
     }
 
-    /// The two tabs of the work orders page: the orders and the requests.
-    fn work_tabs(&mut self, current: usize, orders: usize, requests: usize) {
-        let mut x = CONTENT_X;
-        for (i, (key, n)) in [("ui.foundry_settlements.work_tab_orders", orders), ("ui.foundry_settlements.work_tab_requests", requests)].into_iter().enumerate() {
-            let label = self.fmt(key, vec![lit(n)]);
-            let w = (self.w(&label) + 10.0).ceil().max(104.0);
-            let target = Target::Send(self.id(Act::WorkTab, i as u16));
-            self.button([x, 34.0, w, 15.0], &label, true, target, None, i == current);
-            x += w + 4.0;
-        }
+    /// The page of the work orders or the requests, with how many there are under the header.
+    fn lane_page(&mut self, view: &View, screen: crate::core::screens::Screen, title: &str, sub: &Txt) {
+        let title = Txt::key(&format!("ui.foundry_settlements.{title}"));
+        let open = self.paper_page(Some(Window::Colony), view.hidden_tabs, crate::core::ui::sheet::tab_of(screen), Act::SheetTab, &title);
+        self.paper_sub(Page::FULL, open, &title, sub);
     }
 
     // ------------------------------------------------------------------ work orders
 
     fn orders(&mut self, view: &View, o: &Orders, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
-        self.work_tabs(0, usize::from(o.total), usize::from(o.requests));
         let manage = view.manage;
         for row in geom.window(scroll) {
             let Some(r) = geom.row_rect(row, scroll) else { continue };
@@ -256,14 +245,12 @@ impl C<'_> {
             }
         }
         if o.rows.is_empty() && o.damaged.is_empty() {
-            let s = self.key("message.foundry_settlements.wo_none");
-            self.center(&s, CONTENT_X, CONTENT_W, 110.0, INK, false);
+            self.empty_row("minecraft:scaffolding", &Txt::key("message.foundry_settlements.wo_none"), &Txt::key("ui.foundry_settlements.wo_none_hint"), [CONTENT_X, 76.0, CONTENT_W, 60.0]);
         }
         self.scrollbar(geom, scroll)
     }
 
     fn requests(&mut self, view: &View, q: &Requests, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
-        self.work_tabs(1, usize::from(q.orders), usize::from(q.total));
         let manage = view.manage;
         for row in geom.window(scroll) {
             let Some(r) = geom.row_rect(row, scroll) else { continue };
@@ -292,10 +279,7 @@ impl C<'_> {
             self.button([x + 266.0, y + 7.0, 64.0, 16.0], &withdraw, manage, target, Some(tip), false);
         }
         if q.rows.is_empty() {
-            let s = self.key("screen.foundry_settlements.no_requests");
-            self.center(&s, CONTENT_X, CONTENT_W, 104.0, INK, false);
-            let s = self.key("screen.foundry_settlements.no_requests_lore");
-            self.center(&s, CONTENT_X, CONTENT_W, 118.0, MUTED, false);
+            self.empty_row("minecraft:writable_book", &Txt::key("screen.foundry_settlements.no_requests"), &Txt::key("screen.foundry_settlements.no_requests_lore"), [CONTENT_X, 76.0, CONTENT_W, 60.0]);
         }
         self.scrollbar(geom, scroll)
     }
@@ -355,12 +339,8 @@ impl C<'_> {
         }
         let info = self.scrollbar(geom, scroll);
         if rooms.rows.is_empty() {
-            let s = self.key("room.foundry_settlements.none");
-            self.center(&s, x0, ROOMS_W, 76.0, INK, false);
-            let s = self.key("room.foundry_settlements.none_lore");
-            for (i, line) in self.wrap(&s, 300.0).into_iter().enumerate() {
-                self.center(&line, x0, ROOMS_W, 90.0 + 11.0 * i as f32, MUTED, false);
-            }
+            let (none, how) = (Txt::key("room.foundry_settlements.none"), Txt::key("room.foundry_settlements.none_lore"));
+            self.empty_row("minecraft:oak_door", &none, &how, [x0, 70.0, ROOMS_W, 60.0]);
             return info;
         }
         self.fill([x0, ROOM_DETAIL_Y - 4.0, ROOMS_W, 1.0], 0x40000000);

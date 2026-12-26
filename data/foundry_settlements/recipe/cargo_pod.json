@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " I ",
+    "ISI",
+    "IRI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "S": "foundry_settlements:steel",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "foundry_settlements:cargo_pod",
+    "count": 1
+  }
+}

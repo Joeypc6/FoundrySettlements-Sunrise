@@ -364,6 +364,7 @@ fn donkey(camp: &mut Camp, uuid: u128) {
         pos: CENTER,
         marks: Default::default(),
         pen: None,
+        area: None,
         data: Default::default(),
         baby: Some(false),
         health: Some((20.0, 20.0)),

@@ -110,7 +110,7 @@ pub fn choose_medicine_for(body: &Body, policy: MedicinePolicy, stock: &dyn Fn(&
         MedicinePolicy::Medicine => &[Medicine::Medicine, Medicine::Herbal],
         MedicinePolicy::Advanced => &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal],
         MedicinePolicy::Smart => {
-            if body.capacities().consciousness < 0.5 || body.blood < 0.4 || body.infection_load() >= super::infection::LIFE_THREATENING || body.disease.is_some_and(|d| d.severity >= super::infection::LIFE_THREATENING) {
+            if body.capacities().consciousness < 0.5 || body.blood < 0.4 || body.infection_load() >= super::infection::LIFE_THREATENING || body.disease.is_some_and(|d| d.severity >= super::disease_outbreak::GRAVE) {
                 &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal]
             } else if body.disease.is_some() || wounds.iter().any(|w| w.bleeding > 0.0 || body.infection_due(w)) || wounds.iter().map(|w| w.hp).sum::<f32>() >= 5.0 {
                 &[Medicine::Medicine, Medicine::Herbal]
@@ -889,7 +889,7 @@ impl Camp {
             if self.on_pvp_party(c.id) {
                 continue;
             }
-            if hospital && !(c.sick && c.asleep) && !on_ground {
+            if hospital && !(c.sick && c.asleep) && !on_ground && !c.body.only_condition_care() {
                 continue;
             }
             let Some(pick) = choose_medicine_for(&c.body, self.medicine_policy_of(c), &|m| self.stock(w, m)) else { continue };
@@ -903,7 +903,7 @@ impl Camp {
             board.push(Job {
                 key: JobKey::Treat { patient: c.id.0 },
                 at: block_of(pos),
-                urgent: c.body.health_fraction() < 0.35 || c.body.bleed_rate() > 0.0 || c.body.infection_load() >= super::infection::LIFE_THREATENING || c.body.disease.is_some_and(|d| d.severity >= super::infection::LIFE_THREATENING),
+                urgent: c.body.health_fraction() < 0.35 || c.body.bleed_rate() > 0.0 || c.body.infection_load() >= super::infection::LIFE_THREATENING || c.body.disease.is_some_and(|d| d.is_urgent()),
                 detail: Detail::Treat { medicine: pick.item.unwrap_or_default().to_owned() },
             });
         }
@@ -1309,6 +1309,7 @@ impl Camp {
                 }
                 stages.push(Stage::timed(stand, Action::Place { pos: job.at, item: block.clone(), block: block.clone(), yaw: None, props: props.clone() }, 15));
             }
+            Detail::RearmDefence { .. } | Detail::FireMortar { .. } => super::defences::stage(self, i, job, w, cargo, stages, reserved)?,
             Detail::ServiceConverter => {
                 let stand = self.stand_spot(w, job.at, job.at, i);
                 stages.push(Stage::timed(stand, Action::ServiceConverter { pos: job.at }, 60));

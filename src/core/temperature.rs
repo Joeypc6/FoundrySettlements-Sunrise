@@ -63,6 +63,8 @@ pub struct Climate {
     pub day_time: u64,
     pub dim: Dim,
     pub y: i32,
+    /// The season's share of the temperature.
+    pub season_c: f32,
 }
 
 /// Outdoor base temperature by Minecraft biome temperature (piecewise linear, clamped).
@@ -80,10 +82,13 @@ pub fn base_c(t: f32) -> f32 {
     PTS[3].1
 }
 
+/// How far the warmest and the coolest hour are from the day's mean.
+pub const DAY_SWING_C: f32 = 6.0;
+
 /// The day swing: +6 at tick 8000, -6 at 20000.
 pub fn swing(day_time: u64) -> f32 {
     let t = (day_time % 24000) as f32 - 2000.0;
-    6.0 * (std::f32::consts::TAU * t / 24000.0).sin()
+    DAY_SWING_C * (std::f32::consts::TAU * t / 24000.0).sin()
 }
 
 pub fn outdoor_c(c: &Climate) -> f32 {
@@ -92,7 +97,7 @@ pub fn outdoor_c(c: &Climate) -> f32 {
         Dim::End => return -20.0,
         Dim::Overworld => {}
     }
-    base_c(c.biome_t) + swing(c.day_time) + if c.frozen { -8.0 } else { 0.0 } + if c.raining { -4.0 } else { 0.0 } - 0.065 * (c.y - 80).max(0) as f32
+    base_c(c.biome_t) + c.season_c + swing(c.day_time) + if c.frozen { -8.0 } else { 0.0 } + if c.raining { -4.0 } else { 0.0 } - 0.065 * (c.y - 80).max(0) as f32
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

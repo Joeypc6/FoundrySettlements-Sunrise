@@ -13,7 +13,6 @@ use super::event_registry::{
     PowerAction, SpawnAt,
 };
 use super::factions::{FactionKind, Status as FactionStatus, Why};
-use super::heart_attack::{HeartAttack, WINDOW};
 use super::jail::Duty;
 use super::people::EventKind;
 use super::prison;
@@ -131,6 +130,8 @@ pub enum Role {
     // KIDNAP K7b (begin): rumour messenger walking in with a letter.
     Messenger,
     // KIDNAP K7b (end)
+    /// Sent by an allied faction to fight off a raid (`comms.rs`).
+    Fighter,
     /// Roams until tamed or knocked down (`wild.rs`).
     Wild { skill: Work, level: u32, next_try: u64 },
 }
@@ -140,7 +141,7 @@ impl Role {
     pub fn offers(&self) -> Option<(Work, u32)> {
         match *self {
             Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } | Role::Wild { skill, level, .. } => Some((skill, level)),
-            Role::Escort | Role::Cured | Role::Messenger => None,
+            Role::Escort | Role::Cured | Role::Messenger | Role::Fighter => None,
         }
     }
 
@@ -148,7 +149,7 @@ impl Role {
         match self {
             Role::Hireable { fee, .. } => Some(*fee),
             Role::Settler { .. } | Role::Cured => Some(0),
-            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger | Role::Wild { .. } => None,
+            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger | Role::Fighter | Role::Wild { .. } => None,
         }
     }
 }
@@ -287,6 +288,10 @@ pub struct EventMarker {
     pub expires_at: u64,
 }
 
+fn none_left(n: &u32) -> bool {
+    *n == 0
+}
+
 /// The event schedule: when the next one rolls, and when each kind last fired.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct EventState {
@@ -329,6 +334,11 @@ pub struct EventState {
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
     pub ash: super::ash_fall::AshState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hums: Vec<super::hazards::Hum>,
+    /// Sleepers freed from a ruin vault who are still on their way here.
+    #[serde(default, skip_serializing_if = "none_left")]
+    pub sleepers: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blight: Option<super::easy_events::Blight>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -429,6 +439,7 @@ impl Camp {
             let c = &mut self.colonists[i];
             c.begin_offering(skill, level);
             c.memory.record(now, EventKind::Welcomed);
+            self.bring_conditions(i);
         }
         self.rt.trade.renames.push((g.uuid, g.name));
         Some(id)
@@ -498,7 +509,7 @@ impl Camp {
 
     /// Sum of active event temperature offsets at `now`.
     pub fn event_temp_offset(&self, now: u64) -> f32 {
-        self.trade.events.temp_offsets.iter().filter(|o| o.until > now).map(|o| o.delta_c).sum()
+        self.trade.events.temp_offsets.iter().filter(|o| o.until > now).map(|o| o.delta_c).sum::<f32>() + super::quests::temp_offset(self, now)
     }
 
     pub fn event_light_offset(&self, now: u64) -> i32 {
@@ -756,6 +767,10 @@ impl Camp {
             w.guest_remove(uuid);
         }
         self.weather_events_step(w, now);
+        self.hum_step(w, now);
+        if self.trade.events.sleepers > 0 && self.room() && !self.has_active_guest("wanderer") && self.begin_guest_event(w, now, Kind::Wanderer) {
+            self.trade.events.sleepers -= 1;
+        }
         self.roof_collapse_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
@@ -991,10 +1006,7 @@ impl Camp {
                         return true;
                     }
                     let i = pool[(roll(seed) % pool.len() as u64) as usize];
-                    self.colonists[i].body.heart_attack = Some(HeartAttack { until: now + WINDOW, failed: false, seen: now });
-                    let name = self.colonists[i].name.clone();
-                    self.rt.jail.notes.push(line!("message.foundry_settlements.heart_attack", "%s is having a heart attack and needs a doctor now.", name));
-                    self.sync_body(i, w, now);
+                    self.start_heart_attack(i, w, now);
                     return true;
                 }
                 let mut indices: Vec<usize> = (0..self.colonists.len())
@@ -1210,7 +1222,7 @@ impl Camp {
                 true
             }
             EffectStep::AirshipTrader { duration_ticks } => {
-                let span = duration_ticks.or(rolled_duration).unwrap_or(super::airship_trader::PASS_TICKS);
+                let span = duration_ticks.or(rolled_duration).unwrap_or_else(|| super::orbital_trade::pass_ticks(seed));
                 self.begin_airship(now, span, seed)
             }
             EffectStep::Drought { duration_ticks } => {
@@ -1224,6 +1236,11 @@ impl Camp {
             EffectStep::AshFall { duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(super::ash_fall::ASH_TICKS);
                 self.trade.events.ash.start(now, span);
+                true
+            }
+            EffectStep::Hum { kind, tier, duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(super::hazards::HUM_TICKS);
+                self.start_hum(w, *kind, tier.unwrap_or_else(|| super::hazards::HumTier::rolled(seed)), now, span);
                 true
             }
             EffectStep::LavaFlow {} => self.start_lava_flow(w, now, seed, at),
@@ -1384,7 +1401,7 @@ impl Camp {
         ok
     }
 
-    fn begin_guest_event(&mut self, w: &mut dyn World, now: u64, kind: Kind) -> bool {
+    pub(super) fn begin_guest_event(&mut self, w: &mut dyn World, now: u64, kind: Kind) -> bool {
         let seed = self.seed() ^ now.wrapping_mul(31) ^ (kind as u64);
         let Some(edge) = self.edge_spot(w, 0xE7E0 ^ (kind as u64) << 8) else { return false };
         match kind {
@@ -1632,6 +1649,7 @@ impl Camp {
                 }
             }
             // KIDNAP K7b (end)
+            Role::Fighter => g.leaving = now >= g.leaves || self.fighter_step(w, g.uuid, pos),
             Role::Wild { next_try, .. } => {
                 if now >= g.leaves {
                     g.leaving = true;

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "ITI",
+    "IBI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "T": "minecraft:tripwire_hook",
+    "B": "minecraft:bucket"
+  },
+  "result": {
+    "id": "foundry_settlements:quench_popper",
+    "count": 1
+  }
+}

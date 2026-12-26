@@ -2,6 +2,7 @@ pub mod apiary;
 pub mod beasts;
 pub mod boss;
 pub mod commands;
+pub mod constructs;
 pub mod cure;
 pub mod dangers;
 pub mod enderman;
@@ -111,6 +112,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     golems::joined(host, entity, kind);
     risen::joined(host, entity, kind);
     illagers::joined(host, entity, kind);
+    constructs::joined(host, entity, kind);
 }
 
 pub fn left(entity: u32) {
@@ -175,6 +177,9 @@ pub fn living_drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>)
 }
 
 pub fn living_change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
+    if matches!(constructs::change_target(host, event), Flow::Cancel) {
+        return Flow::Cancel;
+    }
     if matches!(piglins::change_target(host, event), Flow::Cancel) {
         return Flow::Cancel;
     }
@@ -207,6 +212,7 @@ pub fn ender_entity_teleport(context: &dyn LoopContext, event: &mut EnderEntityT
 
 pub fn reset() {
     pack::reset();
+    constructs::reset();
     pets::reset();
     predator::reset();
     beasts::reset();

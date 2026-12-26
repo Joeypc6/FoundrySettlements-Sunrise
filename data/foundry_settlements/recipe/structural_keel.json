@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SIS",
+    "I I",
+    "SIS"
+  ],
+  "key": {
+    "S": "foundry_settlements:steel",
+    "I": "minecraft:iron_ingot"
+  },
+  "result": {
+    "id": "foundry_settlements:structural_keel",
+    "count": 2
+  }
+}

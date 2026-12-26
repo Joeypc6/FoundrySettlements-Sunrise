@@ -14,8 +14,8 @@ fn expected(a: Action) -> &'static str {
         RightclickBlock | RightclickEntity => "VFMPO",
         AccessHuts | UseScanTool | TossItem | PickupItem | ThrowPotion | ShootArrow | AttackCitizen | AttackEntity | TeleportToColony => "FMPO",
         ReceiveMessages | PlaceBlocks | BreakBlocks | FillBucket | OpenContainer | RallyGuards | MapDeaths | ManageSchedules | ManageBills | UseComms => "MPO",
-        PlaceHuts | BreakHuts | ManageHuts | ManageDrugs | ManageAreas | ManageDefences | StartReactor => "PO",
-        EditPermissions => "O",
+        PlaceHuts | BreakHuts | ManageHuts | ManageDrugs | ManageAreas | ManageDefences => "PO",
+        EditPermissions | StartReactor => "O",
         _ => "",
     }
 }

@@ -127,7 +127,7 @@ fn missing_items_open_their_tree_and_vanish_with_the_shortage() {
     assert_eq!(resolve(&camp, target), Some(("minecraft:oak_planks".into(), 4)));
 
     let (_, list) = build::view(&camp, Screen::MakeList(None), camp.owner, &Live::default(), 0).unwrap();
-    assert!(list.rows.contains(&Click::Open(Screen::Recipe(target))), "{:?}", list.rows);
+    assert!(list.offers(&Click::Open(Screen::Recipe(target))), "{:?}", list.rows);
     let (_, orders) = build::view(&camp, Screen::WorkOrders(0), camp.owner, &Live::default(), 0).unwrap();
     assert_eq!(build::resolve(&orders, Id::new(Act::OrderRecipe, 0)), Some(Click::Open(Screen::MakeList(Some(order)))));
     assert_eq!(build::resolve(&orders, Id::new(Act::OrderRecipe, 1)), None);
@@ -171,7 +171,7 @@ fn the_tree_offers_to_order_or_to_stop_a_players_order() {
     let target = RecipeRef::Request(1);
     let clicks = |offer: Offer| {
         let live = Live { make: Some(MakeLive { item: PROCESSOR.into(), amount: 1, rows: rows("", &ALL), offer }), ..Default::default() };
-        build::view(&camp, Screen::Recipe(target), camp.owner, &live, 0).expect("a window").1.rows
+        build::view(&camp, Screen::Recipe(target), camp.owner, &live, 0).expect("a window").1.clicks().cloned().collect::<Vec<_>>()
     };
     assert!(clicks(Offer::Order).contains(&Click::CraftOrder { target }));
     assert!(clicks(Offer::Making { cancel: Some(5) }).contains(&Click::CraftCancel { id: 5 }));
@@ -189,8 +189,8 @@ fn the_list_shows_open_orders_and_only_a_players_can_be_stopped() {
     let job = |id: u32, requester: Requester| CraftJob { id, item: PROCESSOR.into(), count: 2, requester, steps: Vec::new(), held: Default::default() };
     camp.craft_jobs = vec![job(1, Requester::Player(7)), job(2, Requester::Build)];
     let (_, list) = build::view(&camp, Screen::MakeList(None), camp.owner, &Live::default(), 0).unwrap();
-    assert!(list.rows.contains(&Click::CraftCancel { id: 1 }), "{:?}", list.rows);
-    assert!(!list.rows.contains(&Click::CraftCancel { id: 2 }));
+    assert!(list.offers(&Click::CraftCancel { id: 1 }), "{:?}", list.rows);
+    assert!(!list.offers(&Click::CraftCancel { id: 2 }));
     for id in [1, 2] {
         crate::core::screens::apply(&mut camp, Screen::MakeList(None), &Click::CraftCancel { id }, false);
     }

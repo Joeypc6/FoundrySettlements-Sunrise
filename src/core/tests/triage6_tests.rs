@@ -182,7 +182,7 @@ fn a_fireplace_placed_by_command_warms_the_room_once_fuelled() {
     use crate::core::temperature::{Climate, Dim, Source};
     let mut m = Mock::default();
     m.time = 1_000_000;
-    m.climate = Some(Climate { biome_t: 0.0, frozen: false, raining: false, day_time: 20_000, dim: Dim::Overworld, y: 100 });
+    m.climate = Some(Climate { biome_t: 0.0, frozen: false, raining: false, day_time: 20_000, dim: Dim::Overworld, y: 100, season_c: 0.0 });
     pc_site(&mut m);
     let mut camp = camp_with(1, &mut m);
     camp.center = [0, 100, 20];

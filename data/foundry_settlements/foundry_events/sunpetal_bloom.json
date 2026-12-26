@@ -1,0 +1,33 @@
+{
+  "category": "good",
+  "weight": 0.4,
+  "cooldown_days": 12,
+  "dimensions": [
+    "minecraft:overworld"
+  ],
+  "min_colonists": 1,
+  "letter": {
+    "key": "message.foundry_settlements.event_sunpetal_bloom",
+    "fallback": "Sunpetals have come into bloom near the settlement! Their blossoms lift the heaviest heart.",
+    "kind": "good"
+  },
+  "effects": [
+    {
+      "type": "spawn_items",
+      "item": "foundry_settlements:sunpetal",
+      "count": [
+        5,
+        10
+      ],
+      "at": "edge"
+    },
+    {
+      "type": "marker",
+      "label_key": "marker.foundry_settlements.sunpetal_bloom",
+      "label_fallback": "Sunpetals",
+      "colour": 15773736,
+      "duration_hours": 12,
+      "at": "edge"
+    }
+  ]
+}

@@ -78,10 +78,18 @@ pub struct Rules {
     pub raid_break_doors: bool,
     /// Off: doctors stay on duty during raids instead of sheltering.
     pub raid_doctors_shelter: bool,
+    /// RAID2 (#852): raids may also come as sappers, sieges, landings and from several sides.
+    pub raid_tactics: bool,
+    /// The most blocks the breachers of one raid dig away; 0: no sapper raids.
+    pub raid_breach_blocks: i32,
     /// #192: the lowest colony rank that may draft and command colonists.
     pub draft_permission_rank: String,
     /// #192: colonists carry the downed to a bed on their own.
     pub rescue_downed: bool,
+    /// #856: illnesses break out in settlements.
+    pub diseases: bool,
+    /// #856: age and old injuries bring lasting conditions.
+    pub chronic_conditions: bool,
     /// #346: the lowest Doctoring level that tends its own wounds; below it, only a bandage.
     pub self_tend_min_skill: i32,
     /// #350: what a tainted piece loses, in percent.
@@ -108,9 +116,13 @@ pub struct Rules {
     pub cap_sieges: i32,
     pub cap_threats: i32,
     pub cap_quests: i32,
+    /// Quest places standing or on offer on the whole server; captive camps come on top.
+    pub cap_quest_sites: i32,
     // STORY (#881, #882)
     /// Off: raids and big events keep their own schedules instead of each settlement's storyteller.
     pub storyteller: bool,
+    /// ENDGAME (#928): a dormant ark lies far from every settlement for a caravan to wake.
+    pub dormant_ark: bool,
     /// The share of full strength, in percent, no settlement's threats go below or above.
     pub threat_min_percent: i32,
     pub threat_max_percent: i32,
@@ -307,6 +319,12 @@ pub struct Rules {
     pub crop_yield_percent: i32,
     /// Scales retuned crop growth speed in percent (25..=300).
     pub crop_growth_percent: i32,
+    /// Days in one season (1..=30).
+    pub season_days: i32,
+    /// Whether the seasons change the temperature.
+    pub seasonal_temperature: bool,
+    /// Whether the cold of winter stops crops outdoors.
+    pub winter_crop_freeze: bool,
     // PWR1: GregTech-style electricity rules.
     /// Off disables power packet routing, transformers and cable shocks.
     pub power_enabled: bool,
@@ -346,6 +364,8 @@ pub struct Rules {
     pub events_good: bool,
     pub events_neutral: bool,
     pub events_weather: bool,
+    /// HAZARDS3 (#925): new sealed ruin vaults are buried in the wild.
+    pub ruin_vaults: bool,
     // ORES (#232)
     pub ore_worldgen: bool,
     // PASS1 (#508)
@@ -362,6 +382,10 @@ pub struct Rules {
     pub caravan_speed_percent: i32,
     pub caravan_ambush_chance_percent: i32,
     pub max_active_caravans_per_camp: i32,
+    // COMMS3 (#911)
+    pub pods_enabled: bool,
+    pub pod_max_range: i32,
+    pub pod_max_flights: i32,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -407,6 +431,7 @@ fn note(key: &str, value: &str) -> Option<Line> {
         "events_good" => line!("message.foundry_settlements.config_events_good", "%s = %s. Controls scheduled good events.", key, value),
         "events_neutral" => line!("message.foundry_settlements.config_events_neutral", "%s = %s. Controls scheduled neutral events.", key, value),
         "events_weather" => line!("message.foundry_settlements.config_events_weather", "%s = %s. Controls scheduled weather events.", key, value),
+        "ruin_vaults" => line!("message.foundry_settlements.config_ruin_vaults", "%s = %s. Controls whether new sealed ruin vaults are buried in the wild; those already there stay.", key, value),
         "carry.any_mob" if value == "true" => line!("message.foundry_settlements.config_carry_any_mob", "%s = %s. Any mob may be carried, as Carry On does.", key, value),
         "carry.any_mob" => line!("message.foundry_settlements.config_carry_any_mob_off", "%s = %s. Only downed creatures, corpses and tamed animals can be carried.", key, value),
         _ => return None,
@@ -458,8 +483,12 @@ impl Default for Rules {
             raid_break_blocks: true,
             raid_break_doors: true,
             raid_doctors_shelter: false,
+            raid_tactics: true,
+            raid_breach_blocks: 48,
             draft_permission_rank: "officer".into(),
             rescue_downed: true,
+            diseases: true,
+            chronic_conditions: true,
             self_tend_min_skill: 8,
             taint_armour_percent: 25,
             taint_tool_speed_percent: 20,
@@ -478,8 +507,10 @@ impl Default for Rules {
             cap_sieges: 1,
             cap_threats: 5,
             cap_quests: 2,
+            cap_quest_sites: 40,
             // STORY
             storyteller: true,
+            dormant_ark: true,
             threat_min_percent: 25,
             threat_max_percent: 250,
             cap_raids_server: 4,
@@ -644,6 +675,9 @@ impl Default for Rules {
             food_rebalance_affects_player: true,
             crop_yield_percent: 100,
             crop_growth_percent: 100,
+            season_days: super::seasons::SEASON_DAYS as i32,
+            seasonal_temperature: true,
+            winter_crop_freeze: true,
             // PWR1
             power_enabled: true,
             power_overvolt_explodes: true,
@@ -672,6 +706,7 @@ impl Default for Rules {
             events_good: true,
             events_neutral: true,
             events_weather: true,
+            ruin_vaults: true,
             // ORES (#232)
             ore_worldgen: true,
             // PASS1 (#508)
@@ -688,6 +723,10 @@ impl Default for Rules {
             caravan_speed_percent: 100,
             caravan_ambush_chance_percent: 100,
             max_active_caravans_per_camp: 4,
+            // COMMS3 (#911)
+            pods_enabled: true,
+            pod_max_range: 4_000,
+            pod_max_flights: 4,
         }
     }
 }
@@ -699,7 +738,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 257] = [
+const KEYS: [(&str, Kind); 270] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -742,8 +781,12 @@ const KEYS: [(&str, Kind); 257] = [
     ("raid_break_blocks", Kind::Bool),
     ("raid_break_doors", Kind::Bool),
     ("raid_doctors_shelter", Kind::Bool),
+    ("raid_tactics", Kind::Bool),
+    ("raid_breach_blocks", Kind::Int(0, 256)),
     ("draft_permission_rank", Kind::Choice(&["owner", "officer", "member", "friend"])),
     ("rescue_downed", Kind::Bool),
+    ("diseases", Kind::Bool),
+    ("chronic_conditions", Kind::Bool),
     ("self_tend_min_skill", Kind::Int(0, 10)),
     ("taint_armour_percent", Kind::Int(0, 100)),
     ("taint_tool_speed_percent", Kind::Int(0, 100)),
@@ -762,8 +805,10 @@ const KEYS: [(&str, Kind); 257] = [
     ("cap_sieges", Kind::Int(0, 1)),
     ("cap_threats", Kind::Int(0, 20)),
     ("cap_quests", Kind::Int(0, 20)),
+    ("cap_quest_sites", Kind::Int(0, 200)),
     // STORY
     ("storyteller", Kind::Bool),
+    ("dormant_ark", Kind::Bool),
     ("threat_min_percent", Kind::Int(0, 500)),
     ("threat_max_percent", Kind::Int(10, 500)),
     ("cap_raids_server", Kind::Int(1, 100)),
@@ -940,6 +985,9 @@ const KEYS: [(&str, Kind); 257] = [
     ("food_rebalance_affects_player", Kind::Bool),
     ("crop_yield_percent", Kind::Int(25, 300)),
     ("crop_growth_percent", Kind::Int(25, 300)),
+    ("season_days", Kind::Int(1, 30)),
+    ("seasonal_temperature", Kind::Bool),
+    ("winter_crop_freeze", Kind::Bool),
     // PWR1
     ("power_enabled", Kind::Bool),
     ("power_overvolt_explodes", Kind::Bool),
@@ -968,6 +1016,7 @@ const KEYS: [(&str, Kind); 257] = [
     ("events_good", Kind::Bool),
     ("events_neutral", Kind::Bool),
     ("events_weather", Kind::Bool),
+    ("ruin_vaults", Kind::Bool),
     // ORES (#232)
     ("ore_worldgen", Kind::Bool),
     // PASS1 (#508)
@@ -984,6 +1033,10 @@ const KEYS: [(&str, Kind); 257] = [
     ("caravan_speed_percent", Kind::Int(10, 500)),
     ("caravan_ambush_chance_percent", Kind::Int(0, 500)),
     ("max_active_caravans_per_camp", Kind::Int(1, 16)),
+    // COMMS3 (#911)
+    ("pods_enabled", Kind::Bool),
+    ("pod_max_range", Kind::Int(100, 32_000)),
+    ("pod_max_flights", Kind::Int(1, 16)),
 ];
 
 impl Rules {
@@ -1026,9 +1079,11 @@ impl Rules {
             "cap_sieges" => &mut self.cap_sieges,
             "cap_threats" => &mut self.cap_threats,
             "cap_quests" => &mut self.cap_quests,
+            "cap_quest_sites" => &mut self.cap_quest_sites,
             "threat_min_percent" => &mut self.threat_min_percent,
             "threat_max_percent" => &mut self.threat_max_percent,
             "cap_raids_server" => &mut self.cap_raids_server,
+            "raid_breach_blocks" => &mut self.raid_breach_blocks,
             "fire_spread_percent" => &mut self.fire_spread_percent,
             "burn_severity_percent" => &mut self.burn_severity_percent,
             "filth_tracking_percent" => &mut self.filth_tracking_percent,
@@ -1125,6 +1180,7 @@ impl Rules {
             // FOOD1 / FOOD2
             "crop_yield_percent" => &mut self.crop_yield_percent,
             "crop_growth_percent" => &mut self.crop_growth_percent,
+            "season_days" => &mut self.season_days,
             // BAT1/BAT2
             "battery_capacity_percent" => &mut self.battery_capacity_percent,
             // PWR4
@@ -1143,13 +1199,18 @@ impl Rules {
             "caravan_speed_percent" => &mut self.caravan_speed_percent,
             "caravan_ambush_chance_percent" => &mut self.caravan_ambush_chance_percent,
             "max_active_caravans_per_camp" => &mut self.max_active_caravans_per_camp,
+            "pod_max_range" => &mut self.pod_max_range,
+            "pod_max_flights" => &mut self.pod_max_flights,
             _ => return None,
         })
     }
 
     fn bool_mut(&mut self, key: &str) -> Option<&mut bool> {
         Some(match key {
+            "pods_enabled" => &mut self.pods_enabled,
             "ghost_contribute" => &mut self.ghost_contribute,
+            "seasonal_temperature" => &mut self.seasonal_temperature,
+            "winter_crop_freeze" => &mut self.winter_crop_freeze,
             "abandon_clear_officers" => &mut self.abandon_clear_officers,
             "creative_research_completion" => &mut self.creative_research_completion,
             "heldspoil" => &mut self.held_spoilage,
@@ -1162,13 +1223,17 @@ impl Rules {
             "raid_break_blocks" => &mut self.raid_break_blocks,
             "raid_break_doors" => &mut self.raid_break_doors,
             "raid_doctors_shelter" => &mut self.raid_doctors_shelter,
+            "raid_tactics" => &mut self.raid_tactics,
             "rescue_downed" => &mut self.rescue_downed,
+            "diseases" => &mut self.diseases,
+            "chronic_conditions" => &mut self.chronic_conditions,
             "pvp_raids_enabled" => &mut self.pvp_raids_enabled,
             "pvp_offline_protection" => &mut self.pvp_offline_protection,
             "pvp_allow_arson" => &mut self.pvp_allow_arson,
             "pvp_allow_kidnap" => &mut self.pvp_allow_kidnap,
             "offline_pause" => &mut self.offline_pause,
             "storyteller" => &mut self.storyteller,
+            "dormant_ark" => &mut self.dormant_ark,
             "fire_spread" => &mut self.fire_spread,
             "arson" => &mut self.arson,
             "fire_burns" => &mut self.fire_burns,
@@ -1272,6 +1337,7 @@ impl Rules {
             "events_good" => &mut self.events_good,
             "events_neutral" => &mut self.events_neutral,
             "events_weather" => &mut self.events_weather,
+            "ruin_vaults" => &mut self.ruin_vaults,
             // ORES (#232)
             "ore_worldgen" => &mut self.ore_worldgen,
             _ => return None,

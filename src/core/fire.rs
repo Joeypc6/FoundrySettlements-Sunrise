@@ -40,7 +40,7 @@ pub const WORLD_CAP: usize = 256;
 pub const PASSES_PER_TICK: usize = 8;
 /// Block writes (visuals, burnt blocks, outward sparks) per tick per world; the rest wait.
 pub const WRITES_PER_TICK: u32 = 8;
-/// Reach of a firefoam popper and how long its ground won't light (F7). [chosen]
+/// Reach of a Quench Popper and how long its ground won't light (F7). [chosen]
 pub const FOAM_RADIUS: i32 = 6;
 pub const FOAM_TICKS: u64 = 24_000;
 /// How often the camp looks at the sky, so it knows the ground is still damp.
@@ -719,10 +719,11 @@ impl Camp {
         let material_data = w.material_data();
         let out = {
             let camp = &*self;
+            let home = std::cell::OnceCell::new();
             let area = Area {
                 footprint: &footprint,
                 claimed: &|p| claim.holds(p),
-                near_home: &|p| camp.near_home(p),
+                near_home: &|p| home.get_or_init(|| camp.home_area()).contains(p),
                 temp: &|w, p| camp.temp_at(w, p),
                 special: &|p, id| sculpture_fuel(camp, p, id, &material_data),
                 scale: &|p| safety_factor(camp, Safety::Flammability(p)),

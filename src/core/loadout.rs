@@ -158,10 +158,11 @@ impl Camp {
     }
 
     /// Takes everything the loadout keeps out of what `i` would put away.
-    pub(crate) fn keep_loadout(&self, i: usize, cargo: &mut Counts) {
+    pub(crate) fn keep_loadout(&self, i: usize, w: &dyn World, cargo: &mut Counts) {
         let rule = self.loadout_of(i);
         super::pack_food::keep_pack(cargo, u32::from(rule.meals));
         self.keep_pack_medicine(i, cargo);
+        self.keep_tonics(i, w, cargo);
         if let Some(n) = cargo.get_mut(TORCH) {
             *n = n.saturating_sub(u32::from(rule.torch_stacks) * TORCH_STACK);
         }

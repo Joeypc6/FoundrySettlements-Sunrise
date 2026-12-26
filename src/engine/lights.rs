@@ -29,7 +29,8 @@ use std::time::Instant;
 const NET_LIGHTS: &str = "foundry_settlements:lights";
 const FIRE_KEEPALIVE_TICKS: i32 = 40;
 const QUEUE_CAP: usize = 512;
-const ECLIPSE_FOG: f32 = 0.2;
+const ECLIPSE_FOG: u8 = 20;
+const HAZE_FOG: u8 = 65;
 
 /// Block-change notifications queued without locking `STATE`, drained on the overworld tick.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,7 +69,7 @@ struct WireLight {
     priority: u8,
 }
 
-/// A settlement's land and whether an event has darkened its sky.
+/// A settlement's land and the percent of its fog's light an event leaves.
 #[derive(Wire, Clone, Debug, PartialEq)]
 struct WireSky {
     x: i32,
@@ -76,7 +77,7 @@ struct WireSky {
     heart_x: i32,
     heart_z: i32,
     radius: i32,
-    dark: bool,
+    light: u8,
 }
 
 impl WireSky {
@@ -88,10 +89,10 @@ impl WireSky {
 /// Every settlement's land while any sky is dark, so a client knows where the darkness ends.
 fn wire_skies(camps: &[Camp], time: u64) -> Vec<WireSky> {
     let scope = EventScope::of(camps, time, |_| None);
-    if !scope.skies.iter().any(|s| s.eclipse) {
+    if !scope.skies.iter().any(|s| s.eclipse || s.hazy()) {
         return Vec::new();
     }
-    let sky = |(g, s): (&Ground, &Sky)| WireSky { x: g.center[0], z: g.center[1], heart_x: g.heart[0], heart_z: g.heart[1], radius: g.radius, dark: s.eclipse };
+    let sky = |(g, s): (&Ground, &Sky)| WireSky { x: g.center[0], z: g.center[1], heart_x: g.heart[0], heart_z: g.heart[1], radius: g.radius, light: if s.eclipse { ECLIPSE_FOG } else if s.hazy() { HAZE_FOG } else { 100 } };
     scope.grounds.iter().zip(&scope.skies).map(sky).collect()
 }
 
@@ -654,18 +655,19 @@ pub fn visuals(host: &dyn ClientHost, event: &mut VisualsEvent<'_>) {
     }
 }
 
-/// Client: whether an eclipse darkens the sky over `camera`. Touches no server state.
-pub(crate) fn eclipsed(camera: [f64; 3]) -> bool {
+/// Client: the percent of the fog's light left over `camera` by an eclipse or haze. Touches no server state.
+pub(crate) fn fog_light(camera: [f64; 3]) -> u8 {
     let at = [camera[0].floor() as i32, camera[2].floor() as i32];
-    let Ok(guard) = CLIENT_LIGHTS.lock() else { return false };
-    let Some(frame) = guard.as_ref().filter(|f| !f.skies.is_empty()) else { return false };
+    let Ok(guard) = CLIENT_LIGHTS.lock() else { return 100 };
+    let Some(frame) = guard.as_ref().filter(|f| !f.skies.is_empty()) else { return 100 };
     let grounds: Vec<Ground> = frame.skies.iter().map(WireSky::ground).collect();
-    event_scope::owner_of(&grounds, at).is_some_and(|i| frame.skies[i].dark)
+    event_scope::owner_of(&grounds, at).map_or(100, |i| frame.skies[i].light)
 }
 
-/// Client: an eclipse dims the fog and horizon; the SDK has no setter for the sky itself.
+/// Client: an eclipse or haze dims the fog and horizon; the SDK has no setter for the sky itself.
 pub fn fog_color(host: &dyn ClientHost, event: &mut ComputeFogColorEvent<'_>) {
-    if !eclipsed(event.camera) {
+    let light = fog_light(event.camera);
+    if light >= 100 {
         return;
     }
     let h: &dyn Host = host;
@@ -673,7 +675,7 @@ pub fn fog_color(host: &dyn ClientHost, event: &mut ComputeFogColorEvent<'_>) {
         return;
     }
     for c in event.rgb.iter_mut() {
-        *c *= ECLIPSE_FOG;
+        *c *= f32::from(light) / 100.0;
     }
 }
 
@@ -701,7 +703,7 @@ pub fn reset() {
 #[cfg(test)]
 pub(crate) fn test_client_eclipse(center: [i32; 2]) {
     if let Ok(mut g) = CLIENT_LIGHTS.lock() {
-        *g = Some(LightFrame { skies: vec![WireSky { x: center[0], z: center[1], heart_x: center[0] >> 4, heart_z: center[1] >> 4, radius: 4, dark: true }], ..LightFrame::default() });
+        *g = Some(LightFrame { skies: vec![WireSky { x: center[0], z: center[1], heart_x: center[0] >> 4, heart_z: center[1] >> 4, radius: 4, light: ECLIPSE_FOG }], ..LightFrame::default() });
     }
 }
 

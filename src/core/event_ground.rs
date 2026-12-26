@@ -3,7 +3,6 @@
 use super::blueprint::acts_as;
 use super::camp::Camp;
 use super::event_registry::{EventDef, EventRegistry};
-use super::seasons::Season;
 use super::{Pos, World};
 use std::collections::BTreeSet;
 
@@ -33,7 +32,7 @@ pub(crate) fn see(wanted: &BTreeSet<String>, seen: &mut BTreeSet<String>, id: &s
 impl Camp {
     pub fn event_ground_ok(&self, def: &EventDef, now: u64) -> bool {
         let ground = &self.rt.event_ground;
-        (def.seasons.is_empty() || def.seasons.iter().any(|s| s == Season::of(now).key()))
+        (def.seasons.is_empty() || def.seasons.iter().any(|s| s == self.calendar(now).season.key()))
             && (def.biomes.is_empty() || def.biomes.iter().any(|b| ground.biomes.contains(b)))
             && def
                 .requires

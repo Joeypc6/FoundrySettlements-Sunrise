@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "S S",
+    "S S",
+    "IBI"
+  ],
+  "key": {
+    "S": "foundry_settlements:steel",
+    "I": "minecraft:iron_ingot",
+    "B": "minecraft:iron_block"
+  },
+  "result": {
+    "id": "foundry_settlements:siege_mortar",
+    "count": 1
+  }
+}

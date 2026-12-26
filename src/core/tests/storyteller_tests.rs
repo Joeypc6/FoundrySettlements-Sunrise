@@ -275,9 +275,9 @@ fn a_due_raid_comes_at_nightfall_with_the_raiders_its_points_buy() {
 fn a_poor_settlement_is_raided_by_few_and_a_tiny_one_by_nobody() {
     let m = world();
     let camp = colony(4);
-    assert_eq!(raids::plan(&camp, &m, false, None, None).unwrap().0.amount, 1);
+    assert_eq!(raids::plan(&camp, &m, false, None, None, None).unwrap().0.amount, 1);
     let mut tiny = colony(2);
-    assert_eq!(raids::plan(&tiny, &m, false, None, None).unwrap_err(), Start::TooSmall);
+    assert_eq!(raids::plan(&tiny, &m, false, None, None, None).unwrap_err(), Start::TooSmall);
     due(&mut tiny, MajorKind::Raid);
     tiny.story_tick(&m, NOW);
     assert_eq!(tiny.raids.next, None);
@@ -289,7 +289,7 @@ fn wealth_past_the_raider_cap_makes_the_raiders_stronger() {
     let mut camp = colony(8);
     let m = world();
     camp.story.wealth = rich(1_000_000.0);
-    let (a, adjust) = raids::plan(&camp, &m, false, None, None).unwrap();
+    let (a, adjust) = raids::plan(&camp, &m, false, None, None, None).unwrap();
     assert_eq!((a.amount, adjust), (24, 2.0));
 }
 
@@ -639,23 +639,38 @@ fn events_screen() -> Screen {
     Screen::Tab { window: registry::Window::Colony, target: 0, tab_id: registry::id_of(&event_log::TAB) }
 }
 
+/// #883: the sum of no goods or rooms is a negative zero, which the tab showed as "-0".
+#[test]
+fn a_bare_settlement_has_no_negative_wealth_on_the_events_tab() {
+    let mut camp = Camp::new(OWNER, "Bare", [0, 64, 0]);
+    camp.story.wealth = wealth::count(&camp, &world());
+    let (view, _) = crate::core::ui::build::view(&camp, events_screen(), OWNER, &Live::default(), 0).unwrap();
+    let rows = format!("{:?}", view.body);
+    assert!(rows.contains("wealth_items") && !rows.contains("\"-0\""), "{rows}");
+}
+
 #[test]
 fn the_events_tab_shows_threats_and_only_managers_choose() {
     let mut camp = colony(8);
     camp.permissions.set_rank(FRIEND, Rank::Friend);
-    let clicks = |camp: &Camp, viewer: u128| -> Vec<bool> {
+    // The tellers, then the difficulties: whether each can be pressed, and whether it is the one in force.
+    let clicks = |camp: &Camp, viewer: u128| -> Vec<(bool, bool)> {
         let (view, targets) = crate::core::ui::build::view(camp, events_screen(), viewer, &Live::default(), 0).unwrap();
         let crate::core::ui::view::Body::Zones(page) = view.body else { panic!() };
         let own = |c: &Click| matches!(c, Click::Custom { code: threat::TELLER | threat::LEVEL, .. });
-        page.rows
-            .iter()
-            .zip(&targets.rows)
-            .filter(|(_, c)| own(c))
-            .map(|(r, _)| matches!(r, crate::core::ui::paper::Row::Button { enabled: true, .. }))
+        crate::core::ui::paper::placed(&targets.rows)
+            .filter(|(_, _, c)| own(c))
+            .map(|(row, cell, _)| crate::core::ui::paper_tests::control_at(&page.rows, row, cell))
+            .map(|shown| (shown.on, shown.marked))
             .collect()
     };
-    assert_eq!(clicks(&camp, OWNER), [false, true, true, true], "the chosen one, two others, the difficulty");
-    assert_eq!(clicks(&camp, FRIEND), [false; 4]);
+    let shown = clicks(&camp, OWNER);
+    assert_eq!(shown.len(), Storyteller::ALL.len() + ThreatLevel::ALL.len());
+    assert!(shown.iter().all(|(on, _)| *on), "{shown:?}");
+    let marked = |part: &[(bool, bool)]| part.iter().filter(|(_, marked)| *marked).count();
+    let (tellers, levels) = shown.split_at(Storyteller::ALL.len());
+    assert_eq!((marked(tellers), marked(levels)), (1, 1), "one of each is in force");
+    assert!(clicks(&camp, FRIEND).iter().all(|(on, _)| !on));
     let owner = registry::tab_id(event_log::TAB.id).unwrap();
     let press = |camp: &mut Camp, player, code, arg| {
         registry::press(camp, owner, &registry::Press { player, screen: events_screen(), code, arg, right: false });

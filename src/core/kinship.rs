@@ -239,6 +239,7 @@ pub fn on_join(camp: &mut Camp, joined: ColonistId, seed: u64, now: u64) {
 
 /// Daily romance and breakup pass (section 5.1).
 pub fn daily_pass(camp: &mut Camp, now: u64, seed: u64) {
+    super::social_events::affairs(camp, now, seed);
     // 1. Existing couples present on the roster: break up if either falls below 0, else +1 bond each.
     let couples: Vec<(ColonistId, ColonistId)> = camp
         .kin
@@ -257,15 +258,16 @@ pub fn daily_pass(camp: &mut Camp, now: u64, seed: u64) {
         if op_ab < 0 || op_ba < 0 {
             broken.push((a, b));
             let (first, second) = (camp.colonists[ia].name.clone(), camp.colonists[ib].name.clone());
-            camp.rt.jail.notes.push(if camp.social.married(a, b) {
+            let married = camp.social.married(a, b);
+            camp.rt.jail.notes.push(if married {
                 line!("message.foundry_settlements.social_divorced", "%s and %s got divorced.", first, second)
             } else {
                 line!("message.foundry_settlements.social_broke_up", "%s and %s broke up.", first, second)
             });
-            let traits_a = camp.colonists[ia].traits.clone();
-            camp.colonists[ia].thoughts.add_def(&BROKE_UP, broke_raw, now, &traits_a, Some(b.0));
-            let traits_b = camp.colonists[ib].traits.clone();
-            camp.colonists[ib].thoughts.add_def(&BROKE_UP, broke_raw, now, &traits_b, Some(a.0));
+            // A marriage weighs half again as much.
+            let (def, raw) = if married { (&super::social_events::DIVORCED, broke_raw + broke_raw / 2) } else { (&BROKE_UP, broke_raw) };
+            camp.give_raw(a, def, raw, Some(b.0), now);
+            camp.give_raw(b, def, raw, Some(a.0), now);
         } else {
             camp.colonists[ia].bonds.adjust_colonist(b.0, 1);
             camp.colonists[ib].bonds.adjust_colonist(a.0, 1);
@@ -274,6 +276,7 @@ pub fn daily_pass(camp: &mut Camp, now: u64, seed: u64) {
         }
     }
     if !broken.is_empty() {
+        camp.social.couples.retain(|c| !broken.contains(&(c.a, c.b)) && !broken.contains(&(c.b, c.a)));
         camp.kin.retain(|t| {
             !(t.kind == TieKind::Lover
                 && broken.iter().any(|&(a, b)| (t.a == a && t.b == b) || (t.a == b && t.b == a)))

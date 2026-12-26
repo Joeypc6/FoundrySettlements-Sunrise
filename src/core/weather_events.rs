@@ -6,12 +6,14 @@ use super::recreation::roll;
 use super::{Pos, World};
 use serde::{Deserialize, Serialize};
 
-pub const STORM_TICKS: u64 = 2_000;
+pub const STORM_TICKS: u64 = 9_000;
 pub const DROUGHT_TICKS: u64 = 14 * 24_000;
 pub const STORM_RADIUS: u32 = 24;
 pub const MAX_STORM_RADIUS: u32 = 64;
-const STRIKE_GAP: u64 = 60;
-const STRIKE_JITTER: u64 = 120;
+const STRIKE_GAP: u64 = 120;
+const STRIKE_JITTER: u64 = 240;
+/// No bolt lands this close to another settlement's claim, where its fire would spread, or to a stranger.
+const BORDER: i32 = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StormEffect {
@@ -67,6 +69,8 @@ impl Camp {
             let _ = w.event_set_weather(left, 0, false, false);
         }
         let mut struck = Vec::new();
+        let heart = super::claims::Claim::of(self).heart();
+        let (colony, residents) = (self.colony_id, self.permissions.residents(self.owner));
         for storm in &mut self.trade.events.storms {
             if now < storm.next {
                 continue;
@@ -74,7 +78,14 @@ impl Camp {
             storm.seed = roll(storm.seed);
             storm.next = now + STRIKE_GAP + storm.seed % STRIKE_JITTER;
             let [x, z] = strike_column(storm.pos, storm.radius, storm.seed);
-            struck.extend(w.event_lightning(x, z));
+            // A rod or somebody in the open can draw the bolt far from its column, so the place it hits is checked.
+            let Some(at) = w.event_lightning_target(x, z) else { continue };
+            let around = [-BORDER, 0, BORDER];
+            let foreign = around.iter().any(|dx| around.iter().any(|dz| w.foreign_claim([at[0] + dx, at[1], at[2] + dz], heart)));
+            let stranger = || w.owners_near(at, BORDER).iter().any(|o| !o.is_of(colony, &residents));
+            if !foreign && !stranger() && w.event_lightning(at) {
+                struck.push(at);
+            }
         }
         for pos in struck {
             self.ignite_at(w, pos, PROJECTILE_SIZE, Cause::Lightning);

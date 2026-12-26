@@ -144,6 +144,7 @@ pub fn has_facing(block: &str) -> bool {
                 | "medium_animal_bed"
                 | "large_animal_bed"
                 | "animal_sleeping_spot"
+                | "wedding_spot"
                 | "stirling_generator"
                 | "steam_alloy_smelter"
                 | "charging_station"

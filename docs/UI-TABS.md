@@ -4,11 +4,24 @@ The paper windows take three kinds of addition:
 
 | You want | Add | Needs Rust |
 | --- | --- | --- |
-| A new page in a window's side strip | a `TabDef` in `TABS` | yes |
+| A new page in a window | a `TabDef` in `TABS` | yes |
 | More rows on a page that exists | a `SectionDef` in `SECTIONS` | yes |
 | A read-only list page from a datapack | a JSON file | no |
 
 Both lists are in `src/core/ui/registry.rs`. Keep each definition in its feature's own module; the registry gets one line.
+
+## How a player gets there
+
+The icon rail beside the window shows one entry per *group* of tabs. The open group's tabs stand as labelled chips in the
+header. So every page is at most two presses away, and a new tab adds a chip, not a rail icon: the rail never shrinks.
+
+| Window | Groups |
+| --- | --- |
+| Town hall | `Home`, `People`, `Build`, `Stores`, `Research`, `World` |
+| Colonist | `Summary`, `Health`, `Mind`, `Work`, `Gear` |
+
+Tabs from datapacks share `More`, the last entry. A tab without a group (`Group::Own`, the default) gets a rail icon of its own;
+that is meant for the hut and build windows, which have few tabs. Prefer an existing group in the town hall and colonist windows.
 
 ## A tab
 
@@ -44,26 +57,51 @@ fn pressed(camp: &mut Camp, press: &Press) -> Option<Screen> {
 ```
 
 2. Add `pub mod notes;` to `src/core/ui/mod.rs`, and `&notes::NOTES` to `TABS`.
-3. Add the four lang keys to both `en_us.json` and `de_de.json`.
+3. Add the four lang keys to all four lang files (`en_us`, `de_de`, `tr_tr`, `ar_sa`), with the same placeholders.
 
 The arguments of `TabDef::rows` are:
 
 - `window`: `Hut`, `Body` (the colonist sheet) or `Colony` (the town hall's sheets). `Build` window tabs open screens of their own.
 - `id`: a stable name, unique among all tabs. Sections and code refer to a tab by it, never by its slot.
 - `icon`: a texture in `assets/foundry_settlements/textures/gui/window/` that `layout::texture_size` knows.
-- `title`: the tab's lang key.
-- `order`: the place in the strip, unique within the window. An order after the existing ones leaves their slots as they are.
+- `title`: the tab's lang key. It is also the chip's label, so one or two words.
+- `order`: the place among the window's tabs, unique within the window. An order after the existing ones leaves their slots as
+  they are.
 - `row_h`: the row height.
 - `build`: fills the rows. `TabCtx` gives the camp, the viewer, live data and the hut or colonist shown.
 
-`.visible(|x| ..)` leaves a tab out of the strip when it does not apply, and `.hidden()` never shows it. A hidden tab can still be opened by a button.
+`.group(Group::World)` puts the tab under that group. `.visible(|x| ..)` leaves a tab out when it does not apply, and `.hidden()`
+never shows it. A hidden tab can still be opened by a button.
 
 A tab that opens a screen with its own builder uses `TabDef::opens(window, id, icon, title, order, screen)` instead.
 
+### Rows
+
+A page should be readable at a glance. Use the visual rows before `Row::text`; details go into tooltips.
+
+| Row | For |
+| --- | --- |
+| `b.tiles(per, vec![(Tile, Click)])` | Cards with an icon, a label, a value and an optional bar, up to four to a row. A card with a click opens its page. |
+| `b.entry(icon, title, sub, tone, tip, options)` | An entry of a list with its buttons on the same row. |
+| `b.choice(title, tip, options)` | One setting: the choices side by side, the current one `.marked(true)`, or one `Opt::switch(on, click)`. |
+| `b.pills(vec![Pill])` | Short coloured facts, such as "Hungry" or "No power". |
+| `Row::Meter { .. }` | A labelled bar with a value. |
+| `b.empty(icon, title_key, hint_key)` | A list without entries: what is missing, and what to press or build. |
+| `b.button(..)` | The page's main action, or one that needs a full line. |
+
+At most two plain text rows may follow each other, each of up to 90 characters; `kit_tests` checks the built-in pages.
+
+A colour never says something alone: the label or value says it too.
+
 ### Buttons
 
-- To open another screen, give the button `Click::Open(screen)`.
-- To change the camp, give it `Click::Custom` with the tab's id, and handle it in `.on_click`. `code` and `arg` are yours.
+Cards, options and buttons all take a `Click`:
+
+- To open another screen, use `Click::Open(screen)`.
+- To change the camp, use `Click::Custom` with the tab's id, and handle it in `.on_click`. `code` and `arg` are yours.
+
+A click the viewer's rank does not allow is greyed out by itself, and its tooltip names the missing right. When a click can't work
+for another reason, say why: `Opt::new(label, click).ok_or(can, why)`.
 
 The server keeps each row's click and accepts only a button id from the client. A `Click::Custom` needs the `ManageHuts` permission,
 and it reaches the handler only when the player is on that tab's page. The handler returns the screen to show next, or `None` to
@@ -94,7 +132,7 @@ pub const STAFF: SectionDef = SectionDef {
 };
 ```
 
-Add it to `SECTIONS`, and add the header's lang key to both lang files. Sections of one page are drawn by `order`.
+Add it to `SECTIONS`, and add the header's lang key to all four lang files. Sections of one page are drawn by `order`.
 
 A section can go on:
 
@@ -135,9 +173,14 @@ Run `/reload`. The tab's id is `mypack:food`. A rejected file is named in the se
 cargo test --lib ui::
 ```
 
-- `registry_tests` checks unique ids and orders, that each section's page takes rows, that titles and headers are in `en_us` and
-  `de_de`, that tab icons exist, and that the strips fit their windows.
-- `tab_snapshot_tests` compares strips, rows and clicks with `src/core/ui/tab_snapshot.txt`. After an intended change, run it once
-  with `FOUNDRY_UI_SNAPSHOT=1` to rewrite the file, and read the diff.
+- `registry_tests` checks unique ids and orders, that each section's page takes rows, that titles and headers are in the lang
+  files, and that tab icons exist.
+- `kit_tests` checks that every tab is at most two presses away, that rail and chips fit in all four languages, that nothing
+  overlaps or leaves the window, that a press does what is drawn, and that no rank gets a button it has no right to.
+- `no_cut_tests` checks that shortened text shows in full on hover, with the game's own font widths.
+- `tab_snapshot_tests` compares navigation, rows and clicks with `src/core/ui/tab_snapshot.txt`, and `paper_tests` the drawn pages
+  with `paper_pin.txt`. After an intended change, run them once with `FOUNDRY_UI_PIN=1` to rewrite the files, and read the diff.
+  Copies are in `target/ui/`.
+- `python tools/ui_preview.py` draws the sample windows from `tools/ui_preview_cmds*.json` to `target/ui-preview/`.
 
 Then open the window in game and press the new tab and buttons, also as a player without `ManageHuts`.

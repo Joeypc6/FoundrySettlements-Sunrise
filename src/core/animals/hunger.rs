@@ -368,16 +368,20 @@ fn pick_feed(camp: &Camp, w: &dyn World, animals: &[&Creature]) -> Option<(Strin
 }
 
 /// Whether `animal` has a stocked trough or loose feed within reach inside its pen/area.
-fn has_reachable_food(camp: &Camp, w: &dyn World, animal: &Creature, def: &AnimalDef) -> bool {
+pub(super) fn has_reachable_food(camp: &Camp, w: &dyn World, animal: &Creature, def: &AnimalDef) -> bool {
     let ap = block_of(animal.pos);
     let foods = concrete_foods(&animal.kind, Some(def));
     let pen = assigned_pen(camp, animal.handle)
         .and_then(|zid| camp.zones.iter().find(|z| z.id == zid && z.kind == ZoneKind::Pasture))
         .or_else(|| super::pens::pen_at(&camp.zones, ap));
+    let area = camp.herd.iter().find(|r| super::handle_of(r.uuid) == animal.handle).and_then(|r| super::pens::area_of(camp, r.uuid));
     let in_bounds = |p: Pos| {
         (p[0] - ap[0]).abs() <= SEEK_RADIUS
             && (p[2] - ap[2]).abs() <= SEEK_RADIUS
-            && pen.is_none_or(|z| super::pens::in_pen_cell(z, p))
+            && match area {
+                Some(a) => a.contains(p),
+                None => pen.is_none_or(|z| super::pens::in_pen_cell(z, p)),
+            }
     };
     if camp.troughs.positions().into_iter().any(|tp| {
         in_bounds(tp) && camp.troughs.food_at(tp, |it| foods.iter().any(|f| f == it)).is_some()

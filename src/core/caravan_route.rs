@@ -244,6 +244,9 @@ pub fn check_draft(camp: &Camp, draft: &CaravanDraft, now: u64) -> Result<(), Ca
         return Ok(());
     }
     check_destination(camp, draft.destination)?;
+    if draft.purpose == Purpose::DormantArk && camp.endgame.vessel.is_none_or(|v| [v[0], v[2]] != [draft.destination[0], draft.destination[2]]) {
+        return Err(CaravanError::NoTarget);
+    }
     if let Purpose::Rescue { captive_id } = draft.purpose {
         let here = draft.destination;
         let found = super::caravan_rescue::captives(camp).iter().any(|c| {
@@ -435,12 +438,27 @@ pub fn progress(camp: &Camp, c: &Caravan, now: u64) -> Progress {
 }
 
 impl Camp {
+    /// Forms a party `player` asked for; only the owner sends one to the dormant ark.
+    pub fn dispatch_caravan_by(&mut self, player: u128, draft: CaravanDraft, now: u64) -> Result<CaravanId, CaravanError> {
+        if draft.purpose != Purpose::DormantArk {
+            return self.dispatch_caravan(draft, now);
+        }
+        if !self.can(player, super::permissions::Action::StartReactor) {
+            return Err(CaravanError::OwnerOnly);
+        }
+        check_draft(self, &draft, now)?;
+        self.form_caravan(None, draft, now)
+    }
+
     /// The player's way to form a party: the destination is checked first.
     pub fn dispatch_caravan(
         &mut self,
         draft: CaravanDraft,
         now: u64,
     ) -> Result<CaravanId, CaravanError> {
+        if draft.purpose == Purpose::DormantArk {
+            return Err(CaravanError::OwnerOnly);
+        }
         check_draft(self, &draft, now)?;
         self.form_caravan(None, draft, now)
     }

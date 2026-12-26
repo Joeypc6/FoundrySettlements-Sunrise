@@ -515,6 +515,7 @@ pub fn install(body: &mut Body, rng: &mut Rng, part: usize, item: &PartItem, set
     body.parts[part].scar = 0.0;
     body.parts[part].scar_marks = 0;
     body.close_stump(part);
+    body.drop_partless_conditions();
     if item.hp < 1.0 {
         // A part that was hurt comes back hurt (a blunt, bloodless wound of what it lacked).
         body.hurt(part, (1.0 - item.hp) * max, Damage::Blunt);
