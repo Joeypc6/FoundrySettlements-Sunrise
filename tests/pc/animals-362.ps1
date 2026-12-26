@@ -91,8 +91,8 @@ function Use-On([string] $type, [switch] $Sneak) {
     Ctl wait 10 | Out-Null
     if ($Sneak) { Ctl key shift up | Out-Null }
 }
-function Hold([string] $item) {
-    if ($item) { Cmd "item replace entity @s weapon.mainhand with minecraft:$item 16" | Out-Null }
+function Hold([string] $item, [int] $count = 16) {
+    if ($item) { Cmd "item replace entity @s weapon.mainhand with minecraft:$item $count" | Out-Null }
     else { try { Cmd 'clear @s' | Out-Null } catch { if ("$_" -notmatch 'No items were found') { throw } } }
     Ctl wait 5 | Out-Null
 }
@@ -1038,7 +1038,7 @@ if ($part -eq '3') {
 
 if ($part -eq '4') {
     Run-Group 'T1 hostile refusal' 45 {
-        Cmd 'difficulty easy' | Out-Null
+        Try-Cmd 'difficulty easy'
         Summon 'spider' 2 0 't_spider' ',NoAI:1b'
         Beside 2 0
         Hold 'spider_eye'
@@ -1095,7 +1095,7 @@ if ($part -eq '4') {
         Beside 10 10
         Animal 'tame' | Out-Null
         if ((Tagged 't_moo' 'Tags') -notmatch 'foundry\.tamed') { throw 'The mooshroom was not tamed' }
-        Hold 'shears'
+        Hold 'shears' 1
         Use-On 'mooshroom'
         Ctl wait 20 | Out-Null
         Evidence-Shot 'look-120-mooshroom'
