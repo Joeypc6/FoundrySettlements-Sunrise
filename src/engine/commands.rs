@@ -1053,6 +1053,36 @@ fn debug_days(host: &mut dyn ServerHost, source: &CommandSource, days: i32) -> A
     })
 }
 
+/// `foundry party`: the settlement's people throw a party now, when enough of them have time.
+fn party(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    let player = player_of(source)?.uuid();
+    let answer = with_view(host, source, |camp, w| {
+        if let Err(refusal) = check_manage_rights(camp, player) {
+            return vec![*refusal];
+        }
+        let now = crate::core::World::time(w);
+        camp.call_party(w, now).err().iter().map(text).collect()
+    });
+    with_state(|state| state.dirty = true);
+    answer
+}
+
+/// `foundry wed <a> <b>` and `foundry brawl <a> <b>` (test aids): it happens now, not when its time comes.
+fn social_pair(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation, fight: bool) -> Answer {
+    let (a, b) = (word(cmd, "a").unwrap_or_default().to_owned(), word(cmd, "b").unwrap_or_default().to_owned());
+    let answer = with_view(host, source, move |camp, w| {
+        let (a, b) = match (colonist(camp, &a), colonist(camp, &b)) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(unknown), _) | (_, Err(unknown)) => return vec![*unknown],
+        };
+        let now = crate::core::World::time(w);
+        let done = if fight { camp.brawl_now(a, b, w, now) } else { camp.wed_now(a, b, w, now) };
+        done.err().iter().map(text).collect()
+    });
+    with_state(|state| state.dirty = true);
+    answer
+}
+
 /// `foundry debug event due` (test aid): the scheduled event is due at once, so its wait can be read after.
 fn event_due(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     let now = overworld_time(host);
@@ -4345,6 +4375,9 @@ pub fn all() -> Vec<CommandRegistration> {
             with_state(|state| state.dirty = true);
             answer
         }),
+        Command::new("foundry party").executes(|host, source, _| party(host, source)),
+        Command::op("foundry wed <a:word> <b:word>", 2).executes(|host, source, cmd| social_pair(host, source, cmd, false)),
+        Command::op("foundry brawl <a:word> <b:word>", 2).executes(|host, source, cmd| social_pair(host, source, cmd, true)),
         Command::op("foundry kin <a:word> <b:word> <tie:word>", 2).executes(|host, source, cmd| {
             let a = word(cmd, "a").unwrap_or_default().to_owned();
             let b = word(cmd, "b").unwrap_or_default().to_owned();

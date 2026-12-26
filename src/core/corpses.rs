@@ -910,6 +910,10 @@ impl Camp {
         let mut c = self.corpses.remove(k);
         if let Some(m) = self.memorials.iter_mut().find(|m| m.name == c.name && m.died == c.died) {
             m.buried = Some(to);
+            // One funeral each, however often the body is moved.
+            if let Some(person) = c.person.filter(|_| c.origin == Origin::Colonist && !std::mem::replace(&mut m.funeral, true)) {
+                self.await_funeral(&c.name, person, to, now);
+            }
         }
         self.rt.jail.notes.push(line!("message.foundry_settlements.buried", "%s was laid to rest.", c.name.clone()));
         c.pos = to;

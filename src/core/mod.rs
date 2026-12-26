@@ -67,6 +67,7 @@ pub mod prison_camp;
 pub mod ransom;
 pub mod river_flood;
 pub mod social_days;
+pub mod social_events;
 pub mod lava_flow;
 pub mod rumour;
 pub mod turned;
@@ -2106,6 +2107,10 @@ pub trait World {
     /// Whether the world is on peaceful difficulty (nobody is hurt by a colonist's blows).
     fn peaceful(&self) -> bool {
         false
+    }
+    /// Like [`strike`](Self::strike), with bare fists whatever the colonist holds.
+    fn punch(&mut self, c: ColonistId, victim: ColonistId, damage: f32) -> bool {
+        self.strike(c, victim, damage)
     }
     /// The colonist hits another colonist for `damage`; whether the blow landed.
     fn strike(&mut self, c: ColonistId, victim: ColonistId, damage: f32) -> bool {

@@ -4477,6 +4477,13 @@ impl World for SunriseWorld<'_, '_> {
         matches!(v.hurt(host, "minecraft:mob_attack", damage, Some(a), Some(a)), Some(true))
     }
 
+    fn punch(&mut self, c: ColonistId, victim: ColonistId, damage: f32) -> bool {
+        let Some(v) = self.entities.get(&victim) else { return false };
+        // The blow itself deals 1, which the punch scales.
+        let punch = super::unarmed::Punch { target: v.id().get() as i32, damage, penetration: 0.0, damage_type: "foundry_settlements:blunt".into(), spent: false };
+        super::unarmed::with_punch(Some(punch), || self.strike(c, victim, 1.0))
+    }
+
     fn hit_player(&mut self, c: ColonistId, owner: u128, damage: f32) -> Result<bool, Reason> {
         // Vanilla rules: peaceful means no damage; the game's own hurt applies armour, creative mode
         // and invulnerability.

@@ -187,6 +187,11 @@ impl Camp {
         // Whole days only, so the ticks left over count towards the next one.
         let days = self.clock.frozen / MC_DAY - self.clock.frozen.saturating_sub(by) / MC_DAY;
         Shift(days).all(self.social.couples.iter_mut().map(|c| &mut c.since));
+        s.all(self.social.couples.iter_mut().flat_map(|c| [&mut c.ask_after, &mut c.next_tender].into_iter().chain(&mut c.engaged)));
+        s.all([&mut self.social.next_ceremony, &mut self.social.next_party, &mut self.social.next_brawl]);
+        s.all(self.social.gathering.iter_mut().map(|g| &mut g.until));
+        s.all(self.social.funerals.iter_mut().map(|f| &mut f.lapses));
+        s.all(self.social.brawl.iter_mut().flat_map(|f| f.swing.iter_mut().chain([&mut f.until])));
         s.at(&mut self.last_visit);
         s.all(self.visitor.iter_mut().map(|v| &mut v.arrived));
         s.all(self.guilt.iter_mut().map(|g| &mut g.1));
@@ -301,12 +306,14 @@ impl Camp {
             let rested = rest + REST_PER_TICK * traits::rest_mult(&c.traits) * (ticks - awake) - TIRE_PER_TICK * awake;
             c.rest = rested.clamp(rest.min(NIGHT_FLOOR), super::camp::FULL);
         }
+        self.tender_nights(now, skipped);
         let nearer = |t: &mut u64| {
             if *t > now {
                 *t = t.saturating_sub(skipped).max((now + WAKE_LEAD).min(*t));
             }
         };
         self.colonists.iter_mut().filter(|c| !c.on_caravan()).filter_map(|c| c.inspiration.as_mut()).for_each(|x| nearer(&mut x.until));
+        nearer(&mut self.social.next_party);
         nearer(&mut self.trade.events.next_at);
         nearer(&mut self.mob_events.next_at);
         if let Some(planned) = &mut self.trade.events.planned {

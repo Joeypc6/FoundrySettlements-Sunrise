@@ -166,7 +166,7 @@ fn grave_setup() -> (Mock, Camp, Pos) {
 #[test]
 fn a_colonist_buries_a_corpse_in_a_grave() {
     let (mut m, mut camp, grave) = grave_setup();
-    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None, revived: None });
+    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None, revived: None, funeral: false });
     let id = lay(&mut camp, &mut m, [8, 64, 8]);
     let at = camp.corpses[0].pos;
     assert!(run(&mut camp, &mut m, 600, |c, _| c.corpses.is_empty()), "{} / {:?}", camp.colonists[0].status, camp.rt.board.iter().map(|j| &j.key).collect::<Vec<_>>());
@@ -392,7 +392,7 @@ fn the_undertaker_buries_into_a_graveyard_spot_and_lays_a_named_grave() {
     let (undertaker, other) = (camp.colonists[0].id, camp.colonists[1].id);
     camp.colonists[1].priorities.set(Work::Clean, 1);
     camp.colonists[1].priorities.set(Work::Haul, 1);
-    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None, revived: None });
+    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None, revived: None, funeral: false });
     let died = m.time;
     lay(&mut camp, &mut m, [8, 64, 8]);
     camp.plan(&m);

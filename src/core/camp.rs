@@ -1062,6 +1062,9 @@ pub struct Runtime {
     pub animal_spots: Vec<Pos>,
     pub feed_troughs: Vec<Pos>,
     pub feeding_spots: Vec<Pos>,
+    pub wedding_spots: Vec<Pos>,
+    /// Dining tables and campfires.
+    pub party_spots: Vec<Pos>,
     pub infest_rules: super::infest::Settings,
     /// Rotting animal bodies that stink (published by engine::animals::corpse).
     pub rotting_animals: Vec<Pos>,
@@ -1950,6 +1953,7 @@ impl Camp {
             apparel: c.apparel.clone(),
             buried: None,
             revived: None,
+            funeral: false,
         });
         let name = c.name.clone();
         // B-4: every route of death ends here, so the mourning is applied once, here.
@@ -2668,6 +2672,7 @@ impl Camp {
         self.lap(Part::Upkeep);
         // FIRE-F4
         self.fight_tick(w, now);
+        self.brawl_watch(w, now);
         for i in 0..self.colonists.len() {
             self.rt.acting = Some(self.colonists[i].id);
             let busy = self.colonists[i].task.is_some();
@@ -2709,6 +2714,7 @@ impl Camp {
             // KIDNAP (end)
             self.social(w, now);
             self.inspiration_pass(w, now);
+            self.social_events_pass(w, now);
             self.body_speeds(w);
         }
         self.lap(Part::Social);
@@ -3411,6 +3417,7 @@ impl Camp {
         let mut slot_machines = vec![];
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
         let mut animal_spots = vec![];
+        let (mut wedding_spots, mut party_spots) = (vec![], vec![]);
         let mut big_beds = BTreeMap::new();
         // FIRE-F4: the alarm sounds every bell the scan sees.
         let mut bells: Vec<Pos> = vec![];
@@ -3486,6 +3493,10 @@ impl Camp {
                     feed_troughs.push(p);
                 } else if id == super::animals::FEEDING_SPOT {
                     feeding_spots.push(p);
+                } else if id == super::social_events::WEDDING_SPOT {
+                    wedding_spots.push(p);
+                } else if id.ends_with("dining_table") || id.ends_with("campfire") {
+                    party_spots.push(p);
                 } else if id == super::fire_fighting::BELL {
                     bells.push(p);
                 } else if super::chores::ART.iter().any(|a| a.0 == id) {
@@ -3598,6 +3609,8 @@ impl Camp {
         self.rt.animal_spots = animal_spots;
         self.rt.feed_troughs = feed_troughs;
         self.rt.feeding_spots = feeding_spots;
+        self.rt.wedding_spots = wedding_spots;
+        self.rt.party_spots = party_spots;
         // TS3: ice boxes in the camp's radius are stockpile containers, whatever the zones say.
         self.sync_iceboxes(&iceboxes, w);
         self.rt.electric_freezers = electric_freezers.clone();
@@ -4341,6 +4354,9 @@ impl Camp {
             self.draft_step(i, w, pos, now);
             return;
         }
+        if !down && self.brawl_step(i, w, pos, now) {
+            return;
+        }
         if let Some(leader) = self.caravan_leader(i).filter(|_| !down) {
             self.escort_step(i, w, pos, leader, now);
             return;
@@ -4380,10 +4396,10 @@ impl Camp {
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
         let guarding = self.colonists[i].hired == Some(Work::Guard) && (self.rt.threats.iter().any(|t| !self.rt.reach.harmless.contains(&t.handle)) || super::defence::guard_up(self, i));
         let bedtime = self.bedtime(i, w);
-        // A rescue, a fire, an operation, or tending someone in danger is finished before bed.
+        // A rescue, a fire, an operation, a wedding or tending someone in danger is finished before bed.
         let emergency = match &kind {
             Some(TaskKind::Job(k)) if matches!(k, JobKey::Operate { .. }) || self.emergency_job(i, k) => true,
-            _ => self.fight_holds(i),
+            _ => self.fight_holds(i) || self.gathering_holds(i),
         };
         let ordered = matches!(self.colonists[i].order, Some(DirectOrder::MoveTo(_))) || matches!(kind, Some(TaskKind::Order));
         let sleep_wait = self.rt.sleep_retry.get(&id).is_some_and(|&until| now < until);
