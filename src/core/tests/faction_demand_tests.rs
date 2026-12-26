@@ -157,12 +157,16 @@ fn the_deadline_waits_for_a_manager_and_then_refuses() {
 #[test]
 fn a_refused_demand_sends_no_raid_while_nobody_is_free() {
     for jailed in [false, true] {
-        let (mut camp, mut m) = setup();
-        m.raid.on = true; // the mock can put a raid on the ground
-        // Big enough for a raid of its own size.
-        camp.rt.rules.storyteller = false;
-        camp.rt.beds = (0..8).map(|i| [i * 3, 64, 5]).collect();
+        // A colony a raid can really come to, so that only the prisoners keep it away.
+        let mut camp = super::raids_tests::colony(8, 8, &[1; 8]);
+        let mut m = super::raids_tests::online();
+        m.raid.on = true;
+        m.time = 1000;
         camp.raids.beds = 8;
+        camp.factions.ensure(42, 50);
+        camp.factions.set(FactionKind::Barbarians.slot(), -100.0);
+        camp.rt.raid_settings.enabled = true;
+        camp.raids.enabled = true;
         demand(&mut camp, Want::Goods { item: SILVER.into(), count: 5 });
         if jailed {
             for i in 0..camp.colonists.len() {
