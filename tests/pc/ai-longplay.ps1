@@ -55,33 +55,43 @@ function Height([string] $kind, $x, $z) {
     if ($out -notmatch ',\s*(-?\d+(\.\d+)?)d?\s*,') { throw "No height at $x $z : $out" }
     [int] [Math]::Floor([double] $Matches[1])
 }
-# Dry under everything the plan builds, water near by, and as little height to level as that leaves.
+# Water is the only thing `motion_blocking` stops at and `ocean_floor` does not; both stop at leaves.
+function Wet($x, $z) { (Height 'motion_blocking' $x $z) -ne (Height 'ocean_floor' $x $z) }
+# Dry under everything the plan builds, water near by, and as little height to level as there is: the first
+# spot outward from 0 0 that differs by 7 blocks or less, else the best of those looked at.
 function Find-Site {
     Cmd 'gamemode spectator' | Out-Null
-    Cmd 'tp @s 0 200 0' | Out-Null
-    Ctl wait 100 | Out-Null
-    Ctl wait-ready | Out-Null
-    $best = $null
-    foreach ($at in @(@(0, 0), @(56, 0), @(0, 56), @(-56, 0), @(0, -56), @(56, 56), @(-56, -56), @(56, -56), @(-56, 56))) {
+    $spots = @(@{ x = 0; z = 0 })
+    foreach ($r in 80, 160, 240, 320) { foreach ($d in @(@(1, 0), @(0, 1), @(-1, 0), @(0, -1), @(1, 1), @(-1, 1), @(-1, -1), @(1, -1))) { $spots += @{ x = $r * $d[0]; z = $r * $d[1] } } }
+    $best = $null; $looked = 0
+    foreach ($at in $spots) {
+        # Leave time for the colony and some of the day.
+        if ((Seconds-Left) -lt 380) { break }
+        Cmd "tp @s $($at.x) 200 $($at.z)" | Out-Null
+        Ctl wait 40 | Out-Null
+        Ctl wait-ready | Out-Null
+        $looked++
         $heights = @(); $wet = 0
         foreach ($s in @(@(-22, -20), @(0, -6), @(-12, 8), @(5, 8), @(14, 2), @(20, 13), @(12, -16), @(0, 0))) {
-            $top = Height 'motion_blocking_no_leaves' ($at[0] + $s[0]) ($at[1] + $s[1])
-            if ($top -ne (Height 'ocean_floor' ($at[0] + $s[0]) ($at[1] + $s[1]))) { $wet++ }
-            $heights += $top
+            if (Wet ($at.x + $s[0]) ($at.z + $s[1])) { $wet++; break }
+            $heights += Height 'motion_blocking_no_leaves' ($at.x + $s[0]) ($at.z + $s[1])
         }
+        if ($wet) { Note "site $($at.x) $($at.z): water under a plot"; continue }
         $near = 0
-        foreach ($s in @(@(36, 0), @(-36, 0), @(0, 36), @(0, -36), @(30, 30), @(-30, -30))) {
-            if ((Height 'motion_blocking_no_leaves' ($at[0] + $s[0]) ($at[1] + $s[1])) -ne (Height 'ocean_floor' ($at[0] + $s[0]) ($at[1] + $s[1]))) { $near++ }
-        }
+        foreach ($s in @(@(36, 0), @(-36, 0), @(0, 36), @(0, -36), @(30, 30), @(-30, -30))) { if (Wet ($at.x + $s[0]) ($at.z + $s[1])) { $near++ } }
         $sorted = @($heights | Sort-Object)
         $range = $sorted[6] - $sorted[1]
-        $score = 100 * $wet + $range + $(if ($near) { 0 } else { 8 })
-        Note "site $($at[0]) $($at[1]): ground $($sorted[0] - 1) to $($sorted[7] - 1), wet points $wet of 8, water points around $near of 6, score $score"
-        if ($null -eq $best -or $score -lt $best.score) { $best = @{ cx = $at[0]; cz = $at[1]; g = $sorted[3] - 1; score = $score; wet = $wet } }
+        $score = $range + $(if ($near) { 0 } else { 8 })
+        Note "site $($at.x) $($at.z): ground $($sorted[0] - 1) to $($sorted[7] - 1), water points around $near of 6, score $score"
+        if ($null -eq $best -or $score -lt $best.score) { $best = @{ cx = $at.x; cz = $at.z; g = $sorted[3] - 1; score = $score; low = $sorted[0] - 1; high = $sorted[7] - 1; near = $near } }
+        if ($score -le 7) { break }
     }
-    if ($best.wet) { throw 'No dry site among those looked at' }
+    if ($null -eq $best) { throw "No dry site among the $looked looked at" }
     $script:cx = $best.cx; $script:cz = $best.cz; $script:g = $best.g
-    Note "site taken: centre $($best.cx) $($best.cz), ground y $($best.g)"
+    Note "site taken: centre $($best.cx) $($best.cz), ground y $($best.g) (natural $($best.low) to $($best.high)), water points around $($best.near) of 6, $looked looked at"
+    Cmd "tp @s $($best.cx) 200 $($best.cz)" | Out-Null
+    Ctl wait 40 | Out-Null
+    Ctl wait-ready | Out-Null
     Cmd 'gamemode creative' | Out-Null
 }
 # Only what is built on is levelled: the hut, the stores, the beds, the fields and the house.
