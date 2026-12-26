@@ -136,6 +136,7 @@ pub fn hire(camp: &mut Camp, guest_uuid: u128, now: u64) -> Option<ColonistId> {
     camp.trade.guests.retain(|g| g.uuid != guest_uuid);
     rec.colonist.uuid = guest_uuid;
     rec.colonist.memory.record(now, EventKind::Welcomed);
+    rec.colonist.tonics.renew(now);
     let id = rec.colonist.id;
     if let Some(key) = rec.gear_key {
         camp.rt.restored_gear.push((guest_uuid, key));

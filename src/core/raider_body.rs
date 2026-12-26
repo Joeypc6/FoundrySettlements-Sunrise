@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 /// The vanilla health a colonist's body stands for; a tougher raider's blows are scaled down to it.
 pub const BASE_HEALTH: f32 = 20.0;
+/// Of the brain's 10 hit points.
+const BRAIN_BURN: f32 = 2.0;
 /// Ticks in one of the body's hours.
 const HOUR: f32 = 1000.0;
 
@@ -80,6 +82,13 @@ impl Wounds {
             0.0,
         );
         landed.report(&self.body)
+    }
+
+    /// A small burn on the brain, never a deadly one.
+    pub fn burn_brain(&mut self) {
+        for part in self.body.all(super::body::Kind::Brain) {
+            self.body.hurt(part, BRAIN_BURN, Damage::Electric);
+        }
     }
 
     /// `ticks` of bleeding and healing.

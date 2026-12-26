@@ -92,6 +92,24 @@ pub(super) fn side_of(host: &dyn Host, snap: &Snapshot, owner: Side, entity: Ent
     if monster && !flags.tamed && !flags.calm { Side::Monster } else { Side::Other }
 }
 
+/// Whose colonists and tamed animals are within `radius` blocks of `at` on every axis; `World::owners_near` adds players.
+pub(crate) fn owners_near(host: &dyn Host, level: LevelRef, at: crate::core::Pos, radius: i32) -> Vec<Owner> {
+    let snap = snapshot().unwrap_or_default();
+    let (min, max) = (at.map(|v| f64::from(v - radius)), at.map(|v| f64::from(v + radius + 1)));
+    let mut owners = Vec::new();
+    let _ = level.visit_entities_in(host, min, max, &mut |e| {
+        if host.living(e).is_some() {
+            match side_of(host, &snap, Side::Other, e) {
+                Side::Player(p) => owners.push(Owner::Player(p)),
+                Side::Colony(id) => owners.push(Owner::Colony(id)),
+                _ => {}
+            }
+        }
+        std::ops::ControlFlow::Continue(())
+    });
+    owners
+}
+
 fn provoked(snap: &Snapshot, animal: u32, target: u32) -> bool {
     let now = NOW.load(Ordering::Relaxed);
     super::trained::ordered(animal) == Some(target)

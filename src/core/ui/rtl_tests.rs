@@ -182,7 +182,7 @@ fn negative_values_from_code_are_said_in_words() {
 
 #[test]
 fn a_caravans_bad_goodwill_and_an_ice_box_below_zero_are_said_in_words() {
-    let car = Caravan { kind: traders::Kind::Slaver, name: "Oswin".into(), uuid: 9, arrived: 0, leaves: 1, purse: 5, offers: Vec::new(), captives: Vec::new(), spot: [0, 64, 0], edge: [9, 64, 0], departing: false, met: true, missing: 0, faction: 0, pack_animals: Vec::new() };
+    let car = Caravan { kind: traders::Kind::Slaver, sky: false, name: "Oswin".into(), uuid: 9, arrived: 0, leaves: 1, purse: 5, offers: Vec::new(), captives: Vec::new(), spot: [0, 64, 0], edge: [9, 64, 0], departing: false, met: true, missing: 0, faction: 0, pack_animals: Vec::new() };
     let mut sender = crate::core::factions::Faction::new(crate::core::factions::FactionKind::ALL[0], "Kin".into(), "Lee".into(), Vec::new());
     sender.goodwill = -40.0;
     let row = arabic(&car.list_line(Some(&sender)));

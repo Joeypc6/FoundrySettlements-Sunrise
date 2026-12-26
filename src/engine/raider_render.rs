@@ -8,6 +8,7 @@ use super::citizens::{self, Worn};
 use super::wound_render::{self, Dressed, Stance};
 use super::{action_poses, raiders, DIMENSION};
 use crate::core::body_look::LimbSig;
+use crate::core::mobs::constructs::is_construct;
 use crate::core::raiders::{height, look, HUMANOID_INNER, HUMANOID_OUTER};
 use crate::core::raids;
 use mod_api::*;
@@ -221,6 +222,7 @@ impl EntityRenderLayer for RaiderLayer {
     fn submit(&self, entity: &EntityRenderState, _model: Option<&dyn FrameModel>, draw: &mut dyn BlockEntityDrawContext, _stock: &mut dyn StockLayerDraw) -> Result<(), String> {
         let Some(living) = entity.living.as_ref() else { return Ok(()) };
         let Some((key, textures)) = look(self.kind) else { return Ok(()) };
+        let machine = is_construct(self.kind);
         let seen = SEEN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&entity.id).cloned())).unwrap_or_default();
         let Ok(mut guard) = MODELS.lock() else { return Ok(()) };
         let models = guard.get_or_insert_with(HashMap::new);
@@ -236,7 +238,9 @@ impl EntityRenderLayer for RaiderLayer {
         if !lying && living.walk_animation_speed > citizens::WALKING {
             let (side, severity, hop) = citizens::decode_limp(seen.limp);
             dip = super::limp::apply(root, side, severity, hop, living.walk_animation_pos, living.walk_animation_speed);
-            action_poses::apply_clutch(root, action_poses::raider_hold(&seen.wounds, seen.hurt), |_| true);
+            if !machine {
+                action_poses::apply_clutch(root, action_poses::raider_hold(&seen.wounds, seen.hurt), |_| true);
+            }
         }
         let shift = if lying { [0.0; 3] } else { action_poses::apply_reactions(root, entity.id, entity.age) };
         extra_motion(key, root, entity.age);
@@ -260,7 +264,8 @@ impl EntityRenderLayer for RaiderLayer {
         wound_render::clothing(draw, root, &dressed, &sig, gore, tint);
         wound_render::note_drip(entity, root, &dressed, &sig, gore, Stance { scale: [1.0, tall, 1.0], drop: dip, shift, lying });
         citizens::draw_armour(draw, root, &seen.armour, tint, &sig);
-        if let (Some(stack), Some(arm)) = (seen.hand.as_ref(), root.get_child("right_arm")) {
+        // A construct's weapon is part of its frame.
+        if let (Some(stack), Some(arm)) = (seen.hand.as_ref().filter(|_| !machine), root.get_child("right_arm")) {
             // ItemInHandLayer: to the hand along the arm's pose, then the held-item turn.
             draw.push();
             draw.translate([arm.x / 16.0, arm.y / 16.0, arm.z / 16.0]);

@@ -341,6 +341,7 @@ fn beast(camp: &Camp, m: &mut Mock, uuid: u128, kind: &str) -> HerdAnimal {
         pos: CENTER,
         marks: Marks::default(),
         pen: None,
+        area: None,
         data: AnimalData {
             owner: Some(Owner::Colony(camp.colony_id)),
             ..Default::default()

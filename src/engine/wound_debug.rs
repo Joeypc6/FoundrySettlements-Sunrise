@@ -178,6 +178,34 @@ pub(super) fn show_colonist(
     })
 }
 
+/// `illness <colonist> <kind>`.
+pub(super) fn illness(
+    host: &mut dyn ServerHost,
+    source: &CommandSource,
+    cmd: &CommandInvocation,
+) -> Answer {
+    let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+    let kind = word(cmd, "kind").unwrap_or_default().to_owned();
+    with_view(host, source, move |camp, w| {
+        use crate::core::World;
+        let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
+            return vec![tr!(
+                "message.foundry_settlements.no_colonist_in",
+                "No colonist named %s in %s.",
+                name,
+                camp.name
+            )];
+        };
+        let now = w.time();
+        let done = camp.debug_wounds(i, w, now, |body| wound_debug::sicken(body, &kind));
+        vec![if done {
+            tr!("message.foundry_settlements.illness_set", "%s: illness set to %s.", name, kind)
+        } else {
+            tr!("message.foundry_settlements.illness_unknown", "%s cannot get the illness %s.", name, kind)
+        }]
+    })
+}
+
 /// `wound infect|tend|scar <colonist>`.
 pub(super) fn colonist(
     host: &mut dyn ServerHost,

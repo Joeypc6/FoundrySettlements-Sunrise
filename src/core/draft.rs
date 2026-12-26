@@ -40,6 +40,7 @@ pub enum DraftOrder {
 pub enum Refusal {
     NotAllowed,
     CannotDraft,
+    NoViolence,
     NobodyDrafted,
     NoBed,
 }
@@ -49,6 +50,7 @@ impl Refusal {
         match self {
             Refusal::NotAllowed => line!("message.foundry_settlements.draft_not_allowed", "Your rank may not draft the people of this colony."),
             Refusal::CannotDraft => line!("message.foundry_settlements.draft_cannot", "They cannot be drafted now."),
+            Refusal::NoViolence => line!("message.foundry_settlements.draft_no_violence", "Their past makes them incapable of violence: they cannot be drafted."),
             Refusal::NobodyDrafted => line!("message.foundry_settlements.draft_nobody", "No drafted colonist is close enough."),
             Refusal::NoBed => line!("message.foundry_settlements.draft_no_bed", "There is no free bed to carry them to."),
         }
@@ -74,7 +76,7 @@ impl Camp {
     /// Whether `player` may draft and command here (rule `draft_permission_rank`); `bypass` is an operator's.
     pub fn may_draft(&self, player: u128, bypass: bool) -> bool {
         let least = Rank::parse(&self.rt.rules.draft_permission_rank).unwrap_or(Rank::Officer);
-        bypass || self.permissions.rank_of(player, self.owner).id() <= least.id()
+        bypass || self.permissions.rank_of(player, self.owner).at_least(least)
     }
 
     pub(crate) fn ready_to_throw(&self, i: usize) -> bool {
@@ -86,25 +88,34 @@ impl Camp {
 
     pub fn can_draft(&self, i: usize) -> bool {
         let c = &self.colonists[i];
-        c.prisoner.is_none() && c.leaving.is_none() && !c.is_child(self.rt.last_tick.unwrap_or(0)) && c.mind.active.is_none() && !self.rt.downed.contains(&c.id) && !self.colonist_away_on_pvp(i)
+        !c.incapable_of_violence() && c.prisoner.is_none() && c.leaving.is_none() && !c.is_child(self.rt.last_tick.unwrap_or(0)) && c.mind.active.is_none() && !self.rt.downed.contains(&c.id) && !self.colonist_away_on_pvp(i)
     }
 
-    /// Prisoners, wardens on a round and the drafted take nothing off the job board.
+    /// Prisoners, wardens on a round, the drafted and those in a fight take nothing off the job board.
     pub(crate) fn off_board(&self, i: usize) -> bool {
-        self.jail_busy(i) || self.colonists[i].drafted || self.colonist_away_on_caravan(i) || self.caravan_leader(i).is_some() || self.colonist_away_on_pvp(i)
+        self.jail_busy(i) || self.colonists[i].drafted || self.colonist_away_on_caravan(i) || self.caravan_leader(i).is_some() || self.colonist_away_on_pvp(i) || self.brawls(self.colonists[i].id)
+    }
+
+    /// Why `player` may not draft (`on`) or release this colonist now.
+    pub fn draft_refusal(&self, player: u128, id: ColonistId, on: bool, bypass: bool) -> Option<Refusal> {
+        if !self.may_draft(player, bypass) {
+            return Some(Refusal::NotAllowed);
+        }
+        let Some(i) = self.index(id) else { return Some(Refusal::CannotDraft) };
+        if on && self.colonists[i].incapable_of_violence() {
+            return Some(Refusal::NoViolence);
+        }
+        (on && !self.can_draft(i)).then_some(Refusal::CannotDraft)
     }
 
     pub fn draft(&mut self, player: u128, id: ColonistId, on: bool, bypass: bool) -> Result<(), Refusal> {
-        if !self.may_draft(player, bypass) {
-            return Err(Refusal::NotAllowed);
+        if let Some(why) = self.draft_refusal(player, id, on, bypass) {
+            return Err(why);
         }
         let i = self.index(id).ok_or(Refusal::CannotDraft)?;
         if !on {
             self.undraft(i);
             return Ok(());
-        }
-        if !self.can_draft(i) {
-            return Err(Refusal::CannotDraft);
         }
         if !self.colonists[i].drafted {
             self.abort(i);
@@ -161,6 +172,8 @@ impl Camp {
 
     fn draft_order(&mut self, i: usize, order: DraftOrder) {
         self.abort(i);
+        let (id, target) = (self.colonists[i].id, if let DraftOrder::Attack { uuid, .. } = order { Some(uuid) } else { None });
+        self.rt.gear.aims.retain(|a| a.who != id || Some(a.target) == target);
         self.colonists[i].draft_order = Some(order);
     }
 
@@ -205,6 +218,7 @@ impl Camp {
         let nearest = self
             .squad(w, block_of(at))
             .into_iter()
+            .filter(|&i| !self.colonists[i].incapable(super::Work::Doctor))
             .filter_map(|i| Some((i, dist2(w.colonist_pos(self.colonists[i].id)?, block_of(at)))))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .ok_or(Refusal::NobodyDrafted)?
@@ -236,6 +250,10 @@ impl Camp {
         if std::mem::take(&mut self.colonists[i].asleep) {
             let _ = w.sleep(id, None);
             self.abort(i);
+        }
+        if self.gear_aiming(id) {
+            w.stop(id);
+            return;
         }
         let here = block_of(pos);
         let mut order = *self.colonists[i].draft_order.get_or_insert(DraftOrder::Hold(here));
@@ -294,6 +312,7 @@ impl Camp {
     pub(crate) fn hold(&mut self, i: usize, w: &mut dyn World, pos: Vec3, post: Pos, now: u64) {
         let colonist = &self.colonists[i];
         let reach = ranged::weapon_for(&*w, colonist.id, &colonist.body, super::hand_use::threshold(&self.rt.rules))
+            .filter(|_| !self.warded(i, now))
             .map(|bow| ranged::ShotSpec::for_weapon(ranged::is_crossbow(&*w, &bow)).range)
             .unwrap_or(DANGER);
         if let Some(target) = self.fighting(i) {

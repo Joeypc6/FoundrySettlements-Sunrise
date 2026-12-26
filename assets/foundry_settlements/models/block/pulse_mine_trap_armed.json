@@ -1,0 +1,146 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "case": "foundry_settlements:block/power_machine_steel",
+    "mark": "minecraft:block/redstone_block",
+    "particle": "foundry_settlements:block/power_machine_steel"
+  },
+  "elements": [
+    {
+      "from": [
+        3,
+        0,
+        3
+      ],
+      "to": [
+        13,
+        2,
+        13
+      ],
+      "faces": {
+        "north": {
+          "texture": "#case",
+          "uv": [
+            3,
+            14,
+            13,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#case",
+          "uv": [
+            3,
+            14,
+            13,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#case",
+          "uv": [
+            3,
+            14,
+            13,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#case",
+          "uv": [
+            3,
+            14,
+            13,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#case",
+          "uv": [
+            3,
+            3,
+            13,
+            13
+          ]
+        },
+        "down": {
+          "texture": "#case",
+          "uv": [
+            3,
+            3,
+            13,
+            13
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        5,
+        2,
+        5
+      ],
+      "to": [
+        11,
+        3,
+        11
+      ],
+      "faces": {
+        "north": {
+          "texture": "#mark",
+          "uv": [
+            5,
+            13,
+            11,
+            14
+          ]
+        },
+        "south": {
+          "texture": "#mark",
+          "uv": [
+            5,
+            13,
+            11,
+            14
+          ]
+        },
+        "east": {
+          "texture": "#mark",
+          "uv": [
+            5,
+            13,
+            11,
+            14
+          ]
+        },
+        "west": {
+          "texture": "#mark",
+          "uv": [
+            5,
+            13,
+            11,
+            14
+          ]
+        },
+        "up": {
+          "texture": "#mark",
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ]
+        },
+        "down": {
+          "texture": "#mark",
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ]
+        }
+      }
+    }
+  ]
+}

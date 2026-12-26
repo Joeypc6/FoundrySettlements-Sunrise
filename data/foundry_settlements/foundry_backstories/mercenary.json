@@ -1,0 +1,12 @@
+{
+  "stage": "adulthood",
+  "title": "Mercenary",
+  "description": "Fought for whoever paid and left the wounded to others.",
+  "skills": {
+    "guard": 3,
+    "hunt": 1
+  },
+  "incapable": [
+    "caring"
+  ]
+}

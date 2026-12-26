@@ -119,12 +119,18 @@ pub fn earned_titles<'a>(titles: &'a [Title], progress: &TitleProgress, day: u64
 impl Camp {
     /// The one name the nameplate, Jade, colonist window and rosters show: the name and the top title.
     pub fn shown_name(&self, c: &Colonist) -> Txt {
+        let Some(title) = self.shown_title(c) else { return Txt::lit(c.name.clone()) };
+        let mut shown = Txt::from(line!("message.foundry_settlements.titled_name", "%s %s", &c.name, ""));
+        shown.args[1] = title;
+        shown
+    }
+
+    /// The title shown with the colonist's name.
+    pub fn shown_title(&self, c: &Colonist) -> Option<Txt> {
         let titles = data();
         let day = self.rt.last_tick.unwrap_or(0) / 24_000;
-        let Some(title) = earned_titles(&titles, &c.title_progress, day).first().copied() else { return Txt::lit(c.name.clone()) };
-        let mut shown = Txt::from(line!("message.foundry_settlements.titled_name", "%s %s", &c.name, ""));
-        shown.args[1] = Txt { key: title.lang_key.clone(), en: title.id.clone(), args: Vec::new() };
-        shown
+        let title = earned_titles(&titles, &c.title_progress, day).first().copied()?;
+        Some(Txt { key: title.lang_key.clone(), en: title.id.clone(), args: Vec::new() })
     }
 
     /// Newly earned titles as (colonist name, title).

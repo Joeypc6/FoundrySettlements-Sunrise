@@ -18,7 +18,7 @@ fn room(role: Role, beds: &[Pos], impressiveness: f32, beauty: f32, min: Pos, ma
     Room {
         building: 1,
         role,
-        cells,
+        cells: cells.into(),
         floor: 9,
         doors: vec![],
         beds: beds.to_vec(),

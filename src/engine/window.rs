@@ -14,6 +14,8 @@ use crate::core::ui::ids::Id;
 use crate::core::ui::layout::{SPRITE_DIR, texture_size};
 use crate::core::ui::list::{inside, wheel_rows};
 use crate::core::ui::research_search::{self, Search};
+use crate::core::schedule::DayPlan;
+use crate::core::ui::schedule::{ScheduleView, span_row};
 use crate::core::ui::view::{Body, View};
 use mod_api::client::hud_layout::PoseOp;
 use mod_api::prelude::*;
@@ -99,6 +101,26 @@ struct Ui {
     /// The topic Enter last went to, and whether the map still has to move there.
     research_match: Option<String>,
     research_match_pending: bool,
+    paint: Option<Paint>,
+}
+
+/// A held brush over one row of the day plans; it goes to the server when the button is let go.
+struct Paint {
+    row: usize,
+    scroll: usize,
+    from: usize,
+    to: usize,
+    before: DayPlan,
+}
+
+impl Paint {
+    /// Shows the row as it will be.
+    fn show(&self, s: &mut ScheduleView) {
+        if let (Some(row), Some(kind)) = (s.rows.get_mut(self.row), s.brush) {
+            row.plan = self.before;
+            row.plan.0[self.from.min(self.to)..=self.from.max(self.to)].fill(kind);
+        }
+    }
 }
 
 /// The window open on this client (the wheel hook has no handle on it).
@@ -162,6 +184,7 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
         research_query,
         research_match,
         research_match_pending,
+        paint: None,
     }));
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(ui.clone());
     let layout = MenuScreenLayout {
@@ -281,6 +304,8 @@ fn sent_id(id: crate::core::ui::ids::Id, right: bool) -> crate::core::ui::ids::I
 /// A press: a button goes to the server (its id carries the scroll); an arrow or the track scrolls here.
 fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32; 2], gui_size: [i32; 2], right: bool) -> Option<i32> {
     let mut ui = ui.lock().ok()?;
+    let Ui { view, paint, .. } = &mut *ui;
+    drop_paint(&mut view.body, paint);
     resize_viewport(&mut ui, gui_size.map(|v| v as f32));
     let at = pointer_at(matches!(ui.view.body, Body::BuildPalette(_) | Body::Research(_)), origin, at);
     ui.research_drag_allowed = !right && matches!(ui.view.body, Body::Research(_)) && research_map_contains(&ui, at);
@@ -301,6 +326,9 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32;
         Target::Send(mut id) => {
             if id.act == crate::core::ui::ids::Act::ResearchSelect && host.modifiers().shift() {
                 id.act = crate::core::ui::ids::Act::ResearchQueue;
+            }
+            if id.act == crate::core::ui::ids::Act::ScheduleCell && !right && begin_paint(&mut ui, at) {
+                return None;
             }
             ui.pressed = Some((id.encode(), host.millis()));
             ui.research_redraw_pending = matches!(ui.view.body, Body::Research(_));
@@ -405,9 +433,62 @@ pub fn drag(event: &ScreenMouseDraggedPreEvent<'_>) -> Flow {
     let Some(active) = ACTIVE.lock().ok().and_then(|active| active.clone()) else { return Flow::Continue };
     let Ok(mut ui) = active.lock() else { return Flow::Continue };
     let at = event.screen.mouse;
+    if ui.paint.is_some() {
+        drag_paint(&mut ui, at[0] - event.screen.rect[0]);
+        return Flow::Cancel;
+    }
     if !matches!(ui.view.body, Body::Research(_)) { return Flow::Continue; }
     let bounds = compose::research_map_bounds(ui.viewport);
     if ui.research_drag_allowed && research_map_contains(&ui, at) && research_drag(&mut ui.research_viewport, bounds, at, event.delta) { Flow::Cancel } else { Flow::Continue }
+}
+
+/// Takes up the brush over the hour at `at`; false without a brush.
+fn begin_paint(ui: &mut Ui, at: [f32; 2]) -> bool {
+    let scroll = ui.scroll;
+    let Body::Schedule(s) = &mut ui.view.body else { return false };
+    if s.brush.is_none() { return false; }
+    let Some((row, hour)) = compose::schedule::hour_at(s, at, scroll, None) else { return false };
+    let Some(before) = s.rows.get(row).map(|r| r.plan) else { return false };
+    let paint = Paint { row, scroll, from: hour, to: hour, before };
+    paint.show(s);
+    ui.paint = Some(paint);
+    true
+}
+
+fn drag_paint(ui: &mut Ui, x: f32) {
+    let scroll = ui.scroll;
+    let (Body::Schedule(s), Some(paint)) = (&mut ui.view.body, &mut ui.paint) else { return };
+    if let Some((_, hour)) = compose::schedule::hour_at(s, [x, 0.0], scroll, Some(paint.row)) {
+        paint.to = hour;
+        paint.show(s);
+    }
+}
+
+/// Forgets a stroke whose release never came, and shows the row as it was.
+fn drop_paint(body: &mut Body, paint: &mut Option<Paint>) {
+    if let (Some(paint), Body::Schedule(s)) = (paint.take(), body)
+        && let Some(row) = s.rows.get_mut(paint.row)
+    {
+        row.plan = paint.before;
+    }
+}
+
+/// The button that sends a finished stroke.
+fn end_paint(ui: &mut Ui) -> Option<Id> {
+    let paint = ui.paint.take()?;
+    let row = span_row(paint.row - paint.scroll, paint.from, paint.to);
+    Some(Id::new(crate::core::ui::ids::Act::ScheduleFill, row).with_scroll(paint.scroll as u16))
+}
+
+/// The mouse button went up: a brush stroke goes to the server.
+pub fn released(host: &mut dyn ClientHost, event: &ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+    if event.screen.menu != Some(MENU) || event.button != 0 { return Flow::Continue; }
+    let Some(active) = ACTIVE.lock().ok().and_then(|active| active.clone()) else { return Flow::Continue };
+    let id = active.lock().ok().and_then(|mut ui| end_paint(&mut ui));
+    if let (Some(id), Some(menu)) = (id, host.local_player().and_then(|player| player.container_menu(&*host))) {
+        menu.click_button(host, id.encode());
+    }
+    Flow::Continue
 }
 
 fn research_map_contains(ui: &Ui, at: [f32; 2]) -> bool {
@@ -576,6 +657,19 @@ mod tests {
             }
         }
         assert!(sent_id(Id::new(Act::PaperRow, 7), true).right);
+    }
+    #[test]
+    fn a_press_drops_a_stroke_whose_release_was_lost() {
+        use crate::core::schedule::{HourKind, Preset};
+        let before = Preset::DayShift.plan();
+        let mut s = ScheduleView { picked: None, copying: false, brush: Some(HourKind::Anything), more: 0, rows: vec![crate::core::ui::schedule::ScheduleRow { name: "Ada".into(), plan: before }] };
+        let stroke = Paint { row: 0, scroll: 0, from: 9, to: 4, before };
+        stroke.show(&mut s);
+        assert_ne!(s.rows[0].plan, before);
+        let (mut body, mut paint) = (Body::Schedule(s), Some(stroke));
+        drop_paint(&mut body, &mut paint);
+        assert!(paint.is_none());
+        assert!(matches!(&body, Body::Schedule(s) if s.rows[0].plan == before));
     }
     #[test]
     fn research_drag_stays_inside_map() {

@@ -307,7 +307,7 @@ pub fn spot(room: &Room, kind: Kind, taken: &[Pos], free: &dyn Fn(Pos) -> bool) 
 /// How many blocks of each id in `room` count for `kind` (what the world holds now).
 fn ids_of(room: &Room, w: &dyn World, kind: Kind) -> BTreeMap<String, u32> {
     let mut out = BTreeMap::new();
-    for p in &room.cells {
+    for p in room.cells.iter() {
         if let BlockView::Block { id, .. } = w.block(*p) {
             if kind.matches(&id) {
                 *out.entry(id).or_default() += 1;

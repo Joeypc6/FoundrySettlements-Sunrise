@@ -1,0 +1,12 @@
+{
+  "stage": "adulthood",
+  "title": "Hermit",
+  "description": "Lived ten winters by a lake with only the fish to talk to.",
+  "skills": {
+    "fish": 2,
+    "hunt": 1
+  },
+  "incapable": [
+    "social"
+  ]
+}

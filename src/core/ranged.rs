@@ -158,11 +158,13 @@ pub fn hit_chance(curve: &[AccuracyPoint], distance: f64) -> f64 {
     a.chance + (b.chance - a.chance) * (distance - a.distance) / (b.distance - a.distance)
 }
 
-/// The arrow's velocity at `chest`, or over the head when the weapon's accuracy loses the shot.
-pub fn loose(eye: Vec3, chest: Vec3, speed: f64, spread: f64, curve: &[AccuracyPoint], seed: u64) -> Vec3 {
+/// The arrow's velocity at `chest`, or over the head when the weapon's accuracy times `steady` loses the shot.
+pub fn loose(eye: Vec3, chest: Vec3, speed: f64, spread: f64, curve: &[AccuracyPoint], steady: f64, seed: u64) -> Vec3 {
     let distance = apart(eye, chest);
     let mut at = chest;
-    if f64::from(Rng::new(seed ^ MISS_SEED).f32()) >= hit_chance(curve, distance) {
+    // Without a curve no shot is lost, however unsteady the hand.
+    let chance = if curve.is_empty() { 1.0 } else { hit_chance(curve, distance) * steady };
+    if f64::from(Rng::new(seed ^ MISS_SEED).f32()) >= chance {
         at[1] += MISS_BY + distance * spread.to_radians();
     }
     aim_at(eye, at, speed, spread, seed)
@@ -226,12 +228,13 @@ impl Camp {
         let Some(foe) = self.rt.threats.iter().chain(self.rt.pvp.foes.iter()).chain(self.rt.wild.iter()).find(|c| c.handle == target).map(|c| c.pos) else { self.rt.bow_draws.cancel(uuid); return false };
         let distance = apart(pos, foe);
         let two_hands = working_hands(&self.colonists[i].body, super::hand_use::threshold(&self.rt.rules)).supports(Requirement::TwoHanded);
+        let warded = self.warded(i, now);
         if w.stowed_ranged(id).is_some() {
             self.rt.bow_draws.cancel(uuid);
-            if distance < KEEP || !two_hands || w.restore_stowed_ranged(id).is_err() {
+            if warded || distance < KEEP || !two_hands || w.restore_stowed_ranged(id).is_err() {
                 return false;
             }
-        } else if distance <= CORNERED || !two_hands {
+        } else if warded || distance <= CORNERED || !two_hands {
             let held = w.equipment(id).get(&Slot::MainHand).cloned();
             let melee = w.cargo(id).into_iter().filter(|(item, count)| *count > 0 && super::camp::melee_rank(w, item).is_some()).map(|(item, _)| item).max_by_key(|item| super::camp::melee_rank(w, item));
             if held.as_ref().is_some_and(|item| is_ranged(w, item))
@@ -244,6 +247,11 @@ impl Camp {
                     }
                 }
             }
+        }
+        // A ward keeps shots in as well as out.
+        if warded {
+            self.cancel_draw(uuid);
+            return false;
         }
         let Some(bow) = weapon_for(&*w, id, &self.colonists[i].body, super::hand_use::threshold(&self.rt.rules)) else { self.rt.bow_draws.cancel(uuid); return false };
         if self.rt.bow_draws.get(uuid).is_some() && w.equipment(id).get(&Slot::MainHand) != Some(&bow) {
@@ -273,6 +281,7 @@ impl Camp {
         }
         let eye = [pos[0], pos[1] + 1.5, pos[2]];
         let chest = [foe[0], foe[1] + 1.0, foe[2]];
+        let smoke = self.smoke_steady(eye, chest);
         let others = self.colonists.iter().filter(|c| c.id != id).filter_map(|c| w.colonist_pos(c.id));
         let clear = clear_line(eye, chest, others);
         let sees = w.sees(id, target);
@@ -291,7 +300,8 @@ impl Camp {
                 self.rt.crossbow_loads.remove(&uuid);
                 let c = &self.colonists[i];
                 let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
-                let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, now ^ u64::from(id.0) << 32);
+                let steady = f64::from(c.frenzy(super::inspirations::Kind::ShootFrenzy, now) * c.tonics.effects(now).aim) * smoke;
+                let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale / steady, now ^ u64::from(id.0) << 32);
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
                 let wear = super::research_effects::tool_wear(self, 1, now);
@@ -317,7 +327,8 @@ impl Camp {
                 let c = &self.colonists[i];
                 let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
                 let curve = profile.as_ref().map_or(&[][..], |p| &p.accuracy);
-                let velocity = loose(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, curve, now ^ u64::from(id.0) << 32);
+                let steady = f64::from(c.frenzy(super::inspirations::Kind::ShootFrenzy, now) * c.tonics.effects(now).aim) * smoke;
+                let velocity = loose(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale / steady, curve, steady, now ^ u64::from(id.0) << 32);
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
                 let wear = super::research_effects::tool_wear(self, 1, now);
@@ -401,7 +412,7 @@ impl Camp {
             return None;
         }
         let (id, hunter) = (c.id, c.hired == Some(Work::Hunt));
-        if !hunter && !c.guards() {
+        if !hunter && (!c.guards() || self.wears_ward(i)) {
             return None;
         }
         let worn = w.equipment(id);

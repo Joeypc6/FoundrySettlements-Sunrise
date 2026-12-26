@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:skeleton",
+  "allowed_in_peaceful": false,
+  "sounds": {
+    "ambient": "minecraft:block.furnace.fire_crackle",
+    "hurt": "minecraft:entity.iron_golem.hurt",
+    "death": "minecraft:entity.iron_golem.death",
+    "step": "minecraft:block.anvil.step"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "stage": "childhood",
+  "title": "Street Urchin",
+  "description": "Grew up in the alleys of a market town, always hungry and always quick.",
+  "skills": {
+    "haul": 1,
+    "guard": 1,
+    "cook": 1
+  }
+}

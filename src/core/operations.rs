@@ -127,7 +127,7 @@ impl Camp {
         if let Some(pr) = &c.prisoner {
             return Some((pr.cot, Bed::Bed));
         }
-        c.sickbed.or(c.bed).or_else(|| super::bed_convert::sleep_bed(c).filter(|_| c.asleep)).map(|b| (b, Bed::Bed))
+        c.sickbed.or_else(|| super::bed_convert::sleep_bed(c).filter(|_| c.asleep)).or(c.bed).map(|b| (b, Bed::Bed))
     }
 
     /// The conditions of an operation by colonist `doctor` on colonist `patient` with `medicine`.
@@ -163,7 +163,7 @@ impl Camp {
         let doctor = self
             .colonists
             .iter()
-            .filter(|d| d.id != id && d.prisoner.is_none() && d.skill(Work::Doctor) >= need)
+            .filter(|d| d.id != id && d.prisoner.is_none() && !d.incapable(Work::Doctor) && d.skill(Work::Doctor) >= need)
             .max_by_key(|d| d.skill(Work::Doctor))?;
         let medicine = best_medicine_for(self.medicine_policy_of(c), &|m| stock.get(m).copied().unwrap_or(0)).map_or(Medicine::None, |m| m.1);
         let hospital = !self.hospital_beds().is_empty();

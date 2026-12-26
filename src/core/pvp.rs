@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::pvp_battle::{self, Assault, Battle, Siege, SiegeRt};
-use super::{camp::Camp, caravan, line::Line, permissions::Rank, raid_run, raids, ransom, rules::Rules};
+use super::{camp::Camp, caravan, line::Line, raid_run, raids, ransom, rules::Rules};
 use super::silver::{self, SILVER};
 use super::downed_fate::{self, Kidnapped};
 use super::kidnap::{self, CaptiveState, DeathCause, KidnappedRecord};
@@ -235,6 +235,7 @@ pub enum Refusal {
     NoSuchCaptive,
     DemandOpen,
     BadRansom,
+    Pact,
 }
 
 impl Refusal {
@@ -259,6 +260,7 @@ impl Refusal {
             Self::NoSuchCaptive => line!("message.foundry_settlements.pvp_no_captive", "Your colony holds no captive by that name."),
             Self::DemandOpen => line!("message.foundry_settlements.pvp_demand_open", "A ransom demand for that captive is still open."),
             Self::BadRansom => line!("message.foundry_settlements.pvp_bad_ransom", "A ransom must be from 1 to %s silver.", ransom::MAX_PVP_RANSOM),
+            Self::Pact => line!("message.foundry_settlements.pvp_pact", "A non-aggression pact holds between your colonies."),
         }
     }
 }
@@ -269,12 +271,13 @@ pub struct Eligibility<'a> {
     pub defender: &'a Camp,
     pub defender_owner_or_officer_online: bool,
     pub allied: bool,
+    pub pact: bool,
     pub defender_has_active_raid: bool,
     pub now: u64,
 }
 
 pub fn eligibility(input: Eligibility<'_>) -> Result<(), Refusal> {
-    let Eligibility { rules, attacker, defender, defender_owner_or_officer_online, allied, defender_has_active_raid, now } = input;
+    let Eligibility { rules, attacker, defender, defender_owner_or_officer_online, allied, pact, defender_has_active_raid, now } = input;
     if !rules.pvp_raids_enabled {
         return Err(Refusal::ServerDisabled);
     }
@@ -289,6 +292,9 @@ pub fn eligibility(input: Eligibility<'_>) -> Result<(), Refusal> {
     }
     if allied {
         return Err(Refusal::Allied);
+    }
+    if pact {
+        return Err(Refusal::Pact);
     }
     if offline_protected(rules, defender, defender_owner_or_officer_online, now) {
         return Err(Refusal::DefenderOffline);
@@ -313,7 +319,7 @@ fn offline_protected(rules: &Rules, defender: &Camp, online: bool, now: u64) -> 
 /// Whether the defender became protected while the party was out.
 fn shielded(camps: &[Camp], a: usize, d: usize, rules: &Rules, online: &dyn Fn(&[u128]) -> bool, now: u64) -> bool {
     let (attacker, defender) = (&camps[a], &camps[d]);
-    !defender.pvp.pvp_opt_in || allied(attacker, defender) || offline_protected(rules, defender, online(&defender.permissions.managers(defender.owner)), now)
+    !defender.pvp.pvp_opt_in || allied(attacker, defender) || super::comms::pact(attacker, defender, now) || offline_protected(rules, defender, online(&defender.permissions.managers(defender.owner)), now)
 }
 
 fn cooldown_active(last: Option<u64>, now: u64, hours: i32) -> bool {
@@ -328,9 +334,20 @@ pub(super) fn is_target(camp: &Camp, raid: &PvpRaid) -> bool {
     camp.owner == raid.target_owner && camp.name == raid.target_name
 }
 
-fn allied(a: &Camp, b: &Camp) -> bool {
-    let friendly = |camp: &Camp, other: u128| matches!(camp.permissions.rank_of(other, camp.owner), Rank::Owner | Rank::Officer | Rank::Friend);
+pub(super) fn allied(a: &Camp, b: &Camp) -> bool {
+    let friendly = |camp: &Camp, other: u128| camp.permissions.is_member(other, camp.owner);
     friendly(a, b.owner) || friendly(b, a.owner)
+}
+
+/// Whether a PvP party of one of the two is out against the other, and they are not allied.
+pub fn at_war(a: &Camp, b: &Camp) -> bool {
+    let out = |from: &Camp, to: &Camp| from.pvp.outgoing.as_ref().is_some_and(|r| r.phase != PvpPhase::Returning && is_target(to, r));
+    (out(a, b) || out(b, a)) && !allied(a, b)
+}
+
+/// Whether real players are raiding across `camps[i]`'s border, either way: its time runs on then.
+pub fn involved(camps: &[Camp], i: usize) -> bool {
+    camps[i].pvp.outgoing.is_some() || targeted(camps, i)
 }
 
 /// A party is on its way to `camps[i]` or standing there.
@@ -372,6 +389,7 @@ fn check(camps: &[Camp], a: usize, d: usize, rules: &Rules, online: &dyn Fn(&[u1
         defender,
         defender_owner_or_officer_online: online(&defender.permissions.managers(defender.owner)),
         allied: allied(attacker, defender),
+        pact: super::comms::pact(attacker, defender, now),
         defender_has_active_raid: targeted(camps, d),
         now,
     })
@@ -970,7 +988,7 @@ mod tests {
     }
 
     fn request<'a>(rules: &'a Rules, attacker: &'a Camp, defender: &'a Camp, now: u64) -> Eligibility<'a> {
-        Eligibility { rules, attacker, defender, defender_owner_or_officer_online: true, allied: false, defender_has_active_raid: false, now }
+        Eligibility { rules, attacker, defender, defender_owner_or_officer_online: true, allied: false, pact: false, defender_has_active_raid: false, now }
     }
 
     #[test]
@@ -1013,6 +1031,8 @@ mod tests {
         defender.owner = 2;
         let allied = Eligibility { allied: true, ..request(&rules, &attacker, &defender, 0) };
         assert_eq!(eligibility(allied), Err(Refusal::Allied));
+        let pact = Eligibility { pact: true, ..request(&rules, &attacker, &defender, 0) };
+        assert_eq!(eligibility(pact), Err(Refusal::Pact));
         let active = Eligibility { defender_has_active_raid: true, ..request(&rules, &attacker, &defender, 0) };
         assert_eq!(eligibility(active), Err(Refusal::DefenderAlreadyRaided));
     }

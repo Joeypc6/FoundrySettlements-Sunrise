@@ -55,7 +55,8 @@ function Look-At-Entity([string] $selector, [double] $back = 6, [double] $up = 2
     $p
 }
 # The mod writes its data into the world's attachments every 200 ticks; save-all puts them on disk.
-function Read-Camp {
+function Read-Camp { (Read-Camps)[0] }
+function Read-Camps {
     # The mod saves its camp every 200 server ticks, and a slow server runs fewer of them than the client counts.
     $from = Game-Time
     Ctl wait 200 | Out-Null
@@ -87,7 +88,7 @@ function Read-Camp {
             $text = [Text.Encoding]::UTF8.GetString($raw, $from + 4, $len) -replace '(?<=[:\[,])(\d{18,})(?=[,\]\}])', '"$1"'
             $reader = New-Object System.Web.Script.Serialization.JavaScriptSerializer
             $reader.MaxJsonLength = [int]::MaxValue
-            return $reader.DeserializeObject($text)[0]
+            return , $reader.DeserializeObject($text)
         } catch {
             if ($try -eq 10) { throw "The camp data can't be read: $_" }
             Ctl sleep 1 | Out-Null

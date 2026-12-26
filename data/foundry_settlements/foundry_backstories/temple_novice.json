@@ -1,0 +1,13 @@
+{
+  "stage": "childhood",
+  "title": "Temple Novice",
+  "description": "Swore an oath as a child never to raise a hand against anyone.",
+  "skills": {
+    "research": 1,
+    "doctor": 1,
+    "warden": 1
+  },
+  "incapable": [
+    "violence"
+  ]
+}

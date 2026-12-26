@@ -8,8 +8,8 @@ use crate::core::permissions::Action;
 use crate::core::screens::{Click, Screen};
 use crate::core::traders::DAY;
 use crate::core::ui::build::Targets;
-use crate::core::ui::paper::{PaperView, Row, Rows, Tone, targets};
-use crate::core::ui::sheet::NO_TAB;
+use crate::core::ui::paper::{Opt, PaperView, Row, Rows, Tile, Tone, targets};
+use crate::core::ui::sheet::tab_of;
 use crate::core::ui::view::{Body, Txt, View};
 
 /// How many past answers the window lists.
@@ -54,27 +54,28 @@ fn outcome_text(outcome: Outcome) -> (Txt, Tone) {
     (Txt::key(key), tone)
 }
 
-fn answer_rows(b: &mut Rows, camp: &Camp, answers: &[AnswerDef], click: impl Fn(&AnswerDef) -> Click) {
+/// The answers that can be given now, each with what comes of it.
+fn answers(camp: &Camp, answers: &[AnswerDef], click: impl Fn(&AnswerDef) -> Click) -> Vec<Opt> {
     let now = camp.rt.last_tick.unwrap_or(0);
-    for a in answers.iter().filter(|a| super::run::offered(camp, a, now)) {
-        b.button(None, Txt::key(&a.label_key), None, click(a), true, false);
-        b.push(Row::text(Txt::key(&a.outcome_key), Tone::Muted));
-    }
+    answers.iter().filter(|a| super::run::offered(camp, a, now)).map(|a| Opt::new(Txt::key(&a.label_key), click(a)).tip(Txt::key(&a.outcome_key))).collect()
 }
 
 fn direction_rows(b: &mut Rows, camp: &Camp) {
     b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_direction")));
     let (Some(active), Some(def)) = (camp.asks.direction.as_ref(), direction::active_def(&camp.asks)) else {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.asks_no_direction"), Tone::Muted));
+        b.empty("minecraft:compass", "screen.foundry_settlements.asks_no_direction", "screen.foundry_settlements.asks_no_direction_hint");
         return;
     };
     let now = camp.rt.last_tick.unwrap_or(0);
     let days = active.until.saturating_sub(now).div_ceil(DAY);
     let title = Txt::Key { key: "screen.foundry_settlements.asks_direction_line".into(), args: vec![Txt::key(&def.name_key), Txt::lit(days.to_string())] };
-    b.push(Row::Item { title, sub: Txt::Key { key: "screen.foundry_settlements.asks_direction_gain".into(), args: vec![Txt::key(&def.advantage_key)] }, tone: Tone::Title, act: false });
-    b.push(Row::text(Txt::Key { key: "screen.foundry_settlements.asks_direction_price".into(), args: vec![Txt::key(&def.cost_key)] }, Tone::Muted));
-    b.button(None, Txt::key("screen.foundry_settlements.asks_direction_end"), None, Click::Ask(AskClick::EndDirection), true, false);
-    b.push(Row::text(Txt::key("screen.foundry_settlements.asks_direction_end_note"), Tone::Muted));
+    let said = |key: &str, what: &str| Txt::Key { key: format!("screen.foundry_settlements.{key}"), args: vec![Txt::key(what)] };
+    let end = Opt::new(Txt::key("screen.foundry_settlements.asks_direction_end_short"), Click::Ask(AskClick::EndDirection)).tip(Txt::Template {
+        en: "%s\n%s".into(),
+        args: vec![Txt::key("screen.foundry_settlements.asks_direction_end"), Txt::key("screen.foundry_settlements.asks_direction_end_note")],
+    });
+    b.entry("minecraft:compass", title, said("asks_direction_gain", &def.advantage_key), Tone::Good, None, vec![end]);
+    b.push(Row::text(said("asks_direction_price", &def.cost_key), Tone::Bad));
 }
 
 pub fn view(camp: &Camp, viewer: u128, reg: &Registry, scroll: u16) -> Option<(View, Targets)> {
@@ -82,55 +83,60 @@ pub fn view(camp: &Camp, viewer: u128, reg: &Registry, scroll: u16) -> Option<(V
     let book = &camp.asks;
     b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_open")));
     if book.open.is_empty() {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.asks_none"), Tone::Muted));
+        b.empty("requests", "screen.foundry_settlements.asks_none", "screen.foundry_settlements.asks_none_hint");
     }
     for open in &book.open {
         let Some(def) = reg.get(&open.kind) else { continue };
-        let item = Row::Item { title: text_of(def, &open.name, &open.detail, open.craft.as_ref()), sub: Txt::key(&def.file.reason_key), tone: Tone::Ink, act: false };
-        b.push(item);
-        let answers = def.file.answers.iter().filter(|a| open.craft.is_none() || a.id != "revoke").cloned().collect::<Vec<_>>();
-        answer_rows(&mut b, camp, &answers, |a| Click::Ask(AskClick::Answer { request: open.id, answer: a.id.clone() }));
+        let given = def.file.answers.iter().filter(|a| open.craft.is_none() || a.id != "revoke").cloned().collect::<Vec<_>>();
+        let options = answers(camp, &given, |a| Click::Ask(AskClick::Answer { request: open.id, answer: a.id.clone() }));
+        b.entry("requests", text_of(def, &open.name, &open.detail, open.craft.as_ref()), Txt::key(&def.file.reason_key), Tone::Muted, None, options);
     }
     direction_rows(&mut b, camp);
-    b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_promises")));
-    if book.promises.is_empty() {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.asks_no_promises"), Tone::Muted));
+    if !book.promises.is_empty() {
+        b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_promises")));
     }
     let now = camp.rt.last_tick.unwrap_or(0);
     for p in &book.promises {
         let goal = reg.get(&p.kind).and_then(|d| d.answer(&p.answer)).and_then(|a| a.promise.as_ref()).map_or_else(|| Txt::lit(String::new()), |pr| Txt::key(&pr.text_key));
         let days = p.due.saturating_sub(now).div_ceil(DAY);
-        let line = Txt::Key { key: "screen.foundry_settlements.asks_promise_line".into(), args: vec![Txt::lit(&p.name), goal, Txt::lit(days.to_string())] };
-        b.push(Row::text(line, Tone::Title));
+        let left = Txt::Key { key: "ui.foundry_settlements.letter_days_left".into(), args: vec![Txt::lit(days.to_string())] };
+        let title = Txt::Template { en: "%s: %s".into(), args: vec![Txt::lit(&p.name), goal] };
+        b.entry("minecraft:clock", title, left, if days <= 1 { Tone::Bad } else { Tone::Muted }, None, Vec::new());
     }
     b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_log")));
     if book.log.is_empty() {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.asks_no_log"), Tone::Muted));
+        b.empty("minecraft:paper", "screen.foundry_settlements.asks_no_log", "screen.foundry_settlements.asks_no_log_hint");
     }
     for entry in book.log.iter().rev().take(LOG_ROWS) {
         let Some(def) = reg.get(&entry.kind) else { continue };
         let label = def.answer(&entry.answer).map_or_else(|| Txt::lit(entry.answer.clone()), |a| Txt::key(&a.label_key));
         let title = Txt::Key { key: "screen.foundry_settlements.asks_log_line".into(), args: vec![Txt::lit(&entry.name), label] };
         let (sub, tone) = outcome_text(entry.result);
-        b.push(Row::Item { title, sub, tone, act: false });
+        let mut change = Vec::new();
         if book.latest(&entry.kind).is_some_and(|l| l.request == entry.request) && !direction::is_direction_kind(def) {
-            let now = camp.rt.last_tick.unwrap_or(0);
-            for a in def.file.answers.iter().filter(|a| a.id != entry.answer && super::run::offered(camp, a, now)) {
-                let label = Txt::Key { key: "screen.foundry_settlements.asks_change".into(), args: vec![Txt::key(&a.label_key)] };
-                b.button(None, label, None, Click::Ask(AskClick::Change { kind: def.id.clone(), answer: a.id.clone() }), true, false);
+            let others: Vec<AnswerDef> = def.file.answers.iter().filter(|a| a.id != entry.answer).cloned().collect();
+            change = answers(camp, &others, |a| Click::Ask(AskClick::Change { kind: def.id.clone(), answer: a.id.clone() }));
+            for (opt, a) in change.iter_mut().zip(others.iter().filter(|a| super::run::offered(camp, a, now))) {
+                opt.tip = Some(Txt::Key { key: "screen.foundry_settlements.asks_change".into(), args: vec![Txt::key(&a.label_key)] });
             }
         }
+        b.entry("minecraft:paper", title, sub, tone, None, change);
     }
     b.push(Row::Header(Txt::key("screen.foundry_settlements.asks_food")));
     b.push(Row::text(Txt::key("screen.foundry_settlements.asks_food_hint"), Tone::Muted));
-    for food in crate::core::food::FOODS.iter().filter(|f| f.colonist_edible) {
-        let state = if camp.diet.forbids(food.id) { "screen.foundry_settlements.asks_food_forbidden" } else { "screen.foundry_settlements.asks_food_allowed" };
-        let label = Txt::Key { key: state.into(), args: vec![Txt::key(&crate::core::diet::item_key(food.id))] };
-        b.button(None, label, None, Click::Ask(AskClick::Food { item: food.id.to_owned() }), true, false);
-    }
+    // A card per food: a press forbids or allows it.
+    let foods = crate::core::food::FOODS.iter().filter(|f| f.colonist_edible).map(|food| {
+        let forbidden = camp.diet.forbids(food.id);
+        let state = if forbidden { "screen.foundry_settlements.asks_food_forbidden" } else { "screen.foundry_settlements.asks_food_allowed" };
+        let name = Txt::key(&crate::core::diet::item_key(food.id));
+        let value = Txt::key(if forbidden { "screen.foundry_settlements.asks_food_no" } else { "screen.foundry_settlements.asks_food_yes" });
+        let card = Tile::new(food.id, name.clone(), value).tone(if forbidden { Tone::Bad } else { Tone::Good });
+        (card.tip(Txt::Key { key: state.into(), args: vec![name] }), Click::Ask(AskClick::Food { item: food.id.to_owned() }))
+    });
+    b.tiles(3, foods.collect());
     let title = Txt::key("screen.foundry_settlements.asks_title");
     let sub = Txt::Key { key: "screen.foundry_settlements.asks_sub".into(), args: vec![Txt::lit(book.open.len().to_string()), Txt::lit(book.promises.len().to_string())] };
-    let paper = PaperView { offer_base: 0, tab: NO_TAB, title: title.clone(), sub, row_h: 16, rows: b.rows, back: false };
+    let paper = PaperView { offer_base: 0, tab: tab_of(Screen::Asks), title: title.clone(), sub, row_h: 16, rows: b.rows, back: true };
     let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, extra_tabs: Vec::new(), body: Body::Letter(paper) };
     Some((view, targets(Screen::Asks, b.clicks)))
 }

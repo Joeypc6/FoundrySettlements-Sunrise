@@ -1,6 +1,6 @@
 //! #712 "How we make it": the planner's tree (`core::recipes::plan`) for one missing item as paper rows.
 
-use super::paper::{Row, RowButton, Rows, Tone};
+use super::paper::{Opt, Row, RowButton, Rows, Tone};
 use super::registry::SectionDef;
 use super::sheet::{NO_TAB, Sheet, goods_tip};
 use super::view::{Body, Txt};
@@ -333,7 +333,7 @@ pub(super) fn list_page(mut b: Rows<'_>, only: Option<u32>) -> Sheet<'_> {
         }
     }
     if !any {
-        b.push(Row::text(k("make_list_none"), Tone::Muted));
+        b.empty("icon_check", "ui.foundry_settlements.make_list_none", "ui.foundry_settlements.make_list_none_hint");
     }
     let back = if only.is_some() { Screen::WorkOrders(0) } else { Screen::Orders };
     Sheet { rows: b, title: k("make_list_title"), sub: Txt::lit(""), tab: NO_TAB, row_h: 20, back, body: Body::Bench }
@@ -343,12 +343,10 @@ pub(super) fn list_page(mut b: Rows<'_>, only: Option<u32>) -> Sheet<'_> {
 pub(super) fn page<'a>(mut b: Rows<'a>, live: Option<&MakeLive>, target: RecipeRef) -> Option<Sheet<'a>> {
     let live = live?;
     match live.offer {
-        Offer::Order => b.button(None, k("make_now"), None, Click::CraftOrder { target }, true, false),
+        Offer::Order => b.entry("minecraft:crafting_table", item_qty(&live.item, live.amount), Txt::lit(""), Tone::Muted, None, vec![Opt::new(k("make_now"), Click::CraftOrder { target }).marked(true)]),
         Offer::Making { cancel } => {
-            b.push(Row::text(k("make_making"), Tone::Good));
-            if let Some(id) = cancel {
-                b.button(None, k("wo_cancel_short"), None, Click::CraftCancel { id }, true, false);
-            }
+            let stop = cancel.map(|id| Opt::new(k("wo_cancel_short"), Click::CraftCancel { id }));
+            b.entry("minecraft:clock", k("make_making"), Txt::lit(""), Tone::Good, None, stop.into_iter().collect());
         }
         Offer::Nothing => {}
     }
@@ -365,9 +363,12 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: Option<&MakeLive>, target: RecipeR
 pub const SECTION: SectionDef = SectionDef {
     tab: super::sheet::ORDERS.id,
     order: 890,
-    header: None,
+    header: Some("ui.foundry_settlements.tab_bills"),
     visible: |_| true,
-    build: |b, _| b.button(None, k("make_title"), None, Click::Open(Screen::MakeList(None)), true, false),
+    build: |b, _| {
+        let open = Opt::new(Txt::key("ui.foundry_settlements.sheet_open"), Click::Open(Screen::MakeList(None)));
+        b.entry("minecraft:chest", k("make_list_title"), k("make_list_sub"), Tone::Muted, None, vec![open]);
+    },
 };
 
 #[cfg(test)]

@@ -49,6 +49,25 @@ fn a_friend_brings_one_reserved_meal() {
 }
 
 #[test]
+fn a_friend_brings_a_meal_in_a_work_hour_but_does_not_stay_to_visit() {
+    use crate::core::schedule::{DayPlan, HOURS, HourKind};
+    let mut m = Mock::default();
+    let mut camp = resting_patient(&mut m);
+    stock(&mut m, BREAD, 3);
+    m.day_time = Some(6_000);
+    camp.colonists[0].day_plan = DayPlan([HourKind::Work; HOURS]);
+    assert!(
+        run(&mut camp, &mut m, 2000, |c, _| c.colonists[1].hunger > 55.0),
+        "{}",
+        camp.colonists[0].status.to_english()
+    );
+    run(&mut camp, &mut m, 5, |_, _| false);
+    assert!(!matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Recreate { .. })));
+    assert_eq!(total(&m, BREAD), 2);
+    assert!(camp.rt.reserved.is_empty());
+}
+
+#[test]
 fn a_stranger_brings_nothing() {
     let mut m = Mock::default();
     let mut camp = resting_patient(&mut m);

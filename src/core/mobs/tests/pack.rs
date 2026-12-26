@@ -400,7 +400,7 @@ fn pack_ui_uses_paper_window_and_respects_slot_limit() {
     let load = MobClick::PackLoad { uuid, slot: 3, item: "minecraft:oak_log".into() };
     let at = targets.rows.iter().position(|c| *c == Click::Mob(load.clone())).expect("load row");
     assert!(matches!(&paper.rows[at], Row::Goods { buttons, .. } if buttons[0].enabled));
-    assert!(targets.rows.contains(&Click::Mob(MobClick::PackUnload { uuid, slot: 0 })));
+    assert!(targets.offers(&Click::Mob(MobClick::PackUnload { uuid, slot: 0 })));
     assert_eq!(ui_pack::apply(&mut camp.clone(), Screen::Animal(uuid), &load), Some(Screen::Animal(uuid)));
 
     // A full pack disables loading.

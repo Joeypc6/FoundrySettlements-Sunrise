@@ -137,8 +137,8 @@ fn disarm(host: &mut dyn ServerHost, entity: EntityRef, wounds: &Wounds) {
         let Some(living) = host.living(entity) else { return };
         let Some(held) = living.with_equipment(&*host, slot, |v| v.project()).flatten() else { continue };
         let Some(item) = held.item().id(&*host).map(str::to_owned) else { continue };
-        // A torch carrier's torch is conjured (`raider_offhand`), so it is never loot.
-        if (core_slot == Slot::OffHand && item == TORCH_ITEM)
+        // Torches and breachers' pickaxes are conjured (`raider_offhand`), so they are never loot.
+        if (core_slot == Slot::OffHand && (item == TORCH_ITEM || item == crate::core::raid_sappers::TOOL))
             || wounds.may_hold(core_slot, two_handed(&*host, &held, &item), threshold)
         {
             continue;
@@ -237,7 +237,7 @@ fn aim_of(host: &mut dyn ServerHost, by: u32, hand: Option<u128>) -> Option<u32>
 
 /// Whether entities of `kind` with this id carry such a body.
 fn has_body(kind: &str, id: u32) -> bool {
-    raid_damage::is_raider(kind) || kind == super::COLONIST && super::faction_npcs::colony_npc(id)
+    raid_damage::is_flesh(kind) || kind == super::COLONIST && super::faction_npcs::colony_npc(id)
 }
 
 /// Faction colony NPCs with wounds that show.
@@ -350,11 +350,22 @@ fn settle(host: &mut dyn ServerHost, entity: EntityRef, wounds: &mut Wounds, was
     }
 }
 
+/// GEAR: a stun rod's arc burns the unit's brain a little.
+pub(super) fn burn_brain(host: &mut dyn ServerHost, entity: EntityRef) {
+    if !has_body(&super::kind_of(&*host, entity), entity.id().get()) {
+        return;
+    }
+    let was_down = is_down(host, entity);
+    let mut wounds = read(host, entity).unwrap_or_default();
+    wounds.burn_brain();
+    settle(host, entity, &mut wounds, was_down);
+}
+
 /// `entity_tick_post`: a hurt raid unit bleeds and heals.
 pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
     let HostSide::Server(host) = host else { return };
     let host: &mut dyn ServerHost = *host;
-    if !raid_damage::is_raider(event.kind) && event.kind != super::COLONIST {
+    if !raid_damage::is_flesh(event.kind) && event.kind != super::COLONIST {
         return;
     }
     let id = event.entity;

@@ -46,7 +46,7 @@ fn round_trip_camp_and_hive_types() {
     assert_eq!(back.infest, camp.infest);
     assert_eq!(back.infest_sites, camp.infest_sites);
 
-    let hive = Hive { born: 500, next_insect: 6_500, next_spread: 48_500, next_jelly: 11_000, outbreak: 1 };
+    let hive = Hive { born: 500, next_insect: 6_500, next_spread: 48_500, next_jelly: 11_000, outbreak: 1, held: Some((4, 900)) };
     let h_json = serde_json::to_string(&hive).unwrap();
     let h_back: Hive = serde_json::from_str(&h_json).unwrap();
     assert_eq!(h_back, hive);

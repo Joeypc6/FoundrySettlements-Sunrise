@@ -620,7 +620,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
     Some(InteractionResult::SuccessServer)
 }
 
-pub fn attempt(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, item: &str) -> Result<bool, Reason> {
+pub fn attempt(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, item: &str, sure: bool) -> Result<bool, Reason> {
     let colonist_entity = *w.entities.get(&c).ok_or(Reason::Unloaded)?;
     let colonist_uuid = *w.uuids.get(&c).ok_or(Reason::Unloaded)?;
     let snap = snapshot();
@@ -673,7 +673,7 @@ pub fn attempt(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, i
     let p = core_tame::chance(skill, def.wildness());
     let seed = now ^ u64::from(animal.id().get()) ^ (colonist_uuid as u64);
     let roll = next_roll(seed);
-    if core_tame::roll_succeeds(p, roll) {
+    if sure || core_tame::roll_succeeds(p, roll) {
         let owner = Owner::Colony(colony_id);
         tame_entity(host, animal, &kind, &def, owner, None, None, now, true);
         if snap.settings.bonding {

@@ -16,6 +16,8 @@ fn colony(people: u32, beds: u32, tiers: &[u8]) -> Camp {
     }
     camp.rt.beds = (0..beds as i32).map(|i| [i * 3, 64, 5]).collect();
     camp.raids.beds = beds;
+    // These tests are about MineColonies' own schedule and sizes.
+    camp.rt.rules.storyteller = false;
     for (i, &tier) in tiers.iter().enumerate() {
         let origin = [i as i32 * 6, 64, 0];
         camp.workplaces.push(Workplace { id: i as u32 + 1, work: Work::Build, tier, origin, rot: 0, station: origin, upgrading: None, style: None, building: String::new() });
@@ -51,15 +53,15 @@ fn raid_level_formula() {
 #[test]
 fn below_75_is_too_small() {
     let small = colony(8, 10, &[1, 2, 3, 5]);
-    assert_eq!(plan(&small, &online(), false, None, None).unwrap_err(), Start::TooSmall);
+    assert_eq!(plan(&small, &online(), false, None, None, None).unwrap_err(), Start::TooSmall);
     // Level 74 and 75: 8 colonists (40) and level-1 huts of 5 each, with a research for the rest.
     assert_eq!(level_of(&[0; 8], &[1; 5], 3, 8), 74);
     assert_eq!(level_of(&[0; 8], &[1; 7], 0, 8), 75);
     let big = colony(8, 8, &[1; 8]);
     assert_eq!(colony_level(&big, 8), 80);
-    assert!(plan(&big, &online(), false, None, None).is_ok());
+    assert!(plan(&big, &online(), false, None, None, None).is_ok());
     // A forced raid skips the level.
-    assert!(plan(&small, &online(), true, None, None).is_ok());
+    assert!(plan(&small, &online(), true, None, None, None).is_ok());
 }
 
 #[test]
@@ -209,7 +211,7 @@ fn peaceful_never_raids() {
     let m = Mock { peaceful: true, ..online() };
     assert!(!book(&mut camp, &m));
     assert_eq!(camp.raids.next, None);
-    assert_eq!(plan(&camp, &m, true, None, None).unwrap_err(), Start::CannotRaid, "not even forced");
+    assert_eq!(plan(&camp, &m, true, None, None, None).unwrap_err(), Start::CannotRaid, "not even forced");
     assert_eq!(status(&camp, &m).chance, 0.0);
 }
 
@@ -243,7 +245,7 @@ fn the_tick_counts_each_nightfall_once() {
     // A booked raid with nowhere to spawn waits on.
     assert!(book(&mut camp, &m));
     pass_a_night(&mut camp, &mut m);
-    assert_eq!(camp.raids.next, Some(Pending { forced: true, day_at: None }));
+    assert_eq!(camp.raids.next, Some(Pending { forced: true, ..Pending::default() }));
     assert_eq!(camp.raids.active, None);
 }
 
@@ -251,7 +253,7 @@ fn the_tick_counts_each_nightfall_once() {
 fn night_only_off_sets_a_time_of_day() {
     let mut s = RaidState { next: Some(Pending::default()), ..RaidState::default() };
     assert_eq!(s.nightfall(&NightCx { night_only: false, ..night(true, 0.0) }), None, "not at nightfall");
-    assert_eq!(s.next, Some(Pending { forced: false, day_at: Some(4000) }));
+    assert_eq!(s.next, Some(Pending { day_at: Some(4000), ..Pending::default() }));
     assert_eq!(s.nightfall(&night(true, 0.0)), Some(Pending::default()), "night only: now");
 }
 
@@ -313,9 +315,10 @@ fn faction_sets_culture() {
 }
 
 #[test]
-fn raider_ids_cover_five_cultures_of_three() {
+fn raider_ids_cover_every_culture() {
     for c in Culture::ALL {
-        assert_eq!(RAIDERS.iter().chain(&crate::core::mobs::illagers::UNITS).filter(|r| r.1 == c).count(), 3, "{c:?}");
+        let types = if c == Culture::Construct { 4 } else { 3 };
+        assert_eq!(RAIDERS.iter().chain(&crate::core::mobs::illagers::UNITS).filter(|r| r.1 == c).count(), types, "{c:?}");
         assert_eq!(Culture::from_key(c.key()), Some(c));
     }
     assert_eq!(raider("foundry_settlements:pharao"), Some((Culture::Egyptian, Role::Chief)));
@@ -345,7 +348,7 @@ fn spawn_point_distance() {
 #[test]
 fn a_plan_holds_the_raid() {
     let camp = colony(8, 8, &[1; 8]);
-    let (a, adjust) = plan(&camp, &online(), false, Some(Culture::Pirate), Some(45)).expect("planned");
+    let (a, adjust) = plan(&camp, &online(), false, Some(Culture::Pirate), Some(45), None).expect("planned");
     assert_eq!((a.culture, a.faction, a.amount, a.beds, a.nights_left), (Culture::Pirate, Some(3), 45, 8, NIGHTS_LEFT));
     assert_eq!(a.points.len(), 2);
     assert_eq!(a.points[0].horde, Horde::of(23));
@@ -369,10 +372,10 @@ fn evolution_makes_raids_bigger_and_closer() {
     let m = online();
     camp.raids.nights_since = 7;
     assert_eq!(status(&camp, &m).chance, 0.0, "8 is under the minimum of 10");
-    let (plain, _) = plan(&camp, &m, true, None, None).expect("planned");
+    let (plain, _) = plan(&camp, &m, true, None, None, None).expect("planned");
     camp.rt.evolution = 0.9;
     assert!(status(&camp, &m).chance > 0.0, "the minimum is now 6 nights");
-    let (late, _) = plan(&camp, &m, true, None, None).expect("planned");
+    let (late, _) = plan(&camp, &m, true, None, None, None).expect("planned");
     assert_eq!((plain.tier, late.tier), (0, 5));
     assert!(late.amount > plain.amount, "{} {}", late.amount, plain.amount);
 }
@@ -409,7 +412,7 @@ fn raid_rules_are_ranged_and_reach_the_camp() {
 fn state_round_trip_and_old_save() {
     let mut camp = colony(2, 2, &[1]);
     camp.raids.difficulty = 11;
-    camp.raids.next = Some(Pending { forced: true, day_at: Some(3) });
+    camp.raids.next = Some(Pending { forced: true, day_at: Some(3), ..Pending::default() });
     camp.raids.begin(Active {
         culture: Culture::Amazon,
         points: vec![Point { spawn: [1, 64, 2], horde: Horde::of(5), members: vec![Member { uuid: 7, kind: "foundry_settlements:amazon".into(), elite: false, turned_record: None }], restore: vec![Replaced { pos: [1, 64, 2], block: "minecraft:air".into(), props: vec![], placed: "minecraft:campfire".into() }], ..Point::default() }],
@@ -503,6 +506,21 @@ fn a_launch_puts_the_raid_out_and_warns() {
     let (small, m) = raided(4);
     assert_eq!(said(&small, "raid_warning_small"), 1);
     assert_eq!(m.raid.horns, ["foundry_settlements:raid.raid_alert_early"]);
+}
+
+#[test]
+fn a_pause_during_a_raid_leaves_one_bar_and_the_end_takes_it_down() {
+    let (mut camp, mut m) = raided(20);
+    run_at(&mut camp, &mut m, 1020);
+    camp.set_running(false, 1020);
+    camp.tick_paused(5000);
+    camp.set_running(true, 9000);
+    let history = camp.raids.history.clone();
+    run_at(&mut camp, &mut m, 9020);
+    assert_eq!(m.raid.bars.keys().collect::<Vec<_>>(), [&(camp.center, 1000)]);
+    assert_eq!(camp.raids.history, history);
+    raid_run::end(&mut camp, &mut m, raid_run::Ending::Peaceful);
+    assert!(m.raid.bars.is_empty());
 }
 
 #[test]

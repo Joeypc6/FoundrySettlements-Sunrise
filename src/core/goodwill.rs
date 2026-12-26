@@ -66,7 +66,7 @@ pub enum Downed {
 
 impl Camp {
     /// Records a fixed goodwill row and tells the camp what changed.
-    fn move_goodwill(&mut self, faction: u8, why: Why, now: u64) {
+    pub(super) fn move_goodwill(&mut self, faction: u8, why: Why, now: u64) {
         let applied = self.factions.record(faction, why, now);
         if applied.delta == 0.0 {
             return;

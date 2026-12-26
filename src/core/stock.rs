@@ -60,6 +60,9 @@ impl Category {
         {
             return Category::BodyParts;
         }
+        if super::tonics::Tonic::of_item(item).is_some() {
+            return Category::Medicine;
+        }
         if Medicine::of_item(item) != Medicine::None {
             return Category::Medicine;
         }
@@ -75,7 +78,8 @@ impl Category {
         {
             return Category::Apparel;
         }
-        if s.ends_with("_sword")
+        if super::utility_gear::Gear::of_item(item).is_some()
+            || s.ends_with("_sword")
             || matches!(s, "bow" | "crossbow" | "arrow" | "spectral_arrow" | "tipped_arrow" | "trident" | "shield" | "mace")
             || s.ends_with("_rifle")
             || s.ends_with("_pistol")
@@ -140,6 +144,9 @@ fn is_material(s: &str) -> bool {
         || matches!(
             s,
             "cobblestone"
+                | "hearth_mash"
+                | "brimleaf"
+                | "calming_herb"
                 | "cobbled_deepslate"
                 | "stone"
                 | "deepslate"

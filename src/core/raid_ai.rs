@@ -104,6 +104,11 @@ pub struct RaidAi {
     // RAIDS-R4B: torch carriers and fire archers.
     #[serde(default)]
     pub fire: super::raid_fire_units::RaidFire,
+    /// GEAR: raiders turned on their own, and those with a launcher.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frenzied: Vec<super::utility_gear::Frenzy>,
+    #[serde(default)]
+    pub rockets: super::utility_gear::Rocketeers,
 }
 
 impl RaidAi {

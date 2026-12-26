@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "S S",
+    "PPP"
+  ],
+  "key": {
+    "S": "foundry_settlements:plasteel",
+    "P": "foundry_settlements:steel"
+  },
+  "result": {
+    "id": "foundry_settlements:plasteel_spike_trap",
+    "count": 1
+  }
+}

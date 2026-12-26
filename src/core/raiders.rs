@@ -6,6 +6,7 @@
 use super::beauty::Quality;
 use super::body::Rng;
 use super::evolution::{Armour, extras, gear};
+use super::mobs::constructs::{self, is_construct};
 use super::mobs::illagers::{PILLAGER, UNITS, VINDICATOR};
 use super::raids::{Culture, Horde, RAIDERS, Role, member, raider};
 
@@ -81,13 +82,23 @@ pub fn stats(kind: &str, level: u32, diff_mod: f64, elite: bool) -> Option<Stats
         "norsemenarcher" => (health / 1.25, armour, damage),
         "shieldmaiden" => (health / 1.25, 15.0, damage),
         "evoker" => (health * 1.5, 2.0 * diff_mod, damage + 1.0),
+        "blade_stalker" => (health * 0.8, armour, damage + 2.0),
+        "arc_marksman" => (health * 0.9, armour + 2.0, damage),
+        "siege_bombard" => (health * 1.6, armour + 6.0, damage),
+        "dreadnought_golem" => (health * 5.0, 2.0 * diff_mod + 18.0, damage + 5.0),
         _ => (health, armour, damage),
+    };
+    let pace = match kind {
+        constructs::BLADE_STALKER => 1.35,
+        constructs::SIEGE_BOMBARD => 0.7,
+        constructs::DREADNOUGHT_GOLEM => 0.6,
+        _ => 1.0,
     };
     Some(Stats {
         health: (health * if elite { 2.0 } else { 1.0 }).max(1.0),
         armour: armour.max(0.0),
         damage: damage.clamp(1.0, 20.0),
-        speed: if diff_mod < FAST_FROM { SPEED } else { SPEED * 1.2 },
+        speed: if diff_mod < FAST_FROM { SPEED } else { SPEED * 1.2 } * pace,
         follow_range: FOLLOW_RANGE,
     })
 }
@@ -163,7 +174,7 @@ fn base_hand(kind: &str) -> Option<(&'static str, Option<&'static str>)> {
         "chiefbarbarian" => ("foundry_settlements:chief_sword", None),
         "pirate" | "chiefpirate" => ("foundry_settlements:scimitar", None),
         "pharao" => ("minecraft:bow", Some("foundry_settlements:pharaoh_scepter")),
-        "archerbarbarian" | "archerpirate" | "archermummy" | "norsemenarcher" | "amazon" | "amazonchief" => ("minecraft:bow", None),
+        "archerbarbarian" | "archerpirate" | "archermummy" | "norsemenarcher" | "amazon" | "amazonchief" | "arc_marksman" | "siege_bombard" => ("minecraft:bow", None),
         "amazonspearman" => ("minecraft:iron_spear", None),
         _ => return None,
     })
@@ -173,6 +184,10 @@ fn base_hand(kind: &str) -> Option<(&'static str, Option<&'static str>)> {
 /// other armour.
 pub fn loadout(kind: &str, tier: u8, second_set: bool) -> Loadout {
     let Some((_, role)) = raider(kind) else { return Loadout::default() };
+    // A construct is its own plate and blade; the bow only drives the template's goal.
+    if is_construct(kind) {
+        return Loadout { hand: base_hand(kind).map(|(item, model)| Hand { item, model, enchant: None }), ..Loadout::default() };
+    }
     let chief = role == Role::Chief;
     let tier_gear = gear(tier);
     let mut out = Loadout::default();
@@ -245,6 +260,10 @@ fn unit(kind: &'static str) -> Unit {
 /// Every unit of a raid, one list per spawn point: each point's horde, then the tier's extras (once
 /// per raid of `amount` raiders, at the first point) and its elite chiefs (the hordes' own).
 pub fn units(culture: Culture, hordes: &[Horde], tier: u8, amount: u32) -> Vec<Vec<Unit>> {
+    // No witch or ravager marches with machines.
+    if culture == Culture::Construct {
+        return hordes.iter().map(|h| constructs::members(h).map(unit).collect()).collect();
+    }
     let more = extras(tier, amount);
     let mut elites = more.elite_chiefs;
     let mut out: Vec<Vec<Unit>> = hordes
@@ -301,6 +320,10 @@ pub fn look(kind: &str) -> Option<(&'static str, &'static [&'static str])> {
         "amazonspearman" => ("amazon_spearman", &["amazon_spearman"]),
         "amazon" => ("amazon", &["amazon"]),
         "amazonchief" => ("amazon_chief", &["amazon_chief"]),
+        "blade_stalker" => ("blade_stalker", &["blade_stalker"]),
+        "arc_marksman" => ("arc_marksman", &["arc_marksman"]),
+        "siege_bombard" => ("siege_bombard", &["siege_bombard"]),
+        "dreadnought_golem" => ("dreadnought_golem", &["dreadnought_golem"]),
         _ => return None,
     })
 }

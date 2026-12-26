@@ -95,6 +95,19 @@ pub struct Lead {
     pub gates: Vec<HeldGate>,
 }
 
+impl Lead {
+    /// Its clocks, for a settlement whose time stood still.
+    pub(in crate::core) fn stamps(&mut self) -> impl Iterator<Item = &mut u64> {
+        [&mut self.since, &mut self.respot, &mut self.freed]
+            .into_iter()
+            .chain(&mut self.arrived)
+            .chain(&mut self.waiting)
+            .chain(self.still.iter_mut().map(|s| &mut s.1))
+            .chain(self.halt.iter_mut().map(|h| &mut h.1))
+            .chain(self.walk.iter_mut().flat_map(|w| [&mut w.since, &mut w.next]))
+    }
+}
+
 /// The animal colonist `i`'s task leads, and whether the lead is on it yet.
 fn led(camp: &Camp, i: usize) -> Option<(u64, bool)> {
     let task = camp.colonists[i].task.as_ref()?;

@@ -180,6 +180,7 @@ impl Camp {
             1u32,
             1u32
         );
+        self.colonists[i].fading.practised(Work::Doctor);
         self.colonists[i]
             .title_progress
             .record("patients_treated", 1, now / 24_000);

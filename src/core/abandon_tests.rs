@@ -101,7 +101,7 @@ fn at_the_threshold_the_owner_becomes_abandoned_and_fully_abandoned_without_offi
 }
 
 #[test]
-fn fully_abandoned_grants_all_but_five_actions() {
+fn fully_abandoned_grants_all_but_the_managers_actions() {
     let mut camp = sample_camp("Frostwood", [0, 64, 0]);
     camp.rt.rules.abandon_after_hours = 1;
     abandon::tick_away(&mut camp, false, TICKS_PER_HOUR);
@@ -116,6 +116,13 @@ fn fully_abandoned_grants_all_but_five_actions() {
         Action::TeleportToColony,
         Action::Explode,
         Action::RallyGuards,
+        Action::ManageSchedules,
+        Action::ManageBills,
+        Action::ManageDrugs,
+        Action::ManageAreas,
+        Action::ManageDefences,
+        Action::UseComms,
+        Action::StartReactor,
     ];
     for action in Action::ALL {
         let expect = !denied.contains(&action);

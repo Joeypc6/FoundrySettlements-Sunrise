@@ -6,9 +6,10 @@ use super::caravan::{
     TradeOrder, TravelMode, item_weight, party_capacity, total_load,
 };
 use super::factions::Status;
+use super::inspirations::Kind as Inspired;
 use super::recreation::roll;
 use super::traders::{
-    DAY, Kind, Offer, SILVER, buy_price, make_offers, parse_book_move, sell_price,
+    DAY, Kind, Offer, SILVER, Terms, buy_price, make_offers, parse_book_move, sell_price,
 };
 use super::{perish, short};
 use crate::line;
@@ -29,24 +30,33 @@ pub struct Ally {
 #[derive(Clone, Debug, Default)]
 pub struct Links {
     pub allies: Vec<Ally>,
+    /// Where cargo pods may go: the owner's other settlements and the allied ones.
+    pub friends: Vec<Ally>,
     /// Other colonies' claims as heart and chunk radius: no party is sent into them.
     pub claims: Vec<(super::Pos, i32)>,
     /// Leaders whose trade window is to be opened.
     pub open: Vec<u128>,
+    /// When goods that found no room are tried again.
+    pub unload_at: Option<u64>,
 }
 
 /// Each camp's allies: the colonies whose owner it ranks as one of its own, and the other way round.
 pub fn allies(camps: &[Camp]) -> Vec<Vec<Ally>> {
+    links(camps, super::comms::allied)
+}
+
+pub fn friends(camps: &[Camp]) -> Vec<Vec<Ally>> {
+    links(camps, super::pod_launcher::friends)
+}
+
+fn links(camps: &[Camp], friendly: impl Fn(&Camp, &Camp) -> bool) -> Vec<Vec<Ally>> {
     camps
         .iter()
         .map(|camp| {
             camps
                 .iter()
                 .filter(|o| o.colony_id != camp.colony_id)
-                .filter(|o| {
-                    camp.permissions.is_member(o.owner, camp.owner)
-                        && o.permissions.is_member(camp.owner, o.owner)
-                })
+                .filter(|o| friendly(camp, o))
                 .map(|o| Ally {
                     colony: o.colony_id,
                     name: o.name.clone(),
@@ -158,9 +168,9 @@ pub fn price_to_buy(
     faction: Option<u8>,
     item: &str,
     n: u32,
-    level: u32,
+    terms: impl Into<Terms>,
 ) -> Option<u32> {
-    let base = buy_price(item, n, level)?;
+    let base = buy_price(item, n, terms)?;
     Some((base as f32 * (1.0 - goodwill_shift(camp, faction))).ceil() as u32)
 }
 
@@ -169,9 +179,9 @@ pub fn price_to_sell(
     faction: Option<u8>,
     item: &str,
     n: u32,
-    level: u32,
+    terms: impl Into<Terms>,
 ) -> Option<u32> {
-    let base = sell_price(item, n, level)?;
+    let base = sell_price(item, n, terms)?;
     Some((base as f32 * (1.0 + goodwill_shift(camp, faction))).floor() as u32)
 }
 
@@ -235,9 +245,35 @@ pub fn party_level(camp: &Camp, party: &[usize]) -> u32 {
         .unwrap_or(1)
 }
 
-pub fn caravan_level(camp: &Camp, c: &Caravan) -> u32 {
-    let party: Vec<usize> = c.members.iter().filter_map(|&m| camp.index(m)).collect();
-    party_level(camp, &party)
+/// The party's member whose inspired trade the next deal uses.
+fn inspired_member(camp: &Camp, party: &[usize]) -> Option<usize> {
+    let now = camp.rt.last_tick.unwrap_or(0);
+    party
+        .iter()
+        .copied()
+        .find(|&i| camp.colonists[i].inspired(Inspired::InspiredTrade, now))
+}
+
+pub fn party_terms(camp: &Camp, party: &[usize]) -> Terms {
+    Terms {
+        level: party_level(camp, party),
+        inspired: inspired_member(camp, party).is_some(),
+    }
+}
+
+fn party_of(camp: &Camp, c: &Caravan) -> Vec<usize> {
+    c.members.iter().filter_map(|&m| camp.index(m)).collect()
+}
+
+pub fn caravan_terms(camp: &Camp, c: &Caravan) -> Terms {
+    party_terms(camp, &party_of(camp, c))
+}
+
+/// The party made a deal: that was the inspired one.
+fn spend_inspired(camp: &mut Camp, party: &[usize]) {
+    if let Some(i) = inspired_member(camp, party) {
+        camp.spend_inspiration(i);
+    }
 }
 
 /// Sells up to `want` of `item` from the cargo to the stall; the silver taken (0 when nothing went).
@@ -247,7 +283,7 @@ fn sell(
     stall: &mut Stall,
     item: &str,
     want: u32,
-    level: u32,
+    terms: Terms,
     at: u64,
 ) -> u32 {
     if item == SILVER || !stall.kind.accepts_item(item) {
@@ -255,7 +291,7 @@ fn sell(
     }
     let have = c.cargo.get(item).copied().unwrap_or(0).min(want);
     let deal = (1..=have).rev().find_map(|n| {
-        price_to_sell(camp, stall.faction, item, n, level)
+        price_to_sell(camp, stall.faction, item, n, terms)
             .filter(|&p| p > 0 && p <= stall.purse)
             .map(|p| (n, p))
     });
@@ -271,12 +307,12 @@ fn sell(
 }
 
 /// Buys one lot of offer `k` if the party can pay for and carry it; the silver paid (0 when not).
-fn buy(camp: &Camp, c: &mut Caravan, stall: &mut Stall, k: usize, level: u32, at: u64) -> u32 {
+fn buy(camp: &Camp, c: &mut Caravan, stall: &mut Stall, k: usize, terms: Terms, at: u64) -> u32 {
     let faction = stall.faction;
     let Some(offer) = stall.offers.get_mut(k).filter(|o| o.left > 0) else {
         return 0;
     };
-    let Some(price) = price_to_buy(camp, faction, &offer.item, offer.lot, level) else {
+    let Some(price) = price_to_buy(camp, faction, &offer.item, offer.lot, terms) else {
         return 0;
     };
     let silver = c.cargo.get(SILVER).copied().unwrap_or(0);
@@ -296,20 +332,20 @@ fn run_orders(
     camp: &mut Camp,
     c: &mut Caravan,
     stall: &mut Stall,
-    level: u32,
+    terms: Terms,
     at: u64,
 ) -> u32 {
     let orders = c.trade_orders.clone();
     let mut traded = 0u32;
     for order in orders.iter().filter(|o| !o.buy) {
-        let got = sell(camp, c, stall, &order.item, order.count, level, at);
+        let got = sell(camp, c, stall, &order.item, order.count, terms, at);
         traded = traded.saturating_add(got);
     }
     for order in orders.iter().filter(|o| o.buy) {
         let mut got = 0u32;
         for k in 0..stall.offers.len() {
             while stall.offers[k].item == order.item && got < order.count {
-                let price = buy(camp, c, stall, k, level, at);
+                let price = buy(camp, c, stall, k, terms, at);
                 if price == 0 {
                     break;
                 }
@@ -337,8 +373,10 @@ pub(crate) fn settle(camp: &mut Camp, c: &mut Caravan, party: &[usize], at: u64)
         c.record(at, Event::NoDeal, String::new());
         return;
     };
-    if run_orders(camp, c, &mut stall, party_level(camp, party), at) == 0 {
+    if run_orders(camp, c, &mut stall, party_terms(camp, party), at) == 0 {
         c.record(at, Event::NoDeal, String::new());
+    } else {
+        spend_inspired(camp, party);
     }
 }
 
@@ -351,8 +389,10 @@ pub(crate) fn arrive_led(camp: &mut Camp, c: &mut Caravan, at: u64) -> bool {
         return false;
     };
     c.record(at, Event::Visited, String::new());
-    let level = caravan_level(camp, c);
-    run_orders(camp, c, &mut stall, level, at);
+    let party = party_of(camp, c);
+    if run_orders(camp, c, &mut stall, party_terms(camp, &party), at) > 0 {
+        spend_inspired(camp, &party);
+    }
     c.trip.stall = Some(stall);
     c.state = CaravanState::AtSite;
     camp.rt.caravan.open.push(player_uuid);
@@ -391,10 +431,11 @@ impl Camp {
             return false;
         };
         let at = self.rt.last_tick.unwrap_or(0);
-        let level = caravan_level(self, &c);
+        let party = party_of(self, &c);
+        let terms = party_terms(self, &party);
         let paid = match deal {
             Deal::Buy(k) => {
-                let paid = buy(self, &mut c, &mut stall, *k, level, at);
+                let paid = buy(self, &mut c, &mut stall, *k, terms, at);
                 if paid > 0 {
                     let offer = &stall.offers[*k];
                     let detail = format!("{} {}", offer.lot, short(&offer.item));
@@ -403,10 +444,13 @@ impl Camp {
                 paid
             }
             Deal::Sell { item, count } => {
-                sell(self, &mut c, &mut stall, item, *count, level, at)
+                sell(self, &mut c, &mut stall, item, *count, terms, at)
             }
         };
         earn(self, stall.faction, paid, at);
+        if paid > 0 {
+            spend_inspired(self, &party);
+        }
         c.trip.stall = Some(stall);
         if let Some(slot) = self.caravan_mut(id) {
             *slot = c;

@@ -1,0 +1,11 @@
+{
+  "stage": "adulthood",
+  "title": "Painter",
+  "description": "Needs daylight, open sky and quiet. A tunnel has none of them.",
+  "skills": {
+    "art": 3
+  },
+  "incapable": [
+    "mining"
+  ]
+}

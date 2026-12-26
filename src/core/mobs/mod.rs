@@ -1,6 +1,7 @@
 pub mod apiary;
 pub mod beasts;
 pub mod boss;
+pub mod constructs;
 pub mod cure;
 pub mod dangers;
 pub mod enderman;

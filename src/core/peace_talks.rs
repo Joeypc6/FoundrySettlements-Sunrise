@@ -87,7 +87,7 @@ impl Outcome {
     }
 }
 
-fn candidates(camp: &Camp) -> Vec<u8> {
+pub(super) fn candidates(camp: &Camp) -> Vec<u8> {
     camp.factions
         .list
         .iter()
@@ -96,7 +96,7 @@ fn candidates(camp: &Camp) -> Vec<u8> {
         .collect()
 }
 
-fn under_way(camp: &Camp) -> bool {
+pub(super) fn under_way(camp: &Camp) -> bool {
     camp.active_caravans()
         .any(|c| matches!(c.purpose, Purpose::PeaceTalks { .. }))
 }
@@ -175,5 +175,6 @@ pub(crate) fn conclude(camp: &mut Camp, i: usize, faction: u8, seed: u64, now: u
     }
     let title = faction_title(camp, faction);
     camp.rt.jail.notes.push(outcome.note(who, title));
+    super::quests::talks_ended(camp, faction, outcome, now);
     outcome
 }

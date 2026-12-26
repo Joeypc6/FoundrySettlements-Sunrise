@@ -1,0 +1,9 @@
+{
+  "stage": "adulthood",
+  "title": "Militia Guard",
+  "description": "Held a village gate through three raids.",
+  "skills": {
+    "guard": 3,
+    "hunt": 1
+  }
+}

@@ -21,6 +21,17 @@ pub enum Outcome {
 pub struct Letter {
     pub key: String,
     pub fallback: String,
+    /// What fills the `%s` of a shipped text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<LetterArg>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LetterArg {
+    Text(String),
+    /// A lang key, translated on the client.
+    Key(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +52,7 @@ impl Entry {
         let letter = def.letter.as_ref().map(|l| Letter {
             key: clip(&l.key),
             fallback: clip(l.fallback.as_deref().unwrap_or(&l.key)),
+            args: Vec::new(),
         });
         Entry {
             id: clip(&def.id),

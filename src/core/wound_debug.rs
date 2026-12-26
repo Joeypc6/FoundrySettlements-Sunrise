@@ -1,6 +1,8 @@
 //! Debug (op): puts wounds in a state that otherwise takes days or luck, for looking at how they are drawn.
 
 use super::body::{Body, Damage, Infection};
+use super::chronic::ConditionKind;
+use super::disease_outbreak::Disease;
 use super::health::{CreatureBody, MARK_BURN, MARK_CUT, MARK_FROST, MARK_SCAR, MARK_SCAR_BURN};
 
 /// Gives the worst open wound an infection of `severity`; 0 cures it. False without an open wound.
@@ -57,6 +59,23 @@ pub fn scar(body: &mut Body) -> usize {
         }
     }
     scars
+}
+
+/// Makes the body ill: an illness or a lasting condition by its saved name, `none` cures all of them. False for an unknown
+/// name, or a condition it already has.
+pub fn sicken(body: &mut Body, kind: &str) -> bool {
+    let name = || serde_json::Value::from(kind);
+    if kind == "none" {
+        body.disease = None;
+        body.conditions.clear();
+        true
+    } else if let Ok(disease) = serde_json::from_value(name()) {
+        body.disease = Some(Disease::new(disease));
+        true
+    } else {
+        serde_json::from_value::<ConditionKind>(name())
+            .is_ok_and(|k| body.catch(k, if k.passes() { 1.0 } else { 0.5 }, 0))
+    }
 }
 
 /// What [`mark`] can do to a mob's part.

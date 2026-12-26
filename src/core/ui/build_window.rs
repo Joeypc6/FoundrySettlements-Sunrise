@@ -1,5 +1,5 @@
 use super::build::Targets;
-use super::paper::{MAX_PAPER_ROWS, PaperView, Row, Rows, Tone, targets};
+use super::paper::{MAX_PAPER_ROWS, Opt, PaperView, Row, Rows, Tone, targets};
 use super::registry::{TabDef, Window};
 use super::view::{Body, BuildMaterial, BuildPalette, BuildTile, BuildTileKind, MAX_BYTES, Txt, View};
 use super::wire::Writer;
@@ -94,7 +94,7 @@ fn hidden_categories(entries: &[build_menu::Entry]) -> u32 {
 }
 
 fn rows_allowed(camp: &Camp, viewer: u128, click: &Click) -> bool {
-    crate::core::screens::click_needs(click).is_none_or(|need| camp.can(viewer, need))
+    crate::core::screens::may_click(camp, viewer, click)
 }
 
 fn visible_category(slot: u8, hidden: u32) -> Option<Category> {
@@ -208,14 +208,8 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
     let manage = camp.can(viewer, Action::ManageHuts);
     let mut b = Rows::new(camp, viewer);
     let mut order_ids: Vec<u32> = Vec::new();
-    b.button(
-        Some(Txt::key("ui.foundry_settlements.build_deconstruct_lead")),
-        Txt::key("ui.foundry_settlements.build_deconstruct_btn"),
-        Some(Txt::key("ui.foundry_settlements.build_deconstruct_tip")),
-        Click::BuildDeconstruct,
-        manage,
-        false,
-    );
+    let tool = Opt::new(Txt::key("ui.foundry_settlements.build_deconstruct_btn"), Click::BuildDeconstruct).tip(Txt::key("ui.foundry_settlements.build_deconstruct_tip"));
+    b.entry("minecraft:iron_pickaxe", Txt::key("ui.foundry_settlements.build_deconstruct_lead"), Txt::key("ui.foundry_settlements.build_deconstruct_sub"), Tone::Muted, None, vec![tool]);
     order_ids.push(0);
     let open = wo::sorted(camp);
     let open_count = open.len();
@@ -270,6 +264,7 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
             priority: o.priority,
             can_cancel: build_orders::can_cancel_in_build_window(o),
             manage,
+            pct: (u64::from(placed) * 100).checked_div(u64::from(total)).unwrap_or(0).min(100) as u8,
             tip: None,
         };
         let size = row_bytes(&row);
@@ -305,7 +300,7 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
         order_ids.push(0);
     }
     if open_count == 0 {
-        b.push(Row::text(Txt::key("ui.foundry_settlements.build_placed_empty"), Tone::Muted));
+        b.empty("minecraft:scaffolding", "ui.foundry_settlements.build_placed_empty", "ui.foundry_settlements.build_placed_empty_hint");
         order_ids.push(0);
     }
     let view = view_of(std::mem::take(&mut b.rows));
@@ -324,16 +319,17 @@ fn mining_site_view(camp: &Camp, viewer: u128, scroll: u16) -> (View, Targets) {
     let mut b = Rows::new(camp, viewer);
     for entry in &entries {
         let click = Click::BuildSelect { entry_id: entry.id.clone() };
-        let enabled = entry.locked.is_none() && rows_allowed(camp, viewer, &click);
         let desc = match entry.id.as_str() {
             "hut:quarry" => Txt::key("ui.foundry_settlements.build_mining_quarry_desc"),
             "hut:mediumquarry" => Txt::key("ui.foundry_settlements.build_mining_mediumquarry_desc"),
             "hut:largequarry" => Txt::key("ui.foundry_settlements.build_mining_largequarry_desc"),
             _ => Txt::key("ui.foundry_settlements.build_mining_mine_desc"),
         };
-        let tip = entry.locked.as_ref().map(|reason| Txt::from(reason.line()));
-        b.button(None, entry_title(entry), tip, if enabled { click } else { Click::Nothing }, enabled, false);
-        b.push(Row::text(desc, Tone::Muted));
+        // A press that may not be made stands for nothing.
+        let why = entry.locked.as_ref().map(|reason| Txt::from(reason.line())).or_else(|| b.refusal(&click));
+        let click = if why.is_none() { click } else { Click::Nothing };
+        let choose = Opt::new(Txt::key("ui.foundry_settlements.build_mining_choose"), click).ok_or(why.is_none(), why.unwrap_or_else(|| Txt::lit("")));
+        b.entry(&entry.icon, entry_title(entry), desc, Tone::Muted, None, vec![choose]);
     }
     let title = Txt::from(line!(
         "ui.foundry_settlements.build_title",
@@ -606,7 +602,8 @@ mod tests {
                 assert!(!text.ends_with("...") && !text.ends_with('…'), "Placed tab truncated: {text}");
             }
         }
-        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 0)), Some(Click::BuildDeconstruct));
+        assert_eq!(build::resolve(&targets, Id::new(Act::Cell, 0)), Some(Click::BuildDeconstruct));
+        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 0)), None);
         assert_eq!(build::resolve(&targets, Id::new(Act::OrderStep, 2 + 1)), Some(Click::OrderStep { id: o1, up: true }));
         assert_eq!(build::resolve(&targets, Id::new(Act::OrderStep, 2)), Some(Click::OrderStep { id: o1, up: false }));
         assert_eq!(build::resolve(&targets, Id::new(Act::OrderCancel, 1)), Some(Click::BuildOrderCancel { id: o1 }));
@@ -812,11 +809,13 @@ mod tests {
         let live = Live::default();
         let (view, targets) = build::view(&camp, Screen::Build(MINING_SLOT), camp.owner, &live, 0).unwrap();
         assert_eq!(View::decode(&view.encode()), Some(view.clone()));
-        for (row, id) in [(0, "hut:mine"), (2, "hut:quarry"), (4, "hut:mediumquarry"), (6, "hut:largequarry")] {
-            assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, row)), Some(Click::BuildSelect { entry_id: id.into() }), "{id}");
+        // An entry each, with one button.
+        let choose = |row: u16| Id::new(Act::Cell, row * crate::core::ui::paper::MAX_OPTIONS as u16);
+        for (row, id) in (0..).zip(["hut:mine", "hut:quarry", "hut:mediumquarry", "hut:largequarry"]) {
+            assert_eq!(build::resolve(&targets, choose(row)), Some(Click::BuildSelect { entry_id: id.into() }), "{id}");
         }
 
         let (_, stranger_targets) = build::view(&camp, Screen::Build(MINING_SLOT), camp.owner + 1, &live, 0).unwrap();
-        assert_eq!(build::resolve(&stranger_targets, Id::new(Act::PaperRow, 0)), None);
+        assert!((0..4).all(|row| build::resolve(&stranger_targets, choose(row)).is_none()));
     }
 }

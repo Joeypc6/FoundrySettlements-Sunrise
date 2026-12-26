@@ -25,7 +25,7 @@ fn bedroom(min: Pos, impressiveness: f32) -> Room {
     Room {
         building: 1,
         role: Role::Bedroom,
-        cells,
+        cells: cells.into(),
         floor: 25,
         doors: vec![[min[0] + 5, min[1], min[2] + 2]],
         beds: vec![min, [min[0], min[1], min[2] + 1]],

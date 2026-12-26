@@ -242,8 +242,7 @@ fn button(camp: &Camp, code: u16) -> Option<screens::Click> {
     let hut = screens::Screen::Hut(camp.workplaces[0].id);
     let (_, targets) = crate::core::ui::build::view(camp, hut, camp.owner, &live, 0).unwrap();
     targets
-        .rows
-        .iter()
+        .clicks()
         .find(|c| matches!(c, screens::Click::Custom { code: found, .. } if *found == code))
         .cloned()
 }

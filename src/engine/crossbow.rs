@@ -177,9 +177,7 @@ impl SunriseWorld<'_, '_> {
         let (offhand, plan, shot) = {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
-            let offhand = living
-                .with_equipment(host, EquipmentSlot::OffHand, |v| v.project())
-                .ok_or_else(|| Reason::Refused("offhand unavailable".into()))?;
+            let offhand = super::bow_ammo::off_hand(host, living);
             let empty = super::state::Cargo::default();
             let plan = super::bow_ammo::AmmoPlan::new(
                 host,

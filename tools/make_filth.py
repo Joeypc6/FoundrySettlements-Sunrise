@@ -1,5 +1,5 @@
 """FILTH (FL1): the one filth block, foundry_settlements:filth[kind, level] (specs/FILTH.md 2.2).
-Writes 13 kinds x 5 thickness textures (16x16, drawn here, no outside art; a thicker level only adds pixels, so
+Writes 14 kinds x 5 thickness textures (16x16, drawn here, no outside art; a thicker level only adds pixels, so
 cleaning thins the same stain), their models, the blockstate, the block declaration, the empty loot table and the
 en/de names. Liquids and dust are blobs; rubble and trash are chunks. The old blood and vomit blocks keep their
 committed files (they stay registered for old saves). Safe to run again. Usage: python tools/make_filth.py"""
@@ -36,6 +36,7 @@ KINDS = {
     "bile": ([(210, 210, 210), (174, 174, 174), (238, 238, 238)], False, "Corpse bile", "Leichensäfte"),
     "fuel": ([(168, 116, 40), (136, 92, 32), (206, 160, 76)], False, "Fuel puddle", "Brennstofflache"),
     "trash": ([(188, 184, 170), (124, 90, 56), (86, 118, 132), (150, 150, 74)], True, "Trash", "Abfall"),
+    "foam": ([(236, 240, 244), (214, 222, 230), (252, 252, 252)], False, "Quench Foam", "Löschschaum"),
 }
 
 

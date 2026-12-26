@@ -1,6 +1,6 @@
 //! The butcher table's window: this table's corpses, stock and workers, and the camp's bills.
 
-use super::paper::{Row, Rows, Tone};
+use super::paper::{Opt, Row, Rows, Tile, Tone};
 use super::sheet::{NO_TAB, Sheet};
 use super::view::{Body, Txt};
 use crate::core::animals::butcher::{self, Bills};
@@ -48,9 +48,10 @@ fn assigned(camp: &Camp) -> Vec<&Colonist> {
     out
 }
 
-fn cook_row(c: &Colonist, label: &str) -> Row {
-    let args = vec![Txt::lit(c.name.clone()), Txt::lit(c.skill(Work::Cook).to_string())];
-    Row::pair(Txt::key(label), Txt::Template { en: "%s (%s)".into(), args })
+fn cook_row(b: &mut Rows, c: &Colonist, about: &str, tone: Tone) {
+    let skill = Txt::Key { key: "ui.foundry_settlements.work_skill".into(), args: vec![Txt::from(Work::Cook.title_line()), Txt::lit(c.skill(Work::Cook).to_string())] };
+    let sub = Txt::Template { en: "%s - %s".into(), args: vec![Txt::key(about), skill] };
+    b.entry(super::state::face(c.mood), Txt::lit(c.name.clone()), sub, tone, None, Vec::new());
 }
 
 /// "Off" or "x meat" for the limit row.
@@ -94,46 +95,41 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live, table: Pos) -> Sheet<'a> {
     let camp = b.camp;
     let meat: u32 = butcher::MEATS.iter().map(|m| live.stock.get(*m).copied().unwrap_or(0)).sum();
     let waiting = butcher::corpses_at(camp, table);
-    b.push(Row::Header(Txt::key("ui.foundry_settlements.butcher_state")));
-    b.push(Row::pair(Txt::key("ui.foundry_settlements.butcher_waiting"), Txt::lit(waiting.to_string())));
-    b.push(Row::pair(Txt::key("ui.foundry_settlements.butcher_meat"), Txt::lit(meat.to_string())));
+    let card = |icon: &str, key: &str, n: u32| (Tile::new(icon, Txt::key(key), Txt::lit(n.to_string())).tone(if n == 0 { Tone::Muted } else { Tone::Ink }), Click::Nothing);
+    b.tiles(2, vec![card("minecraft:bone", "ui.foundry_settlements.butcher_waiting", waiting as u32), card("minecraft:beef", "ui.foundry_settlements.butcher_meat", meat)]);
+    for hint in hints(camp) {
+        b.entry("minecraft:barrier", hint, Txt::lit(""), Tone::Bad, None, Vec::new());
+    }
     let working: Vec<&Colonist> = butcher::workers_at(camp, table).collect();
     for c in &working {
-        b.push(cook_row(c, "ui.foundry_settlements.butcher_working"));
+        cook_row(&mut b, c, "ui.foundry_settlements.butcher_working", Tone::Good);
     }
     let cooks = assigned(camp);
     if working.is_empty() && !cooks.is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.butcher_idle"), Tone::Muted));
     }
     for c in cooks.into_iter().filter(|c| !working.iter().any(|w| w.id == c.id)) {
-        b.push(cook_row(c, "ui.foundry_settlements.butcher_cook"));
-    }
-    for hint in hints(camp) {
-        b.push(Row::text(hint, Tone::Bad));
+        cook_row(&mut b, c, "ui.foundry_settlements.butcher_cook", Tone::Muted);
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.butcher_bills")));
-    let on = camp.butcher_bills.on;
-    let label = Txt::key(if on { "ui.foundry_settlements.butcher_on" } else { "ui.foundry_settlements.butcher_off" });
-    b.button(None, label, None, Click::ButcherBill { limit: false }, true, on);
-    let limit = Click::ButcherBill { limit: true };
-    let may = b.allowed(&limit);
-    let tip = Some(Txt::key("ui.foundry_settlements.butcher_limit_tip"));
-    b.button(Some(Txt::key("ui.foundry_settlements.butcher_limit")), limit_txt(&camp.butcher_bills), tip, limit, may, camp.butcher_bills.meat_limit > 0);
+    let bills = &camp.butcher_bills;
+    let tip = || Txt::key("ui.foundry_settlements.butcher_limit_tip");
+    let label = Txt::key(if bills.on { "ui.foundry_settlements.butcher_on" } else { "ui.foundry_settlements.butcher_off" });
+    b.entry("minecraft:iron_axe", label, Txt::lit(""), Tone::Muted, None, vec![Opt::switch(bills.on, Click::ButcherBill { limit: false })]);
+    let limit = Opt::new(limit_txt(bills), Click::ButcherBill { limit: true }).tip(tip()).marked(bills.meat_limit > 0);
+    b.entry("minecraft:beef", Txt::key("ui.foundry_settlements.butcher_limit"), Txt::lit(""), Tone::Muted, Some(tip()), vec![limit]);
     for (bones, on, target, label, stock_id) in [
-        (false, camp.butcher_bills.hides_on, camp.butcher_bills.hides_limit, "ui.foundry_settlements.butcher_hides", "minecraft:leather"),
-        (true, camp.butcher_bills.bones_on, camp.butcher_bills.bones_limit, "ui.foundry_settlements.butcher_bones", "minecraft:bone"),
+        (false, bills.hides_on, bills.hides_limit, "ui.foundry_settlements.butcher_hides", "minecraft:leather"),
+        (true, bills.bones_on, bills.bones_limit, "ui.foundry_settlements.butcher_bones", "minecraft:bone"),
     ] {
-        let switch = Click::ButcherStockBill { bones, limit: false };
-        b.button(Some(Txt::key(label)), Txt::key(if on { "ui.foundry_settlements.butcher_enabled" } else { "ui.foundry_settlements.butcher_disabled" }), None, switch, true, on);
-        let limit = Click::ButcherStockBill { bones, limit: true };
-        b.button(Some(Txt::key("ui.foundry_settlements.butcher_stock_limit")), Txt::ratio(live.stock.get(stock_id).copied().unwrap_or(0), target), None, limit, true, on);
+        let stock = Txt::ratio(live.stock.get(stock_id).copied().unwrap_or(0), target);
+        b.entry(stock_id, Txt::key(label), Txt::key("ui.foundry_settlements.butcher_stock_limit"), Tone::Muted, None, vec![
+            Opt::new(stock, Click::ButcherStockBill { bones, limit: true }).tip(Txt::key("ui.foundry_settlements.butcher_stock_tip")),
+            Opt::switch(on, Click::ButcherStockBill { bones, limit: false }),
+        ]);
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.butcher_nearby")));
-    for item in produce() {
-        if let Some(n) = live.nearby_stock.get(item) {
-            b.push(Row::pair(Txt::item(item), Txt::lit(n.to_string())));
-        }
-    }
+    b.tiles(3, produce().filter_map(|item| Some((Tile::new(item, Txt::item(item), Txt::lit(live.nearby_stock.get(item)?.to_string())), Click::Nothing))).collect());
     if live.nearby_stock.is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.butcher_nearby_none"), Tone::Muted));
     }

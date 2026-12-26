@@ -576,8 +576,7 @@ fn a_player_without_a_colony_sees_only_the_tutorial_tab_with_its_buttons() {
     let (view, targets) = tab::campless_view(5, &live, 0).unwrap();
     assert_eq!(view.hidden_tabs, !(1u32 << registry::slot(&tab::TAB)));
     let codes: Vec<(u16, u32)> = targets
-        .rows
-        .iter()
+        .clicks()
         .filter_map(|c| {
             if let Click::Custom { code, arg, .. } = c {
                 Some((*code, *arg))

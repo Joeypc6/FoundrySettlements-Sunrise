@@ -184,6 +184,10 @@ pub enum Trait {
     SlowLearner,
     QuickSleeper,
     TorturedArtist,
+    GreatMemory,
+    Abstainer,
+    TonicCurious,
+    TonicCraver,
 }
 
 
@@ -344,6 +348,9 @@ pub enum CauseKind {
     Couple,
     Family,
     Station,
+    Gathering,
+    Affair,
+    Brawl,
 }
 
 impl CauseKind {
@@ -360,6 +367,9 @@ impl CauseKind {
             CauseKind::Couple => "ui.foundry_settlements.social_cause_couple",
             CauseKind::Family => "ui.foundry_settlements.social_cause_family",
             CauseKind::Station => "ui.foundry_settlements.social_cause_station",
+            CauseKind::Gathering => "ui.foundry_settlements.social_cause_gathering",
+            CauseKind::Affair => "ui.foundry_settlements.social_cause_affair",
+            CauseKind::Brawl => "ui.foundry_settlements.social_cause_brawl",
         }
     }
 }
@@ -547,6 +557,9 @@ pub struct Memorial {
     /// Game tick when the colonist was brought back by a revival serum, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revived: Option<u64>,
+    /// The burial already called for its one funeral.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub funeral: bool,
 }
 
 /// Whether a colonist is drawn as a woman: the camp's own names say so; any other name (a traveller's)

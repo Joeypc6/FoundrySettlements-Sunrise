@@ -5,6 +5,7 @@ use crate::core::infest::ui::{apply, hive_lines, marked_line, place, view};
 use crate::core::infest::{InfestClick, Settings, Site, SiteKind, sites};
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ui::paper::{Row, Tone};
+use crate::core::ui::paper_tests::control;
 use crate::core::ui::view::{Body, Txt};
 
 const OWNER: u128 = 1;
@@ -21,16 +22,21 @@ fn camp() -> Camp {
     camp
 }
 
+/// Whether the button of `click` is there to press, and whether it is the answer in force.
+fn button(camp: &Camp, click: &Click) -> (bool, bool) {
+    let (view, targets) = view(camp, OWNER, &Live::default(), 0).unwrap();
+    let Body::Zones(paper) = view.body else { panic!("not a sheet") };
+    let shown = control(&paper.rows, &targets, click).expect("a button");
+    (shown.on, shown.marked)
+}
+
 #[test]
 fn page_lists_sites_and_the_button_toggles_clearing() {
     let mut camp = camp();
     let id = camp.infest_sites[0].id;
-    let (_, targets) = view(&camp, OWNER, &Live::default(), 0).unwrap();
-    let click = Click::Infest(InfestClick::SetClear {
-        site: id,
-        clear: true,
-    });
-    assert!(targets.rows.contains(&click));
+    let answer = |clear| Click::Infest(InfestClick::SetClear { site: id, clear });
+    // Both answers stand side by side, the one in force marked.
+    assert_eq!([true, false].map(|clear| button(&camp, &answer(clear))), [(true, false), (true, true)]);
     assert_eq!(
         apply(
             &mut camp,
@@ -43,19 +49,15 @@ fn page_lists_sites_and_the_button_toggles_clearing() {
         Some(Screen::Infestation)
     );
     assert!(camp.infest_sites[0].clear);
-    let (_, targets) = view(&camp, OWNER, &Live::default(), 0).unwrap();
-    assert!(targets.rows.contains(&Click::Infest(InfestClick::SetClear {
-        site: id,
-        clear: false
-    })));
+    assert_eq!([true, false].map(|clear| button(&camp, &answer(clear))), [(true, true), (true, false)]);
 }
 
 #[test]
 fn an_auto_cleared_hive_offers_leave_and_can_be_marked_again() {
     let mut camp = camp();
     camp.infest_sites = vec![Site { id: 9, kind: SiteKind::Hive, pos: [5, 50, 5], outbreak: Some(1), ..Default::default() }];
-    let button = |clear| Click::Infest(InfestClick::SetClear { site: 9, clear });
-    let offers = |camp: &Camp, clear| view(camp, OWNER, &Live::default(), 0).unwrap().1.rows.contains(&button(clear));
+    // Leaving is a change while clearing is in force, and the other way round.
+    let offers = |camp: &Camp, clear| button(camp, &Click::Infest(InfestClick::SetClear { site: 9, clear })) == (true, false);
     assert!(offers(&camp, false));
     apply(&mut camp, Screen::Infestation, &InfestClick::SetClear { site: 9, clear: false });
     assert!(camp.infest_sites[0].left);
@@ -156,7 +158,7 @@ fn rows_show_distance_depth_and_live_insects() {
             62,
             shown.to_owned()
         ));
-        assert!(paper.rows.contains(&Row::text(want, Tone::Muted)));
+        assert!(paper.rows.iter().any(|r| matches!(r, Row::Choice { sub, tone: Tone::Muted, .. } if *sub == want)), "{:?}", paper.rows);
     }
 }
 
