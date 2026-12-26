@@ -709,6 +709,8 @@
   Text { text: Key { key: "room.foundry_settlements.no_bedroom", args: [] }, tone: Muted } => Nothing
   Text { text: Key { key: "room.foundry_settlements.no_dining", args: [] }, tone: Muted } => Nothing
   Text { text: Key { key: "room.foundry_settlements.no_rec", args: [] }, tone: Muted } => Nothing
+  Header(Key { key: "area.foundry_settlements.allowed", args: [] }) => Nothing
+  Button { lead: Some(Lit("C0")), label: Key { key: "area.foundry_settlements.unrestricted", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Area(Colonist { id: ColonistId(1) })
   Header(Key { key: "ui.foundry_settlements.loadout", args: [] }) => Nothing
   Button { lead: Some(Key { key: "ui.foundry_settlements.loadout_meals", args: [] }), label: Key { key: "ui.foundry_settlements.loadout_count", args: [Lit("3")] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Loadout { id: ColonistId(1), act: Meals }
   Button { lead: Some(Key { key: "ui.foundry_settlements.loadout_medicine", args: [] }), label: Key { key: "ui.foundry_settlements.loadout_count", args: [Lit("1")] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Loadout { id: ColonistId(1), act: Medicine }
@@ -937,6 +939,7 @@
   Button { lead: None, label: Key { key: "ui.foundry_settlements.make_title", args: [] }, tip: None, enabled: true, marked: false } => Open(MakeList(None))
   Button { lead: None, label: Key { key: "bill.foundry_settlements.title", args: [] }, tip: None, enabled: true, marked: false } => Open(Bills(None))
   Button { lead: None, label: Key { key: "tonic.foundry_settlements.policies", args: [] }, tip: None, enabled: true, marked: false } => Open(Tonics)
+  Button { lead: None, label: Key { key: "area.foundry_settlements.title", args: [] }, tip: None, enabled: true, marked: false } => Open(Areas)
   Button { lead: None, label: Key { key: "ui.foundry_settlements.craft_open", args: [] }, tip: None, enabled: true, marked: false } => Open(CraftPermissions)
   Header(Key { key: "ui.foundry_settlements.medicine_defaults", args: [] }) => Nothing
   Button { lead: Some(Key { key: "ui.foundry_settlements.medicine_group_colonist", args: [] }), label: Key { key: "screen.foundry_settlements.medicine_policy_smart", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => MedicineDefault { group: Colonist }

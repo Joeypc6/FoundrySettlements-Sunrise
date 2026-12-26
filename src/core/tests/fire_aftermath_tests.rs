@@ -469,18 +469,19 @@ fn a_wild_fire_is_told_only_when_it_is_near_home_or_takes_what_the_colony_owns()
         burn_down(camp, land).len()
     };
     let (mut camp, mut land) = (still_camp(), Land::default());
+    let away = [30, 64, 0];
     for cause in [Cause::Lava, Cause::Lightning, Cause::Adopted] {
-        assert_eq!(told(&mut camp, &mut land, AT, LOG, cause), 0, "{cause:?}");
+        assert_eq!(told(&mut camp, &mut land, away, LOG, cause), 0, "{cause:?}");
     }
     assert!(camp.chronicle.is_empty());
-    assert_eq!(told(&mut camp, &mut land, AT, LOG, Cause::Debug), 1, "not a wild cause");
-    assert_eq!(told(&mut camp, &mut land, AT, PLANKS, Cause::Lava), 1, "not natural");
+    assert_eq!(told(&mut camp, &mut land, away, LOG, Cause::Debug), 1, "not a wild cause");
+    assert_eq!(told(&mut camp, &mut land, away, PLANKS, Cause::Lava), 1, "not natural");
     land.stored.insert([30, 64, 0], Vec::new());
     assert_eq!(told(&mut camp, &mut land, [30, 64, 0], CHEST, Cause::Lava), 1, "an empty chest");
-    camp.orders.push(order(1, AT, Order::Build, LOG));
-    assert_eq!(told(&mut camp, &mut land, AT, LOG, Cause::Lava), 1, "a building's block");
-    assert_eq!(told(&mut camp, &mut land, [6, 64, 0], LOG, Cause::Lava), 1, "6 from a building");
-    assert_eq!(told(&mut camp, &mut land, [7, 64, 0], LOG, Cause::Lava), 0, "7 from a building");
+    camp.orders.push(order(1, [20, 64, 0], Order::Build, LOG));
+    assert_eq!(told(&mut camp, &mut land, [20, 64, 0], LOG, Cause::Lava), 1, "a building's block");
+    assert_eq!(told(&mut camp, &mut land, [24, 64, 0], LOG, Cause::Lava), 1, "4 from a building");
+    assert_eq!(told(&mut camp, &mut land, [25, 64, 0], LOG, Cause::Lava), 0, "5 from a building");
 }
 
 #[test]

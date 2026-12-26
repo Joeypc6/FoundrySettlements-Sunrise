@@ -12,6 +12,7 @@
 //! context (`engine/window.rs`) and the offline preview (`tools/ui_preview.py`) executes them too.
 
 pub mod activity;
+pub(crate) mod areas;
 pub mod bench;
 pub mod bills;
 pub mod body;

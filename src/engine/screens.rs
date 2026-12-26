@@ -636,6 +636,9 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) -> 
     if matches!(click, Click::ZoneRemoveMode) {
         return handle_zone_mode(host, player, uuid, camp_id, screen, false);
     }
+    if let Click::Area(ref act) = click {
+        return handle_area(host, player, uuid, camp_id, screen, act, id);
+    }
     if matches!(click, Click::ZoneRename) {
         return handle_zone_mode(host, player, uuid, camp_id, screen, true);
     }
@@ -831,6 +834,45 @@ fn handle_zone_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, ca
     if rename { super::zone_tool::start_rename(host, player, camp_id.clone()); }
     else { super::zone_tool::start_remove(host, player, camp_id.clone()); }
     go_next(host, player, uuid, camp_id, screen, None, 0);
+    true
+}
+
+/// A press in the areas windows; what can't be done is told to the player.
+fn handle_area(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, act: &crate::core::areas::AreaClick, id: Id) -> bool {
+    use crate::core::areas::AreaClick;
+    let done = with_state(|s| {
+        let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        if refusal(camp, uuid, screen, &Click::Area(act.clone())).is_some() {
+            return None;
+        }
+        let done = camp.click_area(act, id.right);
+        s.dirty |= done.is_ok();
+        Some(done)
+    });
+    let Some(done) = done else {
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
+        return false;
+    };
+    if let AreaClick::Paint { .. } | AreaClick::Rename { .. } = act {
+        with_state(|s| s.build_selections.clear(uuid));
+        super::deconstruct::cancel_for_player(host, player);
+        // The window is shut first: the naming screen opens in its place.
+        go_next(host, player, uuid, camp_id.clone(), screen, None, 0);
+        match *act {
+            AreaClick::Paint { target, erase } => super::zone_tool::start_paint(host, player, camp_id, target, erase),
+            AreaClick::Rename { id } => super::zone_tool::start_name_area(host, player, camp_id, id),
+            _ => {}
+        }
+        return true;
+    }
+    let next = match done {
+        Ok(next) => next.unwrap_or(screen),
+        Err(why) => {
+            let _ = player.tell(host, super::lang::text(&why));
+            screen
+        }
+    };
+    go_next(host, player, uuid, camp_id, screen, Some(next), id.scroll);
     true
 }
 
@@ -1287,7 +1329,7 @@ mod window_tests {
         let part = PartRef { kind: Kind::Arm, side: Side::Left, index: 0 };
         let sheets = [
             Screen::Stock, Screen::StockStorage(0), Screen::Orders, Screen::Trade, Screen::Operations(colonist), Screen::OperationPart(colonist, part),
-            Screen::Bench, Screen::Bills(None), Screen::BillAdd(crate::core::bills::Bench::Cook), Screen::Bill(1), Screen::Tonics, Screen::TonicPolicy(1), Screen::TonicRule(1, crate::core::tonics::Tonic::Feverbane), Screen::Butcher([0, 64, 0]), Screen::Activity, Screen::Infestation, Screen::Corpse(1), Screen::Memorials,
+            Screen::Bench, Screen::Bills(None), Screen::BillAdd(crate::core::bills::Bench::Cook), Screen::Bill(1), Screen::Tonics, Screen::TonicPolicy(1), Screen::TonicRule(1, crate::core::tonics::Tonic::Feverbane), Screen::Areas, Screen::Area(1), Screen::Butcher([0, 64, 0]), Screen::Activity, Screen::Infestation, Screen::Corpse(1), Screen::Memorials,
             Screen::CraftPermissions, Screen::MakeList(None), Screen::Recipe(RecipeRef::Request(1)), Screen::Seller { mob: 1 },
         ];
         assert!(sheets.iter().all(|&screen| ui::sheet::is_sheet(screen)));
@@ -1401,6 +1443,28 @@ mod window_tests {
         assert_eq!(press(&mut s, &key, owner, order_button(want)), Some(Some(Screen::Prison)));
         assert_ne!(order_of(&s, owner), before);
         assert!(s.dirty);
+    }
+
+    #[test]
+    fn a_member_or_friend_only_looks_at_the_areas() {
+        use crate::core::areas::AreaClick;
+        const MEMBER: u128 = 0x3E3B;
+        let (mut s, key, owner) = state();
+        s.camps[0].permissions.set_rank(MEMBER, Rank::Member);
+        let (at, id) = (s.camps[0].center, s.camps[0].colonists[0].id);
+        let yard = s.camps[0].area_add(Some("Yard")).unwrap();
+        s.camps[0].area_paint(crate::core::areas::Target::Area(yard), at, at, false).unwrap();
+        s.camps[0].area_safe(Some(yard)).unwrap();
+        let before = s.camps[0].areas.clone();
+        for who in [MEMBER, FRIEND, STRANGER] {
+            for act in [AreaClick::Add, AreaClick::Panic, AreaClick::HomeAuto, AreaClick::Invert { id: yard }, AreaClick::Delete { id: yard }, AreaClick::Colonist { id }] {
+                run_click(&mut s, who, &key, Screen::Areas, &Click::Area(act), false, NO_STYLE);
+            }
+            assert!(s.camps[0].areas == before && s.camps[0].colonists[0].area.is_none() && !s.dirty, "{who:x}");
+        }
+        assert_eq!(run_click(&mut s, MEMBER, &key, Screen::Orders, &Click::Open(Screen::Areas), false, NO_STYLE), Some(Screen::Areas));
+        assert_eq!(run_click(&mut s, owner, &key, Screen::Areas, &Click::Area(AreaClick::Panic), false, NO_STYLE), Some(Screen::Areas));
+        assert!(s.camps[0].areas.panic && s.dirty);
     }
 
     #[test]

@@ -2,7 +2,9 @@
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
+use std::sync::Arc;
 
+use super::areas::Cells;
 use super::roads::MIN_PATH_COST;
 use super::{Pos, Vec3};
 
@@ -296,7 +298,7 @@ pub fn find_with_traversal(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, trav
 /// [`find_with_traversal`] preferring roads; the plain search answers when the weighted one runs out of nodes.
 pub fn find_on_roads(read: &dyn Fn(Pos) -> Cell, road: Option<RoadCost>, at: Vec3, goal: Pos, traversal: Traversal) -> Option<Path> {
     let Some(road) = road else { return find_with_traversal(read, at, goal, traversal) };
-    let weighted = search_weighted(read, Some(road), at, goal, traversal).0;
+    let weighted = search_weighted(read, Some(road), None, at, goal, traversal).0;
     if weighted.as_ref().is_some_and(|p| p.complete) {
         return weighted;
     }
@@ -306,12 +308,20 @@ pub fn find_on_roads(read: &dyn Fn(Pos) -> Cell, road: Option<RoadCost>, at: Vec
     }
 }
 
-/// A bounded search can run out of nodes even when no step got closer to the goal.
-pub(super) fn search(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal: Traversal) -> (Option<Path>, bool) {
-    search_weighted(read, None, at, goal, traversal)
+/// A whole way that never leaves `cells`, when both ends lie in them.
+pub fn find_within(read: &dyn Fn(Pos) -> Cell, road: Option<RoadCost>, cells: &Cells, at: Vec3, goal: Pos, traversal: Traversal) -> Option<Path> {
+    if !cells.contains(goal) || !start_cell(read, at).is_some_and(|p| cells.contains(p)) {
+        return None;
+    }
+    search_weighted(read, road, Some(cells), at, goal, traversal).0.filter(|p| p.complete)
 }
 
-fn search_weighted(read: &dyn Fn(Pos) -> Cell, road: Option<RoadCost>, at: Vec3, goal: Pos, traversal: Traversal) -> (Option<Path>, bool) {
+/// A bounded search can run out of nodes even when no step got closer to the goal.
+pub(super) fn search(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal: Traversal) -> (Option<Path>, bool) {
+    search_weighted(read, None, None, at, goal, traversal)
+}
+
+fn search_weighted(read: &dyn Fn(Pos) -> Cell, road: Option<RoadCost>, within: Option<&Cells>, at: Vec3, goal: Pos, traversal: Traversal) -> (Option<Path>, bool) {
     // Scaled by the cheapest road step, the heuristic never overestimates.
     let scale = if road.is_some() { MIN_PATH_COST } else { 1.0 };
     let mut costs: HashMap<Pos, f32> = HashMap::new();
@@ -347,6 +357,9 @@ fn search_weighted(read: &dyn Fn(Pos) -> Cell, road: Option<RoadCost>, at: Vec3,
         }
         grid.neighbours(p, &mut next, traversal);
         for &(q, c) in &next {
+            if within.is_some_and(|cells| !cells.contains(q)) {
+                continue;
+            }
             let factor = road.map_or(1.0, |road| *costs.entry(q).or_insert_with(|| road(q).clamp(MIN_PATH_COST, 1.0)));
             let g = g + c * factor;
             if best.get(&q).is_none_or(|(old, _)| g < *old) {
@@ -584,6 +597,8 @@ pub struct Walker {
     on_roads: bool,
     /// Shut iron doors just ahead, for the engine to open with their controls.
     knocks: Vec<Pos>,
+    /// The walker's allowed area: a way inside it is taken before any other.
+    bounds: Option<Arc<Cells>>,
 }
 
 impl Walker {
@@ -601,6 +616,19 @@ impl Walker {
     /// Search again on the next tick.
     pub fn repath(&mut self) {
         self.planned = None;
+    }
+
+    /// Keeps the walker in `cells` from now on; a changed area is a new search.
+    pub fn keep_in(&mut self, cells: Option<Arc<Cells>>) {
+        let same = match (&self.bounds, &cells) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.bounds = cells;
+            self.repath();
+        }
     }
 
     /// Stops following; answers the held doors to shut. One stood in at `at` stays held for a later stop or walk.
@@ -632,7 +660,8 @@ impl Walker {
         self.nodes.clear();
         self.feet.clear();
         self.hung.clear();
-        let Some(path) = self.goal.and_then(|goal| find_on_roads(read, road, at, goal, self.traversal)) else { return };
+        let inside = self.goal.zip(self.bounds.as_deref()).and_then(|(goal, cells)| find_within(read, road, cells, at, goal, self.traversal));
+        let Some(path) = inside.or_else(|| find_on_roads(read, road, at, self.goal?, self.traversal)) else { return };
         let mut grid = Grid::new(read);
         for &p in &path.nodes {
             let floor = grid.floor(p);

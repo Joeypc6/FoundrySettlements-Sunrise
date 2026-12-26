@@ -42,10 +42,6 @@ pub const INFERNO_SIZE: f32 = 15.0;
 pub const CLUSTER_GAP: i32 = 2;
 /// Body points of burns in one incident after which a fighter stops. [chosen]
 pub const BURNS_QUIT: f32 = 20.0;
-/// Natural fuel is fought only this near a building or a stockpile.
-pub const NEAR_HOME: i32 = 6;
-/// A fire this far under the camp's heart, and not near home, is a cave's: left alone, no alarm. [chosen]
-pub const DEEP: i32 = 24;
 /// The bells' and the chat's pauses.
 pub const BELL_EVERY: u64 = 100;
 pub const CHAT_EVERY: u64 = 600;
@@ -127,8 +123,8 @@ fn in_box(p: Pos, min: Pos, max: Pos, grow: i32) -> bool {
     (0..3).all(|k| p[k] >= min[k] - grow && p[k] <= max[k] + grow)
 }
 
-/// Which records are an inferno, and which of those are its edge (at most two burning faces).
-pub fn infernos(fires: &[(Pos, f32)]) -> Vec<(Pos, bool)> {
+/// Each inferno's records, and which of them are its edge (at most two burning faces).
+pub fn infernos(fires: &[(Pos, f32)]) -> Vec<Vec<(Pos, bool)>> {
     let mut cluster: Vec<Option<usize>> = vec![None; fires.len()];
     let mut out = Vec::new();
     for start in 0..fires.len() {
@@ -151,11 +147,8 @@ pub fn infernos(fires: &[(Pos, f32)]) -> Vec<(Pos, bool)> {
         if members.iter().map(|&i| fires[i].1).sum::<f32>() < INFERNO_SIZE {
             continue;
         }
-        for &i in &members {
-            let at = fires[i].0;
-            let beside = FACES.iter().filter(|&&d| fires.iter().any(|(p, _)| *p == offset(at, d))).count();
-            out.push((at, beside <= 2));
-        }
+        let edge = |at: Pos| FACES.iter().filter(|&&d| fires.iter().any(|(p, _)| *p == offset(at, d))).count() <= 2;
+        out.push(members.iter().map(|&i| (fires[i].0, edge(fires[i].0))).collect());
     }
     out
 }
@@ -303,8 +296,7 @@ impl Camp {
             self.rt.fight.planned = Some(now);
             self.fire_targets(w);
         }
-        let fires = &self.fires.fires;
-        if !self.fires.incidents.is_empty() && (fires.is_empty() || fires.iter().any(|f| !self.deep_wild(f.at))) {
+        if !self.fires.incidents.is_empty() && (self.fires.fires.is_empty() || self.home_fire().is_some()) {
             self.alarm(w, now);
         }
         if started {
@@ -363,45 +355,34 @@ impl Camp {
         }
     }
 
-    /// How much the fire `f` matters; `None` for wild growth far from home.
-    fn fire_weight(&self, w: &dyn World, f: &Fire, resting: &[Pos]) -> Option<f32> {
+    fn home_fire(&self) -> Option<Pos> {
+        let home = self.home_area();
+        self.fires.fires.iter().map(|f| f.at).find(|&p| home.contains(p))
+    }
+
+    /// How much the fire `f` in the home area matters.
+    fn fire_weight(&self, w: &dyn World, f: &Fire, resting: &[Pos]) -> f32 {
         let rooms = &self.rt.rooms;
         let touches = |p: Pos| rooms.room_at(p).is_some_and(|r| FACES.iter().any(|&d| r.contains(offset(f.at, d))));
         if resting.iter().any(|&p| touches(p)) {
-            return Some(6.0);
+            return 6.0;
         }
         let home = self.orders.iter().any(|o| {
             let (min, max) = o.bounds();
             o.blueprint.building_id().is_some() && in_box(f.at, min, max, 0)
         });
         if home || self.rt.stockpiles.contains(&f.at) {
-            return Some(4.0);
+            return 4.0;
         }
-        if natural(w, f.at, &f.block) {
-            return self.near_home(f.at).then_some(1.0);
-        }
-        Some(2.0)
+        if natural(w, f.at, &f.block) { 1.0 } else { 2.0 }
     }
 
-    /// Within [`NEAR_HOME`] of a building or a stockpile.
-    pub(crate) fn near_home(&self, p: Pos) -> bool {
-        self.orders.iter().any(|o| {
-            let (min, max) = o.bounds();
-            in_box(p, min, max, NEAR_HOME)
-        }) || self.zones.iter().any(|z| z.kind == super::camp::ZoneKind::Stockpile && in_box(p, z.min, z.max, NEAR_HOME))
-            || self.rt.stockpiles.iter().any(|&s| chebyshev(s, p) <= NEAR_HOME)
-    }
-
-    /// Far under the camp and not near home: the claim is a column, but nobody goes down a cave for its fires.
-    fn deep_wild(&self, p: Pos) -> bool {
-        self.hall.unwrap_or(self.center)[1] - p[1] > DEEP && !self.near_home(p)
-    }
-
-    /// Works out the targets: burning colonists, and the records worth fighting (of an inferno only
-    /// its edge).
+    /// Works out the targets: burning colonists, and the fires of the home area (of an inferno only its edge).
     pub(crate) fn fire_targets(&mut self, w: &dyn World) {
-        let sizes: Vec<(Pos, f32)> = self.fires.fires.iter().filter(|f| !self.deep_wild(f.at)).map(|f| (f.at, f.size)).collect();
-        let inferno = infernos(&sizes);
+        let home = self.home_area();
+        let sizes: Vec<(Pos, f32)> = self.fires.fires.iter().map(|f| (f.at, f.size)).collect();
+        // One that only reaches into the home area is as big as it is.
+        let inferno: Vec<(Pos, bool)> = infernos(&sizes).into_iter().filter(|fires| fires.iter().any(|&(p, _)| home.contains(p))).flatten().collect();
         let resting: Vec<Pos> = self
             .colonists
             .iter()
@@ -415,12 +396,10 @@ impl Camp {
             }
         }
         for f in &self.fires.fires {
-            if self.deep_wild(f.at) || inferno.iter().any(|&(p, edge)| p == f.at && !edge) {
+            if !home.contains(f.at) || inferno.iter().any(|&(p, edge)| p == f.at && !edge) {
                 continue;
             }
-            if let Some(weight) = self.fire_weight(w, f, &resting) {
-                targets.push(Target { what: BeatTarget::Fire(f.at), at: f.at, weight, size: f.size });
-            }
+            targets.push(Target { what: BeatTarget::Fire(f.at), at: f.at, weight: self.fire_weight(w, f, &resting), size: f.size });
         }
         self.rt.fight.targets = targets;
         self.rt.fight.inferno = inferno.into_iter().map(|(p, _)| p).collect();
@@ -467,7 +446,7 @@ impl Camp {
         if due(self.rt.fight.told, CHAT_EVERY) {
             // The worst of them: where the help is wanted.
             let worst = self.rt.fight.targets.iter().filter(|t| matches!(t.what, BeatTarget::Fire(_))).max_by(|a, b| (a.weight * a.size).total_cmp(&(b.weight * b.size))).map(|t| t.at);
-            if let Some(at) = worst.or_else(|| self.fires.fires.iter().map(|f| f.at).find(|&p| !self.deep_wild(p))) {
+            if let Some(at) = worst.or_else(|| self.home_fire()) {
                 self.rt.fight.told = Some(now);
                 let heart = self.hall.unwrap_or(self.center);
                 let note = Alarm::Fire { building: self.building_near(at), direction: direction(heart, at) };

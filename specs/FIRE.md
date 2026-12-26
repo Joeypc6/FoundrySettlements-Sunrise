@@ -198,7 +198,7 @@ Burn injuries: **no bleeding** (`Damage::Burn.bleed_rate() == 0`, so coagulation
 
 **Alarm response:** the colony's first fire starts an *incident*. Priority 1 and 2 drop their task at once (including sleepers within 48 blocks); 3 and 4 finish the current stage. Between fires the column behaves as any other.
 
-**Targets**, only in the managed area; natural fuel only if within 6 blocks of a building or stockpile (the colony sim fights fires in the home area). Score `weight x size / (1 + distance / 16)`:
+**Targets**, only in the settlement's home area (#897, `FILTH.md` 6.1); burning colonists anywhere. Score `weight x size / (1 + distance / 16)`:
 
 | What burns | Weight [chosen] |
 |---|---|

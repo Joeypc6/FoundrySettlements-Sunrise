@@ -206,12 +206,13 @@ fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
         Tab { window: crate::core::ui::registry::Window::Colony, target: 0, tab_id: crate::core::ui::registry::id_of(&crate::core::ui::sheet::STOCK) },
         MakeList(None),
         Infestation,
+        Areas,
     ];
     for s in all {
         match s {
-            Work | Schedule { .. } | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Bills(_) | BillAdd(_) | Tonics | TonicPolicy(_) | TonicRule(..) | Butcher(_) | Activity | Corpse(_) | Memorials | CraftPermissions | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) | MakeList(_) | Infestation | Tab { .. } => {}
+            Work | Schedule { .. } | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Bills(_) | BillAdd(_) | Tonics | TonicPolicy(_) | TonicRule(..) | Butcher(_) | Activity | Corpse(_) | Memorials | CraftPermissions | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) | MakeList(_) | Infestation | Areas | Tab { .. } => {}
             // ANIMALS/MOBS/INFESTATION: these need live data or are covered by their own tests.
-            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Letter(_) | Asks | Caravans | Seller { .. } | BatteryBuffer { .. } | Recipe(_) | Bill(_) => {}
+            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Letter(_) | Asks | Caravans | Seller { .. } | BatteryBuffer { .. } | Recipe(_) | Bill(_) | Area(_) => {}
         }
     }
     all.to_vec()

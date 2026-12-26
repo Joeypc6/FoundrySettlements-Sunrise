@@ -68,7 +68,7 @@ fn filth_in_a_camp_room_is_cleaned_by_an_idle_colonist_and_the_decal_is_gone() {
 }
 
 #[test]
-fn rooms_come_first_and_outdoor_filth_is_still_cleaned_last() {
+fn rooms_come_first_and_the_home_areas_open_ground_last() {
     let mut m = Mock::default();
     let mut camp = setup(&mut m);
     let (inside, outside) = ([10, 100, 32], [10, 100, 37]);
@@ -80,16 +80,16 @@ fn rooms_come_first_and_outdoor_filth_is_still_cleaned_last() {
 }
 
 #[test]
-fn the_seven_places_rank_in_order() {
+fn the_six_places_rank_in_order() {
     let places = [Some(Role::Hospital), Some(Role::Kitchen), Some(Role::Dining), Some(Role::Bedroom), Some(Role::Storeroom)];
-    let ranks: Vec<u8> = places.iter().map(|r| clean_rank(*r, true)).chain([clean_rank(None, true), clean_rank(None, false)]).collect();
-    assert_eq!(ranks, [0, 1, 2, 3, 4, 5, 6]);
+    let ranks: Vec<u8> = places.iter().map(|r| clean_rank(*r)).chain([clean_rank(None)]).collect();
+    assert_eq!(ranks, [0, 1, 2, 3, 4, 5]);
     for sleeping in [Role::Barracks, Role::PrisonCell, Role::PrisonBarracks] {
-        assert_eq!(clean_rank(Some(sleeping), true), 3);
+        assert_eq!(clean_rank(Some(sleeping)), 3);
     }
 }
 
-/// A camp with one-cell rooms of each role plus filth in the stockpile zone and open ground.
+/// A camp with one-cell rooms of each role plus filth in the stockpile zone and past the home area.
 fn ranked(m: &mut Mock) -> (Camp, [Pos; 7]) {
     let mut camp = setup(m);
     let hut = camp.rt.rooms.rooms[0].clone();
@@ -103,7 +103,7 @@ fn ranked(m: &mut Mock) -> (Camp, [Pos; 7]) {
         camp.rt.rooms.rooms.push(room);
         cells[k] = p;
     }
-    cells[6] = [10, 64, 30];
+    cells[6] = [40, 64, 0];
     for p in cells {
         m.set_filth(p, Some((Kind::Dirt, 1))).unwrap();
         camp.filth.insert(p);
@@ -120,16 +120,18 @@ fn tidy_jobs(camp: &mut Camp, m: &Mock) -> Vec<(Pos, u8, bool)> {
 }
 
 #[test]
-fn the_board_ranks_places_and_leaves_the_rest_until_everything_else_is_clean() {
+fn the_board_ranks_places_and_leaves_what_is_past_the_home_area() {
     let mut m = Mock::default();
     let (mut camp, cells) = ranked(&mut m);
     let jobs = tidy_jobs(&mut camp, &m);
     let want: Vec<(Pos, u8, bool)> = (0..6).map(|k| (cells[k], k as u8, k < 5)).collect();
-    assert_eq!(jobs, want, "the open ground waits");
+    assert_eq!(jobs, want);
     for p in &cells[..6] {
         m.set_filth(*p, None).unwrap();
     }
-    assert_eq!(tidy_jobs(&mut camp, &m), vec![(cells[6], 6, false)]);
+    assert!(tidy_jobs(&mut camp, &m).is_empty(), "past the home area");
+    camp.area_paint(crate::core::areas::Target::Home, cells[6], cells[6], false).unwrap();
+    assert_eq!(tidy_jobs(&mut camp, &m), vec![(cells[6], 5, false)], "painted into it");
     assert_eq!(camp.filth.len(), 1, "cleaned entries left the index");
 }
 
@@ -138,16 +140,20 @@ fn the_home_area_has_edges_and_restricted_zones_are_never_cleaned() {
     let mut m = Mock::default();
     let mut camp = setup(&mut m);
     camp.rt.litter.clear();
-    // The stockpile zone is x 9..=11, z 9..=11; the rest rank ends 32 blocks from the centre.
-    camp.center = [10, 64, 10];
-    let (stock, beside, edge, past) = ([11, 64, 11], [12, 64, 11], [42, 64, 10], [43, 64, 10]);
+    // The stockpile zone is x 9..=11, z 9..=11; the home area reaches 4 blocks past it.
+    camp.center = [10, 64, 40];
+    let (stock, beside, edge, past) = ([11, 64, 11], [12, 64, 11], [15, 64, 10], [16, 64, 10]);
     for p in [stock, beside, edge, past] {
         m.set_filth(p, Some((Kind::Dirt, 1))).unwrap();
         camp.filth.insert(p);
     }
-    assert_eq!(tidy_jobs(&mut camp, &m), vec![(stock, 5, false)]);
+    let mut found = tidy_jobs(&mut camp, &m);
+    found.sort_unstable();
+    assert_eq!(found, vec![(stock, 5, false), (beside, 5, false), (edge, 5, false)]);
     camp.add_zone(ZoneKind::Restricted, stock, stock).unwrap();
-    assert_eq!(tidy_jobs(&mut camp, &m), vec![(beside, 6, false), (edge, 6, false)]);
+    let mut found = tidy_jobs(&mut camp, &m);
+    found.sort_unstable();
+    assert_eq!(found, vec![(beside, 5, false), (edge, 5, false)]);
 }
 
 #[test]
@@ -155,6 +161,7 @@ fn the_board_holds_twelve_cleaning_jobs() {
     let mut m = Mock::default();
     let mut camp = setup(&mut m);
     camp.rt.litter.clear();
+    camp.area_paint(crate::core::areas::Target::Home, [0, 64, 20], [19, 64, 20], false).unwrap();
     for x in 0..20 {
         m.set_filth([x, 64, 20], Some((Kind::Dirt, 1))).unwrap();
         camp.filth.insert([x, 64, 20]);

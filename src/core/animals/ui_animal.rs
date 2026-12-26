@@ -282,6 +282,9 @@ pub(crate) fn view(camp: &Camp, uuid: u128, player: u128, live: &Live, scroll: u
     state_rows(&mut b, camp, player, a);
     order_rows(&mut b, a, manage);
     if colony {
+        if camp.herd.iter().any(|r| r.uuid == uuid) {
+            crate::core::ui::areas::animal_row(&mut b, uuid, crate::core::ui::areas::animal_label());
+        }
         master_rows(&mut b, camp, player, a, manage);
         if a.training_on {
             training_rows(&mut b, a, manage);

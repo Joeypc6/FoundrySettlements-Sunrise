@@ -524,6 +524,9 @@ pub struct Colonist {
     pub on_caravan: Option<super::caravan::CaravanId>,
     #[serde(default, skip_serializing_if = "super::schedule::DayPlan::is_clear")]
     pub day_plan: super::schedule::DayPlan,
+    /// #896: the allowed area it keeps to; none is unrestricted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<u32>,
 }
 
 /// The placeholder generator of a colonist saved before BP1: [`Camp::body_pass`] seeds it from the UUID.
@@ -920,6 +923,13 @@ pub struct Runtime {
     pub(crate) hive_wait: HashMap<ColonistId, HashMap<JobKey, u64>>,
     /// Items and tools a colonist lately found only past a hive, until when.
     pub(crate) hive_lacks: HashMap<ColonistId, HashMap<String, u64>>,
+    /// When a colonist outside its allowed area may next be walked back.
+    pub(crate) area_back: HashMap<ColonistId, u64>,
+    /// Herd animals starving with nothing to eat in their allowed area: they may leave it.
+    pub(crate) area_starved: HashSet<u128>,
+    pub(crate) home: super::areas::HomeCache,
+    /// Herd animals held in an allowed area, to be let go when it ends.
+    pub(crate) area_held: HashSet<u128>,
     /// When garments last wore.
     pub last_wear: Option<u64>,
     /// When each colonist last looked through the wardrobe and found nothing to change.
@@ -1468,6 +1478,9 @@ pub struct Camp {
     /// NET10: the colony's building terminals.
     #[serde(default, skip_serializing_if = "super::net_hub::NetHub::is_empty")]
     pub net: super::net_hub::NetHub,
+    /// #854: the allowed areas, the panic switch and the home area.
+    #[serde(default, skip_serializing_if = "super::areas::Areas::is_default")]
+    pub areas: super::areas::Areas,
     /// #680: behaviour counters while `/foundry debug ai` has them on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai: Option<Box<super::ai_counters::AiCounters>>,
@@ -1678,6 +1691,7 @@ impl Camp {
             caravan_draft: None,
             caravan_report: None,
             net: Default::default(),
+            areas: Default::default(),
             ai: None,
             rt: Runtime::default(),
         }
@@ -1900,6 +1914,7 @@ impl Camp {
             carried_light_item: None,
             on_caravan: None,
             day_plan: Default::default(),
+            area: None,
         });
         if let Some(c) = self.colonists.last_mut() {
             c.begin_with(super::backstories::Backstory::of(uuid, None));
@@ -2562,13 +2577,13 @@ impl Camp {
         }
     }
 
-    /// Whether a hive keeps the acting colonist from `p`.
+    /// Whether a hive or its allowed area keeps the acting colonist from `p`.
     pub(crate) fn hive_hides(&self, p: Pos) -> bool {
-        !self.infest_sites.is_empty()
+        (!self.infest_sites.is_empty() || !self.areas.list.is_empty())
             && self.rt.acting.and_then(|id| self.index(id)).is_some_and(|i| super::infest::forbids(self, &self.colonists[i], p))
     }
 
-    /// Unreserved stockpile `item` colonist `i` may fetch: [`Camp::stock`] less what lies by a hive.
+    /// Unreserved stockpile `item` colonist `i` may fetch: [`Camp::stock`] less what a hive or its area keeps it from.
     pub(crate) fn stock_for(&self, i: usize, w: &dyn World, item: &str) -> u32 {
         let c = &self.colonists[i];
         self.supply_containers(w)
@@ -2698,6 +2713,7 @@ impl Camp {
         self.fade_pass(dt as u64, fade, now);
         for colonist in &self.colonists {
             w.set_traversal(colonist.id, colonist.body.traversal());
+            w.set_bounds(colonist.id, super::areas::of(self, colonist).map(|a| a.cells.0.clone()));
         }
         self.lap(Part::Upkeep);
         // FIRE-F4
@@ -4380,7 +4396,7 @@ impl Camp {
             let hunger = base_hunger * c.hunger_mult();
             c.drain_hunger(hunger * dt);
             c.tick_hunger_effect(dt as u32);
-            let bed_rate = c.sickbed.or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
+            let bed_rate = c.sickbed.or_else(|| super::bed_convert::sleep_bed(c)).or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits) * bed_rate;
             c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * c.tire_mult() * dt).max(0.0) };
         }
@@ -4420,6 +4436,10 @@ impl Camp {
         self.safety(i, w, pos, now);
         // RAIDS R5: a civilian shelters at home during a raid (it still fights when cornered).
         if !down && super::defence::shelter(self, i, w, now) {
+            self.run_stage(i, w, pos, now);
+            return;
+        }
+        if !down && super::areas::come_back(self, i, w, pos, now) {
             self.run_stage(i, w, pos, now);
             return;
         }
@@ -6229,8 +6249,8 @@ impl Camp {
     /// Another worker may already have the missing block in hand.
     pub(super) fn defer_shortage(&mut self, i: usize, key: &JobKey, reason: &Reason, now: u64) -> bool {
         let id = self.colonists[i].id;
-        // The keep-out bars this colonist, not the job: a guard may still take it.
-        if *reason == Reason::HiveNearby {
+        // The keep-out bars this colonist, not the job: another may still take it.
+        if matches!(reason, Reason::HiveNearby | Reason::OutsideArea) {
             self.rt.hive_wait.entry(id).or_default().insert(key.clone(), now + PLAN_EVERY);
             return true;
         }
@@ -6290,7 +6310,7 @@ impl Camp {
             if let Some(DirectOrder::MoveTo(p)) = self.colonists[i].order {
                 if super::infest::keeps_out(self, &self.colonists[i], p) {
                     self.colonists[i].order = None;
-                    self.colonists[i].status = Reason::HiveNearby.line();
+                    self.colonists[i].status = super::areas::reason(self, &self.colonists[i]).line();
                     continue;
                 }
                 self.colonists[i].task = Some(Task::new(TaskKind::Order, vec![Stage::new(p, Action::Hold)], vec![], now));
@@ -6311,7 +6331,7 @@ impl Camp {
                                 continue;
                             }
                             // Only the keep-out spares the job: anything else backs it off for all.
-                            Err(Reason::HiveNearby) => { self.defer_shortage(i, &job.key, &Reason::HiveNearby, now); }
+                            Err(reason @ (Reason::HiveNearby | Reason::OutsideArea)) => { self.defer_shortage(i, &job.key, &reason, now); }
                             Err(reason) => { self.rt.backoff.insert(job.key, (now + BACKOFF_TICKS, reason)); }
                         }
                     }
@@ -6961,8 +6981,10 @@ impl Camp {
             }
             stages.splice(0..0, front);
         }
-        if !matches!(job.key, JobKey::Defend { .. }) && super::infest::barred(self, &self.colonists[i], &stages) {
-            return Err(Reason::HiveNearby);
+        let c = &self.colonists[i];
+        let barred = if super::areas::anywhere(self, &job.key) { super::infest::hive_barred(self, c, &stages) } else { super::infest::barred(self, c, &stages) };
+        if !matches!(job.key, JobKey::Defend { .. }) && barred {
+            return Err(super::areas::reason(self, c));
         }
         for (p, item, n) in &reserved {
             if let Some(oid) = job_order_id {
@@ -7076,6 +7098,8 @@ impl Camp {
     pub(crate) fn food_source(&self, i: usize, w: &dyn World, now: u64) -> Option<(Option<Pos>, String)> {
         let id = self.colonists[i].id;
         let hunger = self.colonists[i].hunger;
+        // Hunger opens the way out of an allowed area, after everything inside it.
+        let starving = hunger < STARVING;
         let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
         let packed = w
             .cargo(id)
@@ -7090,8 +7114,8 @@ impl Camp {
             .into_iter()
             .flat_map(|p| self.contents(w, p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0 && self.seed_spare(w, k) > 0)
-            .filter(|(p, _)| !super::infest::forbids(self, &self.colonists[i], *p))
-            .min_by_key(|(p, k)| (blocked(*p), !self.is_stock(*p), !self.is_terminal(*p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)));
+            .filter(|(p, _)| if starving { !super::infest::hive_keeps_out(self, &self.colonists[i], *p) } else { !super::infest::forbids(self, &self.colonists[i], *p) })
+            .min_by_key(|(p, k)| (super::areas::outside(self, &self.colonists[i], *p), blocked(*p), !self.is_stock(*p), !self.is_terminal(*p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)));
         // The pack is eaten away from the stores; beside one, it is saved.
         let at_home = stock.as_ref().is_some_and(|(p, _)| !blocked(*p) && manhattan(*p, here) <= super::pack_food::HOME_RANGE);
         if let Some((rank, item)) = &packed {
@@ -7121,6 +7145,9 @@ impl Camp {
             vec![(src, item, 1)],
             now,
         );
+        if self.colonists[i].hunger < STARVING && !super::infest::hive_barred(self, &self.colonists[i], &task.stages) {
+            return Some(task);
+        }
         super::infest::hive_free(self, i, task)
     }
 
@@ -7281,11 +7308,18 @@ impl Camp {
     pub(crate) fn plan_sickbed(&mut self, i: usize, now: u64) -> Option<Task> {
         let held: Vec<Pos> = self.colonists.iter().enumerate().filter(|(j, _)| *j != i).filter_map(|(_, c)| c.sickbed).collect();
         // FIRE-F4: not one in a burning room.
-        let free = self.hospital_beds().into_iter().find(|b| !held.contains(b) && !self.burning_near(*b) && !super::infest::forbids(self, &self.colonists[i], *b));
+        let c = &self.colonists[i];
+        // A patient keeps the bed it has, whatever its area.
+        let kept = |b: Pos| c.sickbed == Some(b) && !super::infest::hive_keeps_out(self, c, b);
+        let free = self.hospital_beds().into_iter().find(|b| !held.contains(b) && !self.burning_near(*b) && (kept(*b) || !super::infest::forbids(self, c, *b)));
+        let keeps = free.is_some_and(kept);
         match free {
             Some(bed) => {
                 self.colonists[i].sickbed = Some(bed);
                 let task = Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now);
+                if keeps {
+                    return Some(task);
+                }
                 super::infest::hive_free(self, i, task)
             }
             None => {
@@ -7301,13 +7335,17 @@ impl Camp {
             self.colonists[i].bed = None;
         }
         // An own bed by a hive stays theirs unless a safe one is free.
-        let bed = match own.filter(|&b| !super::infest::forbids(self, &self.colonists[i], b)) {
+        let allowed = own.filter(|&b| !super::infest::forbids(self, &self.colonists[i], b));
+        // Kept from it by an area only, they borrow another and keep their own; a panic claims none.
+        let borrows = self.areas.panic || own.is_some_and(|b| !super::infest::hive_keeps_out(self, &self.colonists[i], b));
+        let bed = match allowed {
             Some(b) => b,
             None => {
                 // Hospital beds are not anyone's own.
                 let mut taken: Vec<Pos> = self.colonists.iter().filter_map(|c| c.bed).collect();
                 taken.extend(self.hospital_beds());
                 let me = self.colonists[i].id;
+                taken.extend(self.colonists.iter().filter(|c| c.id != me).filter_map(super::bed_convert::sleep_bed));
                 let holder_of = |p: Pos| self.colonists.iter().find(|c| c.bed == Some(p)).map(|c| c.id);
                 let mate_of = |b: Pos| self.rt.bed_mates.iter().find(|(h, _)| *h == b).map(|(_, m)| *m);
                 // A double bed's second place goes to a partner only; a partner's bed is sought first.
@@ -7318,7 +7356,9 @@ impl Camp {
                         && (mate_of(*b).and_then(holder_of).is_none() || shares(*b))
                         && !super::infest::forbids(self, &self.colonists[i], *b)
                 }).min_by_key(|b| !shares(*b))?;
-                self.colonists[i].bed = Some(free);
+                if !borrows {
+                    self.colonists[i].bed = Some(free);
+                }
                 free
             }
         };

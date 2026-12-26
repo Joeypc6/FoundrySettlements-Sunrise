@@ -207,7 +207,7 @@ fn colonist_pos(c: &Colonist, live: &Live) -> Option<Pos> {
         .iter()
         .find(|(id, _)| *id == c.id)
         .map(|(_, p)| *p)
-        .or_else(|| c.asleep.then(|| c.sickbed.or(c.bed)).flatten())
+        .or_else(|| c.asleep.then(|| c.sickbed.or_else(|| crate::core::bed_convert::sleep_bed(c)).or(c.bed)).flatten())
 }
 
 fn where_text(camp: &Camp, pos: Option<Pos>, origin: Pos) -> Txt {
