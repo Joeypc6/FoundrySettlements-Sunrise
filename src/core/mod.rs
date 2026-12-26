@@ -1240,9 +1240,10 @@ pub trait World {
     fn lay_grave(&mut self, _pos: Pos, _facing: u8, _name: &str, _day: u64) -> Result<(), Reason> {
         Err(Reason::Refused("gravestones unsupported".into()))
     }
-    /// Positions where blocks changed since the last call (the game's break and place hooks), for
-    /// the rooms' lazy rescans. Empty where the world doesn't report.
-    fn block_changes(&self) -> Vec<Pos> {
+    /// Positions where blocks changed since the reader's last call (the game's break and place hooks),
+    /// for the rooms' lazy rescans. `read` is the reader's own place in the log: every settlement sees
+    /// every change. Empty where the world doesn't report.
+    fn block_changes(&self, _read: &mut u64) -> Vec<Pos> {
         Vec::new()
     }
     /// The counts in a container, `None` when there's no container there.
@@ -1676,6 +1677,20 @@ pub trait World {
     fn block_id(&self, p: Pos) -> Option<String> {
         self.block(p).id().map(str::to_owned)
     }
+    /// Where between `lo` and `hi` (both included) blocks stand whose [`World::block_id`] is `wanted`, by
+    /// height, then x, then z: for looking through much ground at once. `wanted` must depend on the id alone.
+    fn find_blocks(&self, lo: Pos, hi: Pos, wanted: &dyn Fn(&str) -> bool) -> Vec<Pos> {
+        let mut found = Vec::new();
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                found.extend((lo[2]..=hi[2]).map(|z| [x, y, z]).filter(|&p| self.block_id(p).is_some_and(|id| wanted(&id))));
+            }
+        }
+        found
+    }
+    /// Begins (`true`) and ends a pass that changes nothing in the world, so what stores hold may be
+    /// remembered meanwhile.
+    fn stand_still(&self, _on: bool) {}
     // REPAIR-RP1
     /// The block's id and every state property (world-oriented), replaceable blocks included; `None` for
     /// an unloaded chunk or where unknown.

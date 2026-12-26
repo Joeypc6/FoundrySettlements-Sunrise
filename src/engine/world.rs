@@ -1,6 +1,7 @@
 //! `core::World` on Sunrise's mod API: block reads, container transfers, cargo and the colonist's
 //! player-style actions through a scoped fake player.
 
+use super::seen::Seen;
 use super::state::Cargo;
 use super::stack_quality;
 use crate::core::garments::Quality;
@@ -1594,6 +1595,33 @@ impl SunriseWorld<'_, '_> {
     }
 
     fn contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
+        super::still::contents((p, plain, worn), || self.read_contents(p, plain, worn))
+    }
+
+    fn read_colony_storage(&self, p: Pos) -> bool {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(state) = self.level.block_state(host, p) else { return false };
+        let Some(id) = state.block().id(host) else { return false };
+        matches!(id, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:shulker_box")
+            || (id.starts_with("minecraft:") && id.ends_with("_shulker_box"))
+            || super::fire::block_in_tag(host, self.level, p, "foundry_settlements:colony_storage")
+    }
+
+    fn read_storage_members(&self, p: Pos) -> Vec<Pos> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return Vec::new() };
+        let mut members = vec![p];
+        for slot in 0..cap.size(host) {
+            if let Some(backing) = cap.backing(host, slot) {
+                if !members.contains(&backing.pos) { members.push(backing.pos); }
+            }
+        }
+        members
+    }
+
+    fn read_contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let cap = self.level.capability(host, &ITEMS, p, None)?;
@@ -1873,8 +1901,8 @@ impl World for SunriseWorld<'_, '_> {
         super::pathing::end(*self.entities.get(&c)?)
     }
 
-    fn block_changes(&self) -> Vec<Pos> {
-        super::rooms::drain()
+    fn block_changes(&self, read: &mut u64) -> Vec<Pos> {
+        super::rooms::since(read)
     }
 
     fn walk_cell(&self, p: Pos) -> Option<crate::core::pathing::Cell> {
@@ -1886,33 +1914,43 @@ impl World for SunriseWorld<'_, '_> {
     fn block(&self, p: Pos) -> BlockView {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
-        let Some(state) = self.level.block_state(host, p) else { return BlockView::Unloaded };
-        let states = host.block_states();
-        let Some(id) = state.block().id(host).map(str::to_owned) else { return BlockView::Unloaded };
-        // FILTH-FL1: the filth block reads as its kind's pseudo id, before the air test (it is replaceable).
-        // Old decals keep their own ids, so the scan can convert them.
-        let id = match (id == crate::core::filth::BLOCK).then(|| super::filth::read(host, state, &id)).flatten() {
-            Some((kind, _)) => kind.id().to_owned(),
-            None => id,
-        };
-        if crate::core::reads_as_air(&id, states.is_air(state) == Some(true), states.replaceable(state) == Some(true)) {
-            return BlockView::Air;
-        }
-        let mature = match states.metadata() {
-            Some(meta) => match state.property(&*meta, "age") {
-                Ok(Some(age)) => {
-                    let max = if id == "minecraft:beetroots" { "3" } else { "7" };
-                    age == max
+        self.level.block_state(host, p).and_then(|state| Seen::with(host, state, |seen| seen.view.clone())).unwrap_or(BlockView::Unloaded)
+    }
+
+    fn find_blocks(&self, lo: Pos, hi: Pos, wanted: &dyn Fn(&str) -> bool) -> Vec<Pos> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let (from, to) = ([lo[0] >> 4, lo[2] >> 4], [hi[0] >> 4, hi[2] >> 4]);
+        let width = to[0] - from[0] + 1;
+        // The chunks as they are now: many reads of one cost far less than as many of the level.
+        let chunks: Vec<Option<ChunkSnapshot>> = (from[1]..=to[1])
+            .flat_map(|z| (from[0]..=to[0]).map(move |x| [x, z]))
+            .map(|at| self.level.chunk_ref(host, at).and_then(|chunk| chunk.snapshot(host)))
+            .collect();
+        let mut found = Vec::new();
+        // Neighbours are mostly alike: the last answer usually serves again.
+        let mut last: Option<(BlockState, bool)> = None;
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                for z in lo[2]..=hi[2] {
+                    let chunk = &chunks[(((z >> 4) - from[1]) * width + (x >> 4) - from[0]) as usize];
+                    let Some(state) = chunk.as_ref().and_then(|c| c.block_state((x & 15) as u8, y, (z & 15) as u8)).or_else(|| self.level.block_state(host, [x, y, z])) else { continue };
+                    let is = match last {
+                        Some((known, is)) if known == state => is,
+                        _ => Seen::with(host, state, |seen| seen.id.as_deref().is_some_and(wanted)).unwrap_or(false),
+                    };
+                    last = Some((state, is));
+                    if is {
+                        found.push([x, y, z]);
+                    }
                 }
-                _ => false,
-            },
-            None => false,
-        };
-        // TS4: a rotten placed part reads as its own pseudo block in room scans (beauty, cleanliness).
-        if let Some(rotten) = super::part_block::scan_id(host, self.level, p, &id) {
-            return BlockView::Block { id: rotten, mature: false };
+            }
         }
-        BlockView::Block { id, mature }
+        found
+    }
+
+    fn stand_still(&self, on: bool) {
+        super::still::set(on);
     }
 
     fn block_state(&self, p: Pos) -> Option<String> {
@@ -2160,26 +2198,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn is_colony_storage(&self, p: Pos) -> bool {
-        let host = self.host.borrow();
-        let host: &dyn Host = &**host;
-        let Some(state) = self.level.block_state(host, p) else { return false };
-        let Some(id) = state.block().id(host) else { return false };
-        matches!(id, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:shulker_box")
-            || (id.starts_with("minecraft:") && id.ends_with("_shulker_box"))
-            || super::fire::block_in_tag(host, self.level, p, "foundry_settlements:colony_storage")
+        super::still::storage(p, || self.read_colony_storage(p))
     }
 
     fn storage_members(&self, p: Pos) -> Vec<Pos> {
-        let mut host = self.host.borrow_mut();
-        let host: &mut dyn ServerHost = &mut **host;
-        let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return Vec::new() };
-        let mut members = vec![p];
-        for slot in 0..cap.size(host) {
-            if let Some(backing) = cap.backing(host, slot) {
-                if !members.contains(&backing.pos) { members.push(backing.pos); }
-            }
-        }
-        members
+        super::still::members(p, || self.read_storage_members(p))
     }
     fn container(&self, p: Pos) -> Option<Counts> {
         self.contents(p, false, false)
@@ -3998,11 +4021,7 @@ impl World for SunriseWorld<'_, '_> {
     fn block_id(&self, p: Pos) -> Option<String> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
-        let state = self.level.block_state(host, p)?;
-        if host.block_states().is_air(state) == Some(true) {
-            return None;
-        }
-        state.block().id(host).map(str::to_owned)
+        Seen::with(host, self.level.block_state(host, p)?, |seen| seen.id.clone())?
     }
 
     fn property(&self, p: Pos, key: &str) -> Option<String> {

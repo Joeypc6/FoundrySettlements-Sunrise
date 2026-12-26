@@ -3485,7 +3485,7 @@ fn couriers_carry_surplus_to_a_sister_site() {
     other.plan(&m);
     assert_eq!(other.rt.needs.get("minecraft:oak_log"), Some(&20));
     for _ in 0..600 {
-        home.rt.sisters = other.export().into_iter().collect();
+        home.rt.sisters = other.export().into_iter().map(Into::into).collect();
         home.tick(&mut m);
         m.advance();
     }
@@ -3497,7 +3497,7 @@ fn couriers_carry_surplus_to_a_sister_site() {
         if t % 200 == 0 {
             other.plan(&m);
         }
-        home.rt.sisters = other.export().into_iter().collect();
+        home.rt.sisters = other.export().into_iter().map(Into::into).collect();
         home.tick(&mut m);
         m.advance();
     }
@@ -5843,4 +5843,38 @@ fn a_skilled_colonists_blow_seeks_the_head_and_neck() {
     };
     let (low, high) = (share(100), share(101));
     assert!(low < 0.15 && high > 0.35, "skill 1: {low}, skill 10: {high}");
+}
+
+/// #867: the survey learns which blocks it has no use for; what it does use must still be found on every pass.
+#[test]
+fn the_survey_passes_over_plain_ground_and_finds_every_new_station() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let put = |m: &mut Mock, p: Pos, id: &str| {
+        m.blocks.insert(p, BlockView::Block { id: id.into(), mature: false });
+    };
+    let base = CENTER;
+    let at = |x: i32, y: i32, z: i32| [base[0] + x, base[1] + y, base[2] + z];
+    for x in 5..9 {
+        put(&mut m, at(x, 0, 5), "minecraft:stone_bricks");
+    }
+    camp.scan(&m);
+    assert!(camp.rt.dull.contains("minecraft:stone_bricks"));
+    let tables = camp.rt.tables.len();
+    put(&mut m, at(6, 0, 5), "minecraft:crafting_table");
+    put(&mut m, at(7, 1, 5), "minecraft:snow");
+    put(&mut m, at(8, 1, 5), "minecraft:cobweb");
+    camp.scan(&m);
+    assert_eq!(camp.rt.tables.len(), tables + 1);
+    assert!(camp.rt.litter.iter().any(|l| l.0 == at(7, 1, 5)), "snow on a built floor");
+    assert!(camp.rt.litter.iter().any(|l| l.0 == at(8, 1, 5)));
+    put(&mut m, at(7, 0, 5), "minecraft:grass_block");
+    camp.scan(&m);
+    assert!(!camp.rt.litter.iter().any(|l| l.0 == at(7, 1, 5)), "snow on grass is weather");
+    assert!(!camp.rt.dull.contains("minecraft:snow") && !camp.rt.dull.contains("minecraft:crafting_table"));
+    // What the events ask for is looked at anew when that changes.
+    camp.rt.dull_for = ["mymod:other".to_owned()].into();
+    camp.rt.dull = ["minecraft:crafting_table".to_owned()].into();
+    camp.scan(&m);
+    assert_eq!(camp.rt.tables.len(), tables + 1);
 }

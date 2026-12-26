@@ -987,6 +987,11 @@ pub struct Runtime {
     pub force_play: Vec<(ColonistId, super::recreation::Activity)>,
     /// When this camp last planned (sister sites' needs date from their last plan).
     pub planned_at: u64,
+    /// Block ids the survey has no use for, and the blocks the events asked for when it learnt that.
+    pub dull: std::collections::HashSet<String>,
+    pub dull_for: std::collections::BTreeSet<String>,
+    /// This camp's place in the log of changed blocks.
+    pub changes_read: u64,
     /// Courier loads put down at sister sites: site, item, count, when. They count toward a sister's
     /// need until its next plan has seen them.
     pub sent: Vec<(String, String, u32, u64)>,
@@ -1000,7 +1005,7 @@ pub struct Runtime {
     /// What the camp is short of against its stock targets, as of the last plan.
     pub needs: Counts,
     /// The leader's other sites, as of this tick.
-    pub sisters: Vec<Sister>,
+    pub sisters: Vec<std::sync::Arc<Sister>>,
     /// Chairs, game blocks, snow, water and shelves for recreation, as of the last rescan.
     pub grounds: super::recreation::Grounds,
     /// The prison's runtime state (RC1).
@@ -2643,7 +2648,9 @@ impl Camp {
         if std::mem::take(&mut self.rt.replan) || self.rt.last_plan.is_none_or(|t| now >= t + PLAN_EVERY || now < t) {
             self.rt.last_plan = Some(super::scheduler::mark(now, PLAN_EVERY, self.rt.stagger, super::scheduler::Pass::Plan));
             self.convert_vanilla_beds(w);
+            w.stand_still(true);
             self.plan(w);
+            w.stand_still(false);
         }
         self.lap(Part::Plan);
         self.step_iceboxes(w);
@@ -2683,7 +2690,9 @@ impl Camp {
             // FIRE-F4: after the rescues, before any other work.
             self.send_firefighters(w, now);
             let unfed = self.send_feeders(w, now);
+            w.stand_still(true);
             self.dispatch(w, now);
+            w.stand_still(false);
             self.report_unfed(&unfed, now);
             super::defence::assign(self, w);
         }
@@ -3405,79 +3414,92 @@ impl Camp {
         let mut big_beds = BTreeMap::new();
         // FIRE-F4: the alarm sounds every bell the scan sees.
         let mut bells: Vec<Pos> = vec![];
-        for y in c[1] - 4..=c[1] + 4 {
-            for x in c[0] - r..=c[0] + r {
-                for z in c[2] - r..=c[2] + r {
-                    let p = [x, y, z];
-                    if self.machines.iter().any(|m| m.at == p) {
-                        continue;
+        // Blocks this scan has no use for wherever they stand: told once, passed over from then on (until
+        // the events ask for other blocks).
+        let mut dull = std::mem::take(&mut self.rt.dull);
+        if self.rt.dull_for != wanted {
+            dull.clear();
+            self.rt.dull_for = wanted.clone();
+        }
+        let spots = w.find_blocks([c[0] - r, c[1] - 4, c[2] - r], [c[0] + r, c[1] + 4, c[2] + r], &|id| !dull.contains(id));
+        for p in spots {
+            let [x, y, z] = p;
+            if let BlockView::Block { id, .. } = w.block(p) {
+                if dull.contains(&id) || self.machines.iter().any(|m| m.at == p) {
+                    continue;
+                }
+                let block = id.clone();
+                let mut of_use = false;
+                if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
+                    slot_machines.push((p, *kind));
+                    of_use = true;
+                }
+                super::event_ground::see(&wanted, &mut seen, &id);
+                let id = super::blueprint::acts_as(&id).to_owned();
+                if super::workstation_rule::is_production(&id) {
+                    production.push((p, id.clone()));
+                    of_use = true;
+                }
+                if super::beds::definition(&id).is_some() {
+                    if let Some(head) = super::beds::claim_pos(w, p) {
+                        if !home_beds.contains(&head) { home_beds.push(head); }
+                        if !beds.contains(&head) { beds.push(head); }
+                        if id == super::beds::HOSPITAL_BED && !medical_beds.contains(&head) { medical_beds.push(head); }
                     }
-                    if let BlockView::Block { id, .. } = w.block(p) {
-                        if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
-                            slot_machines.push((p, *kind));
-                        }
-                        super::event_ground::see(&wanted, &mut seen, &id);
-                        let id = super::blueprint::acts_as(&id).to_owned();
-                        if super::workstation_rule::is_production(&id) {
-                            production.push((p, id.clone()));
-                        }
-                        if super::beds::definition(&id).is_some() {
-                            if let Some(head) = super::beds::claim_pos(w, p) {
-                                if !home_beds.contains(&head) { home_beds.push(head); }
-                                if !beds.contains(&head) { beds.push(head); }
-                                if id == super::beds::HOSPITAL_BED && !medical_beds.contains(&head) { medical_beds.push(head); }
-                            }
-                        } else if super::animals::big_beds::is_big(&id) {
-                            super::animals::big_beds::scan(w, p, &mut animal_beds, &mut big_beds);
-                        } else if id == super::animals::ANIMAL_BED {
-                            animal_beds.push(p);
-                        } else if id == super::animals::ANIMAL_SLEEPING_SPOT {
-                            animal_spots.push(p);
-                        } else if id.ends_with("_bed") {
-                            // One claimable position per bed: skip the second half.
-                            if !beds.iter().any(|&b: &Pos| manhattan(b, p) == 1) {
-                                beds.push(p);
-                            }
-                        } else if id == "minecraft:smoker" || id == "minecraft:furnace" {
-                            stations.push(p);
-                            if id == "minecraft:furnace" {
-                                smelters.push(p);
-                            }
-                        } else if id == "minecraft:blast_furnace" || id == super::power_machines::ELECTRIC_FURNACE {
-                            smelters.push(p);
-                        } else if id == "minecraft:crafting_table" {
-                            tables.push(p);
-                        } else if id == "minecraft:lectern" {
-                            desks.push(p);
-                        } else if id == "minecraft:fire" || id == "minecraft:soul_fire" {
-                            fires.push(p);
-                        } else if id == super::icebox::ICE_BOX {
-                            iceboxes.push(p);
-                        } else if id == super::power_machines::ELECTRIC_FREEZER {
-                            electric_freezers.push(p);
-                        } else if id == super::sculpture::TABLE {
-                            sculpt_tables.push(p);
-                        } else if id == super::bionics::BENCH {
-                            benches.push(p);
-                        } else if id == super::corpses::GRAVE {
-                            graves.push(p);
-                        } else if id == super::animals::BUTCHER_TABLE {
-                            butcher_tables.push(p);
-                        } else if id == super::animals::FEED_TROUGH {
-                            feed_troughs.push(p);
-                        } else if id == super::animals::FEEDING_SPOT {
-                            feeding_spots.push(p);
-                        } else if id == super::fire_fighting::BELL {
-                            bells.push(p);
-                        } else if super::chores::ART.iter().any(|a| a.0 == id) {
-                            art.push(p);
-                        } else if super::chores::is_litter(&id, w.block([x, y - 1, z]).id()) {
-                            litter.push((p, id));
-                        }
+                } else if super::animals::big_beds::is_big(&id) {
+                    super::animals::big_beds::scan(w, p, &mut animal_beds, &mut big_beds);
+                } else if id == super::animals::ANIMAL_BED {
+                    animal_beds.push(p);
+                } else if id == super::animals::ANIMAL_SLEEPING_SPOT {
+                    animal_spots.push(p);
+                } else if id.ends_with("_bed") {
+                    // One claimable position per bed: skip the second half.
+                    if !beds.iter().any(|&b: &Pos| manhattan(b, p) == 1) {
+                        beds.push(p);
                     }
+                } else if id == "minecraft:smoker" || id == "minecraft:furnace" {
+                    stations.push(p);
+                    if id == "minecraft:furnace" {
+                        smelters.push(p);
+                    }
+                } else if id == "minecraft:blast_furnace" || id == super::power_machines::ELECTRIC_FURNACE {
+                    smelters.push(p);
+                } else if id == "minecraft:crafting_table" {
+                    tables.push(p);
+                } else if id == "minecraft:lectern" {
+                    desks.push(p);
+                } else if id == "minecraft:fire" || id == "minecraft:soul_fire" {
+                    fires.push(p);
+                } else if id == super::icebox::ICE_BOX {
+                    iceboxes.push(p);
+                } else if id == super::power_machines::ELECTRIC_FREEZER {
+                    electric_freezers.push(p);
+                } else if id == super::sculpture::TABLE {
+                    sculpt_tables.push(p);
+                } else if id == super::bionics::BENCH {
+                    benches.push(p);
+                } else if id == super::corpses::GRAVE {
+                    graves.push(p);
+                } else if id == super::animals::BUTCHER_TABLE {
+                    butcher_tables.push(p);
+                } else if id == super::animals::FEED_TROUGH {
+                    feed_troughs.push(p);
+                } else if id == super::animals::FEEDING_SPOT {
+                    feeding_spots.push(p);
+                } else if id == super::fire_fighting::BELL {
+                    bells.push(p);
+                } else if super::chores::ART.iter().any(|a| a.0 == id) {
+                    art.push(p);
+                } else if super::chores::litters_by_floor(&id) || super::chores::is_litter(&id, None) {
+                    if super::chores::is_litter(&id, w.block([x, y - 1, z]).id()) {
+                        litter.push((p, id));
+                    }
+                } else if !of_use && !wanted.contains(&block) && !wanted.contains(&id) && !super::part_spoil::is_part_block(&block) {
+                    dull.insert(block);
                 }
             }
         }
+        self.rt.dull = dull;
         // Filth in the camp's rooms is seen however far they stand from the centre.
         for room in &self.rt.rooms.rooms {
             for &p in &room.cells {

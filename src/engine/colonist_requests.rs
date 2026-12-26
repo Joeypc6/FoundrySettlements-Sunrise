@@ -45,26 +45,8 @@ pub fn reset() {
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-fn registry_for(camp: &Camp, base: &Registry) -> Registry {
-    let mut reg = base.clone();
-    for kind in camp
-        .rt
-        .asks
-        .signals
-        .iter()
-        .map(|s| s.name.as_str())
-        .chain(camp.asks.open.iter().map(|r| r.kind.as_str()))
-        .chain(camp.asks.log.iter().map(|r| r.kind.as_str()))
-    {
-        if let Some(item) = crate::core::colonist_requests::def::craft_item(kind) {
-            reg.add_craft_item(&item);
-        }
-    }
-    reg
-}
-
 pub fn for_camp(host: &dyn Host, camp: &Camp) -> Arc<Registry> {
-    Arc::new(registry_for(camp, &get(host)))
+    run::kinds_of(camp, &get(host))
 }
 
 fn button(label: Text, command: &str, color: &str) -> Text {
@@ -92,7 +74,7 @@ pub fn error_text(err: &RequestError) -> Text {
 /// One pass over the colony's requests; tells its managers about new ones.
 pub(super) fn tick(host: &mut dyn ServerHost, camp: &mut Camp, now: u64) {
     let base = get(&*host);
-    let reg = registry_for(camp, &base);
+    let reg = run::keep_kinds(camp, &base);
     run::tick(camp, &reg, now);
     for id in std::mem::take(&mut camp.rt.asks.notices) {
         let Some(open) = camp.asks.open.iter().find(|r| r.id == id) else { continue };
@@ -132,7 +114,7 @@ pub(super) fn handle_click(host: &mut dyn ServerHost, player: PlayerRef, camp_id
     let now = host.level(super::DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     let spot = super::state::with_state(|s| {
         let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
-        let reg = registry_for(camp, &base);
+        let reg = run::kinds_of(camp, &base);
         let done = match click {
             AskClick::Answer { request, answer } => run::answer(camp, &reg, uuid, *request, answer, now),
             AskClick::Change { kind, answer } => run::change(camp, &reg, uuid, kind, answer, now),

@@ -577,29 +577,25 @@ impl Grounds {
     pub fn scan(center: Pos, radius: i32, w: &dyn World) -> Grounds {
         let mut g = Grounds::default();
         let r = radius.min(16);
-        for y in center[1] - 4..=center[1] + 4 {
-            for x in center[0] - r..=center[0] + r {
-                for z in center[2] - r..=center[2] + r {
-                    let p = [x, y, z];
-                    let Some(id) = w.block_id(p) else { continue };
-                    if is_chair(&id) {
-                        let facing = w.property(p, "facing").and_then(|f| facing_step(&f));
-                        g.chairs.push((p, facing));
-                    } else if let Some(v) = Venue::of_block(&id) {
-                        g.venues.push((v, p));
-                    } else if id == "minecraft:snow" {
-                        if g.snow.len() < MAX_CELLS {
-                            g.snow.push(p);
-                        }
-                    } else if id == "minecraft:water" {
-                        let above = [x, y + 1, z];
-                        if g.water.len() < MAX_CELLS && w.block_id(above).is_none() {
-                            g.water.push((p, !w.open_sky(above)));
-                        }
-                    } else if SHELVES.contains(&id.as_str()) {
-                        g.shelves.push(p);
-                    }
+        let of_use = |id: &str| is_chair(id) || Venue::of_block(id).is_some() || matches!(id, "minecraft:snow" | "minecraft:water") || SHELVES.contains(&id);
+        for p in w.find_blocks([center[0] - r, center[1] - 4, center[2] - r], [center[0] + r, center[1] + 4, center[2] + r], &of_use) {
+            let Some(id) = w.block_id(p) else { continue };
+            if is_chair(&id) {
+                let facing = w.property(p, "facing").and_then(|f| facing_step(&f));
+                g.chairs.push((p, facing));
+            } else if let Some(v) = Venue::of_block(&id) {
+                g.venues.push((v, p));
+            } else if id == "minecraft:snow" {
+                if g.snow.len() < MAX_CELLS {
+                    g.snow.push(p);
                 }
+            } else if id == "minecraft:water" {
+                let above = [p[0], p[1] + 1, p[2]];
+                if g.water.len() < MAX_CELLS && w.block_id(above).is_none() {
+                    g.water.push((p, !w.open_sky(above)));
+                }
+            } else if SHELVES.contains(&id.as_str()) {
+                g.shelves.push(p);
             }
         }
         g
