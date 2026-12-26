@@ -445,7 +445,7 @@ pub fn view_campless(roster: &Roster, evo: &Evolution, faction: u8, pane: u8, sc
         players: Vec::new(),
         rank: Rank::Neutral.id() as u8,
         rows: Vec::new(),
-        ext: Default::default(),
+        ext: super::lane_c::Ext { hidden_tabs: u32::MAX, ..Default::default() },
     };
     let mut summaries = Vec::with_capacity(roster.rows.len());
     let mut name_table: Vec<(u8, FactionKind, &str)> = Vec::with_capacity(roster.rows.len());

@@ -291,7 +291,7 @@ fn a_sell_order_never_asks_for_more_than_the_stock() {
     live.stock.insert(SILVER.to_owned(), 15);
     for _ in 0..2 {
         let (_, targets) = build::view(&camp, Screen::Caravans, owner, &live, 0).unwrap();
-        let sells = targets.rows.iter().filter(|c| match c {
+        let sells = targets.clicks().filter(|c| match c {
             Click::Caravan(CaravanClick::Order { item, buy, .. }) => item == GOLD && !*buy,
             Click::Caravan(CaravanClick::AdjustItem { item, .. }) => item == SILVER,
             _ => false,

@@ -1,7 +1,7 @@
 //! The graveyard hut's section of the hut page: its dead (MineColonies' resting citizens), latest first.
 
 use super::hut;
-use super::paper::{Row, RowButton, Rows, Tone};
+use super::paper::{Opt, Row, RowButton, Rows, Tile, Tone};
 use super::registry::SectionDef;
 use super::view::Txt;
 use crate::core::camp::{Camp, Workplace};
@@ -14,7 +14,7 @@ use super::sheet::{Sheet, NO_TAB};
 use super::view::Body;
 use crate::line;
 
-const PACK_SLOTS: usize = 15;
+const DEAD: &str = "minecraft:skeleton_skull";
 
 fn revivable(camp: &Camp, corpse: &Corpse) -> bool {
     corpse.placed && match camp.can_revive_corpse(corpse.id) {
@@ -29,25 +29,29 @@ fn revival_button(b: &mut Rows, corpse: &Corpse, live: &Live) {
     let marked = b.camp.revival_marks.contains(&corpse.id);
     let click = Click::RevivalMark { corpse: corpse.id, pos: corpse.pos, mark: !marked };
     let gone = b.camp.can_revive_corpse(corpse.id).is_err();
-    let refusal = if !b.allowed(&click) {
-        Some(Txt::key("ui.foundry_settlements.no_rights"))
-    } else if gone {
+    let refusal = if gone {
         Some(Txt::from(ReviveError::Dessicated.line()))
     } else if !marked && live.stock.get(SERUM_ITEM).is_none_or(|&n| n == 0) {
         Some(Txt::key("ui.foundry_settlements.revival_no_serum"))
     } else {
         None
     };
-    let lead = if gone {
-        Txt::lit(corpse.name.clone())
+    let sub = if gone {
+        Txt::from(ReviveError::Dessicated.line())
     } else {
         let risk = if b.camp.rt.rules.revival_side_effects { side_effect_chance(corpse.rot) } else { 0.0 };
         let pct = (risk * 100.0).round() as u32;
-        Txt::Key { key: "ui.foundry_settlements.revival_risk".into(), args: vec![Txt::lit(corpse.name.clone()), Txt::lit(pct.to_string())] }
+        Txt::Key { key: "ui.foundry_settlements.revival_risk_short".into(), args: vec![Txt::lit(pct.to_string())] }
     };
     let label = Txt::key(if marked { "ui.foundry_settlements.revival_unmark" } else { "ui.foundry_settlements.revival_mark" });
     let ok = refusal.is_none();
-    b.button(Some(lead), label, refusal, click, ok, marked);
+    let order = Opt::new(label, click).marked(marked).ok_or(ok, refusal.unwrap_or_else(|| Txt::lit("")));
+    b.entry(DEAD, Txt::lit(corpse.name.clone()), sub, Tone::Muted, None, vec![order]);
+}
+
+/// "Day 12", the day somebody died.
+fn day(tick: u64) -> Txt {
+    Txt::Key { key: "ui.foundry_settlements.grave_day".into(), args: vec![Txt::lit((tick / crate::core::thoughts::DAY).to_string())] }
 }
 
 fn page<'a>(b: Rows<'a>, title: Txt) -> Sheet<'a> {
@@ -65,33 +69,36 @@ pub(super) fn corpse_page<'a>(mut b: Rows<'a>, id: u32, live: &Live) -> Option<S
 
 fn strip_buttons(b: &mut Rows, corpse: &Corpse) {
     let (rule, kept) = (b.camp.strip_before_bury, corpse.kept_dressed());
-    let label = Txt::key(if rule { "ui.foundry_settlements.strip_rule_on" } else { "ui.foundry_settlements.strip_rule_off" });
-    b.button(None, label, None, Click::StripRule { on: !rule }, true, rule);
-    b.button(None, Txt::key("ui.foundry_settlements.dont_strip"), None, Click::DontStrip { corpse: corpse.id, on: !kept }, true, kept);
+    b.choice(Txt::key("ui.foundry_settlements.strip_rule"), Some(Txt::key("ui.foundry_settlements.strip_rule_tip")), vec![Opt::switch(rule, Click::StripRule { on: !rule })]);
+    b.choice(Txt::key("ui.foundry_settlements.dont_strip"), Some(Txt::key("ui.foundry_settlements.dont_strip_tip")), vec![Opt::switch(kept, Click::DontStrip { corpse: corpse.id, on: !kept })]);
 }
 
 fn loot(b: &mut Rows, corpse: &Corpse, live: &Live) {
     let may_take = b.camp.admits(b.viewer) && b.camp.can(b.viewer, Action::TossItem);
-    if may_take && !live.corpse_loot.is_empty() {
-        b.button(None, Txt::key("ui.foundry_settlements.corpse_take_all"), None, Click::CorpseTakeAll { corpse: corpse.id }, true, false);
+    if live.corpse_loot.is_empty() {
+        b.empty("minecraft:chest", "ui.foundry_settlements.corpse_nothing", "ui.foundry_settlements.corpse_nothing_hint");
+        return;
     }
     let gear = corpse.gear.len();
-    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_gear")));
-    for slot in [Slot::MainHand, Slot::OffHand, Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet] {
-        let label = Txt::from(crate::core::screens::slot_line(slot));
-        match corpse.gear.iter().position(|g| g.slot == Some(slot)).filter(|&i| i < live.corpse_loot.len()) {
-            Some(i) => stack_row(b, corpse.id, i, label, live, may_take),
-            None => b.push(Row::Pair { left: label, right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted }),
-        }
+    let all = Opt::new(Txt::key("ui.foundry_settlements.corpse_take_all"), Click::CorpseTakeAll { corpse: corpse.id });
+    let stacks = Txt::Key { key: "ui.foundry_settlements.corpse_stacks".into(), args: vec![Txt::lit(live.corpse_loot.len().to_string())] };
+    b.choice(stacks, None, if may_take { vec![all] } else { Vec::new() });
+    // What they wear, then what they carried: the filled slots only.
+    let worn: Vec<(Slot, usize)> = [Slot::MainHand, Slot::OffHand, Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet]
+        .into_iter()
+        .filter_map(|slot| corpse.gear.iter().position(|g| g.slot == Some(slot)).filter(|&i| i < live.corpse_loot.len()).map(|i| (slot, i)))
+        .collect();
+    if !worn.is_empty() {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_gear")));
     }
-    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_tab_inventory")));
-    for n in 0..PACK_SLOTS.max(live.corpse_loot.len().saturating_sub(gear)) {
-        let number = Txt::lit((n + 1).to_string());
-        if gear + n < live.corpse_loot.len() {
-            stack_row(b, corpse.id, gear + n, number, live, may_take);
-        } else {
-            b.push(Row::Pair { left: number, right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted });
-        }
+    for (slot, i) in worn {
+        stack_row(b, corpse.id, i, Txt::from(crate::core::screens::slot_line(slot)), live, may_take);
+    }
+    if live.corpse_loot.len() > gear {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_tab_inventory")));
+    }
+    for i in gear..live.corpse_loot.len() {
+        stack_row(b, corpse.id, i, Txt::lit(""), live, may_take);
     }
 }
 
@@ -114,7 +121,10 @@ pub(super) fn memorials_page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 continue;
             }
         }
-        b.push(Row::text(Txt::lit(memorial.name.clone()), Tone::Muted));
+        b.entry("minecraft:candle", Txt::lit(memorial.name.clone()), day(memorial.died), Tone::Muted, None, Vec::new());
+    }
+    if b.camp.memorials.is_empty() {
+        b.empty("minecraft:candle", "ui.foundry_settlements.memorials_none", "ui.foundry_settlements.memorials_none_hint");
     }
     page(b, Txt::from(line!("screen.foundry_settlements.memorials", "Memorials")))
 }
@@ -136,12 +146,17 @@ fn resting(b: &mut Rows, w: &Workplace, live: &Live) {
     for corpse in &camp.corpses {
         revival_button(b, corpse, live);
     }
-    let mut any = false;
-    for r in camp.burials.iter().rev().filter(|r| r.hut == Some(w.id)).take(60) {
-        any = true;
-        b.push(Row::pair(Txt::lit(r.name.clone()), Txt::Key { key: "ui.foundry_settlements.grave_day".into(), args: vec![Txt::lit((r.died / crate::core::thoughts::DAY).to_string())] }));
-    }
+    let graves: Vec<(Tile, Click)> = camp
+        .burials
+        .iter()
+        .rev()
+        .filter(|r| r.hut == Some(w.id))
+        .take(60)
+        .map(|r| (Tile::new(DEAD, Txt::lit(r.name.clone()), day(r.died)), Click::Nothing))
+        .collect();
+    let any = !graves.is_empty();
+    b.tiles(3, graves);
     if !any {
-        b.push(Row::text(Txt::key("ui.foundry_settlements.hut_resting_none"), Tone::Muted));
+        b.empty(DEAD, "ui.foundry_settlements.hut_resting_none", "ui.foundry_settlements.hut_resting_hint");
     }
 }

@@ -96,20 +96,26 @@ impl Camp {
         self.jail_busy(i) || self.colonists[i].drafted || self.colonist_away_on_caravan(i) || self.caravan_leader(i).is_some() || self.colonist_away_on_pvp(i) || self.brawls(self.colonists[i].id)
     }
 
-    pub fn draft(&mut self, player: u128, id: ColonistId, on: bool, bypass: bool) -> Result<(), Refusal> {
+    /// Why `player` may not draft (`on`) or release this colonist now.
+    pub fn draft_refusal(&self, player: u128, id: ColonistId, on: bool, bypass: bool) -> Option<Refusal> {
         if !self.may_draft(player, bypass) {
-            return Err(Refusal::NotAllowed);
+            return Some(Refusal::NotAllowed);
+        }
+        let Some(i) = self.index(id) else { return Some(Refusal::CannotDraft) };
+        if on && self.colonists[i].incapable_of_violence() {
+            return Some(Refusal::NoViolence);
+        }
+        (on && !self.can_draft(i)).then_some(Refusal::CannotDraft)
+    }
+
+    pub fn draft(&mut self, player: u128, id: ColonistId, on: bool, bypass: bool) -> Result<(), Refusal> {
+        if let Some(why) = self.draft_refusal(player, id, on, bypass) {
+            return Err(why);
         }
         let i = self.index(id).ok_or(Refusal::CannotDraft)?;
         if !on {
             self.undraft(i);
             return Ok(());
-        }
-        if self.colonists[i].incapable_of_violence() {
-            return Err(Refusal::NoViolence);
-        }
-        if !self.can_draft(i) {
-            return Err(Refusal::CannotDraft);
         }
         if !self.colonists[i].drafted {
             self.abort(i);

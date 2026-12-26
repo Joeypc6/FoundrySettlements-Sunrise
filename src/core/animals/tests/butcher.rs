@@ -329,8 +329,8 @@ fn the_window_clicks_toggle_and_step_the_bills_and_the_bills_save() {
     let owner = camp.owner;
     let (view, targets) = build::view(&camp, Screen::Butcher([2, 64, 0]), owner, &Live::default(), 0).unwrap();
     assert!(matches!(view.body, Body::Bench(_)));
-    assert!(targets.rows.contains(&Click::ButcherBill { limit: false }));
-    assert!(targets.rows.contains(&Click::ButcherBill { limit: true }));
+    assert!(targets.offers(&Click::ButcherBill { limit: false }));
+    assert!(targets.offers(&Click::ButcherBill { limit: true }));
     assert_eq!(screens::apply(&mut camp, Screen::Butcher([2, 64, 0]), &Click::ButcherBill { limit: false }, false), Some(Screen::Butcher([2, 64, 0])));
     assert!(!camp.butcher_bills.on);
     screens::apply(&mut camp, Screen::Butcher([2, 64, 0]), &Click::ButcherBill { limit: true }, false);
@@ -397,20 +397,20 @@ fn the_table_asks_for_a_butcher_only_when_nobody_has_cooking_work_on() {
         page.rows
     };
     let idle = Row::text(Txt::key("ui.foundry_settlements.butcher_idle"), Tone::Muted);
-    let nobody = Row::text(Txt::key("ui.foundry_settlements.butcher_hint_worker"), Tone::Bad);
+    let nobody = |rows: &[Row]| rows.iter().any(|r| matches!(r, Row::Choice { title, tone: Tone::Bad, .. } if *title == Txt::key("ui.foundry_settlements.butcher_hint_worker")));
     let seen = rows(&camp);
-    assert!(seen.contains(&idle) && !seen.contains(&nobody), "anyone with cooking work on butchers");
+    assert!(seen.contains(&idle) && !nobody(&seen), "anyone with cooking work on butchers");
     for c in &mut camp.colonists {
         c.priorities.set(Work::Cook, 0);
     }
     let seen = rows(&camp);
-    assert!(seen.contains(&nobody) && !seen.contains(&idle));
+    assert!(nobody(&seen) && !seen.contains(&idle));
 }
 
 #[test]
 fn the_window_lists_the_stock_near_the_table_and_the_idle_butcher() {
     use crate::core::screens::{Live, Screen};
-    use crate::core::ui::{build, paper::Row, view::{Body, Txt}};
+    use crate::core::ui::{build, paper::Row, paper_tests::en, view::{Body, Txt}};
     let (mut camp, _) = camp_with_cook(5);
     let table = [2, 64, 0];
     let mut w = ButcherWorld::default();
@@ -423,11 +423,13 @@ fn the_window_lists_the_stock_near_the_table_and_the_idle_butcher() {
     let live = Live { nearby_stock: nearby, ..Default::default() };
     let (view, _) = build::view(&camp, Screen::Butcher(table), camp.owner, &live, 0).unwrap();
     let Body::Bench(page) = view.body else { panic!("a paper page") };
-    assert!(page.rows.contains(&Row::pair(Txt::item("minecraft:beef"), Txt::lit("3"))));
-    assert!(page.rows.contains(&Row::pair(Txt::item("minecraft:leather"), Txt::lit("2"))));
+    let Some(Row::Tiles(stock)) = page.rows.last() else { panic!("{:?}", page.rows) };
+    let stock: Vec<_> = stock.iter().map(|t| (t.icon.as_str(), t.value.clone())).collect();
+    assert_eq!(stock, [("minecraft:beef", Txt::lit("3")), ("minecraft:leather", Txt::lit("2"))]);
     let c = &camp.colonists[0];
-    let cook = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::lit(c.name.clone()), Txt::lit(c.skill(Work::Cook).to_string())] };
-    assert!(page.rows.contains(&Row::pair(Txt::key("ui.foundry_settlements.butcher_cook"), cook)), "the assigned cook shows while idle");
+    let skill = format!("skill {}", c.skill(Work::Cook));
+    let idle = |r: &Row| matches!(r, Row::Choice { title, sub, .. } if *title == Txt::lit(c.name.clone()) && en(sub).starts_with("Cook - ") && en(sub).ends_with(&skill));
+    assert!(page.rows.iter().any(idle), "the assigned cook shows while idle: {:?}", page.rows);
 }
 
 #[test]

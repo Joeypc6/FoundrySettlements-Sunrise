@@ -48,9 +48,11 @@ pub mod research;
 pub mod research_layout;
 pub mod research_search;
 pub mod rooms;
+pub mod roster;
 pub mod schedule;
 pub mod sheet;
 pub mod social;
+pub mod state;
 pub mod stock;
 pub mod queue;
 pub mod recipe_tree;
@@ -143,3 +145,9 @@ mod work_tests;
 mod activity_tests;
 #[cfg(test)]
 mod no_cut_tests;
+#[cfg(test)]
+pub(crate) mod kit_tests;
+#[cfg(test)]
+mod roster_tests;
+#[cfg(test)]
+pub(crate) mod world_tests;

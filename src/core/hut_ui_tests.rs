@@ -5,8 +5,9 @@ use super::camp::*;
 use super::construction::Kind;
 use super::permissions::Action;
 use super::screens::{self, Click, Live, Screen};
+use super::ui::build::Targets;
 use super::ui::paper::{PaperView, Row};
-use super::ui::paper_tests::{built, en};
+use super::ui::paper_tests::{built, control_at, en};
 use super::*;
 
 fn built_hut(camp: &mut Camp, work: Work) -> u32 {
@@ -16,21 +17,20 @@ fn built_hut(camp: &mut Camp, work: Work) -> u32 {
 }
 
 /// The hut window's Build tab (`Settings` for the builder mode).
-fn hut(camp: &Camp, wp: u32) -> (PaperView, Vec<Click>) {
-    let (p, t) = built(camp, Screen::HutTab(wp, 2), &Live::default());
-    (p, t.rows)
+fn hut(camp: &Camp, wp: u32) -> (PaperView, Targets) {
+    built(camp, Screen::HutTab(wp, 2), &Live::default())
 }
 
-fn settings(camp: &Camp, wp: u32) -> (PaperView, Vec<Click>) {
-    let (p, t) = built(camp, Screen::HutTab(wp, 3), &Live::default());
-    (p, t.rows)
+fn settings(camp: &Camp, wp: u32) -> (PaperView, Targets) {
+    built(camp, Screen::HutTab(wp, 3), &Live::default())
 }
 
-/// The text of the button standing for `click` (its lead, label and tooltip).
-fn button(tab: &(PaperView, Vec<Click>), click: &Click) -> String {
-    let i = tab.1.iter().position(|c| c == click).expect("the button");
-    let Row::Button { lead, label, tip, .. } = &tab.0.rows[i] else { panic!("a button") };
-    lead.iter().chain([label]).chain(tip.iter()).map(en).collect::<Vec<_>>().join(" | ")
+/// The text of the button standing for `click` (its row's title, its label and tooltip).
+fn button((page, targets): &(PaperView, Targets), click: &Click) -> String {
+    let (row, cell, _) = super::ui::paper::placed(&targets.rows).find(|(_, _, c)| *c == click).expect("the button");
+    let Row::Choice { title, .. } = &page.rows[row] else { panic!("{:?}", page.rows[row]) };
+    let shown = control_at(&page.rows, row, cell);
+    [en(title), shown.label, shown.tip].join(" | ")
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn repair_click_orders_the_styled_building_of_the_hut() {
     let mut camp = camp_with(1, &mut m);
     let wid = built_hut(&mut camp, Work::Farm);
     camp.workplaces[0].style = Some("nordic".into());
-    assert!(hut(&camp, wid).1.contains(&Click::HutRepair { wp: wid }));
+    assert!(hut(&camp, wid).1.offers(&Click::HutRepair { wp: wid }));
     // The lookup gets the workplace's style, building and level, as `/foundry repair` gives it.
     let asked = std::cell::RefCell::new(Vec::new());
     let styled = |s: &str, b: &str, l: u8| {
@@ -62,7 +62,7 @@ fn remove_needs_a_second_click_within_five_seconds() {
     let mut camp = camp_with(1, &mut m);
     let wid = built_hut(&mut camp, Work::Farm);
     let click = Click::HutRemove { wp: wid };
-    assert!(hut(&camp, wid).1.contains(&click));
+    assert!(hut(&camp, wid).1.offers(&click));
     camp.rt.last_tick = Some(1000);
     screens::apply(&mut camp, Screen::Hut(wid), &click, false);
     assert!(!camp.orders.iter().any(|o| !o.done && o.kind == Kind::Remove), "the first click only asks");
@@ -85,7 +85,7 @@ fn builder_mode_button_toggles_auto_and_manual() {
     let mut camp = camp_with(1, &mut m);
     let wid = built_hut(&mut camp, Work::Build);
     let mode = Click::BuilderMode { wp: wid };
-    assert!(!settings(&camp, wid).1.contains(&mode), "hidden until BUILDER_MODE is researched");
+    assert!(!settings(&camp, wid).1.offers(&mode), "hidden until BUILDER_MODE is researched");
     camp.research.grant(crate::core::research_tree::tree().nodes.iter().find(|n| n.effects.iter().any(|e| e.id == "minecolonies:effects/buildermodeunlock")).unwrap().id.as_str());
     let now = |camp: &Camp| button(&settings(camp, wid), &Click::BuilderMode { wp: wid });
     assert!(now(&camp).starts_with("Building mode | Automatic"), "{}", now(&camp));
@@ -97,7 +97,7 @@ fn builder_mode_button_toggles_auto_and_manual() {
     // Other huts don't have it.
     let mut other = camp_with(1, &mut m);
     let farm = built_hut(&mut other, Work::Farm);
-    assert!(!settings(&other, farm).1.contains(&Click::BuilderMode { wp: farm }));
+    assert!(!settings(&other, farm).1.offers(&Click::BuilderMode { wp: farm }));
 }
 
 #[test]

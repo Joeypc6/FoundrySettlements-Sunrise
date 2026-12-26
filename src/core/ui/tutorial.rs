@@ -1,8 +1,8 @@
 //! The Tutorial tab of the colony window: the step to do, its buttons and the chapter list.
 
 use super::build::{self, Targets};
-use super::paper::{Row, Rows, Tone};
-use super::registry::{self, TabCtx, TabDef, TabId, Window};
+use super::paper::{Opt, Pill, Row, Rows, Tile, Tone};
+use super::registry::{self, Group, TabCtx, TabDef, TabId, Window};
 use super::view::{Body, Txt, View};
 use crate::core::camp::Camp;
 use crate::core::screens::{Click, Live, Screen};
@@ -18,7 +18,8 @@ pub const TAB: TabDef = TabDef::rows(
     999,
     17,
     rows,
-);
+)
+.group(Group::Home);
 
 pub const BACK: u16 = 1;
 pub const SKIP: u16 = 2;
@@ -106,17 +107,9 @@ pub fn press(progress: &mut Progress, book: &Book, mods: &Mods, code: u16, arg: 
     Pressed::Changed
 }
 
-fn button(b: &mut Rows, owner: TabId, label: Txt, code: u16, arg: u32, marked: bool) {
-    b.act(
-        Row::Button {
-            lead: None,
-            label,
-            tip: None,
-            enabled: true,
-            marked,
-        },
-        Click::Custom { owner, code, arg },
-    );
+/// A button of the tutorial: no change to a colony (the reader may have none), so every rank may press it.
+fn press_option(owner: TabId, label: Txt, code: u16, arg: u32) -> Opt {
+    Opt::new(label, Click::Custom { owner, code, arg }).anyone()
 }
 
 fn ui(key: &str) -> Txt {
@@ -131,7 +124,9 @@ fn counted(key: &str, args: Vec<Txt>) -> Txt {
 }
 
 fn rows(b: &mut Rows, ctx: &TabCtx) {
+    let none = |b: &mut Rows| b.empty("minecraft:book", "ui.foundry_settlements.tutorial_empty", "ui.foundry_settlements.tutorial_empty_hint");
     let (Some(live), Some(owner)) = (&ctx.live.tutorial, registry::tab_id(ID)) else {
+        none(b);
         return;
     };
     let TutorialLive {
@@ -141,15 +136,15 @@ fn rows(b: &mut Rows, ctx: &TabCtx) {
     } = live;
     let steps = book.steps(mods);
     if steps.is_empty() {
-        b.push(Row::text(ui("empty"), Tone::Muted));
+        none(b);
         return;
     }
     let chapters = book.visible(mods);
     let shown = progress.shown(&steps);
     let arg = shown.map_or(u32::MAX, |i| i as u32);
+    let option = |label: &str, code: u16| press_option(owner, ui(label), code, arg);
     if progress.stopped {
-        b.push(Row::text(ui("stopped"), Tone::Muted));
-        button(b, owner, ui("resume"), RESUME, arg, true);
+        b.entry("minecraft:book", ui("stopped"), Txt::lit(""), Tone::Muted, None, vec![option("resume", RESUME).marked(true)]);
     } else if let Some(at) = shown {
         let entry = &steps[at];
         let of: Vec<&str> = steps
@@ -163,62 +158,56 @@ fn rows(b: &mut Rows, ctx: &TabCtx) {
             .map_or(1, |i| i + 1);
         let open = progress.is_open(&entry.key);
         b.push(Row::Header(Txt::key(&entry.chapter.title_key)));
-        b.push(Row::text(Txt::key(&entry.step.title_key), Tone::Ink));
-        b.push(Row::text(Txt::key(&entry.step.text_key), Tone::Muted));
-        b.push(Row::pair(
-            ui("step"),
-            counted(
-                "count",
-                vec![Txt::lit(number.to_string()), Txt::lit(of.len().to_string())],
-            ),
-        ));
-        if progress.done.contains(&entry.key) {
-            b.push(Row::text(ui("ticked"), Tone::Good));
-        } else if progress.skipped.contains(&entry.key) {
-            b.push(Row::text(ui("skipped"), Tone::Muted));
-        }
+        // The step, what it asks for, and the buttons that go on from it.
+        let mut go = Vec::new();
         if open && entry.step.done_when.asks_confirmation() {
-            button(b, owner, ui("done"), DONE, arg, true);
+            go.push(option("done", DONE).marked(true));
         }
-        button(
-            b,
-            owner,
-            ui(if open { "skip" } else { "next" }),
-            SKIP,
-            arg,
-            false,
-        );
+        go.push(option(if open { "skip" } else { "next" }, SKIP));
         if at > 0 {
-            button(b, owner, ui("back"), BACK, arg, false);
+            go.push(option("back", BACK));
         }
         if entry.step.guide.is_some() {
-            button(b, owner, ui("guide"), GUIDE, arg, false);
+            go.push(option("guide", GUIDE));
         }
+        b.entry("icon_start", Txt::key(&entry.step.title_key), Txt::key(&entry.step.text_key), Tone::Muted, None, go);
+        let mut marks = vec![Pill::new(
+            Txt::Template {
+                en: "%s %s".into(),
+                args: vec![ui("step"), counted("count", vec![Txt::lit(number.to_string()), Txt::lit(of.len().to_string())])],
+            },
+            Tone::Title,
+        )];
+        if progress.done.contains(&entry.key) {
+            marks.push(Pill::new(ui("ticked"), Tone::Good));
+        } else if progress.skipped.contains(&entry.key) {
+            marks.push(Pill::new(ui("skipped"), Tone::Muted));
+        }
+        b.pills(marks);
+        let mut leave = Vec::new();
         if of.iter().any(|key| progress.is_open(key)) {
-            button(b, owner, ui("skip_chapter"), SKIP_CHAPTER, arg, false);
+            leave.push(option("skip_chapter", SKIP_CHAPTER));
         }
-        button(b, owner, ui("stop"), STOP, arg, false);
+        leave.push(option("stop", STOP));
+        b.choice(ui("more"), None, leave);
     } else {
-        b.push(Row::text(ui("finished"), Tone::Good));
-        button(b, owner, ui("back"), BACK, arg, false);
-        button(b, owner, ui("restart"), RESTART, arg, false);
+        b.entry("icon_check", ui("finished"), Txt::lit(""), Tone::Good, None, vec![option("back", BACK), option("restart", RESTART)]);
     }
     b.push(Row::Header(ui("chapters")));
+    // The chapters as cards, two to a row, with how far each one is.
+    let mut cards = Vec::new();
     for (i, (chapter, of)) in chapters.iter().enumerate() {
         let ticked = of.iter().filter(|e| !progress.is_open(&e.key)).count();
-        let label = counted(
-            "chapter",
-            vec![
-                Txt::key(&chapter.title_key),
-                Txt::lit(ticked.to_string()),
-                Txt::lit(of.len().to_string()),
-            ],
-        );
-        let here = shown.is_some_and(|at| steps[at].chapter.id == chapter.id);
-        if progress.stopped {
-            b.push(Row::text(label, Tone::Muted));
-        } else {
-            button(b, owner, label, CHAPTER, i as u32, here);
-        }
+        let here = !progress.stopped && shown.is_some_and(|at| steps[at].chapter.id == chapter.id);
+        let share = (ticked * 100).checked_div(of.len()).unwrap_or(0) as u8;
+        let icon = if ticked == of.len() { "icon_check" } else { "minecraft:book" };
+        let mut card = Tile::new(icon, Txt::key(&chapter.title_key), Txt::ratio(ticked, of.len())).bar(share).tone(if here { Tone::Title } else { Tone::Ink });
+        card.act = !progress.stopped;
+        let click = if progress.stopped { Click::Nothing } else { Click::Custom { owner, code: CHAPTER, arg: i as u32 } };
+        cards.push((card, click));
+    }
+    for pair in cards.chunks(2) {
+        let (row, clicks) = pair.iter().cloned().unzip();
+        b.act(Row::Tiles(row), if progress.stopped { Click::Nothing } else { Click::Many(clicks) });
     }
 }

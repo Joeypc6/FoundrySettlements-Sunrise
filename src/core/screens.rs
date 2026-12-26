@@ -112,6 +112,8 @@ impl Screen {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Click {
     Nothing,
+    /// The clicks of a row's cards or options, in their order; a press names one of them (`ui::ids::Act::Cell`).
+    Many(Vec<Click>),
     /// A button of a registered tab: the tab's handler gives `code` and `arg` their meaning.
     Custom { owner: super::ui::registry::TabId, code: u16, arg: u32 },
     ToggleStorage { pos: super::Pos },
@@ -412,7 +414,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             camp.cancel_player_craft(*id);
             Some(screen)
         }
-        Click::Nothing => Some(screen),
+        Click::Nothing | Click::Many(_) => Some(screen),
         Click::Custom { owner, code, arg } => super::ui::registry::press(camp, *owner, &super::ui::registry::Press { player, screen, code: *code, arg: *arg, right }),
         Click::Open(s) => Some(*s),
         Click::Close => None,
@@ -847,7 +849,7 @@ pub fn hut_upgrade_gate(camp: &Camp, wp: u32) -> Result<(), Line> {
 /// What a click needs from the player's rank in the colony (checked on the server for every click).
 pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
-        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::UseDevice { .. } | Click::Seller(_) => None,
+        Click::Nothing | Click::Many(_) | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::UseDevice { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         Click::Schedule(_) => Some(Action::ManageSchedules),
         Click::PreventiveDoses | Click::Tonic(_) => Some(Action::ManageDrugs),

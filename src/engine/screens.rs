@@ -1146,11 +1146,16 @@ pub(crate) fn debug_press(host: &mut dyn ServerHost, uuid: u128, find: impl FnOn
     Some(id.is_some_and(|id| window_button(host, uuid, id.encode())))
 }
 
-/// The id a real press of `row` carries in this window: sheets, paper windows and pack offers differ.
-fn press_id(shown: &Shown, row: u16) -> Option<Id> {
+/// The id a real press of the `at`th place ([`ui::paper::placed`]) carries in this window: sheets, paper windows
+/// and pack offers differ.
+fn press_id(shown: &Shown, at: u16) -> Option<Id> {
     use ui::ids::Act;
     let (Shown::Window(targets) | Shown::CargoWindow(targets, _) | Shown::Seller(targets, _)) = shown;
-    let click = targets.rows.get(usize::from(row)).filter(|c| **c != Click::Nothing)?;
+    let (row, cell, click) = ui::paper::placed(&targets.rows).nth(usize::from(at)).filter(|(_, _, c)| **c != Click::Nothing)?;
+    if let Some(cell) = cell {
+        return u16::try_from(row * ui::paper::MAX_OPTIONS + cell).ok().map(|row| Id::new(Act::Cell, row));
+    }
+    let row = u16::try_from(row).ok()?;
     if let (Shown::CargoWindow(_, base), Click::CargoDrop { .. }) = (shown, click) {
         let offer = base.checked_add(u32::from(row))?;
         return Some(Id::new(Act::CargoOffer, (offer & 0xfff) as u16).with_scroll((offer >> 12) as u16));
@@ -1161,15 +1166,15 @@ fn press_id(shown: &Shown, row: u16) -> Option<Id> {
         .find(|&id| ui::build::resolve(targets, id).as_ref() == Some(click))
 }
 
-/// The row of the `nth` click whose variant, or the variant it wraps, is `name`.
+/// The place ([`ui::paper::placed`]) of the `nth` click whose variant, or the variant it wraps, is `name`.
 pub(crate) fn named_row(clicks: &[Click], name: &str, nth: usize) -> Option<u16> {
     let is_named = |click: &Click| {
         let text = format!("{click:?}");
         let mut words = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty());
         words.next() == Some(name) || (text.contains('(') && words.next() == Some(name))
     };
-    let row = clicks.iter().enumerate().filter(|(_, click)| is_named(click)).nth(nth)?.0;
-    u16::try_from(row).ok()
+    let at = ui::paper::placed(clicks).enumerate().filter(|(_, (_, _, click))| is_named(click)).nth(nth)?.0;
+    u16::try_from(at).ok()
 }
 
 /// The click a button id stands for in the window `uuid` has open (`None`: they have none, or the id isn't one of its).
@@ -1533,8 +1538,8 @@ mod window_tests {
         let (s, key, owner) = state();
         // A player with no window.
         assert!(window_click(&s, 0xDEAD, Id::new(Act::Close, 0)).is_none());
-        // An id the open window does not offer: another window's action, a row past the list, a tab on the prison.
-        for id in [Id::new(Act::SheetTab, 1), Id::new(Act::PermToggle, 0), Id::new(Act::ArrestGuest, 0), Id::new(Act::PrisonerOrder, 4 * 9), Id::new(Act::PrisonerOps, 9), Id::new(Act::OpenCitizen, 0)] {
+        // An id the open window does not offer: another window's action, a row past the list, a tab past the rail.
+        for id in [Id::new(Act::SheetTab, 99), Id::new(Act::PermToggle, 0), Id::new(Act::ArrestGuest, 0), Id::new(Act::PrisonerOrder, 4 * 9), Id::new(Act::PrisonerOps, 9), Id::new(Act::OpenCitizen, 0)] {
             assert!(window_click(&s, owner, id).is_none(), "{id:?}");
         }
         let _ = key;

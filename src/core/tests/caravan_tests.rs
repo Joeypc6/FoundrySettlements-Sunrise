@@ -302,7 +302,7 @@ fn caravan_paper_window_builds_validates_clicks_and_enforces_rank() {
     assert_eq!(screens::click_needs(&Click::Caravan(CaravanClick::Form)), Some(PermAction::ManageHuts));
     let (friend_view, _) = build::view(&camp, Screen::Caravans, friend, &live, 0).unwrap();
     let Body::Letter(paper) = friend_view.body else { panic!("expected paper view") };
-    assert!(paper.rows.iter().all(|r| !matches!(r, crate::core::ui::paper::Row::Button { enabled: true, .. })), "friend without ManageHuts must see disabled buttons");
+    assert!(paper.rows.iter().all(|r| !r.pressable()), "friend without ManageHuts must see disabled buttons: {:?}", paper.rows);
 
     let owner = camp.owner;
     screens::apply_by(&mut camp, owner, Screen::Caravans, &Click::Caravan(CaravanClick::ToggleMember(c0)), false, &|_, _, _| None);

@@ -52,6 +52,8 @@ pub enum Act {
     PaperRow = 33,
     CargoOffer = 34,
     BatterySlot = 35,
+    /// Row = `row * 8 + k`: the `k`th card or option of a row of any window's list (`Click::Many`).
+    Cell = 36,
     // Lane C (work orders, requests, rooms, research) takes 64 and up; lane B's windows have 32..63.
     /// Row = the order's row * 2 + 1 to raise its priority by one, + 0 to lower it.
     OrderStep = 64,
@@ -116,7 +118,7 @@ pub enum Act {
 }
 
 impl Act {
-    pub const ALL: [Act; 47] = [
+    pub const ALL: [Act; 48] = [
         Act::Close,
         Act::Back,
         Act::OpenCitizen,
@@ -132,6 +134,7 @@ impl Act {
         Act::PaperRow,
         Act::CargoOffer,
         Act::BatterySlot,
+        Act::Cell,
         Act::OrderStep,
         Act::OrderCancel,
         Act::OrderBuilder,

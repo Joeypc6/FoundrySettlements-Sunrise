@@ -992,7 +992,10 @@ fn comms_tab_shows_the_console_and_its_clicks_ask_for_rights() {
         let registry::Page::Rows { build, .. } = tab.page else { panic!("rows") };
         let mut b = crate::core::ui::paper::Rows::new(c, viewer);
         build(&mut b, &TabCtx { camp: c, viewer, live: &live, subject: Subject::Colony });
-        b.rows.iter().zip(&b.clicks).filter(|(r, _)| r.pressable()).map(|(r, c)| (matches!(r, crate::core::ui::paper::Row::Button { enabled: true, .. }), c.clone())).collect::<Vec<_>>()
+        crate::core::ui::paper::placed(&b.clicks)
+            .filter(|(_, _, c)| **c != Click::Nothing)
+            .map(|(row, cell, c)| (crate::core::ui::paper_tests::control_at(&b.rows, row, cell).on, c.clone()))
+            .collect::<Vec<_>>()
     };
     let offer = Click::Comms(CommsClick::Ask(Ask::Propose { to: 2, deal: Deal::Alliance }));
     assert!(build(&camps[0], OWNER).contains(&(true, offer.clone())));

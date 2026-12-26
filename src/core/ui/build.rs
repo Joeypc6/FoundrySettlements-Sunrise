@@ -2,9 +2,10 @@
 //! [`Targets`] the server keeps beside it so a button id can be resolved without trusting the client.
 
 use super::ids::{Act, Id, Link};
-use super::paper::Rows;
+use super::paper::{MAX_OPTIONS, Rows};
 use super::registry::{self, Subject, TabCtx};
-use super::view::{BatteryBufferView, Body, CitizenRow, GuestRow, Overview, PermRow, Permissions, PrisonerRow, Txt, View};
+use super::roster::{CitizenRow, Citizens};
+use super::view::{BatteryBufferView, Body, GuestRow, Overview, PermRow, Permissions, PrisonerRow, Txt, View};
 use crate::core::camp::{Camp, FULL, HUNGER_PER_TICK};
 use crate::core::chronicle::What;
 use crate::core::mobs::DangerKind;
@@ -33,6 +34,19 @@ pub struct Targets {
     pub rows: Vec<Click>,
     /// What the rows of the work orders, requests, rooms and research windows stand for (`lane_c.rs`).
     pub ext: super::lane_c::Ext,
+}
+
+#[cfg(test)]
+impl Targets {
+    /// Every click the window's rows stand for, those of their cards and options too.
+    pub(crate) fn clicks(&self) -> impl Iterator<Item = &Click> {
+        super::paper::placed(&self.rows).map(|(_, _, click)| click)
+    }
+
+    /// Whether some row, card or option stands for `click`.
+    pub(crate) fn offers(&self, click: &Click) -> bool {
+        self.clicks().any(|c| c == click)
+    }
 }
 
 /// Builds a battery buffer window without requiring a Camp. Insert and extract availability
@@ -79,11 +93,14 @@ fn animal_screen(screen: Screen) -> bool {
 /// The window for `screen` as `viewer` sees it, scrolled to `scroll`; `None` when what it shows is gone.
 pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
     let (mut view, mut t) = window(camp, screen, viewer, live, scroll)?;
-    if let Some(strip) = view.body.strip() {
+    if let Some(strip) = view.body.strip().filter(|_| view.hidden_tabs != u32::MAX) {
         let ctx = TabCtx { camp, viewer, live, subject: Subject::of(camp, screen)? };
         view.hidden_tabs |= registry::hidden(strip, &ctx);
         t.ext.hidden_tabs = view.hidden_tabs;
         (view.extra_tabs, t.ext.data_tabs) = live.data_tabs.strip(strip);
+    } else {
+        // No strip is drawn, so no tab press is good.
+        t.ext.hidden_tabs = u32::MAX;
     }
     Some((view, t))
 }
@@ -196,17 +213,23 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
                 .filter(|c| !camp.rt.banished.contains(&c.id))
                 .map(|c| {
                     t.citizens.push(c.id);
+                    let title = camp.shown_title(c).as_ref().map(Txt::from);
                     let health = live.health.iter().find(|h| h.0 == c.id).map(|h| (h.1, h.2)).or(c.health);
                     CitizenRow {
-                        name: Txt::from(&camp.shown_name(c)),
+                        name: c.name.clone(),
+                        title,
                         job: Txt::from(c.hired.map_or_else(|| line!("message.foundry_settlements.colonist_cap", "Colonist"), |w| w.title_line())),
                         mood: c.mood,
                         health: health.map(|(h, m)| (h.round().max(0.0) as u16, m.round().max(1.0) as u16)),
                         food: (c.hunger / FULL * 100.0).round().clamp(0.0, 100.0) as u8,
+                        state: super::state::state(camp, c),
                     }
                 })
                 .collect();
-            (title, Body::Citizens(rows))
+            // The ones that don't fit are the last, so every card keeps its colonist.
+            let page = Citizens::fitting(rows);
+            t.citizens.truncate(page.rows.len());
+            (title, Body::Citizens(page))
         }
         Screen::Permissions(r) => {
             let shown = Rank::from_id(usize::from(r)).unwrap_or(Rank::Friend);
@@ -282,10 +305,10 @@ fn takes(screen: Screen, act: Act) -> bool {
         Screen::Camp => matches!(act, Act::SheetTab | Act::SheetRow | Act::Close | Act::Link),
         Screen::Citizens => matches!(act, Act::SheetTab | Act::Back | Act::Close | Act::Link | Act::OpenCitizen),
         Screen::Permissions(_) => matches!(act, Act::SheetTab | Act::Back | Act::Close | Act::Link | Act::PermRank | Act::PermToggle | Act::PermPlayer),
-        Screen::Prison => matches!(act, Act::Back | Act::Close | Act::PrisonerOrder | Act::PrisonerOps | Act::OpenArrest),
-        Screen::Arrest => matches!(act, Act::Back | Act::Close | Act::ArrestGuest),
+        Screen::Prison => matches!(act, Act::SheetTab | Act::Back | Act::Close | Act::PrisonerOrder | Act::PrisonerOps | Act::OpenArrest),
+        Screen::Arrest => matches!(act, Act::SheetTab | Act::Back | Act::Close | Act::ArrestGuest),
         // FACTIONS-EVO U1 (begin)
-        Screen::Factions { .. } => matches!(act, Act::Back | Act::Close | Act::FactionSelect | Act::FactionPane | Act::FactionGift),
+        Screen::Factions { .. } => matches!(act, Act::SheetTab | Act::Back | Act::Close | Act::FactionSelect | Act::FactionPane | Act::FactionGift),
         // FACTIONS-EVO U1 (end)
         _ => false,
     }
@@ -338,16 +361,30 @@ pub fn reactivate_view(pos: crate::core::Pos, name: &str, story_key: &str, takeo
         scroll,
         manage: true,
         edit_perms: false,
-        hidden_tabs: 0, extra_tabs: Vec::new(),
+        // There is no living colony whose pages the rail could open.
+        hidden_tabs: u32::MAX,
+        extra_tabs: Vec::new(),
         body: Body::Trade(paper),
     };
-    (view, targets(Screen::Reactivate { pos }, clicks))
+    let mut t = targets(Screen::Reactivate { pos }, clicks);
+    t.ext.hidden_tabs = u32::MAX;
+    (view, t)
 }
 
 /// The click a button id stands for in this window, or `None` for an id the window doesn't have
 /// (an unknown action, another window's action, a row out of range). The server still checks the
 /// player's rank for the click (`screens::click_needs`) before it changes anything.
 pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
+    if id.act == Act::Cell {
+        let (row, cell) = (usize::from(id.row) / MAX_OPTIONS, usize::from(id.row) % MAX_OPTIONS);
+        let Some(Click::Many(cells)) = t.rows.get(row) else { return None };
+        return cells.get(cell).filter(|c| !matches!(c, Click::Nothing | Click::Many(_))).cloned();
+    }
+    // A row of cards has no click of its own.
+    resolve_row(t, id).filter(|c| !matches!(c, Click::Many(_)))
+}
+
+fn resolve_row(t: &Targets, id: Id) -> Option<Click> {
     if let Some(click) = data_tab_press(t, id) {
         return Some(click);
     }
@@ -366,7 +403,8 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
                 Screen::HutAnimals(wp) => Screen::Hut(wp),
                 _ => Screen::Camp,
             })),
-            Act::PaperRow => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
+            Act::SheetTab => registry::colony_tab_click(id.row, t.ext.hidden_tabs, None),
+            Act::PaperRow | Act::SheetRow => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
             _ if !matches!(t.screen, Screen::Animals(_)) => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
             _ => None,
         };
@@ -374,8 +412,10 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     if matches!(t.screen, Screen::Letter(_) | Screen::Asks | Screen::Caravans) {
         return match id.act {
             Act::Close => Some(Click::Close),
-            Act::Back if t.screen == Screen::Caravans => Some(Click::Open(Screen::Camp)),
-            Act::PaperRow => t.rows.get(usize::from(id.row)).filter(|c| **c != Click::Nothing).cloned(),
+            Act::Back if t.screen != Screen::Asks && !matches!(t.screen, Screen::Caravans) => None,
+            Act::Back => Some(Click::Open(Screen::Camp)),
+            Act::SheetTab => registry::colony_tab_click(id.row, t.ext.hidden_tabs, None),
+            Act::PaperRow | Act::SheetRow => t.rows.get(usize::from(id.row)).filter(|c| **c != Click::Nothing).cloned(),
             _ => None,
         };
     }

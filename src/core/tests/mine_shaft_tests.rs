@@ -516,8 +516,7 @@ fn the_hut_window_chooses_the_level_the_miners_work() {
         crate::core::ui::build::view(&camp, screens::Screen::Hut(wp), camp.owner, &live, 0)
             .unwrap();
     let choose = targets
-        .rows
-        .iter()
+        .clicks()
         .find(|c| matches!(c, screens::Click::Custom { arg: 2, .. }))
         .cloned()
         .expect("a button for level 2");

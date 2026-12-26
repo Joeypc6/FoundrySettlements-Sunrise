@@ -456,10 +456,10 @@ fn the_health_tab_shows_age_conditions_and_the_race() {
         assert!(shown.iter().any(|t| t.contains(want)), "{want}: {shown:?}");
     }
     assert!(shown.iter().any(|t| t.starts_with("Cataracts (") && t.ends_with("): 30%")), "{shown:?}");
-    let meters: Vec<u8> = p.rows.iter().filter_map(|r| match r { Row::Meter { pct, .. } => Some(*pct), _ => None }).collect();
-    assert!(meters.contains(&62) && meters.contains(&31), "{meters:?}");
+    let bars: Vec<u8> = p.rows.iter().filter_map(|r| match r { Row::Tiles(tiles) => Some(tiles), _ => None }).flatten().filter_map(|t| t.pct).collect();
+    assert!(bars.contains(&62) && bars.contains(&31), "{bars:?}");
     let (p, _) = built(&camp, Screen::Colonist(id), &screens::Live::default());
-    assert!(texts_of(&p).iter().any(|t| t == "Age"));
+    assert!(texts_of(&p).iter().any(|t| t.starts_with("Age: ")));
     let lines = body_sheet::lines(&camp, &camp.colonists[0]);
     assert!(lines.iter().any(|l| l.key == "screen.foundry_settlements.condition_line"));
 }

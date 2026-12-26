@@ -504,8 +504,8 @@ fn a_held_captive_cannot_be_sold_to_a_slaver_through_the_trade_window() {
     });
 
     let (_, targets) = crate::core::ui::build::view(&camps[0], Screen::Trade, HOME, &screens::Live::default(), 0).unwrap();
-    assert!(targets.rows.contains(&Click::Trade(Act::TogglePrisoner(own))));
-    assert!(!targets.rows.contains(&Click::Trade(Act::TogglePrisoner(held))));
+    assert!(targets.offers(&Click::Trade(Act::TogglePrisoner(own))));
+    assert!(!targets.offers(&Click::Trade(Act::TogglePrisoner(held))));
 
     camps[0].trade_act(&Act::TogglePrisoner(held), false, now);
     assert!(!camps[0].trade_act(&Act::Accept, false, now));

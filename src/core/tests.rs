@@ -3626,8 +3626,8 @@ fn screens_roster_priorities_stock_research() {
     let live = Live { health: vec![(ColonistId(1), 15.0, 20.0)], stock: [("minecraft:oak_log".to_string(), 80)].into(), ..Default::default() };
     // The citizens tab: one row per colonist, a press opens their screen.
     let (view, targets) = super::ui::build::view(&camp, Screen::Citizens, camp.owner, &live, 0).unwrap();
-    let super::ui::view::Body::Citizens(rows) = &view.body else { panic!("the citizens tab") };
-    assert_eq!(rows.len(), 3);
+    let super::ui::view::Body::Citizens(roster) = &view.body else { panic!("the citizens tab") };
+    assert_eq!((roster.rows.len(), roster.more), (3, 0));
     let first = camp.colonists[0].id;
     let press = |row: u16| super::ui::build::resolve(&targets, super::ui::ids::Id::new(super::ui::ids::Act::OpenCitizen, row));
     assert_eq!(press(0), Some(Click::Open(Screen::Colonist(first))));
@@ -3638,7 +3638,7 @@ fn screens_roster_priorities_stock_research() {
     assert!(en(&built(&camp, Screen::Colonist(first), &live).0.title).ends_with(&format!("level {lvl}")));
     // The skills tab: a press on a skill steps its priority, left forward and right back.
     let (_, targets) = built(&camp, super::ui::body::open(first, &super::ui::body::SKILLS), &live);
-    let click = targets.rows.iter().find(|c| **c == Click::Priority { id: first, work: Work::Guard }).cloned().unwrap();
+    let click = targets.clicks().find(|c| **c == Click::Priority { id: first, work: Work::Guard }).cloned().unwrap();
     assert_eq!(camp.colonists[0].priorities.0[Work::Guard.index()], 0);
     assert_eq!(screens::apply(&mut camp, Screen::Colonist(first), &click, false), Some(Screen::Colonist(first)));
     assert_eq!(camp.colonists[0].priorities.0[Work::Guard.index()], 1);
@@ -3807,7 +3807,7 @@ fn orders_screen_lists_orders_zones_and_workplaces() {
     };
     let (texts, targets) = sheet(&camp);
     // M1: the order rows moved to the work-order list; the orders window links to it.
-    assert_eq!(targets.rows[0], screens::Click::Open(screens::Screen::WorkOrders(0)));
+    assert_eq!(targets.clicks().next(), Some(&screens::Click::Open(screens::Screen::WorkOrders(0))));
     let (list, _) = super::ui::build::view(&camp, screens::Screen::WorkOrders(0), camp.owner, &live, 0).unwrap();
     let super::ui::view::Body::Orders(list) = list.body else { panic!("the work orders window") };
     assert_eq!((list.rows[0].placed, list.rows[0].total), (10, 83));
@@ -3816,8 +3816,8 @@ fn orders_screen_lists_orders_zones_and_workplaces() {
     camp.workplaces.push(super::camp::Workplace { id: 99, work: Work::Smith, tier: 3, origin: [0, 64, 0], rot: 0, station: [0, 65, 0], upgrading: None, style: None, building: String::new() });
     let (texts, targets) = sheet(&camp);
     let at = texts.iter().position(|t| t.starts_with("#99")).unwrap();
-    assert!(texts[at + 1].starts_with("Tier 3, "), "{texts:?}");
-    assert!(targets.rows.contains(&screens::Click::Open(screens::Screen::Hut(99))));
+    assert_eq!(texts[at + 1], "Level 3, staff 0/4", "{texts:?}");
+    assert!(targets.offers(&screens::Click::Open(screens::Screen::Hut(99))));
     // Jade's block lines: the station names the hut; an order's block what is being built.
     let card = |pos| super::jade_view::block_card(&camp, pos, super::jade_view::BlockShow::ALL);
     let hut = card([0, 65, 0]);
@@ -5128,7 +5128,7 @@ mod garment_wiring {
     #[test]
     fn the_body_sheet_shows_the_outfit_picker_and_a_click_sets_the_policy() {
         use super::super::screens::{self, Click, Screen};
-        use super::super::ui::paper_tests::{built, texts_of};
+        use super::super::ui::paper_tests::{built, control, texts_of};
         let mut m = Mock::default();
         let mut camp = camp_with(1, &mut m);
         let id = camp.colonists[0].id;
@@ -5137,11 +5137,11 @@ mod garment_wiring {
         let (tab, targets) = built(&camp, gear, &Default::default());
         let hat = camp.colonists[0].apparel.worn()[0].name();
         assert!(texts_of(&tab).contains(&hat), "{hat}: {:?}", texts_of(&tab));
-        // The picker has one button per policy; the chosen one is marked and off.
+        // The picker has one button per policy side by side; the chosen one is marked.
         for preset in [garments::Preset::Anything, garments::Preset::Worker, garments::Preset::Soldier] {
-            let row = targets.rows.iter().position(|c| *c == Click::Outfit { id, preset }).unwrap_or_else(|| panic!("no button for {preset:?}"));
-            let Row::Button { enabled, marked, .. } = &tab.rows[row] else { panic!("not a button: {:?}", tab.rows[row]) };
-            assert_eq!((*enabled, *marked), (preset != garments::Preset::Anything, preset == garments::Preset::Anything), "{preset:?}");
+            let shown = control(&tab.rows, &targets, &Click::Outfit { id, preset }).unwrap_or_else(|| panic!("no button for {preset:?}"));
+            assert_eq!((shown.on, shown.marked), (true, preset == garments::Preset::Anything), "{preset:?}");
+            assert!(!shown.tip.is_empty(), "{preset:?} says what they wear");
         }
         assert_eq!(screens::click_needs(&Click::Outfit { id, preset: garments::Preset::Worker }), Some(Action::ManageHuts));
         for preset in [garments::Preset::Soldier, garments::Preset::Worker, garments::Preset::Anything] {
@@ -5217,21 +5217,24 @@ mod garment_wiring {
     #[test]
     fn the_tailor_hut_window_orders_and_withdraws_garments() {
         use super::super::screens::{self, Click, Screen};
-        use super::super::ui::paper_tests::{built, texts_of};
+        use super::super::ui::paper_tests::{built, en, row_of};
         let mut m = Mock::default();
         let mut camp = camp_with(1, &mut m);
         let wp = tailor_hut(&mut camp);
         let click = Click::Sew { kind: GarmentKind::Shirt, material: Material::Wool };
         let (tab, targets) = built(&camp, Screen::HutTab(wp, 4), &Default::default());
-        assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::Sew { .. })).count(), 24, "every recipe");
-        let row = targets.rows.iter().position(|c| *c == click).expect("a wool shirt button");
-        assert!(matches!(tab.rows[row], Row::Button { enabled: true, marked: false, .. }));
+        assert_eq!(targets.clicks().filter(|c| matches!(c, Click::Sew { .. })).count(), 2 * 24, "one more and one fewer of every recipe");
+        let row = row_of(&targets, &click).expect("the wool shirt");
+        let Row::Choice { options, .. } = &tab.rows[row] else { panic!("{:?}", tab.rows[row]) };
+        // Nothing to take off yet.
+        assert_eq!(options.iter().map(|o| (o.right, o.enabled)).collect::<Vec<_>>(), [(true, false), (false, true)]);
         assert_eq!(screens::click_needs(&click), Some(Action::ManageBills));
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
         assert_eq!(camp.sewing.ordered("foundry_settlements:wool_shirt"), 2);
-        let (tab, _) = built(&camp, Screen::HutTab(wp, 4), &Default::default());
-        assert!(texts_of(&tab).iter().any(|t| t.contains("Wool Shirt x2")), "{:?}", texts_of(&tab));
+        let (tab, targets) = built(&camp, Screen::HutTab(wp, 4), &Default::default());
+        let Row::Choice { title, sub, options, .. } = &tab.rows[row_of(&targets, &click).unwrap()] else { panic!("the wool shirt") };
+        assert_eq!((en(title).as_str(), en(sub).contains('2'), options[0].enabled), ("Wool Shirt", true, true), "{sub:?}");
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, true);
         assert_eq!(camp.sewing.ordered("foundry_settlements:wool_shirt"), 1);
         // Another hut's window has no sewing rows.
@@ -5239,7 +5242,7 @@ mod garment_wiring {
         camp.finish_order(order, 1);
         let farm = camp.workplaces.iter().find(|w| w.work == Work::Farm).unwrap().id;
         let (_, targets) = built(&camp, Screen::HutTab(farm, 4), &Default::default());
-        assert!(!targets.rows.iter().any(|c| matches!(c, Click::Sew { .. })));
+        assert!(!targets.clicks().any(|c| matches!(c, Click::Sew { .. })));
     }
 }
 

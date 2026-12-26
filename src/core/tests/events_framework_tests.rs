@@ -2032,16 +2032,17 @@ fn events_tab_lists_the_newest_first_in_english_and_german() {
     };
     let mut camp = test_camp(1);
     camp.rt.rules.storyteller = false;
-    assert_eq!(rows(&camp).len(), 1);
+    assert!(matches!(&rows(&camp)[..], [Row::Empty { .. }]), "{:?}", rows(&camp));
     let mut w = EventMockWorld::default();
     for (at, id) in [(DAY, "calm_wind"), (2 * DAY, "eerie_hum")] {
         camp.fire_event_by_id(&mut w, at, id, None).unwrap();
     }
     let shown = rows(&camp);
-    assert_eq!(shown.len(), 4);
+    assert_eq!(shown.len(), 2, "a row for each: {shown:?}");
+    let Row::Choice { title, sub: Txt::Template { args: about, .. }, .. } = &shown[0] else { panic!("{:?}", shown[0]) };
+    assert_eq!(*title, Txt::key("message.foundry_settlements.event_eerie_hum"));
     // Days count from 1, as in the journal: 2 * DAY is day 3.
-    assert!(matches!(&shown[0], Row::Pair { left: Txt::Key { args, .. }, .. } if *args == vec![Txt::lit("3")]), "{:?}", shown[0]);
-    assert!(matches!(&shown[1], Row::Text { text, .. } if *text == Txt::key("message.foundry_settlements.event_eerie_hum")));
+    assert!(matches!(&about[0], Txt::Key { args, .. } if *args == vec![Txt::lit("3")]), "{about:?}");
     for lang in [
         include_str!("../../../assets/foundry_settlements/lang/en_us.json"),
         include_str!("../../../assets/foundry_settlements/lang/de_de.json"),
