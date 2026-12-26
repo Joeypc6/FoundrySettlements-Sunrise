@@ -696,14 +696,15 @@ impl Frames {
                     bands.extend(under);
                     // The first of those that show most.
                     let shown = |b: &Band| (behind(b.4).0 * 4.0).round();
+                    let before = shown(&bands[0]);
                     let mut all: Vec<(f32, Band)> = bands.iter().map(|b| (shown(b), *b)).collect();
                     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(better(&a.1, &b.1)));
-                    let free = all[0].0 < 1.0;
+                    let freer = all[0].0 < before;
                     bands = all.into_iter().map(|(_, band)| band).collect();
-                    if free {
+                    if freer {
                         UNDER
                     } else {
-                        "hidden in front at every height"
+                        "as hidden in front at every other height"
                     }
                 });
                 if let Some(&(_, _, _, top, band)) = bands.first() {
@@ -747,6 +748,8 @@ impl Frames {
         } else {
             [across[1], across[0]]
         };
+        // What only touches the edge of the band hides nothing of it.
+        let slab = [slab[0] + 0.1, slab[1] - 0.1];
         let mut spans: Vec<([f32; 2], usize)> = Vec::new();
         for i in (0..self.solids.len().min(MAX_BOXES)).filter(|i| !stack.round.contains(i)) {
             let Some([low, high]) = ends(i, Some((long, slab))) else {
