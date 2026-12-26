@@ -203,6 +203,10 @@ fn pulse(host: &mut dyn ServerHost, level: LevelRef, body: u128, construct: bool
     if !construct {
         return;
     }
+    // One of the Remnant's takes it as any shock, with the same time to adapt.
+    if crate::core::mobs::constructs::is_construct(&super::kind_of(&*host, entity)) {
+        return super::mobs::constructs::shock(host, level, entity);
+    }
     for effect in ["minecraft:slowness", "minecraft:weakness"] {
         if let Some(key) = host.effect_key(effect) {
             let _ = living.add_effect(host, &ActiveEffect::new(key, STUN_TICKS, 9, false, true, true));

@@ -5908,7 +5908,6 @@
   "message.foundry_settlements.gear_help": "Devices: %s, or use.",
   "message.foundry_settlements.gear_set": "%s should wear: %s.",
   "ui.foundry_settlements.bench_mat_amethyst_shard": "%s amethyst shards",
-  "ui.foundry_settlements.bench_mat_gunpowder": "%s gunpowder",
   "ui.foundry_settlements.bench_mat_charcoal": "%s charcoal",
   "message.foundry_settlements.gear_bystander": "A player who is no enemy stands too close to the target.",
   "message.foundry_settlements.gear_used": "%s uses their device.",

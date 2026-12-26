@@ -5908,7 +5908,6 @@
   "message.foundry_settlements.gear_help": "Geräte: %s oder use.",
   "message.foundry_settlements.gear_set": "%s soll tragen: %s.",
   "ui.foundry_settlements.bench_mat_amethyst_shard": "%s Amethystscherben",
-  "ui.foundry_settlements.bench_mat_gunpowder": "%s Schwarzpulver",
   "ui.foundry_settlements.bench_mat_charcoal": "%s Holzkohle",
   "message.foundry_settlements.gear_bystander": "Ein Spieler, der kein Feind ist, steht zu nah am Ziel.",
   "message.foundry_settlements.gear_used": "%s setzt das Gerät ein.",

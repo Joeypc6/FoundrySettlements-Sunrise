@@ -85,6 +85,18 @@ fn a_planned_raid_buys_constructs_with_its_points_and_keeps_to_the_raider_cap() 
 }
 
 #[test]
+fn an_ark_wave_of_constructs_is_bought_with_the_points_of_its_share() {
+    let (mut camp, m) = (colony(8, 400_000.0), world());
+    camp.rt.raid_settings.max_raiders = 1_000;
+    for share in [0.8, 2.0] {
+        let (raid, _) = raids::plan_sized(&camp, &m, true, Some(Culture::Construct), raids::Size::Share(share), None).unwrap();
+        let common = raids::amount_for_points(camp.raid_points(share, NOW), 0, 1.0);
+        assert_eq!(raid.amount, cx::squad_size(common * POINTS_PER_RAIDER), "{share}");
+        assert!(raid.points.iter().all(|p| p.horde == cx::squad(p.horde.total())), "{share}");
+    }
+}
+
+#[test]
 fn a_thinned_skyfall_landing_keeps_the_remnants_make_up() {
     use crate::core::raid_tactics::Tactic;
     let (mut camp, mut m) = (colony(8, 0.0), world());

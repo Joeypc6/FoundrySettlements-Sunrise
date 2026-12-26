@@ -370,7 +370,7 @@ fn constructs_near(host: &dyn ServerHost, level: LevelRef, at: Vec3) -> Vec<Enti
     found
 }
 
-fn shock(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
+pub fn shock(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
     let kind = crate::engine::kind_of(&*host, entity);
     let (Some(uuid), Some(at)) = (entity.uuid(host), entity.position(&*host)) else { return };
     if !is_construct(&kind) {
