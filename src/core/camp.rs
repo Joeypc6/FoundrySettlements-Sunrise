@@ -6571,7 +6571,7 @@ impl Camp {
             // Fighting is for guards or the willing (priority set); patrols only for hired guards.
             JobKey::Plant { .. } => !matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds" && c.skill(Work::Farm) < 4),
             JobKey::Patrol { .. } => c.hired == Some(Work::Guard),
-            JobKey::Defend { target } => self.response_of(c) == Response::Attack && !self.chase_ignored(c.id, *target),
+            JobKey::Defend { target } => self.response_of(c) == Response::Attack && !self.chase_ignored(c.id, *target) && !self.no_way_to(c.id, *target),
             JobKey::Breed { .. } => self.research.has("Husbandry"),
             JobKey::Craft { .. } => self.research.has("Metallurgy"),
             // BN1: the recipe's research, and a smith skilled enough.
