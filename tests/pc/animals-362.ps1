@@ -1073,6 +1073,7 @@ if ($part -eq '4') {
             Use-On 'pig' -Sneak
             $said = "$(Ctl messages 8)"
             Note $said
+            Note "game time $((Cmd 'time query gametime').result); the pig after the attempt: $(Say 'foundry debug animal t_wild')"
             $low = $before
             foreach ($i in 1..40) {
                 Ctl wait 10 | Out-Null
