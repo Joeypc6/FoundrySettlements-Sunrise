@@ -240,6 +240,7 @@ impl Action {
                 | Action::ManageSchedules
                 | Action::ManageBills
                 | Action::ManageDrugs
+                | Action::ManageAreas
                 | Action::UseComms
         )
     }

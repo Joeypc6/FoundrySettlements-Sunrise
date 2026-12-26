@@ -87,6 +87,9 @@ pub enum Screen {
     Person(u128),
     Corpse(u32),
     Memorials,
+    /// #854: the allowed areas, and one of them.
+    Areas,
+    Area(u32),
     /// #678: what the colony may craft, with a switch and a revoke per item.
     CraftPermissions,
     /// #712: what is still missing, for one order or the whole colony.
@@ -248,6 +251,7 @@ pub enum Click {
     /// #678: allow, refuse (`Some`) or revoke (`None`) the colony's crafting of an item it asked about.
     CraftAnswer { item: String, answer: Option<super::craft_permission::Answer> },
     ZoneRemoveMode,
+    Area(super::areas::AreaClick),
     ZoneRename,
     Close,
 }
@@ -579,6 +583,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             }
             Some(screen)
         }
+        Click::Area(click) => Some(camp.click_area(click, right).ok().flatten().unwrap_or(screen)),
         Click::Bill(click) => {
             use super::bills::BillClick;
             let bench = match click {
@@ -832,6 +837,7 @@ pub fn click_needs(click: &Click) -> Option<Action> {
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         Click::Schedule(_) => Some(Action::ManageSchedules),
         Click::PreventiveDoses | Click::Tonic(_) => Some(Action::ManageDrugs),
+        Click::Area(_) => Some(Action::ManageAreas),
         Click::CraftOrder { .. } | Click::CraftCancel { .. } | Click::CraftAnswer { .. } | Click::Sew { .. } | Click::Fabricate { .. } | Click::Bill(_) | Click::ButcherBill { .. } | Click::ButcherStockBill { .. } => Some(Action::ManageBills),
         Click::ResearchStart(_) | Click::ResearchCancel(_) | Click::ResearchQueue(_) | Click::ResearchUnqueue(_) => Some(super::research_tree::RIGHT),
         Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(Action::TossItem),

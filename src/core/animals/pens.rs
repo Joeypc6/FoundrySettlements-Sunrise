@@ -1,6 +1,7 @@
 //! Pens, roping, slaughter, hunting (spec 5.6, 5.7). H3.
 
 use super::{HerdAnimal, Order, herd, leading};
+use crate::core::areas::{self, AllowedArea, Cuboid};
 use crate::core::camp::{Camp, Zone, ZoneKind, block_of};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::{Counts, Creature, Pos, Reason, Vec3, Work, World, manhattan};
@@ -54,6 +55,10 @@ pub(crate) fn pen_at(zones: &[Zone], c: Pos) -> Option<&Zone> {
 
 /// Whether an animal of `uuid` feeding at `from` may go to `to`: inside its own pen, else the pen it is in.
 pub(crate) fn may_feed(camps: &[Camp], uuid: Option<u128>, from: Pos, to: Pos) -> bool {
+    // An allowed area stands in for the pen.
+    if let Some(area) = uuid.and_then(|u| camps.iter().find_map(|c| area_of(c, u))) {
+        return area.contains(to);
+    }
     let own = uuid.and_then(|u| camps.iter().find_map(|c| pen_of(c, u).and_then(|id| pasture_zone(c, id))));
     own.or_else(|| camps.iter().find_map(|c| pen_at(&c.zones, from))).is_none_or(|z| in_pen_cell(z, to))
 }
@@ -276,7 +281,10 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
             continue;
         }
         let is_pen_kind = w.animal_def(&kind).is_some_and(|d| d.pen());
-        let assigned = if is_pen_kind {
+        let assigned = if camp.herd[idx].area.is_some() {
+            camp.herd[idx].pen = None;
+            None
+        } else if is_pen_kind {
             let valid = current_pen.filter(|&zid| pasture_zone(camp, zid).is_some() && accepts_kind(camp, zid, &kind));
             let next = valid.or_else(|| pick_pen(camp, &kind, pos));
             camp.herd[idx].pen = next;
@@ -297,6 +305,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
     for (handle, center, radius) in restrictions {
         w.restrict_animal(handle, Some((center, radius)));
     }
+    keep_in_areas(camp, w);
 
     // 2. A saved mark on an animal that is never slaughtered is taken back.
     for row in camp.herd.iter_mut().filter(|r| r.marks.slaughter) {
@@ -326,6 +335,64 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
         let excess = total_adults.saturating_sub(max_adults).saturating_sub(already_marked);
         for idx in eligible.into_iter().take(excess) {
             camp.herd[idx].marks.slaughter = true;
+        }
+    }
+}
+
+/// The allowed area herd animal `uuid` keeps to; none while it travels, follows an order, or starves with nothing to eat inside.
+pub(crate) fn area_of(camp: &Camp, uuid: u128) -> Option<&AllowedArea> {
+    let row = herd::row(camp, uuid)?;
+    let area = camp.areas.get(row.area?).filter(|a| !a.cells.0.is_empty())?;
+    let free = row.data.corpse.is_some() || row.data.order != Order::Free || camp.animal_on_caravan(uuid) || camp.rt.area_starved.contains(&uuid);
+    (!free).then_some(area)
+}
+
+/// The box of `area` an animal at `p` is in, by its own cell or the one it stands on.
+fn area_box(area: &AllowedArea, p: Pos) -> Option<Cuboid> {
+    let boxes = area.cells.0.boxes();
+    boxes.iter().find(|b| b.contains(p)).or_else(|| boxes.iter().find(|b| b.contains([p[0], p[1] - 1, p[2]]))).copied()
+}
+
+/// Holds the free tamed animals in their allowed areas, and walks back the ones outside.
+fn keep_in_areas(camp: &mut Camp, w: &mut dyn World) {
+    let placed: Vec<(u128, Creature)> = camp
+        .herd
+        .iter()
+        .filter(|r| r.area.is_some() && r.data.owner.is_some() && r.data.order == Order::Free)
+        .filter_map(|r| Some((r.uuid, super::seen(camp, super::handle_of(r.uuid))?.clone())))
+        .collect();
+    camp.rt.area_starved.clear();
+    for (uuid, animal) in placed {
+        let def = w.animal_def(&animal.kind);
+        let starving = def.as_ref().zip(w.animal_data(animal.handle)).is_some_and(|(def, data)| super::hunger::hunger_stage(&data, def, animal.baby) == super::hunger::Hunger::Starving);
+        if starving && def.is_some_and(|def| !super::hunger::has_reachable_food(camp, w, &animal, &def)) {
+            camp.rt.area_starved.insert(uuid);
+        }
+        if animal.downed || animal.corpse || w.animal_busy(animal.handle) {
+            continue;
+        }
+        let here = block_of(animal.pos);
+        let Some(area) = area_of(camp, uuid) else { continue };
+        if let Some(b) = area_box(area, here) {
+            let (min, max) = (b.min(), b.max());
+            let reach = ((max[0] - min[0]).min(max[2] - min[2]) / 2).max(1);
+            let within = |k: usize| if min[k] + reach <= max[k] - reach { here[k].clamp(min[k] + reach, max[k] - reach) } else { (min[k] + max[k]) / 2 };
+            w.restrict_animal(animal.handle, Some(([within(0), here[1], within(2)], reach)));
+            camp.rt.area_held.insert(uuid);
+        } else if let Some(spot) = areas::nearest_stand(&area.cells.0, w, here, |_| true) {
+            w.restrict_animal(animal.handle, None);
+            w.walk_animal(animal.handle, spot);
+        }
+    }
+    let held: Vec<u128> = camp.rt.area_held.iter().copied().filter(|&uuid| area_of(camp, uuid).is_none()).collect();
+    for uuid in held {
+        let handle = super::handle_of(uuid);
+        let penned = herd::row(camp, uuid).is_some_and(|r| r.pen.is_some());
+        if !penned && super::seen(camp, handle).is_some() {
+            w.restrict_animal(handle, None);
+        }
+        if penned || super::seen(camp, handle).is_some() || herd::row(camp, uuid).is_none() {
+            camp.rt.area_held.remove(&uuid);
         }
     }
 }

@@ -49,11 +49,11 @@ fn the_score_weighs_what_burns_by_size_and_distance() {
 }
 
 #[test]
-fn wild_growth_counts_only_near_home_and_goods_and_buildings_count_more() {
+fn only_the_home_area_is_fought_for_and_goods_and_buildings_count_more() {
     let mut m = Mock::default();
     let mut camp = camp_with(0, &mut m);
     calm(&mut camp);
-    let (wild, near, shelf) = ([-20, 64, -20], [14, 64, 10], [-10, 64, -10]);
+    let (wild, near, shelf) = ([-20, 64, -20], [14, 64, 10], [-7, 64, -7]);
     for (p, id) in [(wild, "minecraft:short_grass"), (near, "minecraft:short_grass"), (shelf, SHELF), (STOCK, "minecraft:chest")] {
         put(&mut m, p, id);
         assert!(camp.ignite_at(&mut m, p, 0.5, Cause::Debug), "{id}");
@@ -61,7 +61,7 @@ fn wild_growth_counts_only_near_home_and_goods_and_buildings_count_more() {
     camp.plan(&m);
     camp.fire_targets(&m);
     let weight = |p: Pos| camp.rt.fight.targets.iter().find(|t| t.at == p).map(|t| t.weight);
-    assert_eq!(weight(wild), None, "grass far from every building and stockpile burns");
+    assert_eq!(weight(wild), None, "grass past the home area burns");
     assert_eq!(weight(near), Some(1.0));
     assert_eq!(weight(shelf), Some(2.0));
     assert_eq!(weight(STOCK), Some(4.0), "a stockpile container");
@@ -84,8 +84,7 @@ fn a_cave_fire_far_under_the_camp_calls_nobody() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     calm(&mut camp);
-    let y = camp.hall.unwrap_or(camp.center)[1];
-    let (cave, cellar) = ([10, y - fight::DEEP - 1, 10], [10, y - fight::DEEP, 10]);
+    let (cave, cellar) = ([3, 55, 3], [3, 56, 3]);
     light(&mut camp, &mut m, cave, MAX_SIZE);
     camp.plan(&m);
     camp.rt.fight.notes.clear();
@@ -98,7 +97,7 @@ fn a_cave_fire_far_under_the_camp_calls_nobody() {
     assert_eq!(camp.rt.fight.targets.iter().map(|t| t.at).collect::<Vec<_>>(), [cellar]);
     camp.fight_tick(&mut m, 2);
     assert_eq!(camp.rt.fight.notes.len(), 1, "now the camp is told");
-    // By a building down there the deep one counts too.
+    // By a store down there the deep one counts too.
     camp.rt.stockpiles.push(cave);
     camp.fire_targets(&m);
     assert_eq!(camp.rt.fight.targets.len(), 2);
@@ -326,6 +325,7 @@ fn a_fighter_with_twenty_points_of_burns_stops_for_this_incident() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     calm(&mut camp);
+    camp.area_paint(crate::core::areas::Target::Home, [30, 64, 3], [30, 64, 3], false).unwrap();
     light(&mut camp, &mut m, [30, 64, 3], 0.9);
     assert!(run(&mut camp, &mut m, 5, |c, _| on_fire_duty(c, 0)), "{}", camp.colonists[0].status);
     let id = camp.colonists[0].id;
@@ -351,6 +351,7 @@ fn the_bells_ring_every_five_seconds_and_the_chat_speaks_every_thirty() {
     calm(&mut camp);
     let bell = [3, 64, -3];
     put(&mut m, bell, "minecraft:bell");
+    camp.area_paint(crate::core::areas::Target::Home, [20, 64, 0], [20, 64, 0], false).unwrap();
     light(&mut camp, &mut m, [20, 64, 0], 0.5);
     let (mut rings, mut told) = (Vec::new(), Vec::new());
     for _ in 0..=600 {
@@ -425,6 +426,7 @@ fn sleepers_within_48_blocks_get_up_for_it() {
         m.night = true;
         camp.colonists[0].asleep = true;
         camp.colonists[0].task = Some(Task::new(TaskKind::Sleep, vec![Stage::new([0, 64, 0], Action::Sleep { bed: [0, 64, 0] })], vec![], 0));
+        camp.area_paint(crate::core::areas::Target::Home, [x, 64, 0], [x, 64, 0], false).unwrap();
         light(&mut camp, &mut m, [x, 64, 0], 0.9);
         camp.tick(&mut m);
         assert_eq!(on_fire_duty(&camp, 0), woken, "{x}: {}", camp.colonists[0].status);

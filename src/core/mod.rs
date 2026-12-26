@@ -42,6 +42,7 @@ pub mod build_supply;
 pub mod build_orders;
 pub mod placement;
 pub mod props;
+pub mod areas;
 pub mod building;
 pub mod burns;
 pub mod camp;
@@ -1026,6 +1027,7 @@ pub enum Reason {
     NoPathToHive,
     InsectsInRock,
     HiveNearby,
+    OutsideArea,
 }
 
 impl Reason {
@@ -1051,6 +1053,7 @@ impl Reason {
             Reason::NoPathToHive => Line::new("status.foundry_settlements.no_path_to_hive", "No path to the hive"),
             Reason::InsectsInRock => Line::new("status.foundry_settlements.insects_in_rock", "Insects in the rock"),
             Reason::HiveNearby => Line::new("status.foundry_settlements.hive_nearby", "Keeping away from the hive"),
+            Reason::OutsideArea => Line::new("status.foundry_settlements.outside_area", "Outside its allowed area"),
             Reason::Refused(why) => mobs::cure::refusal_line(why)
                 .unwrap_or_else(|| Line::new("status.foundry_settlements.refused", "Refused: %s").with(refusal(why))),
         }
@@ -1122,6 +1125,8 @@ pub fn short(id: &str) -> &str {
 pub trait World {
     fn material_data(&self) -> std::sync::Arc<materials::MaterialData> { std::sync::Arc::new(materials::MaterialData::default()) }
     fn set_traversal(&mut self, _c: ColonistId, _traversal: pathing::Traversal) {}
+    /// The cells the colonist's walks stay in while a way inside them exists.
+    fn set_bounds(&mut self, _c: ColonistId, _cells: Option<std::sync::Arc<areas::Cells>>) {}
     /// What the colonist's walk may cross: water, climbable blocks.
     fn traversal(&self, _c: ColonistId) -> pathing::Traversal { pathing::Traversal::default() }
     /// Atomically consume the doctor's serum and restore the corpse using the player revival policy; failure must change nothing.
@@ -2507,6 +2512,8 @@ pub trait World {
     fn take_opened_ways(&mut self, _c: ColonistId) -> Vec<Pos> { Vec::new() }
     /// Orders an animal that is on no lead to walk to `to`; its own goals may replace the order.
     fn walk_animal(&mut self, _handle: u64, _to: Pos) {}
+    /// Whether the animal is on a lead, or fights, hauls or rescues now.
+    fn animal_busy(&self, _handle: u64) -> bool { false }
     /// Shuts a door or gate; false while it is not loaded.
     fn shut_way(&mut self, _p: Pos) -> bool { true }
     fn slaughter_animal(&mut self, _c: ColonistId, _handle: u64) -> Result<(), Reason> {

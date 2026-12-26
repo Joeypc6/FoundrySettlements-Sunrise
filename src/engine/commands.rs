@@ -4,7 +4,7 @@
 use super::lang::{lit, text};
 use crate::{tr, trx};
 use super::state::{State, with_state};
-use super::bill_commands;
+use super::{area_commands, bill_commands};
 use super::tonic_commands;
 use super::{COLONIST, DIMENSION, camp_of, named, world};
 use crate::core::blueprint::Blueprint;
@@ -3627,6 +3627,23 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry craft <answer:word> <item:word>").executes(|host, source, cmd| craft_cmd(host, source, word(cmd, "answer"), word(cmd, "item"), None)),
         Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry craft make <item:id> <count:integer(1,64)>").executes(|host, source, cmd| craft_cmd(host, source, Some("make"), id(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::new("foundry area").executes(|host, source, _| area_commands::run(host, source, area_commands::Order::List)),
+        Command::new("foundry area add <name:word>").executes(|host, source, cmd| area_commands::run(host, source, area_commands::Order::Add { name: word(cmd, "name").unwrap_or_default() })),
+        Command::new("foundry area paint <area:word> <from:block_pos> <to:block_pos>").executes(|host, source, cmd| {
+            area_commands::run(host, source, area_commands::Order::Paint { area: word(cmd, "area").unwrap_or_default(), from: pos(cmd, "from").unwrap_or_default(), to: pos(cmd, "to").unwrap_or_default(), erase: false })
+        }),
+        Command::new("foundry area erase <area:word> <from:block_pos> <to:block_pos>").executes(|host, source, cmd| {
+            area_commands::run(host, source, area_commands::Order::Paint { area: word(cmd, "area").unwrap_or_default(), from: pos(cmd, "from").unwrap_or_default(), to: pos(cmd, "to").unwrap_or_default(), erase: true })
+        }),
+        Command::new("foundry area invert <area:word>").executes(|host, source, cmd| area_commands::run(host, source, area_commands::Order::Invert { area: word(cmd, "area").unwrap_or_default() })),
+        Command::new("foundry area copy <area:word>").executes(|host, source, cmd| area_commands::run(host, source, area_commands::Order::Copy { area: word(cmd, "area").unwrap_or_default() })),
+        Command::new("foundry area rename <area:word> <name:word>").executes(|host, source, cmd| area_commands::run(host, source, area_commands::Order::Rename { area: word(cmd, "area").unwrap_or_default(), name: word(cmd, "name").unwrap_or_default() })),
+        Command::new("foundry area delete <area:word>").executes(|host, source, cmd| area_commands::run(host, source, area_commands::Order::Delete { area: word(cmd, "area").unwrap_or_default() })),
+        Command::new("foundry area colonist <colonist:word> <area:word>").executes(|host, source, cmd| area_commands::run(host, source, area_commands::Order::Colonist { who: word(cmd, "colonist").unwrap_or_default(), area: word(cmd, "area").unwrap_or_default() })),
+        Command::new("foundry area animal <animal:word> <area:word>").executes(|host, source, cmd| area_commands::run(host, source, area_commands::Order::Animal { who: word(cmd, "animal").unwrap_or_default(), area: word(cmd, "area").unwrap_or_default() })),
+        Command::new("foundry area safe <area:word>").executes(|host, source, cmd| area_commands::run(host, source, area_commands::Order::Safe { area: word(cmd, "area").unwrap_or_default() })),
+        Command::new("foundry area panic <on:word>").executes(|host, source, cmd| area_commands::run(host, source, area_commands::Order::Panic { on: word(cmd, "on").unwrap_or_default() })),
+        Command::new("foundry area home auto <on:word>").executes(|host, source, cmd| area_commands::run(host, source, area_commands::Order::HomeAuto { on: word(cmd, "on").unwrap_or_default() })),
         Command::new("foundry bill").executes(|host, source, _| bill_commands::run(host, source, bill_commands::Order::List)),
         Command::new("foundry bill add <bench:word> <item:id> <count:integer(1,9999)>").executes(|host, source, cmd| {
             bill_commands::run(host, source, bill_commands::Order::Add { bench: word(cmd, "bench").unwrap_or_default(), item: id(cmd, "item").unwrap_or_default(), count: number(cmd, "count") })

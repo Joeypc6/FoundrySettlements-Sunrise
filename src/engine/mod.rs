@@ -14,6 +14,7 @@ pub mod backstories;
 pub mod battery;
 pub mod bench;
 pub mod big_beds;
+mod area_commands;
 mod bill_commands;
 mod tonic_commands;
 pub mod butcher_table;

@@ -719,10 +719,11 @@ impl Camp {
         let material_data = w.material_data();
         let out = {
             let camp = &*self;
+            let home = camp.home_area();
             let area = Area {
                 footprint: &footprint,
                 claimed: &|p| claim.holds(p),
-                near_home: &|p| camp.near_home(p),
+                near_home: &|p| home.contains(p),
                 temp: &|w, p| camp.temp_at(w, p),
                 special: &|p, id| sculpture_fuel(camp, p, id, &material_data),
                 scale: &|p| safety_factor(camp, Safety::Flammability(p)),

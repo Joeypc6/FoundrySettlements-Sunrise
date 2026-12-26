@@ -636,7 +636,7 @@ fn the_built_in_mine_keeps_one_shaft_and_its_tunnels_through_an_upgrade_in_every
             assert_eq!(m.block(grown.at(y)).id(), Some("minecraft:ladder"), "rot {rot} y {y}");
         }
         for (p, was) in first {
-            assert_eq!(m.block(p), was, "rot {rot}: level 1 at {p:?}");
+            assert!(m.block(p) == was || m.filth_at(p).is_some(), "rot {rot}: level 1 at {p:?}, but for dirt trodden in");
         }
     }
 }

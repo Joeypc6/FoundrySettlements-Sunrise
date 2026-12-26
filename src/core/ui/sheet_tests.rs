@@ -484,6 +484,7 @@ fn orders_and_zones_open_the_work_orders_and_every_hut() {
     want.push(Click::Open(Screen::MakeList(None)));
     want.push(Click::Open(Screen::Bills(None)));
     want.push(Click::Open(Screen::Tonics));
+    want.push(Click::Open(Screen::Areas));
     want.push(Click::Open(Screen::CraftPermissions));
     want.extend(crate::core::medical_policy::MedGroup::ALL.map(|group| Click::MedicineDefault { group }));
     want.push(Click::PreventiveDoses);

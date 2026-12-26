@@ -18,6 +18,7 @@ fn herd_animal(camp: &Camp, uuid: u128, kind: &str, name: &str) -> HerdAnimal {
         pos: CENTER,
         marks: Marks::default(),
         pen: None,
+        area: None,
         data: AnimalData { owner: Some(Owner::Colony(camp.colony_id)), ..Default::default() },
         baby: Some(false),
         health: Some((20.0, 20.0)),

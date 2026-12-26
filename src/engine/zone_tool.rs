@@ -3,12 +3,13 @@ use super::lang;
 use super::screens::CampKey;
 use super::state::with_state;
 use crate::core::Pos;
+use crate::core::areas::{Target, tool_box};
 use crate::core::camp::ZoneKind;
 use crate::core::claims::Claim;
 use crate::core::permissions::Action;
 use crate::core::work_spot::{self, WorkArea};
 use crate::core::zone_tool::{
-    ClientAction, REMOVE_CONFIRM_COLOR, SyncPacket, ZONE_REACH, ZoneOutline, ZoneToolMode, aim_cell, cancel_mode,
+    ClientAction, ERASE_COLOR, INVALID_COLOR, PAINT_COLOR, REMOVE_CONFIRM_COLOR, SyncPacket, ZONE_REACH, ZoneError, ZoneOutline, ZoneToolMode, aim_cell, cancel_mode, claim_holds_box,
     can_select_zone, layer_height, pick_zone, preview_color, rename_selected_zone, snap_end, validate_box, validate_box_raw, validate_corner, zone_color,
 };
 use crate::tr;
@@ -60,11 +61,12 @@ fn same_session(request: u64, current: u64) -> bool {
 }
 
 fn rename_session_matches(request: u64, current: u64, mode: ZoneToolMode) -> bool {
-    same_session(request, current) && matches!(mode, ZoneToolMode::Rename { pending: Some(_) })
+    same_session(request, current) && matches!(mode, ZoneToolMode::Rename { pending: Some(_) } | ZoneToolMode::NameArea { .. })
 }
 
 fn opens_rename(previous: Option<&SyncPacket>, packet: &SyncPacket) -> bool {
-    matches!(packet.active, Some(ZoneToolMode::Rename { pending: Some(_) })) && previous.is_some_and(|old| old.session != 0 && old.session == packet.session && matches!(old.active, Some(ZoneToolMode::Rename { pending: None })))
+    matches!(packet.active, Some(ZoneToolMode::NameArea { .. })) && previous.is_none_or(|old| old.session != packet.session)
+        || matches!(packet.active, Some(ZoneToolMode::Rename { pending: Some(_) })) && previous.is_some_and(|old| old.session != 0 && old.session == packet.session && matches!(old.active, Some(ZoneToolMode::Rename { pending: None })))
 }
 
 fn visible(always: bool, build_open: bool, key_down: bool, tool_active: bool) -> bool {
@@ -113,7 +115,7 @@ fn send_sync(host: &mut dyn ServerHost, player: PlayerRef, packet: &SyncPacket) 
 }
 
 fn send_inactive(host: &mut dyn ServerHost, player: PlayerRef) {
-    send_sync(host, player, &SyncPacket { session: 0, camp: None, active: None, claim_heart: [0, 0, 0], claim_radius: 0, zones: Vec::new() });
+    send_sync(host, player, &SyncPacket { session: 0, camp: None, active: None, claim_heart: [0, 0, 0], claim_radius: 0, zones: Vec::new(), area: Vec::new() });
 }
 
 fn build_sync(camp_id: &CampKey, mode: Option<ZoneToolMode>) -> Option<SyncPacket> {
@@ -121,7 +123,11 @@ fn build_sync(camp_id: &CampKey, mode: Option<ZoneToolMode>) -> Option<SyncPacke
         let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
         let claim = Claim::of(camp);
         let zones = camp.zones.iter().map(ZoneOutline::of).collect();
-        Some(SyncPacket { session: 0, camp: Some((format!("{:032x}", camp_id.0), camp_id.1.clone())), active: mode, claim_heart: claim.heart(), claim_radius: claim.radius, zones })
+        let area = match mode {
+            Some(ZoneToolMode::Paint { target, .. }) => camp.area_outline(target, MAX_OVERLAY_ZONES),
+            _ => Vec::new(),
+        };
+        Some(SyncPacket { session: 0, camp: Some((format!("{:032x}", camp_id.0), camp_id.1.clone())), active: mode, claim_heart: claim.heart(), claim_radius: claim.radius, zones, area })
     })
 }
 
@@ -174,6 +180,71 @@ pub fn start_rename(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampK
     SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(player.uuid(), ServerSession { nonce: NEXT_SESSION.fetch_add(1, Ordering::Relaxed), camp: camp_id.clone(), mode });
     if let Some(packet) = build_sync(&camp_id, Some(mode)) { send_sync(host, player, &packet); }
     let _ = player.tell(host, tr!("message.foundry_settlements.stockpile_rename_start", "Rename zone: click a zone outline (right-click or Esc to cancel)."));
+}
+
+fn begin(host: &mut dyn ServerHost, player: PlayerRef, camp: CampKey, mode: ZoneToolMode) {
+    SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(player.uuid(), ServerSession { nonce: NEXT_SESSION.fetch_add(1, Ordering::Relaxed), camp: camp.clone(), mode });
+    if let Some(packet) = build_sync(&camp, Some(mode)) {
+        send_sync(host, player, &packet);
+    }
+}
+
+pub fn start_paint(host: &mut dyn ServerHost, player: PlayerRef, camp: CampKey, target: Target, erase: bool) {
+    begin(host, player, camp, ZoneToolMode::Paint { target, erase, first: None });
+    let _ = player.tell(
+        host,
+        if erase {
+            tr!("message.foundry_settlements.area_erase_start", "Erase: click two corners, again and again (right-click or Esc to stop).")
+        } else {
+            tr!("message.foundry_settlements.area_paint_start", "Paint: click two corners, again and again (right-click or Esc to stop).")
+        },
+    );
+}
+
+pub fn start_name_area(host: &mut dyn ServerHost, player: PlayerRef, camp: CampKey, id: u32) {
+    begin(host, player, camp, ZoneToolMode::NameArea { id });
+}
+
+/// One click of the paint tool: the first corner, or the box to the second.
+fn paint_click(host: &mut dyn ServerHost, player: PlayerRef, mut session: ServerSession, pos: Pos) {
+    let ZoneToolMode::Paint { target, erase, first } = session.mode else { return };
+    if !within_reach(&*host, player, pos) {
+        return;
+    }
+    let uuid = player.uuid();
+    let done = with_state(|s| {
+        let camp = s.camps.iter_mut().find(|c| c.owner == session.camp.0 && c.name == session.camp.1)?;
+        if !camp.admits(uuid) || !camp.can(uuid, Action::ManageAreas) {
+            return None;
+        }
+        let Some(start) = first else {
+            let claim = Claim::of(camp);
+            return Some(if claim_holds_box(claim.heart(), claim.radius, pos, pos) { Ok(()) } else { Err(ZoneError::OutsideClaim.line()) });
+        };
+        let cut = tool_box(start, pos);
+        let done = camp.area_paint(target, cut.min(), cut.max(), erase);
+        s.dirty |= done.is_ok();
+        Some(done)
+    });
+    match done {
+        None => {
+            forget(uuid);
+            send_inactive(host, player);
+        }
+        Some(Err(why)) => {
+            let _ = player.tell(host, lang::text(&why));
+        }
+        Some(Ok(())) => {
+            session.mode = ZoneToolMode::Paint { target, erase, first: if first.is_none() { Some(pos) } else { None } };
+            let (camp, mode) = (session.camp.clone(), session.mode);
+            if let Some(map) = SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                map.insert(uuid, session);
+            }
+            if let Some(packet) = build_sync(&camp, Some(mode)) {
+                send_sync(host, player, &packet);
+            }
+        }
+    }
 }
 
 pub fn cancel_for(host: &mut dyn ServerHost, player: PlayerRef) {
@@ -313,7 +384,7 @@ fn handle_action(host: &mut dyn ServerHost, player: PlayerRef, action: ClientAct
     if matches!(action, ClientAction::Cancel) {
         let next = cancel_mode(session.mode);
         let msg = match (session.mode, next) {
-            (ZoneToolMode::Draw { first: Some(_), .. }, Some(_)) => {
+            (ZoneToolMode::Draw { first: Some(_), .. } | ZoneToolMode::Paint { first: Some(_), .. }, Some(_)) => {
                 tr!("message.foundry_settlements.zone_tool_corner_cancelled", "Start corner cancelled.")
             }
             (ZoneToolMode::Remove { pending: Some(_) }, Some(_)) => {
@@ -345,6 +416,29 @@ fn handle_action(host: &mut dyn ServerHost, player: PlayerRef, action: ClientAct
     }
 
     match (session.mode, action) {
+        (ZoneToolMode::Paint { .. }, ClientAction::ClickCorner { pos }) => paint_click(host, player, session, pos),
+        (ZoneToolMode::NameArea { id }, ClientAction::NameArea { session: nonce, id: asked, name }) if id == asked && same_session(nonce, session.nonce) => {
+            let done = with_state(|s| {
+                let camp = s.camps.iter_mut().find(|c| c.owner == session.camp.0 && c.name == session.camp.1)?;
+                if !camp.admits(uuid) || !camp.can(uuid, Action::ManageAreas) {
+                    return None;
+                }
+                let done = camp.area_rename(id, &name);
+                s.dirty |= done.is_ok();
+                Some(done)
+            });
+            forget(uuid);
+            send_inactive(host, player);
+            match done {
+                None => {}
+                Some(Ok(())) => {
+                    let _ = player.tell(host, tr!("message.foundry_settlements.area_changed", "Area %s was changed.", name.trim()));
+                }
+                Some(Err(why)) => {
+                    let _ = player.tell(host, lang::text(&why));
+                }
+            }
+        }
         (ZoneToolMode::Draw { kind, first: None }, ClientAction::ClickCorner { pos }) => {
             if !within_reach(&*host, player, pos) {
                 return;
@@ -566,6 +660,13 @@ fn aimed_draw_cell(host: &dyn ClientHost, kind: ZoneKind) -> Option<Pos> {
     Some(aim_cell(kind, [pos.x, pos.y, pos.z], hit.face, container))
 }
 
+fn aimed_block(host: &dyn ClientHost) -> Option<Pos> {
+    match host.crosshair_target() {
+        Some(CrosshairTarget::Block { pos, .. }) => Some([pos.x, pos.y, pos.z]),
+        _ => None,
+    }
+}
+
 fn aimed_zone(host: &dyn ClientHost, zones: &[ZoneOutline]) -> Option<u32> {
     let player = host.local_player()?;
     let fallback = match host.crosshair_target() {
@@ -606,7 +707,12 @@ pub fn interaction_key_mapping_triggered(host: &mut dyn ClientHost, event: &mut 
                         let zone_id = aimed_zone(&*host, &state.zones);
                         send_action(host, &ClientAction::SelectZone { session: state.session, zone_id });
                     }
-                    ZoneToolMode::Rename { pending: Some(_) } => {}
+                    ZoneToolMode::Paint { .. } => {
+                        if let Some(pos) = aimed_block(&*host) {
+                            send_action(host, &ClientAction::ClickCorner { pos });
+                        }
+                    }
+                    ZoneToolMode::Rename { pending: Some(_) } | ZoneToolMode::NameArea { .. } => {}
                 }
             }
             Flow::Cancel
@@ -650,17 +756,30 @@ fn paper_origin(rect: [f32; 4]) -> [f32; 2] {
 
 pub fn screen_init(event: &mut ScreenInitPostEvent<'_>) {
     if !is_rename_screen(event.screen) { return; }
+    let naming = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|state| match state.active {
+        Some(ZoneToolMode::NameArea { id }) => Some((id, state.session)),
+        _ => None,
+    });
+    if let Some((id, session)) = naming {
+        EDITOR_RENAME.store(session, Ordering::Relaxed);
+        name_field(event, move |name| ClientAction::NameArea { session, id, name });
+        return;
+    }
     let selected = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|state| {
         let Some(ZoneToolMode::Remove { pending: Some(id) } | ZoneToolMode::Rename { pending: Some(id) }) = state.active else { return None };
         state.zones.iter().find(|zone| zone.id == id).and_then(|_| state.camp.clone().map(|camp| (id, camp, state.session, matches!(state.active, Some(ZoneToolMode::Rename { .. })))))
     });
     let Some((id, camp, session, rename_stockpile)) = selected else { return };
     EDITOR_RENAME.store(if rename_stockpile { session } else { 0 }, Ordering::Relaxed);
+    name_field(event, move |name| ClientAction::Rename { session, camp: camp.clone(), zone_id: id, name });
+}
+
+fn name_field(event: &mut ScreenInitPostEvent<'_>, action: impl Fn(String) -> ClientAction + Send + Sync + 'static) {
     let [x, y] = paper_origin(event.screen.rect);
     let field = TextField::new([x + 90.0, y + 104.0, 220.0, 20.0], 48)
         .hint(tr!("ui.foundry_settlements.zone_rename_hint", "Zone name - press Enter"))
         .on_submit(move |name, host| {
-            send_action(host, &ClientAction::Rename { session, camp: camp.clone(), zone_id: id, name: name.to_owned() });
+            send_action(host, &action(name.to_owned()));
             host.mod_screen_close(MOD_ID);
         });
     // Focused, so the name can be typed at once.
@@ -733,6 +852,26 @@ fn draw_work_areas(draw: &mut dyn WorldDrawContext, areas: &[WorkArea]) {
     }
 }
 
+/// The painted area with its see-through ground, and the box the next click makes.
+fn draw_painting(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, state: &SyncPacket, erase: bool, first: Option<Pos>) {
+    for b in &state.area {
+        let (min, max) = (b.min(), b.max());
+        let _ = draw.lines(&box_lines(min, max, (PAINT_COLOR & 0x00FF_FFFF) | 0x9000_0000, 1.5, WorldDepth::Tested));
+        let [x0, y, z0] = [f64::from(min[0]), f64::from(min[1]) + 2.02, f64::from(min[2])];
+        let (x1, z1) = (f64::from(max[0]) + 1.0, f64::from(max[2]) + 1.0);
+        let _ = draw.quads(&[WorldQuad::new([[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]], (PAINT_COLOR & 0x00FF_FFFF) | 0x6000_0000, WorldDepth::Tested)]);
+    }
+    let aimed = aimed_block(host);
+    let Some(from) = first.or(aimed) else { return };
+    let cut = tool_box(from, aimed.unwrap_or(from));
+    let ok = claim_holds_box(state.claim_heart, state.claim_radius, cut.min(), cut.max());
+    let color = if !ok { INVALID_COLOR } else if erase { ERASE_COLOR } else { PAINT_COLOR };
+    let _ = draw.lines(&box_lines(cut.min(), cut.max(), color, 2.5, WorldDepth::ThroughWalls));
+    if !ok {
+        let _ = draw.name_tag(label_pos(cut.min(), cut.max()), &lang::text(&ZoneError::OutsideClaim.line()), NameTagOptions::new(true, true, 0xF0));
+    }
+}
+
 pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
     let snapshot = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mode = snapshot.as_ref().and_then(|state| state.active);
@@ -742,6 +881,10 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
     let build_open = overlay.as_ref().is_some_and(|(packet, _)| packet.build_open);
     if !visible(always, build_open, key_down, mode.is_some()) { return; }
     if let Some((packet, _)) = overlay.as_ref() { draw_work_areas(draw, &packet.work); }
+    if let (Some(ZoneToolMode::Paint { erase, first, .. }), Some(state)) = (mode, snapshot.as_ref()) {
+        draw_painting(host, draw, state, erase, first);
+        return;
+    }
     let zones = if let Some(state) = snapshot.as_ref().filter(|s| s.active.is_some()) {
         &state.zones
     } else if let Some((packet, _)) = overlay.as_ref() {
@@ -831,7 +974,7 @@ mod overlay_tests {
 
     #[test]
     fn rename_editor_opens_only_for_selection_in_current_session() {
-        let mut previous = SyncPacket { session: 42, camp: None, active: Some(ZoneToolMode::Rename { pending: None }), claim_heart: [0; 3], claim_radius: 0, zones: Vec::new() };
+        let mut previous = SyncPacket { session: 42, camp: None, active: Some(ZoneToolMode::Rename { pending: None }), claim_heart: [0; 3], claim_radius: 0, zones: Vec::new(), area: Vec::new() };
         let mut selected = previous.clone();
         selected.active = Some(ZoneToolMode::Rename { pending: Some(7) });
         assert!(opens_rename(Some(&previous), &selected));

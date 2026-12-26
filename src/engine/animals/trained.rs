@@ -62,7 +62,7 @@ fn with_rt<R>(f: impl FnOnce(&mut Runtime) -> R) -> R {
     f(guard.get_or_insert_with(Runtime::default))
 }
 
-pub(super) fn is_busy(entity_id: u32) -> bool {
+pub(crate) fn is_busy(entity_id: u32) -> bool {
     with_rt(|rt| rt.combat.contains_key(&entity_id) || rt.rescue.contains_key(&entity_id) || rt.haul.contains_key(&entity_id))
 }
 
@@ -672,9 +672,12 @@ fn deposit_stack(host: &mut dyn ServerHost, level: LevelRef, stockpiles: &[Pos],
     Some(stack)
 }
 
-fn start_haul(host: &dyn Host, level: LevelRef, state: &State, animal_pos: [f64; 3], colony_id: u32, in_claim_only: bool, now: u64) -> Option<HaulJob> {
+#[allow(clippy::too_many_arguments)]
+fn start_haul(host: &dyn Host, level: LevelRef, state: &State, uuid: Option<u128>, animal_pos: [f64; 3], colony_id: u32, in_claim_only: bool, now: u64) -> Option<HaulJob> {
     let camp = camp_by_colony(&state.camps, colony_id)?;
-    if camp.rt.stockpiles.is_empty() {
+    let area = uuid.and_then(|u| crate::core::animals::pens::area_of(camp, u));
+    let stockpiles: Vec<Pos> = camp.rt.stockpiles.iter().copied().filter(|p| area.is_none_or(|a| a.contains(*p))).collect();
+    if stockpiles.is_empty() {
         return None;
     }
     let claimed: Vec<u32> = with_rt(|rt| rt.haul.values().filter(|j| j.phase == HaulPhase::Seeking).map(|j| j.item_entity).collect());
@@ -699,7 +702,7 @@ fn start_haul(host: &dyn Host, level: LevelRef, state: &State, animal_pos: [f64;
             return std::ops::ControlFlow::Continue(());
         }
         let ib = [ip[0].floor() as i32, ip[1].floor() as i32, ip[2].floor() as i32];
-        if claim.as_ref().is_some_and(|c| !c.holds(ib)) {
+        if claim.as_ref().is_some_and(|c| !c.holds(ib)) || area.is_some_and(|a| !a.contains(ib)) {
             return std::ops::ControlFlow::Continue(());
         }
         if level.block_state(host, ib).and_then(|s| s.block().id(host)) == Some(FEEDING_SPOT) {
@@ -716,7 +719,7 @@ fn start_haul(host: &dyn Host, level: LevelRef, state: &State, animal_pos: [f64;
     });
 
     let (_, item_entity, ip) = best?;
-    let stockpile = core::pick_stockpile(ip, &camp.rt.stockpiles)?;
+    let stockpile = core::pick_stockpile(ip, &stockpiles)?;
     Some(HaulJob { colony_id, item_entity, stockpile, phase: HaulPhase::Seeking, started: now })
 }
 
@@ -751,7 +754,8 @@ fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: 
                 with_rt(|rt| rt.haul.insert(animal.id().get(), j));
                 j
             } else {
-                match start_haul(&*host, level, state, ap, colony_id, inherent, now) {
+                let uuid = animal.uuid(host);
+                match start_haul(&*host, level, state, uuid, ap, colony_id, inherent, now) {
                     Some(j) => {
                         with_rt(|rt| rt.haul.insert(animal.id().get(), j));
                         j

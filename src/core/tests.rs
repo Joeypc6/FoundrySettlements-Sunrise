@@ -5220,6 +5220,7 @@ mod builder_stall_tests;
 mod reach_tests;
 mod site_tests;
 mod cleaning_tests;
+mod areas_tests;
 mod rot_camp_tests;
 mod spill_tests;
 mod filth_tests;

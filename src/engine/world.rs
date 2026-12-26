@@ -1751,6 +1751,11 @@ impl World for SunriseWorld<'_, '_> {
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
         self.traversal.insert(c, traversal);
     }
+    fn set_bounds(&mut self, c: ColonistId, cells: Option<std::sync::Arc<crate::core::areas::Cells>>) {
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::set_bounds(e, cells);
+        }
+    }
     fn battery_swap_candidates(&self, center: Pos, radius: i32) -> Vec<crate::core::jobs::BatterySwap> {
         self.power.as_ref().map_or_else(Vec::new, |(grid, _)| grid.battery_swap_candidates(center, radius))
     }
@@ -3019,6 +3024,10 @@ impl World for SunriseWorld<'_, '_> {
         if let Some(e) = self.creature(handle) {
             super::animals::pens::walk(self, e, to);
         }
+    }
+
+    fn animal_busy(&self, handle: u64) -> bool {
+        self.creature(handle).is_some_and(|e| super::animals::trained::is_busy(e.id().get()) || e.leash_holder(&**self.host.borrow()).is_some())
     }
 
     fn shut_way(&mut self, p: Pos) -> bool {

@@ -214,6 +214,8 @@ pub struct HerdAnimal {
     pub marks: Marks,
     /// A pasture zone id.
     pub pen: Option<u32>,
+    /// #896: the allowed area it keeps to.
+    pub area: Option<u32>,
     pub data: AnimalData,
     /// Age and health as last seen loaded; shown while the animal is away.
     pub baby: Option<bool>,
