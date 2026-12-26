@@ -486,6 +486,15 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     if !downed {
         return;
     }
+    // The downed animal stays paused; the saved pause is not relied on.
+    if let Some(mob) = host.mob(entity)
+        && mob.ai_paused(&*host) != Some(true)
+    {
+        let paused = mob.set_ai_paused(host, true);
+        let _ = mob.set_target(host, None);
+        let _ = mob.set_brain_target(host, None);
+        log::info!("foundry: a downed {kind} joined unpaused; paused again: {paused:?}");
+    }
     let now = game_time(&*host);
     apply_lying_pose(host, entity, kind, now);
     if let Some(level) = host.level(crate::engine::DIMENSION) {

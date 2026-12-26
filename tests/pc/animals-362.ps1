@@ -994,14 +994,17 @@ if ($part -eq '3') {
         Animal 'down' | Out-Null
         Ctl wait 20 | Out-Null
         if (-not (Downed 't_reload') -or (Owner-Of 't_keep') -ne 'Colony') { throw 'Nothing to reload' }
+        # An untouched cow to compare with; it may wander.
+        Summon 'cow' -26 36 't_plain'
         $lay = (Tagged 't_reload' 'Pos') -replace '^.*data: '
-        Note "lying at $lay before the reload"
+        Note "lying at $lay before the reload; the plain cow at $((Tagged 't_plain' 'Pos') -replace '^.*data: ')"
         Ctl pause | Out-Null
         Ctl click-button 'Save and Quit' | Out-Null
         Ctl wait-for screen title --timeout 60 | Out-Null
         Ctl open $world | Out-Null
         Ctl wait-ready 90 | Out-Null
         Note "after the reload +0: $(Tagged 't_reload' 'Pos')"
+        try { Note "after the reload +0, the plain cow: $(Tagged 't_plain' 'Pos')" } catch { Note "the plain cow: $_" }
         function Held { "tags $(Tagged 't_reload' 'Tags') | saved $(Tagged 't_reload' '"sunrise:attachments".sunrise')" }
         try { Note "after the reload +0: $(Held)" } catch { Note "after the reload +0: $_" }
         Cmd 'tp @s -26 100 21 0 30' | Out-Null
