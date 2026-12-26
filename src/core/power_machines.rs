@@ -10,10 +10,18 @@ pub const ELECTRIC_LIGHT: &str = "foundry_settlements:electric_light";
 pub const ELECTRIC_FREEZER: &str = "foundry_settlements:electric_freezer";
 pub const ELECTRIC_FURNACE: &str = "foundry_settlements:electric_furnace";
 pub const ELECTRIC_WORKSHOP: &str = "foundry_settlements:electric_workshop";
+pub const HYDROPONIC_BASIN: &str = "foundry_settlements:hydroponic_basin";
+pub const SUN_LAMP: &str = "foundry_settlements:sun_lamp";
 use super::airship_trader::RADIO_TELEGRAPH;
+use super::orbital_trade::TRADE_BEACON;
+use super::turrets::{AUTOCANNON, LONGSHOT, SENTRY};
 
 pub const ALL_GENERATOR_IDS: [&str; 4] = [STEAM_TURBINE_LV, COMBUSTION_GEN_LV, COMBUSTION_GEN_MV, SOLAR_PANEL_ULV];
-pub const ALL_CONSUMER_IDS: [&str; 5] = [ELECTRIC_LIGHT, ELECTRIC_FREEZER, ELECTRIC_FURNACE, ELECTRIC_WORKSHOP, RADIO_TELEGRAPH];
+pub const ALL_CONSUMER_IDS: [&str; 11] =
+    [ELECTRIC_LIGHT, ELECTRIC_FREEZER, ELECTRIC_FURNACE, ELECTRIC_WORKSHOP, RADIO_TELEGRAPH, HYDROPONIC_BASIN, SUN_LAMP, SENTRY, AUTOCANNON, LONGSHOT, TRADE_BEACON];
+
+/// What a sun lamp's glow takes at night: enough light that the crops around it stay rooted.
+pub const SUN_LAMP_NIGHT_EU: u32 = 2;
 
 pub const STEAM_TANK_CAPACITY_MB: u32 = 24_000;
 pub const STEAM_EU_PER_OP: u32 = 3;
@@ -289,11 +297,21 @@ pub enum ConsumerKind {
     ElectricFurnace,
     ElectricWorkshop,
     RadioTelegraph,
+    HydroponicBasin,
+    SunLamp,
+    SentryTurret,
+    HeavyAutocannon,
+    LongshotTurret,
+    TradeBeacon,
 }
 
 impl ConsumerKind {
     pub const fn max_tier(self) -> VoltageTier {
-        VoltageTier::Lv
+        match self {
+            ConsumerKind::HeavyAutocannon => VoltageTier::Mv,
+            ConsumerKind::LongshotTurret => VoltageTier::Hv,
+            _ => VoltageTier::Lv,
+        }
     }
 
     pub const fn max_voltage(self) -> u32 {
@@ -309,9 +327,18 @@ impl ConsumerKind {
             ConsumerKind::ElectricLight => 2,
             ConsumerKind::ElectricFreezer => 8,
             ConsumerKind::ElectricWorkshop => 12,
-            ConsumerKind::RadioTelegraph => 4,
+            ConsumerKind::RadioTelegraph | ConsumerKind::HydroponicBasin | ConsumerKind::TradeBeacon => 4,
+            ConsumerKind::SunLamp => 24,
             ConsumerKind::ElectricFurnace => 16,
+            ConsumerKind::SentryTurret => 8,
+            ConsumerKind::HeavyAutocannon => 32,
+            ConsumerKind::LongshotTurret => 128,
         }
+    }
+
+    /// Whether its block has a `lit` state that follows its power.
+    pub const fn is_lamp(self) -> bool {
+        matches!(self, ConsumerKind::ElectricLight | ConsumerKind::SunLamp)
     }
 
     pub const HIGHEST_PRIORITY: u8 = 4;
@@ -320,19 +347,23 @@ impl ConsumerKind {
     pub const fn keep_priority(self) -> u8 {
         match self {
             ConsumerKind::ElectricLight => 1,
-            ConsumerKind::ElectricWorkshop => 2,
-            ConsumerKind::RadioTelegraph => 3,
+            ConsumerKind::ElectricWorkshop | ConsumerKind::SunLamp => 2,
+            ConsumerKind::RadioTelegraph | ConsumerKind::TradeBeacon => 3,
             ConsumerKind::ElectricFurnace => 3,
-            ConsumerKind::ElectricFreezer => 4,
+            ConsumerKind::ElectricFreezer | ConsumerKind::HydroponicBasin => 4,
+            ConsumerKind::SentryTurret | ConsumerKind::HeavyAutocannon | ConsumerKind::LongshotTurret => 4,
         }
     }
 
     pub const fn capacity_eu(self) -> u32 {
         match self {
-            ConsumerKind::ElectricLight => 128,
+            ConsumerKind::ElectricLight | ConsumerKind::HydroponicBasin => 128,
             ConsumerKind::ElectricFreezer => 640,
-            ConsumerKind::ElectricWorkshop => 1024,
-            ConsumerKind::RadioTelegraph => 256,
+            ConsumerKind::ElectricWorkshop | ConsumerKind::SunLamp => 1024,
+            ConsumerKind::RadioTelegraph | ConsumerKind::TradeBeacon => 256,
+            ConsumerKind::SentryTurret => 512,
+            ConsumerKind::HeavyAutocannon => 2048,
+            ConsumerKind::LongshotTurret => 8192,
             ConsumerKind::ElectricFurnace => 1024,
         }
     }
@@ -344,6 +375,12 @@ impl ConsumerKind {
             ConsumerKind::ElectricFurnace => ELECTRIC_FURNACE,
             ConsumerKind::ElectricWorkshop => ELECTRIC_WORKSHOP,
             ConsumerKind::RadioTelegraph => RADIO_TELEGRAPH,
+            ConsumerKind::HydroponicBasin => HYDROPONIC_BASIN,
+            ConsumerKind::SunLamp => SUN_LAMP,
+            ConsumerKind::SentryTurret => SENTRY,
+            ConsumerKind::HeavyAutocannon => AUTOCANNON,
+            ConsumerKind::LongshotTurret => LONGSHOT,
+            ConsumerKind::TradeBeacon => TRADE_BEACON,
         }
     }
 
@@ -354,6 +391,12 @@ impl ConsumerKind {
             ELECTRIC_FURNACE => ConsumerKind::ElectricFurnace,
             ELECTRIC_WORKSHOP => ConsumerKind::ElectricWorkshop,
             RADIO_TELEGRAPH => ConsumerKind::RadioTelegraph,
+            HYDROPONIC_BASIN => ConsumerKind::HydroponicBasin,
+            SUN_LAMP => ConsumerKind::SunLamp,
+            SENTRY => ConsumerKind::SentryTurret,
+            AUTOCANNON => ConsumerKind::HeavyAutocannon,
+            LONGSHOT => ConsumerKind::LongshotTurret,
+            TRADE_BEACON => ConsumerKind::TradeBeacon,
             _ => return None,
         })
     }
@@ -366,6 +409,11 @@ pub struct ConsumerState {
     pub stored_eu: u32,
     pub powered: bool,
     pub smelt_ticks: u32,
+    /// How long a basin has been without power; it counts only while its machines run on, so no pause can wilt a crop.
+    pub dry_ticks: u32,
+    /// A sun lamp at night: it only glows.
+    #[serde(skip)]
+    pub asleep: bool,
     #[serde(skip)]
     pub last_voltage: u32,
     #[serde(skip)]
@@ -384,7 +432,7 @@ impl Default for ConsumerState {
 
 impl ConsumerState {
     pub const fn new(kind: ConsumerKind) -> Self {
-        Self { kind, stored_eu: 0, powered: false, smelt_ticks: 0, last_voltage: 0, last_amps: 0, working: false, shed: false }
+        Self { kind, stored_eu: 0, powered: false, smelt_ticks: 0, dry_ticks: 0, asleep: false, last_voltage: 0, last_amps: 0, working: false, shed: false }
     }
 
     pub fn from_block(id: &str) -> Option<Self> {
@@ -423,8 +471,19 @@ impl ConsumerState {
         Ok(voltage)
     }
 
+    pub const fn draw_eu(&self) -> u32 {
+        if self.asleep { SUN_LAMP_NIGHT_EU } else { self.kind.draw_eu_per_tick() }
+    }
+
+    /// Counts a basin's time without power; with power it recovers faster than it dried.
+    pub fn track_dryness(&mut self) {
+        if self.kind == ConsumerKind::HydroponicBasin {
+            self.dry_ticks = if self.powered { self.dry_ticks.saturating_sub(4) } else { self.dry_ticks.saturating_add(1) };
+        }
+    }
+
     pub fn tick_consume(&mut self, active_load: bool) -> bool {
-        let draw = self.kind.draw_eu_per_tick();
+        let draw = self.draw_eu();
         if !active_load {
             self.powered = self.stored_eu >= draw;
             self.working = false;

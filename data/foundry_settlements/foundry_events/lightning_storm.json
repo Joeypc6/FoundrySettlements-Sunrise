@@ -4,10 +4,10 @@
   "cooldown_days": 15,
   "min_colonists": 2,
   "dimensions": ["minecraft:overworld"],
-  "duration": { "ticks": 2000 },
+  "duration": { "ticks": [6000, 12000] },
   "letter": {
     "key": "message.foundry_settlements.event_lightning_storm",
-    "fallback": "A lightning storm is gathering: strikes may start fires.",
+    "fallback": "A dry lightning storm hangs over one part of the settlement: its lightning may start fires.",
     "kind": "bad"
   },
   "effects": [

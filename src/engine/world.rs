@@ -1369,6 +1369,12 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         ItemStack::new(key, n)
     }
 
+    fn gear_stack(&self, item: &str, quality: Quality, used: u32) -> Result<ItemStack, Reason> {
+        let unknown = || Reason::Refused("unknown item".into());
+        let stack = self.stack_of(item, 1).ok_or_else(unknown)?;
+        super::gear::dress(&**self.host.borrow(), stack, quality, used).ok_or_else(unknown)
+    }
+
     fn craft_with_output(&mut self, c: ColonistId, recipe: &Recipe, output: ItemStack) -> Result<(), Reason> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
@@ -1677,7 +1683,7 @@ impl SunriseWorld<'_, '_> {
             let host: &dyn Host = &**host;
             let held = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().ok_or_else(|| Reason::NoTool(weapon.to_owned()))?;
             if held.count() != 1 || super::state::logical_item_id(host, &ItemResource::of(&held)).as_deref() != Some(weapon) { return Err(Reason::NoTool(weapon.to_owned())); }
-            let offhand = living.with_equipment(host, EquipmentSlot::OffHand, |v| v.project()).ok_or_else(|| Reason::Refused("offhand unavailable".into()))?;
+            let offhand = super::bow_ammo::off_hand(host, living);
             let empty = Cargo::default();
             let plan = super::bow_ammo::AmmoPlan::new(host, self.cargo.get(&uuid).unwrap_or(&empty), offhand.as_ref(), &held)
                 .ok_or_else(|| Reason::WaitingFor(arrow.to_owned()))?;
@@ -1720,8 +1726,8 @@ impl SunriseWorld<'_, '_> {
         let spawned = level.summon(host, entity_kind, from, nbt);
         if !matches!(spawned, Ok(Some(_))) {
             if from_offhand {
-                let offhand_after_spawn = living.with_equipment(&**self.host.borrow(), EquipmentSlot::OffHand, |v| v.project());
-                if !matches!(offhand_after_spawn, Some(current) if current == offhand)
+                let offhand_after_spawn = super::bow_ammo::off_hand(&**self.host.borrow(), living);
+                if offhand_after_spawn != offhand
                     || !matches!(living.set_equipment(&mut **self.host.get_mut(), EquipmentSlot::OffHand, original_offhand), Ok(true))
                 {
                     let _ = self.retain_output(c, taken, false);
@@ -1752,6 +1758,11 @@ impl World for SunriseWorld<'_, '_> {
     fn material_data(&self) -> std::sync::Arc<crate::core::materials::MaterialData> { super::materials::data() }
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
         self.traversal.insert(c, traversal);
+    }
+    fn set_bounds(&mut self, c: ColonistId, cells: Option<std::sync::Arc<crate::core::areas::Cells>>) {
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::set_bounds(e, cells);
+        }
     }
     fn battery_swap_candidates(&self, center: Pos, radius: i32) -> Vec<crate::core::jobs::BatterySwap> {
         self.power.as_ref().map_or_else(Vec::new, |(grid, _)| grid.battery_swap_candidates(center, radius))
@@ -1831,7 +1842,7 @@ impl World for SunriseWorld<'_, '_> {
         let block = self.level.brightness(host, LightLayer::Block, p)?;
         let sky = self.level.brightness(host, LightLayer::Sky, p)?;
         let darken = self.level.get_sky_darken(host).unwrap_or(0);
-        Some(crate::core::events::daylight_level(block, sky, darken, super::crops::climate_near(p).1))
+        Some(crate::core::events::daylight_level(block, sky, darken, super::crops::light_offset_near(p)))
     }
 
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
@@ -3024,6 +3035,10 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn animal_busy(&self, handle: u64) -> bool {
+        self.creature(handle).is_some_and(|e| super::animals::trained::is_busy(e.id().get()) || e.leash_holder(&**self.host.borrow()).is_some())
+    }
+
     fn shut_way(&mut self, p: Pos) -> bool {
         super::pathing::shut(&mut **self.host.get_mut(), self.level, p)
     }
@@ -3239,6 +3254,16 @@ impl World for SunriseWorld<'_, '_> {
         Ok(())
     }
 
+    fn bodies_in(&self, min: Pos, max: Pos) -> Vec<crate::core::defences::Body> {
+        let mut host = self.host.borrow_mut();
+        super::defences::bodies(&mut **host, self.level, min, max)
+    }
+
+    fn clear_between(&self, from: crate::core::Vec3, to: crate::core::Vec3) -> bool {
+        let host = self.host.borrow();
+        self.level.line_of_sight(&**host, from, to) == Some(true)
+    }
+
     fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
         let r = radius as f64;
         let min = [around[0] as f64 - r, around[1] as f64 - 8.0, around[2] as f64 - r];
@@ -3423,7 +3448,7 @@ impl World for SunriseWorld<'_, '_> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
         let weapon = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten()?;
-        let offhand = living.with_equipment(host, EquipmentSlot::OffHand, |v| v.project())?;
+        let offhand = super::bow_ammo::off_hand(host, living);
         let empty = Cargo::default();
         let plan = super::bow_ammo::AmmoPlan::new(host, self.cargo.get(&uuid).unwrap_or(&empty), offhand.as_ref(), &weapon)?;
         plan.item_id(host).map(str::to_owned)
@@ -3991,6 +4016,70 @@ impl World for SunriseWorld<'_, '_> {
         }
         self.retain_output(c, stack, true)
     }
+    fn consume_gear(&mut self, c: ColonistId, item: &str) -> Result<(Quality, u32), Reason> {
+        let host = self.host.borrow();
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let stack = self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(&**host, item)).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        Ok((stack_quality::resource_quality(&ItemResource::of(&stack)), super::gear::used(&stack)))
+    }
+    fn give_gear(&mut self, c: ColonistId, item: &str, quality: Quality, used: u32) -> Result<(), Reason> {
+        let stack = self.gear_stack(item, quality, used)?;
+        self.retain_output(c, stack, true)
+    }
+    fn spill_gear_item(&mut self, at: Pos, item: &str, quality: Quality, used: u32) -> Result<(), Reason> {
+        if self.block(at) == BlockView::Unloaded {
+            return Err(Reason::Unloaded);
+        }
+        if !self.can_drop() {
+            return Err(Reason::Refused("inside a transaction".into()));
+        }
+        let stack = self.gear_stack(item, quality, used)?;
+        let level = self.level;
+        match level.spawn_item(&mut **self.host.get_mut(), f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5, stack, 10) {
+            Ok(Some(_)) => {
+                self.save_soon();
+                Ok(())
+            }
+            _ => Err(Reason::Refused("no room".into())),
+        }
+    }
+    fn gear_fx(&mut self, fx: crate::core::utility_gear::GearFx, at: Vec3) {
+        let level = self.level;
+        super::gear::fx(&mut **self.host.get_mut(), level, fx, at);
+    }
+    fn rocket_burst(&mut self, blast: crate::core::utility_gear::Blast) {
+        super::gear::queue_blast(blast);
+    }
+    fn players_around(&self, at: Vec3, radius: f64) -> Vec<u128> {
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        let near = |p: Vec3| (0..3).map(|k| (p[k] - at[k]).powi(2)).sum::<f64>() <= radius * radius;
+        host.players()
+            .server_players()
+            .into_iter()
+            .filter(|p| p.level(host) == Some(self.level) && p.game_mode(host) != Some(GameMode::Spectator))
+            .filter(|p| p.body(host).and_then(|b| b.entity().position(host)).is_some_and(near))
+            .map(|p| p.uuid())
+            .collect()
+    }
+    fn raider_mark(&self, uuid: u128) -> Option<(Vec3, crate::core::utility_gear::Struck)> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let raider = self.level.entity_by_uuid(&*host, EntityUuid(uuid))?;
+        let target = host.mob(raider)?.target(&*host)?.entity();
+        Some((target.position(&*host)?, super::gear::struck(host, target)?))
+    }
+    fn raider_turn_on(&mut self, uuid: u128, frenzied: bool, foe: Option<u128>) {
+        let level = self.level;
+        super::gear::turn_on(&mut **self.host.get_mut(), level, uuid, frenzied, foe);
+    }
+    fn raider_brain_burn(&mut self, uuid: u128) {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+            super::raider_body::burn_brain(host, entity);
+        }
+    }
     fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, Quality, bool, u32)> {
         let mut tally: BTreeMap<(String, Quality, bool), u32> = BTreeMap::new();
         let mut host = self.host.borrow_mut();
@@ -4464,6 +4553,12 @@ impl World for SunriseWorld<'_, '_> {
         let _ = e.discard(host);
     }
 
+    fn see_off(&mut self, c: ColonistId, uuid: u128) {
+        self.dismiss(c);
+        self.entities.remove(&c);
+        self.cargo.remove(&uuid);
+    }
+
     fn leader_pos(&self, owner: u128) -> Option<Vec3> {
         let host = self.host.borrow();
         let e = self.level.entity_by_uuid(&**host, EntityUuid(owner))?;
@@ -4479,6 +4574,25 @@ impl World for SunriseWorld<'_, '_> {
         let (Some(a), Some(v)) = (self.entities.get(&c).copied(), self.entities.get(&victim).copied()) else { return false };
         let host = &mut **self.host.get_mut();
         matches!(v.hurt(host, "minecraft:mob_attack", damage, Some(a), Some(a)), Some(true))
+    }
+
+    fn punch(&mut self, c: ColonistId, victim: ColonistId, damage: f32) -> bool {
+        let (Some(living), Some(target)) = (self.living(c), self.entities.get(&victim).map(|v| v.id().get() as i32)) else { return false };
+        let Ok(held) = super::weapon_stats::read_main_hand(&**self.host.borrow(), living) else { return false };
+        // The game reads the weapon in the hand for armour, shields and enchantments, so it is put away for the blow.
+        if held.is_some() && !self.set_hand(c, living, None) {
+            return false;
+        }
+        // The blow itself deals 1, which the punch scales.
+        let punch = super::unarmed::Punch { target, damage, penetration: 0.0, damage_type: "foundry_settlements:blunt".into(), spent: false };
+        let landed = super::unarmed::with_punch(Some(punch), || self.strike(c, victim, 1.0));
+        if let Some(held) = held {
+            let empty = matches!(super::weapon_stats::read_main_hand(&**self.host.borrow(), living), Ok(None));
+            if !empty || !self.set_hand(c, living, Some(held.clone())) {
+                let _ = self.retain_output(c, held, true);
+            }
+        }
+        landed
     }
 
     fn hit_player(&mut self, c: ColonistId, owner: u128, damage: f32) -> Result<bool, Reason> {
@@ -4623,6 +4737,11 @@ impl World for SunriseWorld<'_, '_> {
         self.level.day_time(&**host).unwrap_or(0).rem_euclid(24_000) as u64
     }
 
+    fn day_clock(&self) -> u64 {
+        let host = self.host.borrow();
+        self.level.day_time(&**host).unwrap_or(0).max(0) as u64
+    }
+
     fn difficulty_id(&self) -> u8 {
         let host = self.host.borrow();
         match self.level.difficulty(&**host) {
@@ -4761,6 +4880,11 @@ impl World for SunriseWorld<'_, '_> {
         super::raid_damage::down(&mut **self.host.get_mut(), level, uuid, down);
     }
 
+    fn construct_halt(&mut self, uuid: u128, halt: bool) {
+        let level = self.level;
+        super::mobs::constructs::halt_uuid(&mut **self.host.get_mut(), level, uuid, halt);
+    }
+
     fn raider_kill(&mut self, uuid: u128) {
         let level = self.level;
         super::raid_damage::kill(&mut **self.host.get_mut(), level, uuid);
@@ -4837,19 +4961,15 @@ impl World for SunriseWorld<'_, '_> {
     fn player_within(&self, pos: Pos, radius: f64) -> bool {
         let host = self.host.borrow();
         let host: &dyn ServerHost = &**host;
-        let r2 = radius * radius;
-        let cx = f64::from(pos[0]) + 0.5;
-        let cz = f64::from(pos[2]) + 0.5;
-        host.players().server_players().into_iter().any(|p| {
-            if p.level(host) != Some(self.level) || p.game_mode(host) == Some(GameMode::Spectator) {
-                return false;
-            }
-            p.body(host).and_then(|body| body.entity().position(host)).is_some_and(|at| {
-                let dx = at[0] - cx;
-                let dz = at[2] - cz;
-                dx * dx + dz * dz <= r2
-            })
+        players_in(host, self.level).any(|(_, at)| {
+            let (dx, dz) = (at[0] - f64::from(pos[0]) - 0.5, at[2] - f64::from(pos[2]) - 0.5);
+            dx * dx + dz * dz <= radius * radius
         })
+    }
+
+    fn player_near(&self, pos: Pos, radius: f64) -> bool {
+        let host = self.host.borrow();
+        players_in(&**host, self.level).any(|(_, at)| (0..3).map(|i| (at[i] - f64::from(pos[i]) - 0.5).powi(2)).sum::<f64>() <= radius * radius)
     }
 
     fn player_pos(&self, player: u128) -> Option<Vec3> {
@@ -4932,6 +5052,10 @@ impl World for SunriseWorld<'_, '_> {
     fn siege_post(&mut self, uuid: u128) {
         let level = self.level;
         super::raiders::hold_post(&mut **self.host.get_mut(), level, uuid);
+    }
+
+    fn skyfall_smoke(&mut self, at: Pos) {
+        super::event_marks::skyfall(&mut **self.host.get_mut(), self.level, at);
     }
 
     fn mortar_burst(&mut self, at: Pos) {
@@ -5107,18 +5231,29 @@ impl World for SunriseWorld<'_, '_> {
         super::river_flood::strays(max)
     }
 
-    fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
+    fn event_lightning_target(&mut self, x: i32, z: i32) -> Option<Pos> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
-        let mut top = None;
-        let _ = level.visit_surface_heights(&*host, &[(x, z)], Heightmap::MotionBlocking, &mut |_, h| {
-            top = h;
-            std::ops::ControlFlow::Continue(())
-        });
-        let surface = [x, top?, z];
-        let pos = level.lightning_target(host, surface).unwrap_or(surface);
-        let at = [f64::from(pos[0]) + 0.5, f64::from(pos[1]), f64::from(pos[2]) + 0.5];
-        level.strike_lightning(host, at, false).then_some(pos)
+        let top = column_height(&*host, level, x, z, Heightmap::MotionBlocking)?;
+        level.lightning_target(host, [x, top, z])
+    }
+
+    fn event_lightning(&mut self, at: Pos) -> bool {
+        let level = self.level;
+        level.strike_lightning(&mut **self.host.get_mut(), [f64::from(at[0]) + 0.5, f64::from(at[1]), f64::from(at[2]) + 0.5], false)
+    }
+
+    fn owners_near(&self, at: Pos, radius: i32) -> Vec<crate::core::animals::Owner> {
+        let host = self.host.borrow();
+        let mut owners = super::animals::allegiance::owners_near(&**host, self.level, at, radius);
+        // The entity visit does not list the server's players.
+        owners.extend(players_in(&**host, self.level).filter(|(_, p)| in_box(*p, at, radius)).map(|(id, _)| crate::core::animals::Owner::Player(id)));
+        owners
+    }
+
+    fn surface_y(&self, x: i32, z: i32) -> Option<i32> {
+        let host = self.host.borrow();
+        Some(column_height(&**host, self.level, x, z, Heightmap::MotionBlockingNoLeaves)? - 1)
     }
 
     fn event_set_block(&mut self, at: Pos, id: &str) -> bool {
@@ -5226,6 +5361,12 @@ impl World for SunriseWorld<'_, '_> {
         super::ae2_net::remove(host, at, item, n)
     }
 
+    fn network_add(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        let Some(stack) = self.trade_stack(item, 1) else { return 0 };
+        let host = &mut **self.host.get_mut();
+        super::ae2_net::add(host, at, &stack, n)
+    }
+
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         let level = self.level;
         let host = &mut **self.host.get_mut();
@@ -5309,16 +5450,33 @@ impl World for SunriseWorld<'_, '_> {
         super::village_trade::trade(&mut **self.host.get_mut(), level, merchant, deal, take, into, now)
     }
 
-    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
-        let mut left = n;
-        while left > 0 {
-            let k = left.min(64);
-            let Some(stack) = self.trade_stack(item, k) else { return };
+    fn pod_land(&mut self, at: Pos) {
+        super::pod_launcher::land(&mut **self.host.get_mut(), self.level, at);
+    }
+
+    fn pod_launch(&mut self, tubes: &[Pos]) {
+        super::pod_launcher::rise(&mut **self.host.get_mut(), self.level, tubes);
+    }
+
+    fn surface(&self, x: i32, z: i32) -> Option<i32> {
+        let host = self.host.borrow();
+        let mut top = None;
+        let _ = self.level.visit_surface_heights(&**host, &[(x, z)], Heightmap::MotionBlockingNoLeaves, &mut |_, h| {
+            top = h;
+            std::ops::ControlFlow::Continue(())
+        });
+        top
+    }
+
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        // A book move stacks as the book it gives, whatever its id claims.
+        let max = self.max_stack(crate::core::traders::parse_book_move(item).map_or(item, |b| b.0));
+        crate::core::stack_limits::spill_in_stacks(n, max, |k| {
+            let Some(stack) = self.trade_stack(item, k) else { return false };
             let level = self.level;
             let host = &mut **self.host.get_mut();
-            let _ = level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5, stack, 10);
-            left -= k;
-        }
+            matches!(level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5, stack, 10), Ok(Some(_)))
+        })
     }
 }
 
@@ -5347,6 +5505,29 @@ pub(super) fn exact_build_state(host: &mut dyn ServerHost, level: LevelRef, pos:
     } else {
         state
     })
+}
+
+/// Every player in `level` who is not spectating, and where they stand.
+fn players_in(host: &dyn ServerHost, level: LevelRef) -> impl Iterator<Item = (u128, Vec3)> + '_ {
+    host.players().server_players().into_iter().filter_map(move |p| {
+        let here = p.level(host) == Some(level) && p.game_mode(host) != Some(GameMode::Spectator);
+        Some((p.uuid(), p.body(host).filter(|_| here)?.entity().position(host)?))
+    })
+}
+
+/// Whether `p` is within `radius` blocks of block `at` on every axis.
+fn in_box(p: Vec3, at: Pos, radius: i32) -> bool {
+    (0..3).all(|i| (f64::from(at[i] - radius)..=f64::from(at[i] + radius + 1)).contains(&p[i]))
+}
+
+/// One above the highest block of a column that counts on `map`; None when unloaded.
+fn column_height(host: &dyn Host, level: LevelRef, x: i32, z: i32, map: Heightmap) -> Option<i32> {
+    let mut top = None;
+    let _ = level.visit_surface_heights(host, &[(x, z)], map, &mut |_, h| {
+        top = h;
+        std::ops::ControlFlow::Continue(())
+    });
+    top
 }
 
 fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos, refusal: log::Level) -> Result<(), Reason> {
@@ -5519,6 +5700,17 @@ mod gather_tests {
 #[cfg(test)]
 mod move_speed_tests {
     use super::*;
+
+    #[test]
+    fn hazard_bolt_box_counts_players_on_every_axis() {
+        let at = [90, 70, -20];
+        for near in [[90.5, 70.0, -19.5], [82.0, 78.9, -28.0], [99.0, 62.0, -11.0]] {
+            assert!(in_box(near, at, 8), "{near:?}");
+        }
+        for far in [[81.9, 70.0, -19.5], [90.5, 79.1, -19.5], [90.5, 61.9, -19.5], [90.5, 70.0, -10.9]] {
+            assert!(!in_box(far, at, 8), "{far:?}");
+        }
+    }
 
     #[test]
     fn writes_movement_speed_when_attribute_base_read_returns_none() {

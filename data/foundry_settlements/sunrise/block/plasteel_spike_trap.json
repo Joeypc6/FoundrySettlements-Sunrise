@@ -1,0 +1,32 @@
+{
+  "template": "minecraft:iron_block",
+  "properties": {
+    "hardness": 4.0,
+    "explosion_resistance": 6.0,
+    "sounds": "minecraft:iron_block",
+    "occludes": false
+  },
+  "state_properties": {
+    "armed": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "armed": "true"
+  },
+  "shapes": {
+    "default": [
+      [
+        0,
+        0,
+        0,
+        1,
+        0.25,
+        1
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "default": []
+  }
+}

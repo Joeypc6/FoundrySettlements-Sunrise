@@ -57,14 +57,14 @@ fn corpse_and_memorial_pages_target_the_matching_remains() {
     let target = Click::RevivalMark { corpse: first, pos: [3, 64, 3], mark: true };
     let other = Click::RevivalMark { corpse: second, pos: [4, 64, 3], mark: true };
     let corpse = ui::build::view(&camp, Screen::Corpse(first), camp.owner, &Live::default(), 0).unwrap().1;
-    assert!(corpse.rows.contains(&target));
-    assert!(!corpse.rows.contains(&other));
+    assert!(corpse.offers(&target));
+    assert!(!corpse.offers(&other));
     let memorials = ui::build::view(&camp, Screen::Memorials, camp.owner, &Live::default(), 0).unwrap().1;
-    assert!(memorials.rows.contains(&target));
-    assert!(memorials.rows.contains(&other));
+    assert!(memorials.offers(&target));
+    assert!(memorials.offers(&other));
     camp.revival_marks.push(first);
     let corpse = ui::build::view(&camp, Screen::Corpse(first), camp.owner, &Live::default(), 0).unwrap().1;
-    assert!(corpse.rows.contains(&Click::RevivalMark { corpse: first, pos: [3, 64, 3], mark: false }));
+    assert!(corpse.offers(&Click::RevivalMark { corpse: first, pos: [3, 64, 3], mark: false }));
     camp.corpses[0].rot = 2.0;
     let (_, tip, enabled) = revival_row(&camp, Screen::Memorials, camp.owner, &Live::default(), first);
     assert!(!enabled);
@@ -83,12 +83,12 @@ fn graveyard_page_targets_the_exact_corpse_and_updates_its_action() {
     camp.workplaces.push(Workplace { id: 40, work: Work::Clean, tier: 1, origin: [2, 64, 12], rot: 0, station: [2, 64, 12], upgrading: None, style: None, building: "graveyard".into() });
     let screen = Screen::Hut(40);
     let targets = ui::build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().1;
-    assert!(targets.rows.contains(&Click::RevivalMark { corpse: first, pos: [3, 64, 3], mark: true }));
-    assert!(targets.rows.contains(&Click::RevivalMark { corpse: second, pos: [4, 64, 3], mark: true }));
+    assert!(targets.offers(&Click::RevivalMark { corpse: first, pos: [3, 64, 3], mark: true }));
+    assert!(targets.offers(&Click::RevivalMark { corpse: second, pos: [4, 64, 3], mark: true }));
     camp.revival_marks.push(first);
     let targets = ui::build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().1;
-    assert!(targets.rows.contains(&Click::RevivalMark { corpse: first, pos: [3, 64, 3], mark: false }));
-    assert!(targets.rows.contains(&Click::RevivalMark { corpse: second, pos: [4, 64, 3], mark: true }));
+    assert!(targets.offers(&Click::RevivalMark { corpse: first, pos: [3, 64, 3], mark: false }));
+    assert!(targets.offers(&Click::RevivalMark { corpse: second, pos: [4, 64, 3], mark: true }));
 }
 
 #[test]
@@ -537,12 +537,14 @@ fn serum_live(camp: &Camp, world: &Mock) -> Live {
     Live { stock: [(SERUM_ITEM.to_owned(), camp.stock(world, SERUM_ITEM))].into_iter().collect(), ..Default::default() }
 }
 
-fn revival_row(camp: &Camp, screen: Screen, viewer: u128, live: &Live, id: u32) -> (Option<Txt>, Option<Txt>, bool) {
+/// The entry of a corpse: its title and the line below, the button's tooltip and whether it can be pressed.
+fn revival_row(camp: &Camp, screen: Screen, viewer: u128, live: &Live, id: u32) -> ([Txt; 2], Option<Txt>, bool) {
     let (view, targets) = crate::core::ui::build::view(camp, screen, viewer, live, 0).unwrap();
     let (Body::Bench(paper) | Body::Hut(paper)) = view.body else { panic!("not a paper window") };
-    let at = targets.rows.iter().position(|c| matches!(c, Click::RevivalMark { corpse, .. } if *corpse == id)).expect("a revival button");
-    match &paper.rows[at] {
-        Row::Button { lead, tip, enabled, .. } => (lead.clone(), tip.clone(), *enabled),
+    let is = |c: &Click| matches!(c, Click::RevivalMark { corpse, .. } if *corpse == id);
+    let (at, cell, _) = crate::core::ui::paper::placed(&targets.rows).find(|(_, _, c)| is(c)).expect("a revival button");
+    match (&paper.rows[at], cell) {
+        (Row::Choice { title, sub, options, .. }, Some(k)) => ([title.clone(), sub.clone()], options[k].tip.clone(), options[k].enabled),
         row => panic!("not a button: {row:?}"),
     }
 }
@@ -554,11 +556,11 @@ fn fresh_corpse_with_serum_shows_risk_and_marks() {
     let live = serum_live(&camp, &world);
     let pct = (revival::side_effect_chance(0.5) * 100.0).round() as u32;
     for screen in [Screen::Corpse(id), Screen::Memorials] {
-        let (lead, tip, enabled) = revival_row(&camp, screen, camp.owner, &live, id);
+        let (about, tip, enabled) = revival_row(&camp, screen, camp.owner, &live, id);
         assert!(enabled);
         assert_eq!(tip, None);
         let name = Txt::lit(camp.corpses[0].name.clone());
-        assert_eq!(lead, Some(Txt::Key { key: "ui.foundry_settlements.revival_risk".into(), args: vec![name, Txt::lit(pct.to_string())] }));
+        assert_eq!(about, [name, Txt::Key { key: "ui.foundry_settlements.revival_risk_short".into(), args: vec![Txt::lit(pct.to_string())] }]);
     }
     let owner = camp.owner;
     assert!(screens::set_revival_mark(&mut camp, owner, id, pos, true, &world));
@@ -610,13 +612,15 @@ fn missing_rights_is_the_first_refusal() {
     use crate::core::permissions::Rank;
     for (serum, rot) in [(1, 0.0), (0, 0.0), (0, 2.0)] {
         let (mut camp, world, id, pos) = fallen(serum);
+        let need = screens::click_needs(&Click::RevivalMark { corpse: id, pos, mark: true }).expect("a right");
+        let refused = Txt::Key { key: "ui.foundry_settlements.needs_permission".into(), args: vec![Txt::key(&format!("perm.action.{}", need.key()))] };
         camp.corpses[0].rot = rot;
         let friend = camp.owner + 1;
         camp.permissions.set_rank(friend, Rank::Friend);
         let live = serum_live(&camp, &world);
         let (_, tip, enabled) = revival_row(&camp, Screen::Corpse(id), friend, &live, id);
         assert!(!enabled);
-        assert_eq!(tip, Some(Txt::key("ui.foundry_settlements.no_rights")));
+        assert_eq!(tip, Some(refused));
         assert!(!screens::set_revival_mark(&mut camp, friend, id, pos, true, &world));
         assert!(camp.revival_marks.is_empty());
     }
@@ -638,7 +642,7 @@ fn save_without_revival_marks_loads_and_offers_revival() {
 fn revival_button_text_is_in_both_languages() {
     for lang in [include_str!("../../../assets/foundry_settlements/lang/en_us.json"), include_str!("../../../assets/foundry_settlements/lang/de_de.json")] {
         let lang: serde_json::Value = serde_json::from_str(lang).unwrap();
-        for key in ["ui.foundry_settlements.revival_risk", "ui.foundry_settlements.revival_no_serum"] {
+        for key in ["ui.foundry_settlements.revival_risk_short", "ui.foundry_settlements.revival_no_serum"] {
             assert!(lang.get(key).is_some(), "{key}");
         }
     }
@@ -662,7 +666,7 @@ fn only_a_dried_out_colonist_shows_the_disabled_button() {
     let owner = camp.owner;
     for screen in [Screen::Corpse(raider), Screen::Hut(40)] {
         let targets = crate::core::ui::build::view(&camp, screen, owner, &live, 0).unwrap().1;
-        assert!(!targets.rows.iter().any(|c| matches!(c, Click::RevivalMark { corpse, .. } if *corpse == raider)), "{screen:?}");
+        assert!(!targets.clicks().any(|c| matches!(c, Click::RevivalMark { corpse, .. } if *corpse == raider)), "{screen:?}");
     }
     for screen in [Screen::Corpse(colonist), Screen::Hut(40)] {
         let (_, tip, enabled) = revival_row(&camp, screen, owner, &live, colonist);
@@ -691,7 +695,7 @@ fn the_bench_brews_the_serum_only_with_the_rule_and_the_research() {
     }
     let index = fabrication::products().position(|p| p.id == SERUM_ITEM).expect("a bench product") as u8;
     let click = Click::Fabricate { def: index };
-    let shown = |camp: &Camp| crate::core::ui::build::view(camp, Screen::Bench, camp.owner, &Live::default(), 0).unwrap().1.rows.contains(&click);
+    let shown = |camp: &Camp| crate::core::ui::build::view(camp, Screen::Bench, camp.owner, &Live::default(), 0).unwrap().1.offers(&click);
 
     camp.research.grant(revival::RESEARCH);
     assert!(!shown(&camp), "hidden while the rule is off");

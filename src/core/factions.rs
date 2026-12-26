@@ -36,6 +36,7 @@ pub const RELEASE_TOWARD_NATURAL: f32 = 15.0;
 pub const REQUEST_FULFILLED: f32 = 12.0;
 pub const RESCUED_RETURNED: f32 = 16.0;
 pub const CALL_CARAVAN: f32 = -15.0;
+pub const CALL_AID: f32 = -20.0;
 pub const KILL_ALLIED_VISITOR: f32 = -5.0;
 pub const STRIP_DOWNED: f32 = -40.0;
 pub const TAKE_ORGANS: f32 = -20.0;
@@ -78,6 +79,7 @@ pub enum FactionKind {
     Norsemen,
     Piglins,
     Illagers,
+    Clockwork,
 }
 
 /// The broad type of a faction.
@@ -101,7 +103,7 @@ impl FactionType {
 }
 
 impl FactionKind {
-    pub const ALL: [FactionKind; 11] = [
+    pub const ALL: [FactionKind; 12] = [
         FactionKind::CivilSettlement,
         FactionKind::CivilGuild,
         FactionKind::RoughUnion,
@@ -113,6 +115,7 @@ impl FactionKind {
         FactionKind::Norsemen,
         FactionKind::Piglins,
         FactionKind::Illagers,
+        FactionKind::Clockwork,
     ];
 
     pub fn slot(self) -> u8 {
@@ -136,6 +139,7 @@ impl FactionKind {
             FactionKind::Norsemen => "norsemen",
             FactionKind::Piglins => "piglins",
             FactionKind::Illagers => "illagers",
+            FactionKind::Clockwork => "clockwork",
         }
     }
 
@@ -152,6 +156,7 @@ impl FactionKind {
             FactionKind::Norsemen => line!("faction.foundry_settlements.kind_norsemen", "Norsemen"),
             FactionKind::Piglins => line!("faction.foundry_settlements.kind_piglins", "Piglins"),
             FactionKind::Illagers => line!("faction.foundry_settlements.kind_illagers", "Illagers"),
+            FactionKind::Clockwork => line!("faction.foundry_settlements.kind_clockwork", "Clockwork Remnant"),
         }
     }
 
@@ -160,7 +165,7 @@ impl FactionKind {
             FactionKind::CivilSettlement | FactionKind::CivilGuild => FactionType::Settlers,
             FactionKind::RoughUnion | FactionKind::Piglins => FactionType::Outlanders,
             FactionKind::GentleTribe | FactionKind::FierceTribe => FactionType::Tribal,
-            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Illagers => FactionType::Enemy,
+            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Illagers | FactionKind::Clockwork => FactionType::Enemy,
         }
     }
 
@@ -178,6 +183,7 @@ impl FactionKind {
             FactionKind::Norsemen => line!("faction.foundry_settlements.leader_jarl", "Jarl"),
             FactionKind::Piglins => line!("faction.foundry_settlements.leader_piglin_chief", "Chief"),
             FactionKind::Illagers => line!("faction.foundry_settlements.leader_arch_illager", "Arch-illager"),
+            FactionKind::Clockwork => line!("faction.foundry_settlements.leader_overseer", "Overseer"),
         }
     }
 
@@ -195,6 +201,7 @@ impl FactionKind {
             FactionKind::Norsemen => "light_gray",
             FactionKind::Piglins => "orange",
             FactionKind::Illagers => "gray",
+            FactionKind::Clockwork => "cyan",
         }
     }
 
@@ -212,6 +219,7 @@ impl FactionKind {
             FactionKind::Norsemen => "minecraft:light_gray_banner",
             FactionKind::Piglins => "minecraft:orange_banner",
             FactionKind::Illagers => "minecraft:gray_banner",
+            FactionKind::Clockwork => "minecraft:cyan_banner",
         }
     }
 
@@ -223,21 +231,21 @@ impl FactionKind {
             FactionKind::RoughUnion | FactionKind::Barbarians => Some("barbarians"),
             FactionKind::DesertRaiders => Some("egyptians"),
             FactionKind::Norsemen => Some("norsemen"),
-            // MOBS G5 adds the Illager raid culture; Piglins never raid.
-            FactionKind::CivilSettlement | FactionKind::CivilGuild | FactionKind::GentleTribe | FactionKind::Piglins | FactionKind::Illagers => None,
+            // Illagers and the Clockwork Remnant raid on their own terms and hold no camps; Piglins never raid.
+            FactionKind::CivilSettlement | FactionKind::CivilGuild | FactionKind::GentleTribe | FactionKind::Piglins | FactionKind::Illagers | FactionKind::Clockwork => None,
         }
     }
 
     /// MOBS 11.0: whether overworld sites are generated, founded or resettled for it.
     pub fn settles_overworld(self) -> bool {
-        !matches!(self, FactionKind::Piglins | FactionKind::Illagers)
+        !matches!(self, FactionKind::Piglins | FactionKind::Illagers | FactionKind::Clockwork)
     }
 
     /// MOBS 11.0: the item its trade is priced in; `None` when it never trades.
     pub fn currency(self) -> Option<&'static str> {
         match self {
             FactionKind::Piglins => Some("minecraft:gold_ingot"),
-            FactionKind::Illagers => None,
+            FactionKind::Illagers | FactionKind::Clockwork => None,
             _ => Some(super::silver::SILVER),
         }
     }
@@ -256,7 +264,7 @@ impl FactionKind {
             FactionKind::CivilSettlement | FactionKind::CivilGuild | FactionKind::GentleTribe => 0.0,
             FactionKind::RoughUnion | FactionKind::FierceTribe => -85.0,
             FactionKind::Piglins => -20.0,
-            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Illagers => -100.0,
+            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Illagers | FactionKind::Clockwork => -100.0,
         }
     }
 
@@ -265,7 +273,7 @@ impl FactionKind {
         match self {
             FactionKind::CivilSettlement | FactionKind::CivilGuild | FactionKind::GentleTribe | FactionKind::Piglins => (-50.0, 50.0),
             FactionKind::RoughUnion | FactionKind::FierceTribe => (-100.0, -80.0),
-            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Illagers => (-100.0, -100.0),
+            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Illagers | FactionKind::Clockwork => (-100.0, -100.0),
         }
     }
 
@@ -281,7 +289,7 @@ impl FactionKind {
             FactionKind::CivilGuild => &[Kind::Bulk, Kind::Exotic],
             FactionKind::GentleTribe => &[Kind::Bulk],
             FactionKind::RoughUnion | FactionKind::FierceTribe => &[Kind::Combat],
-            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Piglins | FactionKind::Illagers => &[],
+            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Piglins | FactionKind::Illagers | FactionKind::Clockwork => &[],
         }
     }
 
@@ -299,6 +307,7 @@ impl FactionKind {
             FactionKind::Norsemen => &NORSEMEN,
             FactionKind::Piglins => &PIGLINS,
             FactionKind::Illagers => &ILLAGERS,
+            FactionKind::Clockwork => &CLOCKWORK,
         }
     }
 }
@@ -336,6 +345,9 @@ const PIGLINS: [&str; 24] = [
 ];
 const ILLAGERS: [&str; 24] = [
     "Grey Banner Legion", "Dark Mansion Court", "Ominous Company", "Iron Crossbow Band", "Vindicator Lodge", "Black Tower Cult", "Ravager Riders", "Evoker's Circle", "Shadow Watch", "Cold Ember Legion", "Vex Court", "Silent Banner Band", "Northern Outpost Guild", "Hollow Spire Order", "Broken Totem Cult", "Ashgrey Company", "Night Patrol Legion", "Sharp Axe Brotherhood", "Murk Manor Court", "Twisted Banner Band", "Stone Watch Order", "Dire Lantern Cult", "Wolfsbane Company", "Last Bell Legion",
+];
+const CLOCKWORK: [&str; 24] = [
+    "Clockwork Remnant", "Iron Automaton Collective", "Ninth Foundry", "Unwound Legion", "Brass Directive", "Silent Assembly", "Hollow Engine", "Rusted Mandate", "Last Shift", "Gearbound Host", "Buried Works", "Cogitator Vault", "Endless Pattern", "Cold Boiler Array", "Forgotten Order Nine", "Steel Chorus", "Wound Spring Column", "Unblinking Watch", "Masterless Works", "Ticking Phalanx", "Deep Forge Remnant", "Oiled Procession", "Grey Piston Line", "Orphaned Machine",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,6 +415,8 @@ pub enum Why {
     Trade,
     Gift,
     CallCaravan,
+    /// #909: asked for fighters in a raid.
+    CallAid,
     Damage,
     KillVisitor,
     KillTrader,
@@ -434,6 +448,7 @@ impl Why {
             Why::RescuedReturned => RESCUED_RETURNED,
             Why::TradeRequest => REQUEST_FULFILLED,
             Why::CallCaravan => CALL_CARAVAN,
+            Why::CallAid => CALL_AID,
             Why::KillVisitor => KILL_ALLIED_VISITOR,
             Why::KillTrader => KILL_LEAD_TRADER,
             Why::KillLeader => KILL_LEADER,
@@ -462,6 +477,7 @@ impl Why {
             Why::Trade => line!("faction.foundry_settlements.why_trade", "traded"),
             Why::Gift => line!("faction.foundry_settlements.why_gift", "sent a gift"),
             Why::CallCaravan => line!("faction.foundry_settlements.why_call", "called a caravan"),
+            Why::CallAid => line!("faction.foundry_settlements.why_call_aid", "called for fighters"),
             Why::Damage => line!("faction.foundry_settlements.why_damage", "attacked a member"),
             Why::KillVisitor => line!("faction.foundry_settlements.why_kill_visitor", "killed a visitor"),
             Why::KillTrader => line!("faction.foundry_settlements.why_kill_trader", "killed their trader"),

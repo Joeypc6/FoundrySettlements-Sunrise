@@ -256,17 +256,16 @@ fn doctor_cures_a_heart_attack_through_the_treat_action() {
 }
 
 #[test]
-fn an_outbreak_strikes_one_to_three_and_a_doctor_tends_it() {
+fn an_outbreak_strikes_and_a_doctor_tends_it() {
     let mut m = Mock::default();
-    let mut camp = camp_with(5, &mut m);
+    let mut camp = camp_with(9, &mut m);
     for c in &camp.colonists {
         m.health.insert(c.id, (20.0, 20.0));
     }
     camp.fire_event_by_id(&mut m, 0, "disease_outbreak", None).unwrap();
-    let ill: Vec<_> = camp.colonists.iter().filter_map(|c| c.body.disease).collect();
+    let ill: Vec<_> = camp.colonists.iter().filter(|c| !c.body.needing_tend().is_empty()).map(|c| c.id).collect();
     assert!((1..=3).contains(&ill.len()));
-    assert!(ill.iter().all(|d| d.kind == ill[0].kind));
-    let done = run(&mut camp, &mut m, 6000, |c, _| c.colonists.iter().any(|c| c.body.disease.is_some_and(|d| d.tended_q.is_some())));
+    let done = run(&mut camp, &mut m, 6000, |c, _| c.colonists.iter().any(|c| ill.contains(&c.id) && c.body.needing_tend().is_empty()));
     assert!(done);
 }
 
@@ -340,7 +339,7 @@ fn a_patient_in_a_dirty_room_is_tended_worse_and_in_a_sterile_one_better() {
             camp.rt.rooms.rooms.push(Room {
                 building: 1,
                 role: Role::Bedroom,
-                cells: [[5, 64, 5], [5, 65, 5]].into_iter().collect(),
+                cells: std::sync::Arc::new([[5, 64, 5], [5, 65, 5]].into()),
                 floor: 1,
                 doors: Vec::new(),
                 beds: vec![[5, 64, 5]],

@@ -59,6 +59,16 @@ pub enum Owner {
     Player(u128),
 }
 
+impl Owner {
+    /// Whether this is settlement `colony` or one of its `residents`.
+    pub fn is_of(self, colony: u32, residents: &[u128]) -> bool {
+        match self {
+            Owner::Colony(id) => id == colony,
+            Owner::Player(p) => residents.contains(&p),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Order {
     #[default]
@@ -138,6 +148,10 @@ pub(super) fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
+fn is_none(severity: &f32) -> bool {
+    *severity == 0.0
+}
+
 /// What an animal's entity attachment holds (spec 0.2).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -148,6 +162,9 @@ pub struct AnimalData {
     pub next_tame: u64,
     pub food: f32,
     pub malnutrition: f32,
+    /// Ash sickness severity, 0..=1.
+    #[serde(skip_serializing_if = "is_none")]
+    pub ash: f32,
     pub fed_at: u64,
     pub order: Order,
     pub master: Option<MasterRef>,
@@ -214,6 +231,8 @@ pub struct HerdAnimal {
     pub marks: Marks,
     /// A pasture zone id.
     pub pen: Option<u32>,
+    /// #896: the allowed area it keeps to.
+    pub area: Option<u32>,
     pub data: AnimalData,
     /// Age and health as last seen loaded; shown while the animal is away.
     pub baby: Option<bool>,

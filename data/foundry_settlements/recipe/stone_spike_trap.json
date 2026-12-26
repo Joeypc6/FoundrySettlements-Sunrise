@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "S S",
+    "PPP"
+  ],
+  "key": {
+    "S": "minecraft:flint",
+    "P": "minecraft:cobblestone"
+  },
+  "result": {
+    "id": "foundry_settlements:stone_spike_trap",
+    "count": 1
+  }
+}

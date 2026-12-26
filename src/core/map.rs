@@ -406,7 +406,11 @@ pub fn view_with_discovered(
     fires.dedup();
     let raids = raids.into_iter().map(|r| Mark { id: format!("raid-{}-{}", r[0], r[2]), letter: RAID_LETTER, color: RAID_COLOR, pos: r });
     let captives = captives.into_iter().map(|m| {
-        let letter = if m.id.starts_with(super::markers::PVP_PREFIX) { RAID_LETTER } else { CAPTIVE_LETTER };
+        let letter = match m.id.as_str() {
+            id if id.starts_with(super::markers::PVP_PREFIX) => RAID_LETTER,
+            id if id.starts_with(super::markers::QUEST_PREFIX) => super::markers::QUEST_LETTER,
+            _ => CAPTIVE_LETTER,
+        };
         Mark { id: m.id, letter, color: m.colour, pos: m.pos }
     });
     let fires = fires.into_iter().map(|f| Mark { id: format!("fire-{}-{}-{}", f[0], f[1], f[2]), letter: FIRE_LETTER, color: FIRE_COLOR, pos: f });

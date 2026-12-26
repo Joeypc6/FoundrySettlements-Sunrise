@@ -88,7 +88,7 @@ pub enum DropKind {
 
 /// Crops a farmer harvests (FARMING applies to them) and ore blocks a miner digs (MORE_ORES).
 pub fn drop_kind(block_id: &str) -> Option<DropKind> {
-    const CROPS: [&str; 13] = [
+    const CROPS: [&str; 15] = [
         "minecraft:wheat",
         "minecraft:carrots",
         "minecraft:potatoes",
@@ -102,6 +102,8 @@ pub fn drop_kind(block_id: &str) -> Option<DropKind> {
         "foundry_settlements:corn",
         "foundry_settlements:strawberry",
         "foundry_settlements:soybean",
+        "foundry_settlements:brimleaf",
+        "foundry_settlements:calming_herb",
     ];
     if CROPS.contains(&block_id) {
         Some(DropKind::Crop)

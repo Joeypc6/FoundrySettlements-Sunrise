@@ -12,7 +12,7 @@ use crate::core::people::Trait;
 use crate::core::permissions::Rank;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::traders::DAY;
-use crate::core::ui::paper_tests::{row_of, texts_of};
+use crate::core::ui::paper_tests::{row_of, texts_of, tips_of};
 use crate::core::ui::{build, view::Body};
 use crate::core::Work;
 
@@ -603,7 +603,7 @@ fn the_window_shows_the_direction_and_a_working_end_button() {
         let Body::Letter(paper) = &view.body else {
             panic!("a paper window")
         };
-        (texts_of(paper), targets)
+        ([texts_of(paper), tips_of(&paper.rows)].concat(), targets)
     };
     let (text, targets) = shown(&camp, OWNER);
     assert!(text.iter().any(|s| s == "No direction runs."));

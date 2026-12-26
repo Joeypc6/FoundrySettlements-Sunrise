@@ -55,7 +55,7 @@ pub(crate) fn rows(b: &mut Rows, pack: &PackLive, manage: bool) {
     let uuid = pack.uuid;
     b.push(Row::Header(Txt::key("screen.foundry_settlements.mobs_pack")));
     if pack.stacks.is_empty() {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.nothing"), Tone::Muted));
+        b.empty("minecraft:chest", "screen.foundry_settlements.nothing", "screen.foundry_settlements.mobs_pack_hint");
     } else {
         for (slot, (item, count)) in pack.stacks.iter().enumerate() {
             let click = Click::Mob(MobClick::PackUnload { uuid, slot });

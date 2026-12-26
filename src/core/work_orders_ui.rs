@@ -136,7 +136,13 @@ impl Camp {
                     left -= w.stock_give(p, &item, left).min(left);
                 }
                 if let (true, Some(&p)) = (left > 0, stockpiles.first()) {
-                    w.stock_spill(p, &item, left);
+                    left = left.saturating_sub(w.stock_spill(p, &item, left));
+                }
+                if left > 0 {
+                    let left = left.saturating_sub(w.stock_give(from, &item, left));
+                    if left > 0 {
+                        self.drop_or_queue(w, from, &item, left);
+                    }
                 }
             }
         }

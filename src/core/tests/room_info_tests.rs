@@ -171,9 +171,9 @@ fn body_sheet_room_buttons() {
     camp.colonists[0].bed = Some([1, 64, 1]);
     let key = key_of(&camp.rt.rooms.rooms[0]);
     let (tab, targets) = built(&camp, crate::core::ui::body::open(id, &crate::core::ui::body::GEAR), &Live::default());
-    assert!(targets.rows.contains(&Click::Open(Screen::Room(key))));
+    assert!(targets.offers(&Click::Open(Screen::Room(key))));
     // No dining or rec room: plain lines that do nothing.
-    assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::Open(Screen::Room(_)))).count(), 1);
+    assert_eq!(targets.clicks().filter(|c| matches!(c, Click::Open(Screen::Room(_)))).count(), 1);
     let t = texts_of(&tab);
     assert!(t.iter().any(|s| s == "No dining room") && t.iter().any(|s| s == "No rec room"), "{t:?}");
 }

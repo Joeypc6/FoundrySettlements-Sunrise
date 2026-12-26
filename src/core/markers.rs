@@ -22,6 +22,10 @@ pub const OUTPOST_COLOR: u32 = 0x777777;
 pub const CAPTIVE_LETTER: char = 'K';
 /// Id prefix of colony raid markers.
 pub const PVP_PREFIX: &str = "pvp-";
+/// Id prefix, colour and letter of the places of accepted quests.
+pub const QUEST_PREFIX: &str = "site-";
+pub const QUEST_COLOR: u32 = 0xD4A017;
+pub const QUEST_LETTER: char = 'Q';
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapMarker {
@@ -113,6 +117,17 @@ pub fn markers(camp: &Camp) -> Vec<MapMarker> {
     }
 
     let now = camp.rt.last_tick.unwrap_or(0);
+    for q in camp.quest_board.list.iter().filter(|q| q.state == super::quests::State::Active) {
+        let Some(site) = &q.site else { continue };
+        out.push(MapMarker {
+            id: format!("{QUEST_PREFIX}{}-{}-{}", camp.center[0], camp.center[2], q.id),
+            pos: site.pos,
+            dimension: OVERWORLD.to_owned(),
+            label: q.kind.title(),
+            colour: QUEST_COLOR,
+            hours_left: (q.until.saturating_sub(now) / captivity::HOUR_TICKS) as u32,
+        });
+    }
     let raid_marker = |id: String, pos: Pos, label: Line, until: u64| MapMarker {
         id,
         pos,

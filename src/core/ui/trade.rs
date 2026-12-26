@@ -5,8 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use super::paper::{Row, RowButton, Rows, Tone};
-use super::sheet::{NO_TAB, Sheet, goods};
+use super::paper::{Opt, Pill, Row, Rows, Tile, Tone};
+use super::sheet::{NO_TAB, Sheet, tab_of};
 use super::view::{Body, Txt};
 use crate::core::events::{self, Role};
 use crate::core::mobs::piglins::{SADDLED_STRIDER, STRIDER_ICON};
@@ -32,10 +32,6 @@ fn roman(level: u32) -> &'static str {
         5 => "V",
         _ => "I",
     }
-}
-
-fn button(label: &str, tip: Option<Txt>, right: bool, enabled: bool) -> RowButton {
-    RowButton { label: Txt::key(label), tip, right, enabled, marked: false }
 }
 
 fn lit(s: impl Into<String>) -> Txt {
@@ -108,16 +104,13 @@ fn item_tip(item: &str, terms: Terms, talker: &str, accepted: bool, colony: u32,
     lit(lines.join("\n"))
 }
 
-/// A row that stands for `click`, its buttons disabled when the viewer's rank may not.
-fn offer(b: &mut Rows, icon: &str, title: Txt, sub: Txt, val: Txt, mut buttons: Vec<RowButton>, click: Click) {
-    let allowed = click != Click::Nothing && b.allowed(&click);
-    for x in &mut buttons {
-        if click != Click::Nothing && !allowed {
-            x.tip = None;
-        }
-        x.enabled &= allowed;
-    }
-    b.act(Row::Goods { icon: icon.to_owned(), title, sub, value: val, tone: Tone::Muted, buttons, tip: None }, click);
+/// The balance of the deal with the buttons that close it.
+fn deal(b: &mut Rows, title: Txt, total: Txt, tone: Tone, accept: Opt, reset: Opt) {
+    b.entry("minecraft:gold_nugget", title, total, tone, None, vec![reset, accept]);
+}
+
+fn card(icon: &str, label: Txt, value: impl Into<String>) -> Tile {
+    Tile::new(icon, label, lit(value))
 }
 
 /// A colony animal for sale: its species, after its own name if it has one.
@@ -130,8 +123,10 @@ pub(super) fn seller_page<'a>(mut b: Rows<'a>, data: &SellerData, cart: &BTreeMa
     let money = item_name(&data.currency);
     let mob = crate::core::Arg::entity(&data.kind);
     let carried = plain_count(slots, &data.currency);
-    b.push(goods(&data.currency, Txt::from(line!("ui.foundry_settlements.seller_money", "You carry %s: %s", money.clone(), carried)), Txt::from(line!("ui.foundry_settlements.seller_purse", "The trader carries %s", data.purse)), lit("")));
-
+    b.tiles(2, vec![
+        (card(&data.currency, Txt::key("ui.foundry_settlements.seller_you"), carried.to_string()).tip(lit(money)), Click::Nothing),
+        (card(&data.currency, Txt::key("ui.foundry_settlements.seller_trader"), data.purse.to_string()), Click::Nothing),
+    ]);
     let empty = cart.values().all(|&q| q == 0);
     let quote = data.quote(cart);
     let (total, tone) = match quote {
@@ -139,11 +134,11 @@ pub(super) fn seller_page<'a>(mut b: Rows<'a>, data: &SellerData, cart: &BTreeMa
         Ok((charge, pay)) => (format!("+{}", pay - charge), if data.purse >= pay - charge { Tone::Good } else { Tone::Bad }),
         Err(_) => ("0".to_owned(), Tone::Muted),
     };
-    b.push(Row::Pair { left: Txt::from(line!("ui.foundry_settlements.seller_balance", "Balance")), right: lit(total), tone });
+    let nothing = || Txt::from(line!("message.foundry_settlements.trade_empty", "Nothing selected to trade."));
     let why = quote.err().map(|r| Txt::from(r.line()));
-    b.button(None, Txt::key("ui.foundry_settlements.trade_accept"), why, Click::Seller(Act::Accept), quote.is_ok(), false);
-    let reset_tip = (empty && b.allowed(&Click::Seller(Act::Reset))).then(|| Txt::from(line!("message.foundry_settlements.trade_empty", "Nothing selected to trade.")));
-    b.button(None, Txt::key("ui.foundry_settlements.trade_reset"), reset_tip, Click::Seller(Act::Reset), !empty, false);
+    let accept = Opt::new(Txt::key("ui.foundry_settlements.trade_accept"), Click::Seller(Act::Accept)).ok_or(why.is_none(), why.unwrap_or_else(nothing));
+    let reset = Opt::new(Txt::key("ui.foundry_settlements.trade_reset"), Click::Seller(Act::Reset)).ok_or(!empty, nothing());
+    deal(&mut b, Txt::from(line!("ui.foundry_settlements.seller_balance", "Balance")), lit(total), tone, accept, reset);
 
     b.push(Row::Header(Txt::from(line!("ui.foundry_settlements.seller_columns", "Item \u{b7} You \u{b7} Price \u{b7} Trade \u{b7} Trader"))));
     for item in data.goods() {
@@ -201,34 +196,36 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
     let camp = b.camp;
     let terms = camp.trade_terms();
     let talker = camp.talker().map_or(String::new(), |t| t.0.to_owned());
-    let silver = camp.rt.trade.stock.get(SILVER).copied().unwrap_or_else(|| live.stock.get(SILVER).copied().unwrap_or(0));
-    b.push(goods(
-        SILVER,
-        Txt::from(line!("screen.foundry_settlements.trade_treasury", "Treasury: %s silver", silver)),
-        Txt::from(line!("screen.foundry_settlements.trade_treasury_lore", "Silver in the stockpile pays for trade")),
-        lit(""),
-    ));
+    // A ship takes only the silver its beacons list.
+    let elsewhere = if camp.airship_overhead() { 0 } else { live.stock.get(SILVER).copied().unwrap_or(0) };
+    let silver = camp.rt.trade.stock.get(SILVER).copied().unwrap_or(elsewhere);
     let trading = camp.airship_reachable() && camp.trade.caravan.as_ref().is_some_and(|c| !c.departing);
     let can_trade = trading && b.allowed(&Click::Trade(Act::Accept));
-    let gone = || Some(Txt::from(line!("message.foundry_settlements.no_caravan", "No trader is here.")));
+    let gone = || Txt::from(line!("message.foundry_settlements.no_caravan", "No trader is here."));
+    let treasury = card(SILVER, Txt::key("ui.foundry_settlements.trade_treasury"), silver.to_string()).tip(Txt::from(line!("screen.foundry_settlements.trade_treasury_lore", "Silver in the stockpile pays for trade")));
     let sub: Txt = match &camp.trade.caravan {
         Some(car) => {
-            let purse = Txt::from(line!("screen.foundry_settlements.trade_purse", "Carries %s silver", car.purse));
-            let kind = Txt::Template { en: "%s - %s".into(), args: vec![Txt::from(car.kind.title()), purse] };
-            b.push(goods("minecraft:villager_spawn_egg", lit(car.name.clone()), kind, lit("")));
-            b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_talks", "%s talks for you (level %s)", talker.clone(), terms.level)), Tone::Muted));
-            let sell_pct = format!("{}%", (SELL_MULT * terms.mult() * 100.0).round() as u32);
-            let buy_pct = format!("{}%", (BUY_MULT / terms.mult() * 100.0).round() as u32);
-            b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_rates", "You sell at %s of the value and buy at %s", sell_pct, buy_pct)), Tone::Muted));
+            let percent = |share: f64| format!("{}%", (share * 100.0).round() as u32);
+            let talks = Txt::from(line!("ui.foundry_settlements.trade_talks", "%s talks for you (level %s)", talker.clone(), terms.level));
+            b.tiles(4, vec![
+                (treasury, Click::Nothing),
+                (card("minecraft:gold_nugget", Txt::key("ui.foundry_settlements.trade_trader_silver"), car.purse.to_string()).tip(Txt::from(car.title())), Click::Nothing),
+                (card("minecraft:emerald", Txt::key("ui.foundry_settlements.trade_sell_at"), percent(SELL_MULT * terms.mult())).tip(talks.clone()), Click::Nothing),
+                (card("minecraft:paper", Txt::key("ui.foundry_settlements.trade_buy_at"), percent(BUY_MULT / terms.mult())).tip(talks), Click::Nothing),
+            ]);
+            let mut notes = Vec::new();
             if let Some(i) = camp.inspired_trader() {
-                b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_inspired", "%s is inspired: the next deal gets better prices", camp.colonists[i].name.clone())), Tone::Good));
+                notes.push(Pill::new(Txt::from(line!("ui.foundry_settlements.trade_inspired", "%s is inspired: the next deal gets better prices", camp.colonists[i].name.clone())), Tone::Good));
             }
             if car.departing {
-                b.push(Row::text(Txt::key("ui.foundry_settlements.trade_leaving"), Tone::Bad));
+                notes.push(Pill::new(Txt::key("ui.foundry_settlements.trade_leaving"), Tone::Bad));
             }
-            if !camp.airship_reachable() {
-                b.push(Row::text(Txt::key("message.foundry_settlements.airship_no_radio"), Tone::Bad));
+            if let Some(why) = camp.sky_refusal() {
+                notes.push(Pill::new(Txt::from(&why), Tone::Bad));
+            } else if car.airborne() {
+                notes.push(Pill::new(Txt::key("ui.foundry_settlements.trade_sky"), Tone::Muted));
             }
+            b.pills(notes);
 
             let summary = camp.trade_cart_summary();
             let empty_cart = camp.rt.trade.cart.is_empty();
@@ -242,13 +239,11 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             } else {
                 (Txt::signed(&format!("+{}", summary.trader_pays)), Tone::Good)
             };
-            b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.trade_total"), right: total_txt, tone: total_tone });
-
-            let accept_ok = trading && !empty_cart && summary.can_afford && summary.has_cells;
-            let accept_tip = if !trading {
-                gone()
+            let nothing = || Txt::from(line!("message.foundry_settlements.trade_empty", "Nothing selected to trade."));
+            let why = if !trading {
+                Some(gone())
             } else if empty_cart {
-                Some(Txt::from(line!("message.foundry_settlements.trade_empty", "Nothing selected to trade.")))
+                Some(nothing())
             } else if !summary.can_afford {
                 Some(Txt::from(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s silver.", summary.colony_pays)))
             } else if !summary.has_cells {
@@ -256,17 +251,13 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             } else {
                 None
             };
-            b.button(None, Txt::key("ui.foundry_settlements.trade_accept"), accept_tip, Click::Trade(Act::Accept), accept_ok, false);
-            let reset_tip = if !trading {
-                gone()
-            } else {
-                (empty_cart && b.allowed(&Click::Trade(Act::Reset))).then(|| Txt::from(line!("message.foundry_settlements.trade_empty", "Nothing selected to trade.")))
-            };
-            b.button(None, Txt::key("ui.foundry_settlements.trade_reset"), reset_tip, Click::Trade(Act::Reset), !empty_cart && trading, false);
+            let accept = Opt::new(Txt::key("ui.foundry_settlements.trade_accept"), Click::Trade(Act::Accept)).ok_or(why.is_none(), why.unwrap_or_else(nothing));
+            let reset = Opt::new(Txt::key("ui.foundry_settlements.trade_reset"), Click::Trade(Act::Reset)).ok_or(trading && !empty_cart, if trading { nothing() } else { gone() });
+            deal(&mut b, Txt::key("ui.foundry_settlements.trade_total"), total_txt, total_tone, accept, reset);
 
             // Merge colony stock and caravan offers into one two-sided list.
             let mut merged: BTreeMap<String, (u32, u32)> = BTreeMap::new();
-            if !camp.rt.trade.stock.is_empty() {
+            if car.airborne() || !camp.rt.trade.stock.is_empty() {
                 for (item, &n) in &camp.rt.trade.stock {
                     if item != SILVER && n > 0 {
                         merged.entry(item.clone()).or_default().0 += n;
@@ -296,6 +287,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 }
             }
 
+            let mut standing = Vec::new();
             b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_columns")));
             for (item, col, trd) in &accepted_items {
                 let qty = camp.rt.trade.cart.item_qty(item);
@@ -332,9 +324,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 let limit = camp.trade.limits.get(item);
                 let buy = limit.and_then(|l| l.buy_to).map_or_else(|| "-".to_owned(), |n| n.to_string());
                 let sell = limit.and_then(|l| l.sell_to).map_or_else(|| "-".to_owned(), |n| n.to_string());
-                let tip = Some(Txt::from(line!("ui.foundry_settlements.trade_limit_tip", "Left click raises the limit; right click lowers or disables it. Buying above the sell limit pauses automatic trade.")));
-                b.button(None, Txt::from(line!("ui.foundry_settlements.trade_buy_limit", "Buy %s up to %s", name.clone(), buy)), tip.clone(), Click::Trade(Act::AdjustLimit { item: item.clone(), buy: true }), can_trade, false);
-                b.button(None, Txt::from(line!("ui.foundry_settlements.trade_sell_limit", "Sell %s above %s", name, sell)), tip, Click::Trade(Act::AdjustLimit { item: item.clone(), buy: false }), can_trade, false);
+                standing.push((item.clone(), name, buy, sell));
             }
 
             // Slaver captives (buyable on trader side).
@@ -370,7 +360,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             let prisoners: Vec<_> = camp.colonists.iter().filter(|c| !camp.pvp.holds(c.id)).filter_map(|c| c.prisoner.as_ref().map(|p| (c.id, c.name.clone(), p.kind))).collect();
             let mut rejected_prisoners = Vec::new();
             if !prisoners.is_empty() {
-                if car.kind.accepts_prisoners() {
+                if car.accepts_prisoners() {
                     b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_prisoners")));
                     for (pid, name, pkind) in prisoners {
                         let price = prisoner_sell_price(pkind, terms);
@@ -401,7 +391,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             let animals: Vec<_> = camp.herd.iter().filter(|a| a.data.corpse.is_none() && !camp.animal_on_caravan(a.uuid)).collect();
             let mut rejected_animals = Vec::new();
             if !animals.is_empty() {
-                if car.kind.accepts_animals() {
+                if car.accepts_animals() {
                     b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_animals")));
                     for a in animals {
                         let price = animal_sell_price(&a.kind, terms);
@@ -427,6 +417,20 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 } else {
                     rejected_animals = animals;
                 }
+            }
+
+            // Standing orders: what every caravan may bring or take without asking.
+            if !standing.is_empty() {
+                b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_standing")));
+                b.push(Row::text(Txt::key("ui.foundry_settlements.trade_standing_hint"), Tone::Muted));
+            }
+            for (item, name, buy, sell) in standing {
+                let tip = Txt::from(line!("ui.foundry_settlements.trade_limit_tip", "Left click raises the limit; right click lowers or disables it. Buying above the sell limit pauses automatic trade."));
+                let limit = |label: &str, n: String, buy: bool| {
+                    let label = Txt::Key { key: format!("ui.foundry_settlements.{label}"), args: vec![lit(n)] };
+                    Opt::new(label, Click::Trade(Act::AdjustLimit { item: item.clone(), buy })).tip(tip.clone()).ok_or(trading, gone())
+                };
+                b.entry(&item, lit(name), lit(""), Tone::Muted, None, vec![limit("trade_buy_to", buy, true), limit("trade_sell_to", sell, false)]);
             }
 
             // Unaccepted colony items/prisoners/animals greyed out at the bottom.
@@ -478,10 +482,11 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 }
             }
 
-            Txt::Template { en: "%s - %s".into(), args: vec![lit(car.name.clone()), Txt::from(car.kind.title())] }
+            Txt::Template { en: "%s - %s".into(), args: vec![lit(car.name.clone()), Txt::from(car.title())] }
         }
         None => {
-            b.push(Row::text(Txt::from(line!("screen.foundry_settlements.trade_nobody_lore", "Caravans come about five times a year")), Tone::Muted));
+            b.tiles(2, vec![(treasury, Click::Nothing)]);
+            b.empty("minecraft:chest_minecart", "screen.foundry_settlements.trade_nobody", "screen.foundry_settlements.trade_nobody_lore");
             Txt::from(line!("screen.foundry_settlements.trade_nobody", "No trader is here"))
         }
     };
@@ -516,34 +521,27 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             _ => continue,
         };
         let tip = g.role.offers().and_then(|(skill, _)| super::person::newcomer_tip(g.uuid, skill));
-        offer(
-            &mut b,
-            "minecraft:name_tag",
-            title,
-            sub,
-            lit(""),
-            vec![button("ui.foundry_settlements.trade_hire_short", tip, false, true)],
-            Click::Trade(Act::Hire(g.uuid)),
-        );
+        let mut hire = Opt::new(Txt::key("ui.foundry_settlements.trade_hire_short"), Click::Trade(Act::Hire(g.uuid)));
+        hire.tip = tip;
+        b.entry("minecraft:name_tag", title, sub, Tone::Muted, None, vec![hire]);
     }
     if pages > 1 {
-        let prev = page.saturating_sub(1);
-        let next = (page + 1).min(pages - 1);
-        b.act(
-            Row::Button { lead: Some(lit(format!("{}/{}", page + 1, pages))), label: lit("<"), tip: None, enabled: page > 0, marked: false },
-            if page > 0 { Click::Trade(Act::GuestPage(prev)) } else { Click::Nothing },
-        );
-        b.act(
-            Row::Button { lead: None, label: lit(">"), tip: None, enabled: page + 1 < pages, marked: false },
-            if page + 1 < pages { Click::Trade(Act::GuestPage(next)) } else { Click::Nothing },
-        );
+        // A press on the first or last page's dead end stands for nothing.
+        let turn = |label: &str, to: usize, ok: bool| {
+            let click = if ok { Click::Trade(Act::GuestPage(to)) } else { Click::Nothing };
+            Opt { ok, ..Opt::new(Txt::key(&format!("ui.foundry_settlements.{label}")), click) }
+        };
+        b.choice(Txt::Key { key: "ui.foundry_settlements.storage_page".into(), args: vec![Txt::ratio(page + 1, pages)] }, None, vec![
+            turn("storage_previous", page.saturating_sub(1), page > 0),
+            turn("storage_next", page + 1, page + 1 < pages),
+        ]);
     }
 
     Sheet {
         rows: b,
         title: Txt::from(line!("screen.foundry_settlements.trade_title", "%s - trade", camp.name.clone())),
         sub,
-        tab: NO_TAB,
+        tab: tab_of(Screen::Trade),
         row_h: 20,
         back: Screen::Camp,
         body: Body::Trade,

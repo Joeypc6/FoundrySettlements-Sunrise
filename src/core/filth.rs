@@ -46,6 +46,8 @@ pub enum Kind {
     Bile,
     Fuel,
     Trash,
+    /// DEF4: what a burst of quench foam leaves.
+    Foam,
 }
 
 /// One row of the table (`specs/FILTH.md` 2.1).
@@ -79,7 +81,7 @@ macro_rules! def {
 }
 
 /// In [`Kind::ALL`] order.
-static DEFS: [Def; 13] = [
+static DEFS: [Def; 14] = [
     def!("dirt", "Dirt", -15.0, -5.0, -5.0, 35, 5, 47.5, true),
     def!("sand", "Sand", -15.0, -5.0, -5.0, 35, 5, 47.5, false),
     def!("blood", "Blood", -30.0, -9.0, -10.0, 70, 5, 37.5, true),
@@ -93,10 +95,11 @@ static DEFS: [Def; 13] = [
     def!("bile", "Corpse bile", -50.0, -15.0, -20.0, 80, 5, 37.5, true),
     def!("fuel", "Fuel puddle", -10.0, -3.0, -15.0, 70, 1, 37.5, true),
     def!("trash", "Trash", -15.0, -5.0, -5.0, 35, 5, 47.5, false),
+    def!("foam", "Quench Foam", -4.0, -1.0, -2.0, 35, 1, 1.0, true),
 ];
 
 impl Kind {
-    pub const ALL: [Kind; 13] = [Kind::Dirt, Kind::Sand, Kind::Blood, Kind::InsectBlood, Kind::Vomit, Kind::Ash, Kind::Rubble, Kind::RockRubble, Kind::Slime, Kind::AnimalFilth, Kind::Bile, Kind::Fuel, Kind::Trash];
+    pub const ALL: [Kind; 14] = [Kind::Dirt, Kind::Sand, Kind::Blood, Kind::InsectBlood, Kind::Vomit, Kind::Ash, Kind::Rubble, Kind::RockRubble, Kind::Slime, Kind::AnimalFilth, Kind::Bile, Kind::Fuel, Kind::Trash, Kind::Foam];
 
     pub fn def(self) -> &'static Def {
         &DEFS[self as usize]

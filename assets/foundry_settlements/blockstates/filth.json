@@ -1329,6 +1329,96 @@
         "model": "foundry_settlements:block/filth_trash_5",
         "y": 270
       }
+    ],
+    "kind=foam,level=1": [
+      {
+        "model": "foundry_settlements:block/filth_foam_1",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_1",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_1",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_1",
+        "y": 270
+      }
+    ],
+    "kind=foam,level=2": [
+      {
+        "model": "foundry_settlements:block/filth_foam_2",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_2",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_2",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_2",
+        "y": 270
+      }
+    ],
+    "kind=foam,level=3": [
+      {
+        "model": "foundry_settlements:block/filth_foam_3",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_3",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_3",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_3",
+        "y": 270
+      }
+    ],
+    "kind=foam,level=4": [
+      {
+        "model": "foundry_settlements:block/filth_foam_4",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_4",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_4",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_4",
+        "y": 270
+      }
+    ],
+    "kind=foam,level=5": [
+      {
+        "model": "foundry_settlements:block/filth_foam_5",
+        "y": 0
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_5",
+        "y": 90
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_5",
+        "y": 180
+      },
+      {
+        "model": "foundry_settlements:block/filth_foam_5",
+        "y": 270
+      }
     ]
   }
 }

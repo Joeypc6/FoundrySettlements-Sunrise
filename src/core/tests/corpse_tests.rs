@@ -17,7 +17,7 @@ fn solid(id: &str) -> BlockView {
 }
 
 fn warm() -> Climate {
-    Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 6000, dim: Dim::Overworld, y: 64 }
+    Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 6000, dim: Dim::Overworld, y: 64, season_c: 0.0 }
 }
 
 fn thought(camp: &Camp, i: usize, key: &str, now: u64) -> usize {
@@ -166,7 +166,7 @@ fn grave_setup() -> (Mock, Camp, Pos) {
 #[test]
 fn a_colonist_buries_a_corpse_in_a_grave() {
     let (mut m, mut camp, grave) = grave_setup();
-    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None, revived: None });
+    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None, revived: None, funeral: false });
     let id = lay(&mut camp, &mut m, [8, 64, 8]);
     let at = camp.corpses[0].pos;
     assert!(run(&mut camp, &mut m, 600, |c, _| c.corpses.is_empty()), "{} / {:?}", camp.colonists[0].status, camp.rt.board.iter().map(|j| &j.key).collect::<Vec<_>>());
@@ -392,7 +392,7 @@ fn the_undertaker_buries_into_a_graveyard_spot_and_lays_a_named_grave() {
     let (undertaker, other) = (camp.colonists[0].id, camp.colonists[1].id);
     camp.colonists[1].priorities.set(Work::Clean, 1);
     camp.colonists[1].priorities.set(Work::Haul, 1);
-    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None, revived: None });
+    camp.memorials.push(crate::core::people::Memorial { name: "Ada".into(), died: m.time, at: [8, 64, 8], cause: "x".into(), level: 1, profession: None, remembered: vec![], apparel: crate::core::apparel::Apparel::starting(), buried: None, revived: None, funeral: false });
     let died = m.time;
     lay(&mut camp, &mut m, [8, 64, 8]);
     camp.plan(&m);
@@ -866,7 +866,7 @@ fn the_corpse_window_toggles_the_rule_and_dont_strip() {
     use crate::core::screens::{Click, Live, Screen};
     let (mut m, mut camp) = setup(2);
     let body = dressed_death(&mut camp, &mut m);
-    let view = |camp: &Camp| crate::core::ui::build::view(camp, Screen::Corpse(body), camp.owner, &Live::default(), 0).unwrap().1.rows;
+    let view = |camp: &Camp| -> Vec<Click> { crate::core::ui::build::view(camp, Screen::Corpse(body), camp.owner, &Live::default(), 0).unwrap().1.clicks().cloned().collect() };
     let rows = view(&camp);
     assert!(rows.contains(&Click::StripRule { on: false }) && rows.contains(&Click::DontStrip { corpse: body, on: false }));
     assert_eq!(crate::core::screens::click_needs(&Click::StripRule { on: false }), Some(crate::core::permissions::Action::ManageHuts));
@@ -964,9 +964,9 @@ fn the_loot_window_names_the_items_and_offers_take_and_take_all() {
     let Body::Bench(page) = view.body else { panic!("a paper page") };
     let titles: Vec<&Txt> = page.rows.iter().filter_map(|r| match r { Row::Goods { title, .. } => Some(title), _ => None }).collect();
     assert_eq!(titles, [&Txt::item("minecraft:iron_sword"), &Txt::item("minecraft:bread")]);
-    let empty = Txt::key("ui.foundry_settlements.inventory_empty");
-    let free = page.rows.iter().filter(|r| matches!(r, Row::Pair { right, .. } if *right == empty)).count();
-    assert_eq!(free, 5 + 14, "five free gear slots and fourteen free pack slots");
-    assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::CorpseTakeAll { .. })).count(), 1);
-    assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::CorpseTake { .. })).count(), 2);
+    let mut keys = Vec::new();
+    page.rows.iter().for_each(|r| r.keys(&mut keys));
+    assert!(!keys.iter().any(|k| k.contains("inventory_empty")), "empty slots are not listed: {keys:?}");
+    assert_eq!(targets.clicks().filter(|c| matches!(c, Click::CorpseTakeAll { .. })).count(), 1);
+    assert_eq!(targets.clicks().filter(|c| matches!(c, Click::CorpseTake { .. })).count(), 2);
 }

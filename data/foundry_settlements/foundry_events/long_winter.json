@@ -1,13 +1,13 @@
 {
   "category": "weather",
   "weight": 0.5,
-  "cooldown_days": 140,
+  "cooldown_days": 40,
   "min_colonists": 2,
   "dimensions": ["minecraft:overworld"],
-  "duration": { "ticks": [180000, 960000] },
+  "duration": { "ticks": [48000, 96000] },
   "letter": {
     "key": "message.foundry_settlements.event_long_winter",
-    "fallback": "A long winter has set in: it is colder and darker, and fewer wild animals appear.",
+    "fallback": "Volcanic haze hides the sun: it is colder and darker, solar panels make less power, and fewer wild animals appear.",
     "kind": "bad"
   },
   "effects": [

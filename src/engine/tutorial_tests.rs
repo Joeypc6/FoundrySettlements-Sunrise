@@ -73,7 +73,8 @@ fn opening_the_factions_window_is_remembered() {
             pane: 0,
         },
     );
-    assert_eq!(deeds(&s, FRIEND), ["did:ViewFactions"]);
+    // It is one of the town hall's pages.
+    assert_eq!(deeds(&s, FRIEND), ["did:OpenColony", "did:ViewFactions", "tab:foundry:colony/factions"]);
 }
 
 #[test]

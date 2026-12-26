@@ -1,0 +1,282 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "base": "foundry_settlements:block/power_machine_steel",
+    "gun": "foundry_settlements:block/steel_wall",
+    "particle": "foundry_settlements:block/power_machine_steel"
+  },
+  "elements": [
+    {
+      "from": [
+        2,
+        0,
+        2
+      ],
+      "to": [
+        14,
+        3,
+        14
+      ],
+      "faces": {
+        "north": {
+          "texture": "#base",
+          "uv": [
+            2,
+            13,
+            14,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#base",
+          "uv": [
+            2,
+            13,
+            14,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#base",
+          "uv": [
+            2,
+            13,
+            14,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#base",
+          "uv": [
+            2,
+            13,
+            14,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#base",
+          "uv": [
+            2,
+            2,
+            14,
+            14
+          ]
+        },
+        "down": {
+          "texture": "#base",
+          "uv": [
+            2,
+            2,
+            14,
+            14
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        6,
+        3,
+        6
+      ],
+      "to": [
+        10,
+        9,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#base",
+          "uv": [
+            6,
+            7,
+            10,
+            13
+          ]
+        },
+        "south": {
+          "texture": "#base",
+          "uv": [
+            6,
+            7,
+            10,
+            13
+          ]
+        },
+        "east": {
+          "texture": "#base",
+          "uv": [
+            6,
+            7,
+            10,
+            13
+          ]
+        },
+        "west": {
+          "texture": "#base",
+          "uv": [
+            6,
+            7,
+            10,
+            13
+          ]
+        },
+        "up": {
+          "texture": "#base",
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ]
+        },
+        "down": {
+          "texture": "#base",
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        4,
+        9,
+        5
+      ],
+      "to": [
+        12,
+        14,
+        13
+      ],
+      "faces": {
+        "north": {
+          "texture": "#gun",
+          "uv": [
+            4,
+            2,
+            12,
+            7
+          ]
+        },
+        "south": {
+          "texture": "#gun",
+          "uv": [
+            4,
+            2,
+            12,
+            7
+          ]
+        },
+        "east": {
+          "texture": "#gun",
+          "uv": [
+            5,
+            2,
+            13,
+            7
+          ]
+        },
+        "west": {
+          "texture": "#gun",
+          "uv": [
+            5,
+            2,
+            13,
+            7
+          ]
+        },
+        "up": {
+          "texture": "#gun",
+          "uv": [
+            4,
+            5,
+            12,
+            13
+          ]
+        },
+        "down": {
+          "texture": "#gun",
+          "uv": [
+            4,
+            5,
+            12,
+            13
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        7,
+        11,
+        0
+      ],
+      "to": [
+        9,
+        13,
+        5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#base",
+          "uv": [
+            7,
+            3,
+            9,
+            5
+          ]
+        },
+        "south": {
+          "texture": "#base",
+          "uv": [
+            7,
+            3,
+            9,
+            5
+          ]
+        },
+        "east": {
+          "texture": "#base",
+          "uv": [
+            0,
+            3,
+            5,
+            5
+          ]
+        },
+        "west": {
+          "texture": "#base",
+          "uv": [
+            0,
+            3,
+            5,
+            5
+          ]
+        },
+        "up": {
+          "texture": "#base",
+          "uv": [
+            7,
+            0,
+            9,
+            5
+          ]
+        },
+        "down": {
+          "texture": "#base",
+          "uv": [
+            7,
+            0,
+            9,
+            5
+          ]
+        }
+      }
+    }
+  ]
+}

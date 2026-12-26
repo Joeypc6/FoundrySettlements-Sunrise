@@ -60,8 +60,7 @@ fn button(s: &State, who: u128, click: &Click, right: bool) -> Id {
         let row = t.rows.iter().position(|c| c == click).unwrap_or_else(|| panic!("no captive row for {i}"));
         return Id::new(Act::TradeStep, (row as u16) * 8 + 3);
     }
-    let row = t.rows.iter().position(|c| c == click).unwrap_or_else(|| panic!("no row for {click:?}"));
-    Id::new(Act::SheetRow, row as u16).with_right(right)
+    crate::core::ui::paper_tests::id_of_click(t, Act::SheetRow, click).unwrap_or_else(|| panic!("no row for {click:?}")).with_right(right)
 }
 
 /// Every changing button of the sheets: (screen, the click, the right bit, the screen it leads to).
@@ -117,7 +116,7 @@ fn a_stranger_is_refused_every_button_of_the_sheets() {
         let (s, _, owner) = state(screen);
         all.push((screen, button(&s, owner, &click, right)));
     }
-    all.extend([(Screen::Stock, Id::new(Act::SheetTab, 0)), (Screen::Orders, Id::new(Act::SheetRow, 0)), (Screen::Trade, Id::new(Act::Close, 0))]);
+    all.extend([(Screen::Stock, Id::new(Act::SheetTab, 0)), (Screen::Orders, Id::new(Act::Cell, 0)), (Screen::Trade, Id::new(Act::Close, 0))]);
     for (screen, id) in all {
         let (mut s, key, _) = state(screen);
         let before = fingerprint(&s);
@@ -187,6 +186,9 @@ fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
         Bench,
         Bills(None),
         BillAdd(crate::core::bills::Bench::Tailor),
+        Tonics,
+        TonicPolicy(1),
+        TonicRule(1, crate::core::tonics::Tonic::HearthAle),
         Butcher([0, 64, 0]),
         Activity,
         Corpse(corpse),
@@ -203,12 +205,13 @@ fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
         Tab { window: crate::core::ui::registry::Window::Colony, target: 0, tab_id: crate::core::ui::registry::id_of(&crate::core::ui::sheet::STOCK) },
         MakeList(None),
         Infestation,
+        Areas,
     ];
     for s in all {
         match s {
-            Work | Schedule { .. } | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Bills(_) | BillAdd(_) | Butcher(_) | Activity | Corpse(_) | Memorials | CraftPermissions | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) | MakeList(_) | Infestation | Tab { .. } => {}
+            Work | Schedule { .. } | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Bills(_) | BillAdd(_) | Tonics | TonicPolicy(_) | TonicRule(..) | Butcher(_) | Activity | Corpse(_) | Memorials | CraftPermissions | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) | MakeList(_) | Infestation | Areas | Tab { .. } => {}
             // ANIMALS/MOBS/INFESTATION: these need live data or are covered by their own tests.
-            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Letter(_) | Asks | Caravans | Seller { .. } | BatteryBuffer { .. } | Recipe(_) | Bill(_) => {}
+            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Letter(_) | Asks | Caravans | Seller { .. } | BatteryBuffer { .. } | Recipe(_) | Bill(_) | Area(_) => {}
         }
     }
     all.to_vec()
@@ -225,7 +228,7 @@ fn every_screen_is_a_drawn_window() {
         assert!(build::is_window(screen), "{screen:?} is not a window");
         let (v, t) = view(&f.camp, screen, f.camp.owner, &f.live, 0).unwrap_or_else(|| panic!("{screen:?} has no window"));
         if matches!(screen, Screen::Corpse(_) | Screen::Memorials) {
-            assert!(t.rows.contains(&Click::RevivalMark { corpse, pos, mark: true }), "{screen:?} lacks a revival control");
+            assert!(t.offers(&Click::RevivalMark { corpse, pos, mark: true }), "{screen:?} lacks a revival control");
         }
         assert_eq!(crate::core::ui::view::View::decode(&v.encode()), Some(v), "{screen:?}");
         assert!(build::resolve(&t, Id::new(Act::Close, 0)).is_some(), "{screen:?} can't be closed");

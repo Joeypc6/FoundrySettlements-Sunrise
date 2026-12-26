@@ -42,6 +42,7 @@ pub mod build_supply;
 pub mod build_orders;
 pub mod placement;
 pub mod props;
+pub mod areas;
 pub mod building;
 pub mod burns;
 pub mod camp;
@@ -67,6 +68,7 @@ pub mod prison_camp;
 pub mod ransom;
 pub mod river_flood;
 pub mod social_days;
+pub mod social_events;
 pub mod lava_flow;
 pub mod rumour;
 pub mod turned;
@@ -92,6 +94,7 @@ mod colony_needs_tests;
 pub mod colony_build;
 pub mod colony_distance;
 pub mod chores;
+pub mod chronic;
 pub mod idle_work;
 pub mod loiter;
 pub mod chronicle;
@@ -102,6 +105,7 @@ pub mod craft_orders;
 pub mod furnace_orders;
 pub mod craft_permission;
 pub mod crawl;
+pub mod endgame;
 pub mod escape;
 pub mod crops;
 pub mod death_thoughts;
@@ -113,6 +117,8 @@ pub mod downed_fate;
 pub mod easy_events;
 pub mod bandit_camp;
 pub mod war_machine;
+pub mod hazards;
+pub mod ruin_vaults;
 pub mod siege_camp;
 pub mod curse_stone;
 pub mod sealed_crypt;
@@ -131,6 +137,8 @@ pub mod expansion;
 pub mod exposure;
 pub mod factions;
 pub mod peace_talks;
+pub mod quest_sites;
+pub mod quests;
 pub mod diet;
 pub mod food;
 pub mod goodwill;
@@ -210,8 +218,18 @@ pub mod people;
 pub mod perish;
 pub mod permissions;
 pub mod timing;
+pub mod tonic_casks;
+pub mod tonic_dependence;
+pub mod tonic_policy;
+pub mod tonics;
 pub mod scheduler;
 pub mod event_scope;
+// DEF (#851)
+pub mod cover;
+pub mod defences;
+pub mod mortars;
+pub mod traps;
+pub mod turrets;
 #[cfg(test)]
 mod scale_tests;
 #[cfg(test)]
@@ -257,8 +275,12 @@ pub mod raid_fire;
 // RAIDS-R4B
 pub mod raid_fire_units;
 pub mod raid_move;
+pub mod raid_pods;
 pub mod raid_run;
+pub mod raid_sappers;
 pub mod raid_ships;
+pub mod raid_siege;
+pub mod raid_tactics;
 pub mod raiders;
 pub mod raids;
 pub mod recreation;
@@ -298,6 +320,8 @@ pub mod vehicle;
 pub mod village_convert;
 pub mod village_rules;
 pub mod wardrobe;
+pub mod shield_belt;
+pub mod utility_gear;
 pub mod wealth;
 pub mod wood_permission;
 pub mod work;
@@ -347,7 +371,7 @@ mod cable_safety_tests;
 #[path = "tests/power_tab_tests.rs"]
 mod power_tab_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use line::{Arg, Line};
 use serde::{Deserialize, Serialize};
@@ -1016,6 +1040,7 @@ pub enum Reason {
     NoPathToHive,
     InsectsInRock,
     HiveNearby,
+    OutsideArea,
 }
 
 impl Reason {
@@ -1041,6 +1066,7 @@ impl Reason {
             Reason::NoPathToHive => Line::new("status.foundry_settlements.no_path_to_hive", "No path to the hive"),
             Reason::InsectsInRock => Line::new("status.foundry_settlements.insects_in_rock", "Insects in the rock"),
             Reason::HiveNearby => Line::new("status.foundry_settlements.hive_nearby", "Keeping away from the hive"),
+            Reason::OutsideArea => Line::new("status.foundry_settlements.outside_area", "Outside its allowed area"),
             Reason::Refused(why) => mobs::cure::refusal_line(why)
                 .unwrap_or_else(|| Line::new("status.foundry_settlements.refused", "Refused: %s").with(refusal(why))),
         }
@@ -1112,6 +1138,8 @@ pub fn short(id: &str) -> &str {
 pub trait World {
     fn material_data(&self) -> std::sync::Arc<materials::MaterialData> { std::sync::Arc::new(materials::MaterialData::default()) }
     fn set_traversal(&mut self, _c: ColonistId, _traversal: pathing::Traversal) {}
+    /// The cells the colonist's walks stay in while a way inside them exists.
+    fn set_bounds(&mut self, _c: ColonistId, _cells: Option<std::sync::Arc<areas::Cells>>) {}
     /// What the colonist's walk may cross: water, climbable blocks.
     fn traversal(&self, _c: ColonistId) -> pathing::Traversal { pathing::Traversal::default() }
     /// Atomically consume the doctor's serum and restore the corpse using the player revival policy; failure must change nothing.
@@ -1467,6 +1495,14 @@ pub trait World {
         let _ = (healer, patient, item, amount);
         Err(Reason::Refused("treatment unsupported".into()))
     }
+    /// DEF: the living things whose bodies touch the cells from `min` to `max`.
+    fn bodies_in(&self, _min: Pos, _max: Pos) -> Vec<defences::Body> {
+        Vec::new()
+    }
+    /// Whether no block's shape lies between two points.
+    fn clear_between(&self, _from: Vec3, _to: Vec3) -> bool {
+        true
+    }
     /// Creatures within `radius` blocks of `around`.
     fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
         let _ = (around, radius);
@@ -1780,6 +1816,49 @@ pub trait World {
         let _ = quality;
         self.give(c, item, label)
     }
+    /// Takes one combat device out of the colonist's cargo: its quality and the charges already used.
+    fn consume_gear(&mut self, c: ColonistId, item: &str) -> Result<(garments::Quality, u32), Reason> {
+        self.consume(c, item).map(|()| (garments::Quality::Normal, 0))
+    }
+    /// Puts a combat device back into the colonist's cargo.
+    fn give_gear(&mut self, c: ColonistId, item: &str, quality: garments::Quality, used: u32) -> Result<(), Reason> {
+        let _ = used;
+        self.give_quality(c, item, quality, None)
+    }
+    /// Drops a combat device at `at`.
+    fn spill_gear_item(&mut self, at: Pos, item: &str, quality: garments::Quality, used: u32) -> Result<(), Reason> {
+        let _ = (quality, used);
+        match self.stock_spill(at, item, 1) {
+            0 => Err(Reason::Refused("no room".into())),
+            _ => Ok(()),
+        }
+    }
+    /// Shows and sounds a combat device at `at`.
+    fn gear_fx(&mut self, fx: utility_gear::GearFx, at: Vec3) {
+        let _ = (fx, at);
+    }
+    /// Sets off a rocket: it breaks no block and hurts only whom `utility_gear::rocket_hurts` allows.
+    fn rocket_burst(&mut self, blast: utility_gear::Blast) {
+        let _ = blast;
+    }
+    /// The players within `radius` of `at`, spectators aside.
+    fn players_around(&self, at: Vec3, radius: f64) -> Vec<u128> {
+        let _ = (at, radius);
+        Vec::new()
+    }
+    /// Whom the raider is going for, and where they are.
+    fn raider_mark(&self, uuid: u128) -> Option<(Vec3, utility_gear::Struck)> {
+        let _ = uuid;
+        None
+    }
+    /// Sets a frenzied raider on `foe`, or lets it come to its senses.
+    fn raider_turn_on(&mut self, uuid: u128, frenzied: bool, foe: Option<u128>) {
+        let _ = (uuid, frenzied, foe);
+    }
+    /// Burns the raider's brain a little.
+    fn raider_brain_burn(&mut self, uuid: u128) {
+        let _ = uuid;
+    }
     /// Replaces one plain cargo garment with the same garment carrying `quality`.
     fn replace_garment_quality(&mut self, _c: ColonistId, _item: &str, _quality: garments::Quality) -> Result<(), Reason> {
         Err(Reason::Refused("cannot replace garment quality".into()))
@@ -1832,8 +1911,10 @@ pub trait World {
         true
     }
     fn spill_part(&mut self, at: Pos, item: &str, _data: part_items::PartData) -> Result<(), Reason> {
-        self.stock_spill(at, item, 1);
-        Ok(())
+        match self.stock_spill(at, item, 1) {
+            0 => Err(Reason::Refused("no room".into())),
+            _ => Ok(()),
+        }
     }
     /// Drops a body item (`item`: `colonist_body` or `stranger_body`) carrying `data` at `at`.
     fn spawn_body_item(&mut self, at: Vec3, item: &str, data: &part_items::BodyData) -> Result<(), Reason> {
@@ -1856,6 +1937,10 @@ pub trait World {
     /// Removes the colonist's entity from the world (released or escaped far away).
     fn dismiss(&mut self, c: ColonistId) {
         let _ = c;
+    }
+    /// Removes a colonist who left for good: the body, in the world or kept out of it, and what it carried.
+    fn see_off(&mut self, c: ColonistId, _uuid: u128) {
+        self.dismiss(c);
     }
     /// Opens (or closes) the door at `pos`, both halves.
     fn set_door(&mut self, pos: Pos, open: bool) {
@@ -1956,6 +2041,8 @@ pub trait World {
     fn event_falling_crate(&mut self, from: Pos) {
         let _ = from;
     }
+    /// Smoke from the sky where raiders or their supplies are about to land.
+    fn skyfall_smoke(&mut self, _at: Pos) {}
     /// Marks a blighted crop for players to see.
     fn blight_mark(&mut self, at: Pos) {
         let _ = at;
@@ -2000,8 +2087,24 @@ pub trait World {
     fn event_fluid_strays(&mut self, _max: usize) -> Vec<Pos> {
         Vec::new()
     }
-    /// Lightning on the surface of column (`x`, `z`); where it hit, None when unloaded or refused.
-    fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
+    /// Where lightning over column (`x`, `z`) would hit: a lightning rod, somebody under the open sky, else the
+    /// surface; None when unloaded.
+    fn event_lightning_target(&mut self, x: i32, z: i32) -> Option<Pos> {
+        let _ = (x, z);
+        None
+    }
+    /// Lightning at `at`; whether it struck.
+    fn event_lightning(&mut self, at: Pos) -> bool {
+        let _ = at;
+        false
+    }
+    /// Whose players, colonists and tamed animals are within `radius` blocks of `at` on every axis.
+    fn owners_near(&self, at: Pos, radius: i32) -> Vec<animals::Owner> {
+        let _ = (at, radius);
+        Vec::new()
+    }
+    /// The highest solid or fluid block of a column, leaves aside; None when unloaded.
+    fn surface_y(&self, x: i32, z: i32) -> Option<i32> {
         let _ = (x, z);
         None
     }
@@ -2072,9 +2175,24 @@ pub trait World {
     fn merchant_trade(&mut self, _merchant: u128, _deal: &village_trade::Deal, _take: &[(Pos, String, u32)], _into: &[Pos]) -> bool {
         false
     }
-    /// Drops what no stockpile container had room for at `at` (nothing traded for is lost).
-    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
-        let _ = (at, item, n);
+    /// Drops what no stockpile container had room for at `at`, in stacks the item allows. Returns how
+    /// many landed; the rest is still the caller's to keep.
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        let _ = (at, item);
+        n
+    }
+    /// #910: the smoke and sound of a cargo pod that comes down at `at`.
+    fn pod_land(&mut self, at: Pos) {
+        let _ = at;
+    }
+    /// #911: pods rise from the Launch Tubes at `tubes`.
+    fn pod_launch(&mut self, tubes: &[Pos]) {
+        let _ = tubes;
+    }
+    /// The height of the ground in a loaded column.
+    fn surface(&self, x: i32, z: i32) -> Option<i32> {
+        let _ = (x, z);
+        None
     }
     // ---- AE2 network (NET11); a world without AE2 has none
     /// Whether the terminal at `at` is on a powered network.
@@ -2097,6 +2215,10 @@ pub trait World {
     fn network_remove(&mut self, _at: Pos, _item: &str, _n: u32) -> u32 {
         0
     }
+    /// Puts up to `n` of `item` into the network (paid to the colony); the count it accepted.
+    fn network_add(&mut self, _at: Pos, _item: &str, _n: u32) -> u32 {
+        0
+    }
     // ---- mental breaks (MB1)
     /// Where the leader (the camp's owner) is, when online and in this world.
     fn leader_pos(&self, owner: u128) -> Option<Vec3> {
@@ -2106,6 +2228,10 @@ pub trait World {
     /// Whether the world is on peaceful difficulty (nobody is hurt by a colonist's blows).
     fn peaceful(&self) -> bool {
         false
+    }
+    /// Like [`strike`](Self::strike), with bare fists whatever the colonist holds.
+    fn punch(&mut self, c: ColonistId, victim: ColonistId, damage: f32) -> bool {
+        self.strike(c, victim, damage)
     }
     /// The colonist hits another colonist for `damage`; whether the blow landed.
     fn strike(&mut self, c: ColonistId, victim: ColonistId, damage: f32) -> bool {
@@ -2128,6 +2254,10 @@ pub trait World {
     /// The level's day time (0 is sunrise).
     fn day_time(&self) -> u64 {
         self.time() % 24_000
+    }
+    /// The world's days in ticks; unlike [`World::time`] it jumps when a night is slept through.
+    fn day_clock(&self) -> u64 {
+        self.time()
     }
     /// The world difficulty: peaceful 0, easy 1, normal 2, hard 3.
     fn difficulty_id(&self) -> u8 {
@@ -2247,6 +2377,10 @@ pub trait World {
     fn raider_down(&mut self, uuid: u128, down: bool) {
         let _ = (uuid, down);
     }
+    /// MECHS: stops a shocked construct where it stands, or lets it go on.
+    fn construct_halt(&mut self, uuid: u128, halt: bool) {
+        let _ = (uuid, halt);
+    }
     /// R4: kills the raider (the death hook, corpse and drops follow).
     fn raider_kill(&mut self, uuid: u128) {
         let _ = uuid;
@@ -2299,8 +2433,13 @@ pub trait World {
     fn world_seed(&self) -> u64 {
         0
     }
-    /// K7a: whether any non-spectator overworld player is within `radius` blocks of `pos`.
+    /// K7a: whether any non-spectator overworld player is within `radius` blocks of `pos`, at any height.
     fn player_within(&self, pos: Pos, radius: f64) -> bool {
+        let _ = (pos, radius);
+        false
+    }
+    /// Like [`World::player_within`], with the height counted.
+    fn player_near(&self, pos: Pos, radius: f64) -> bool {
         let _ = (pos, radius);
         false
     }
@@ -2491,6 +2630,8 @@ pub trait World {
     fn take_opened_ways(&mut self, _c: ColonistId) -> Vec<Pos> { Vec::new() }
     /// Orders an animal that is on no lead to walk to `to`; its own goals may replace the order.
     fn walk_animal(&mut self, _handle: u64, _to: Pos) {}
+    /// Whether the animal is on a lead, or fights, hauls or rescues now.
+    fn animal_busy(&self, _handle: u64) -> bool { false }
     /// Shuts a door or gate; false while it is not loaded.
     fn shut_way(&mut self, _p: Pos) -> bool { true }
     fn slaughter_animal(&mut self, _c: ColonistId, _handle: u64) -> Result<(), Reason> {
@@ -2594,7 +2735,7 @@ pub const COOKABLE: [(&str, &str); 10] = [
 pub const FUELS: [&str; 5] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks", animals::volatile_oil::VOLATILE_OIL];
 
 /// Crops a grower plants: seed item, crop block.
-pub const CROPS: [(&str, &str); 9] = [
+pub const CROPS: [(&str, &str); 11] = [
     ("minecraft:wheat_seeds", "minecraft:wheat"),
     ("minecraft:potato", "minecraft:potatoes"),
     ("minecraft:carrot", "minecraft:carrots"),
@@ -2604,6 +2745,8 @@ pub const CROPS: [(&str, &str); 9] = [
     ("foundry_settlements:strawberry_seeds", "foundry_settlements:strawberry"),
     ("foundry_settlements:soybean_seeds", "foundry_settlements:soybean"),
     ("foundry_settlements:healing_herb_seeds", "foundry_settlements:healing_herb"),
+    ("foundry_settlements:brimleaf_seeds", "foundry_settlements:brimleaf"),
+    ("foundry_settlements:calming_herb_seeds", "foundry_settlements:calming_herb"),
 ];
 
 // RC2 traders and RC3 events.
@@ -2612,7 +2755,12 @@ pub mod wild;
 pub mod weather_events;
 pub mod ash_fall;
 pub mod traders;
+pub mod fertility;
+pub mod hydroponics;
 pub mod airship_trader;
+pub mod comms;
+pub mod orbital_trade;
+pub mod pod_launcher;
 pub mod titles;
 pub mod village_trade;
 

@@ -46,6 +46,10 @@ pub enum Screen {
     Bills(Option<super::bills::Bench>),
     BillAdd(super::bills::Bench),
     Bill(u32),
+    /// #901: the tonic policies; one of them; its rule for one tonic.
+    Tonics,
+    TonicPolicy(u32),
+    TonicRule(u32, super::tonics::Tonic),
     /// The butcher table's bills.
     Butcher(super::Pos),
     // M1-work-orders: the work-order list, at a page.
@@ -83,6 +87,9 @@ pub enum Screen {
     Person(u128),
     Corpse(u32),
     Memorials,
+    /// #854: the allowed areas, and one of them.
+    Areas,
+    Area(u32),
     /// #678: what the colony may craft, with a switch and a revoke per item.
     CraftPermissions,
     /// #712: what is still missing, for one order or the whole colony.
@@ -105,6 +112,8 @@ impl Screen {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Click {
     Nothing,
+    /// The clicks of a row's cards or options, in their order; a press names one of them (`ui::ids::Act::Cell`).
+    Many(Vec<Click>),
     /// A button of a registered tab: the tab's handler gives `code` and `arg` their meaning.
     Custom { owner: super::ui::registry::TabId, code: u16, arg: u32 },
     ToggleStorage { pos: super::Pos },
@@ -139,8 +148,13 @@ pub enum Click {
     MedicineRule { id: ColonistId },
     /// MED: cycle a camp-default medicine rule (right click: back).
     MedicineDefault { group: super::medical_policy::MedGroup },
+    /// Start or stop giving everyone preventive doses.
+    PreventiveDoses,
     /// #347: edit a colonist's loadout or its work type's default (right click: back).
     Loadout { id: ColonistId, act: super::loadout::LoadoutAct },
+    /// GEAR: the next device a colonist should wear, and using the one worn.
+    Device { id: ColonistId },
+    UseDevice { id: ColonistId },
     /// Give or take an armour piece or weapon on a colonist's gear slot.
     GearSlot { id: ColonistId, slot: Slot },
     /// `hand_over` puts the stack in the player's inventory instead of dropping it.
@@ -173,6 +187,7 @@ pub enum Click {
     /// BN1: order one more of a bench product (left click) or take one off (right click); `def` indexes `fabrication::products()`.
     Fabricate { def: u8 },
     Bill(super::bills::BillClick),
+    Tonic(super::tonic_policy::TonicClick),
     /// The butcher table: `limit` false toggles the bills on or off, true steps the meat limit (right click: down).
     ButcherBill { limit: bool },
     ButcherStockBill { bones: bool, limit: bool },
@@ -218,6 +233,8 @@ pub enum Click {
     Ask(super::colonist_requests::ui::AskClick),
     Caravan(super::ui::caravan::CaravanClick),
     Pvp(super::ui::pvp::PvpClick),
+    /// #858: the Signal Console.
+    Comms(super::ui::comms::CommsClick),
     // FACTIONS-EVO U1 (begin)
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
@@ -241,6 +258,7 @@ pub enum Click {
     /// #678: allow, refuse (`Some`) or revoke (`None`) the colony's crafting of an item it asked about.
     CraftAnswer { item: String, answer: Option<super::craft_permission::Answer> },
     ZoneRemoveMode,
+    Area(super::areas::AreaClick),
     ZoneRename,
     Close,
 }
@@ -396,7 +414,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             camp.cancel_player_craft(*id);
             Some(screen)
         }
-        Click::Nothing => Some(screen),
+        Click::Nothing | Click::Many(_) => Some(screen),
         Click::Custom { owner, code, arg } => super::ui::registry::press(camp, *owner, &super::ui::registry::Press { player, screen, code: *code, arg: *arg, right }),
         Click::Open(s) => Some(*s),
         Click::Close => None,
@@ -572,6 +590,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             }
             Some(screen)
         }
+        Click::Area(click) => Some(camp.click_area(click, right).ok().flatten().unwrap_or(screen)),
         Click::Bill(click) => {
             use super::bills::BillClick;
             let bench = match click {
@@ -583,6 +602,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
                 (Some(id), Some(_)) => Screen::Bill(id),
                 (None, bench @ Some(_)) => Screen::Bills(bench),
                 _ => screen,
+            })
+        }
+        Click::Tonic(click) => {
+            use super::tonic_policy::TonicClick;
+            Some(match camp.click_tonic(click, right) {
+                Some(added) => Screen::TonicPolicy(added),
+                None if matches!(click, TonicClick::Delete { .. }) => Screen::Tonics,
+                None => screen,
             })
         }
         // REPAIR-RP2
@@ -658,12 +685,24 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             camp.cycle_medicine_rule(*id, right);
             Some(screen)
         }
+        Click::PreventiveDoses => {
+            camp.preventive_doses = !camp.preventive_doses;
+            Some(screen)
+        }
         Click::MedicineDefault { group } => {
             camp.cycle_medicine_default(*group, right);
             Some(screen)
         }
         Click::Loadout { id, act } => {
             camp.edit_loadout(*id, *act, right);
+            Some(screen)
+        }
+        Click::Device { id } => {
+            camp.cycle_gear(*id, right);
+            Some(screen)
+        }
+        Click::UseDevice { id } => {
+            camp.ask_gear(player, *id);
             Some(screen)
         }
         Click::GearSlot { .. } | Click::BatterySlot { .. } => Some(screen),
@@ -690,6 +729,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Ask(_) => Some(screen),
         Click::Caravan(click) => super::ui::caravan::apply(camp, player, screen, click, right),
         Click::Pvp(click) => super::ui::pvp::apply(camp, screen, click),
+        Click::Comms(click) => super::ui::comms::apply(camp, player, screen, click, right),
         Click::Mob(click) => match click {
             super::mobs::MobClick::PackLoad { .. } | super::mobs::MobClick::PackUnload { .. } => super::mobs::ui_pack::apply(camp, screen, click),
             _ => super::mobs::ui_golems::apply(camp, screen, click),
@@ -809,18 +849,21 @@ pub fn hut_upgrade_gate(camp: &Camp, wp: u32) -> Result<(), Line> {
 /// What a click needs from the player's rank in the colony (checked on the server for every click).
 pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
-        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
+        Click::Nothing | Click::Many(_) | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::UseDevice { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         Click::Schedule(_) => Some(Action::ManageSchedules),
+        Click::PreventiveDoses | Click::Tonic(_) => Some(Action::ManageDrugs),
+        Click::Area(_) => Some(Action::ManageAreas),
         Click::CraftOrder { .. } | Click::CraftCancel { .. } | Click::CraftAnswer { .. } | Click::Sew { .. } | Click::Fabricate { .. } | Click::Bill(_) | Click::ButcherBill { .. } | Click::ButcherStockBill { .. } => Some(Action::ManageBills),
         Click::ResearchStart(_) | Click::ResearchCancel(_) | Click::ResearchQueue(_) | Click::ResearchUnqueue(_) => Some(super::research_tree::RIGHT),
         Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(Action::TossItem),
+        Click::Comms(click) => Some(click.needs()),
         _ => Some(Action::ManageHuts),
     }
 }
 
 /// Whether `player`'s rank in the colony is enough for `click`. The comms right is enough to trade with an
-/// airship over a powered radio.
+/// sky-merchant over a powered console.
 pub fn may_click(camp: &Camp, player: u128, click: &Click) -> bool {
     use super::traders::Act;
     let by_radio = matches!(click, Click::Trade(act) if !matches!(act, Act::Hire(_))) && camp.airship_overhead() && camp.airship_reachable();

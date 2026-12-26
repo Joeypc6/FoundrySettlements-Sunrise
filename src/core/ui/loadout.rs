@@ -1,6 +1,6 @@
 //! #347: the loadout rows of a colonist's Gear tab.
 
-use super::paper::Row;
+use super::paper::{Opt, Tile, Tone};
 use super::registry::SectionDef;
 use super::view::Txt;
 use crate::core::loadout::LoadoutAct;
@@ -17,85 +17,26 @@ pub const SECTION: SectionDef = SectionDef {
         let Some(i) = b.camp.index(c.id) else { return };
         let rule = b.camp.loadout_of(i);
         let own = b.camp.loadouts.own.contains_key(&c.id.0);
-        let hint = || {
-            Some(Txt::from(line!(
-                "screen.foundry_settlements.click_hint",
-                "Left click: next, right click: back"
-            )))
-        };
+        // A card a thing to carry: a press steps it, a right press steps it back.
+        let hint = Txt::from(line!("screen.foundry_settlements.click_hint", "Left click: next, right click: back"));
         let click = |act| Click::Loadout { id: c.id, act };
-        let tool = if rule.tool {
-            "ui.foundry_settlements.loadout_yes"
-        } else {
-            "ui.foundry_settlements.loadout_no"
-        };
-        for (key, value, act) in [
-            (
-                "ui.foundry_settlements.loadout_meals",
-                Txt::from(line!(
-                    "ui.foundry_settlements.loadout_count",
-                    "%s",
-                    rule.meals.to_string()
-                )),
-                LoadoutAct::Meals,
-            ),
-            (
-                "ui.foundry_settlements.loadout_medicine",
-                Txt::from(line!(
-                    "ui.foundry_settlements.loadout_count",
-                    "%s",
-                    rule.medicine.to_string()
-                )),
-                LoadoutAct::Medicine,
-            ),
-            (
-                "ui.foundry_settlements.loadout_torches",
-                Txt::from(line!(
-                    "ui.foundry_settlements.loadout_count",
-                    "%s",
-                    rule.torch_stacks.to_string()
-                )),
-                LoadoutAct::Torches,
-            ),
-            (
-                "ui.foundry_settlements.loadout_tool",
-                Txt::key(tool),
-                LoadoutAct::Tool,
-            ),
-        ] {
-            b.button(Some(Txt::key(key)), value, hint(), click(act), true, own);
-        }
-        b.button(
-            None,
-            Txt::key("ui.foundry_settlements.loadout_save"),
-            None,
-            click(LoadoutAct::SaveDefault),
-            true,
-            false,
-        );
+        let tone = if own { Tone::Title } else { Tone::Ink };
+        let card = |icon: &str, key: &str, value: Txt, act| (Tile::new(icon, Txt::key(&format!("ui.foundry_settlements.{key}")), value).tone(tone).tip(hint.clone()), click(act));
+        let count = |n: u32| Txt::lit(n.to_string());
+        let tool = Txt::key(if rule.tool { "ui.foundry_settlements.loadout_yes" } else { "ui.foundry_settlements.loadout_no" });
+        b.tiles(2, vec![
+            card("minecraft:bread", "loadout_meals", count(rule.meals.into()), LoadoutAct::Meals),
+            card("minecraft:paper", "loadout_medicine", count(rule.medicine.into()), LoadoutAct::Medicine),
+            card("minecraft:torch", "loadout_torches", count(rule.torch_stacks.into()), LoadoutAct::Torches),
+            card("minecraft:iron_pickaxe", "loadout_tool", tool, LoadoutAct::Tool),
+        ]);
+        let button = |key: &str, tip: &str, act| Opt::new(Txt::key(&format!("ui.foundry_settlements.{key}")), click(act)).tip(Txt::key(&format!("ui.foundry_settlements.{tip}")));
+        let source = if own { "ui.foundry_settlements.loadout_own" } else { "ui.foundry_settlements.loadout_default" };
+        let mut options = vec![button("loadout_save_short", "loadout_save", LoadoutAct::SaveDefault)];
         if own {
-            b.button(
-                None,
-                Txt::key("ui.foundry_settlements.loadout_reset"),
-                None,
-                click(LoadoutAct::Reset),
-                true,
-                false,
-            );
+            options.push(button("loadout_reset_short", "loadout_reset", LoadoutAct::Reset));
         }
-        b.button(
-            None,
-            Txt::key("ui.foundry_settlements.loadout_reset_default"),
-            None,
-            click(LoadoutAct::ResetDefault),
-            true,
-            false,
-        );
-        let source = if own {
-            "ui.foundry_settlements.loadout_own"
-        } else {
-            "ui.foundry_settlements.loadout_default"
-        };
-        b.push(Row::text(Txt::key(source), super::paper::Tone::Muted));
+        options.push(button("loadout_builtin_short", "loadout_reset_default", LoadoutAct::ResetDefault));
+        b.choice(Txt::key(source), None, options);
     },
 };

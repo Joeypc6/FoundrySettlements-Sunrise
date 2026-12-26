@@ -32,6 +32,7 @@ pub enum Pass {
     Trade,
     Wealth,
     Bills,
+    Ark,
 }
 
 /// The stamp a pass run at `now` leaves: settlement `id`'s latest turn. The next pass then falls on a turn, so
@@ -133,7 +134,7 @@ impl Camp {
         .into_iter()
         .filter(|on| *on)
         .count()
-            + self.rt.trade.structures.iter().filter(|p| !matches!(p.then, super::event_structures::Then::Nothing)).count()
+            + self.trade.events.structures.iter().filter(|p| !matches!(p.then, super::event_structures::Then::Nothing)).count()
     }
 }
 

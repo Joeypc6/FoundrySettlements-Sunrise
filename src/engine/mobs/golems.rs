@@ -246,7 +246,7 @@ fn slow_hit(host: &mut dyn ServerHost) {
     }
 }
 
-fn is_hostile_target(host: &dyn Host, entity: EntityRef) -> bool {
+pub(in crate::engine) fn is_hostile_target(host: &dyn Host, entity: EntityRef) -> bool {
     let kind = crate::engine::kind_of(host, entity);
     if crate::core::raids::raider(&kind).is_some() || kind == crate::core::turned::ENTITY {
         return true;

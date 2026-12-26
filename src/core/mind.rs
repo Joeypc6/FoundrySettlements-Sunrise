@@ -175,6 +175,7 @@ pub enum BreakKind {
     Tantrum,
     DazedWander,
     Bender,
+    TonicBinge,
     // extreme
     Berserk,
     RunWild,
@@ -185,7 +186,7 @@ pub enum BreakKind {
 }
 
 impl BreakKind {
-    pub const ALL: [BreakKind; 13] = [
+    pub const ALL: [BreakKind; 14] = [
         BreakKind::SadWander,
         BreakKind::FoodBinge,
         BreakKind::HideInRoom,
@@ -193,6 +194,7 @@ impl BreakKind {
         BreakKind::Tantrum,
         BreakKind::DazedWander,
         BreakKind::Bender,
+        BreakKind::TonicBinge,
         BreakKind::Berserk,
         BreakKind::RunWild,
         BreakKind::FireStarting,
@@ -206,7 +208,7 @@ impl BreakKind {
         use BreakKind::*;
         match self {
             SadWander | FoodBinge | HideInRoom | InsultingSpree => Tier::Minor,
-            Tantrum | DazedWander | Bender => Tier::Major,
+            Tantrum | DazedWander | Bender | TonicBinge => Tier::Major,
             Berserk | RunWild | FireStarting | GiveUp | MurderousRage | Catatonic => Tier::Extreme,
         }
     }
@@ -222,6 +224,7 @@ impl BreakKind {
             Tantrum => "tantrum",
             DazedWander => "daze",
             Bender => "bender",
+            TonicBinge => "tonic_binge",
             Berserk => "berserk",
             RunWild => "run_wild",
             FireStarting => "fire",
@@ -247,6 +250,7 @@ impl BreakKind {
             Tantrum => line!("mind.foundry_settlements.break_tantrum", "tantrum"),
             DazedWander => line!("mind.foundry_settlements.break_daze", "dazed wander"),
             Bender => line!("mind.foundry_settlements.break_bender", "bender"),
+            TonicBinge => line!("mind.foundry_settlements.break_tonic_binge", "tonic binge"),
             Berserk => line!("mind.foundry_settlements.break_berserk", "berserk"),
             RunWild => line!("mind.foundry_settlements.break_run_wild", "running wild"),
             FireStarting => line!("mind.foundry_settlements.break_fire", "fire-starting spree"),
@@ -262,7 +266,7 @@ impl BreakKind {
         use BreakKind::*;
         match self {
             SadWander | DazedWander => "sad",
-            FoodBinge | Bender => "binge",
+            FoodBinge | Bender | TonicBinge => "binge",
             HideInRoom => "hiding",
             InsultingSpree => "insulting",
             Tantrum => "tantrum",
@@ -280,7 +284,7 @@ impl BreakKind {
         use BreakKind::*;
         let (lo, hi) = match self {
             SadWander | HideInRoom | Bender | Berserk => (16_000, 24_000),
-            FoodBinge | InsultingSpree => (10_000, 18_000),
+            FoodBinge | InsultingSpree | TonicBinge => (10_000, 18_000),
             Tantrum => (3_200, 4_800),
             DazedWander => (28_000, 36_000),
             FireStarting => (2_400, 4_000),
@@ -298,6 +302,8 @@ pub struct PickCtx {
     /// Other colonists (not prisoners) that are loaded.
     pub others: usize,
     pub drinks: bool,
+    /// It is drawn to tonics and there are some.
+    pub tonics: bool,
     pub pyromaniac: bool,
     /// Colonists in the camp, and how many it needs before one leaves for good.
     pub colony: usize,
@@ -327,6 +333,9 @@ pub fn candidates(tier: Tier, ctx: &PickCtx) -> Vec<BreakKind> {
             out.extend([Tantrum, DazedWander, HideInRoom]);
             if free && ctx.drinks {
                 out.push(Bender);
+            }
+            if free && ctx.tonics {
+                out.push(TonicBinge);
             }
         }
         Tier::Extreme => {
@@ -411,6 +420,8 @@ pub enum Cause {
     Recreation,
     /// The `/foundry break` command.
     Debug,
+    /// The pull or the lack of a tonic.
+    Tonics,
 }
 
 /// A break under way.
@@ -556,6 +567,7 @@ impl Camp {
         PickCtx {
             others: others.len(),
             drinks,
+            tonics: self.tonics_tempt(i, w.time()),
             pyromaniac: self.colonists[i].has(Trait::Pyromaniac),
             colony: self.colonists.iter().filter(|c| c.prisoner.is_none()).count(),
             min_leave: self.mind_rules.min_leave,
@@ -755,6 +767,7 @@ impl Camp {
             }
             BreakKind::FoodBinge => self.binge(i, w, pos, false),
             BreakKind::Bender => self.binge(i, w, pos, true),
+            BreakKind::TonicBinge => self.tonic_binge(i, w, pos, now),
             BreakKind::InsultingSpree => {
                 let tid = a.target.and_then(|t| if let Target::Colonist(t) = t { Some(ColonistId(t)) } else { None }).filter(|t| self.index(*t).is_some());
                 let tid = tid.or_else(|| self.nearest_other(id, pos, w));

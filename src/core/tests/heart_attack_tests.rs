@@ -768,7 +768,7 @@ fn the_scheduler_respects_toggles_colonist_count_and_cooldown() {
 
 #[test]
 fn the_shipped_definition_is_registered_and_takes_no_amount() {
-    assert_eq!(SHIPPED_EVENTS.len(), 49);
+    assert_eq!(SHIPPED_EVENTS.len(), 50);
     let reg = EventRegistry::shipped();
     let def = reg.get("heart_attack").unwrap();
     assert_eq!(
@@ -797,4 +797,13 @@ fn the_message_is_translated() {
                 .is_some_and(|s| s.contains("%s"))
         );
     }
+}
+
+#[test]
+fn a_heart_attack_does_not_hit_a_colonys_only_prisoner() {
+    let (mut camp, mut w) = (camp(1), HeartWorld::default());
+    assert!(camp.imprison(0, [0, 64, 4], 50));
+    let _ = camp.fire_event_by_id(&mut w, 100, ID, None);
+    camp.trade_tick(&mut w, 100 + SCAN);
+    assert_eq!(camp.colonists[0].body.heart_attack, None);
 }

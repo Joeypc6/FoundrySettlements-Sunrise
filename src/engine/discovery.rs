@@ -617,6 +617,11 @@ impl RegionCache {
 
 static CACHE: Mutex<Option<RegionCache>> = Mutex::new(None);
 
+/// Where every faction site of the regions held in memory stands.
+pub fn site_spots() -> Vec<Pos> {
+    with_cache(|cache| cache.regions.values().flat_map(|r| r.state.sites.iter().map(|s| [s.pos[0], 64, s.pos[1]])).collect())
+}
+
 fn with_cache<T>(f: impl FnOnce(&mut RegionCache) -> T) -> T {
     let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     f(guard.get_or_insert_with(RegionCache::default))
@@ -831,6 +836,7 @@ mod tests {
             ruined_at: None,
             built: 3,
             looted: vec![[201, 65, 550]],
+            rechecked: 0,
         });
         write_region(&dir, [0, 0], &region).unwrap();
         assert_eq!(read_region(&dir, [0, 0]).unwrap(), RegionLoad::Found(region));
@@ -1057,7 +1063,7 @@ mod tests {
         let mut camp = Camp::new(1, "Home", [0, 64, 0]);
         camp.factions.ensure(1, 0);
         camp.factions.set(FactionKind::CivilSettlement.slot(), 80.0);
-        camp.trade.caravan = Some(Caravan {
+        camp.trade.caravan = Some(Caravan { sky: false,
             kind: Kind::Bulk,
             name: "Bram".into(),
             uuid: 10,

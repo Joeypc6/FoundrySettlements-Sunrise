@@ -20,9 +20,10 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 257);
-    assert!(r.offline_pause);
-    assert_eq!((r.cap_turrets, r.cap_sieges, r.cap_threats, r.cap_quests), (40, 1, 5, 2));
+    assert_eq!(r.list().len(), 270);
+    assert_eq!((r.season_days, r.seasonal_temperature, r.winter_crop_freeze), (5, true, true));
+    assert!(r.offline_pause && r.dormant_ark);
+    assert_eq!((r.cap_turrets, r.cap_sieges, r.cap_threats, r.cap_quests, r.cap_quest_sites), (40, 1, 5, 2, 40));
     assert_eq!((r.storyteller, r.threat_min_percent, r.threat_max_percent, r.cap_raids_server), (true, 25, 250, 4));
     assert!(!r.ghost_contribute);
     assert!(!Rules::decode("{}").ghost_contribute);
@@ -36,6 +37,7 @@ fn defaults_match_the_table() {
     assert!(!r.revival_serum_craftable);
     assert!(r.revival_side_effects);
     assert!(!r.raid_doctors_shelter);
+    assert_eq!((r.raid_tactics, r.raid_breach_blocks), (true, 48));
     // VILLAGES-V1
     assert_eq!((r.villages_vanilla, r.villages_convert, r.zombie_infection), (false, true, false));
     // ANIMALS
@@ -76,6 +78,7 @@ fn defaults_match_the_table() {
     assert!(r.events_threat_big && r.events_threat_small && r.events_good && r.events_neutral && r.events_weather);
     // ORES (#232)
     assert!(r.ore_worldgen);
+    assert!(r.ruin_vaults);
     // PASS1 (#508)
     assert_eq!((r.passion_xp_none_percent, r.passion_xp_interested_percent, r.passion_xp_burning_percent), (35, 100, 150));
     // PASSION3 (#870)
@@ -437,4 +440,13 @@ fn caravan_rules_validate_ranges_and_old_saves_keep_defaults() {
     }
     let old = Rules::decode(r#"{"research_speed":250}"#);
     assert_eq!((old.caravan_speed_percent, old.caravan_ambush_chance_percent, old.max_active_caravans_per_camp), (100, 100, 4));
+}
+
+#[test]
+fn comms_pod_rules_have_limits_and_old_saves_get_the_defaults() {
+    let mut r = Rules::decode("{}");
+    assert_eq!((r.pods_enabled, r.pod_max_range, r.pod_max_flights), (true, 4_000, 4));
+    assert!(r.set("pods_enabled", "false").is_ok() && r.set("pod_max_range", "100").is_ok() && r.set("pod_max_flights", "16").is_ok());
+    assert!(r.set("pod_max_range", "99").is_err() && r.set("pod_max_flights", "17").is_err());
+    assert_eq!((r.pods_enabled, r.pod_max_range, r.pod_max_flights), (false, 100, 16));
 }

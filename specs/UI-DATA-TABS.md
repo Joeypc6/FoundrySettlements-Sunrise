@@ -20,7 +20,7 @@ A datapack adds a read-only list tab with one file, `data/<ns>/foundry_ui/tabs/<
 - `window`: `colony` (town hall), `hut` or `colonist`.
 - `icon`: `family`, `happiness`, `info`, `inventory`, `main`, `requests`, `settings`, `stats` or `workers`.
 - `title`, `text`, `label`: a lang key (from a resource pack), or `{ "literal": ".." }`; at most 64 characters.
-- `order`: the place in the side strip, among the built-in tabs' orders.
+- `order`: the place among the window's data tabs. They share the last rail entry, More.
 - `rows` (at most 100), by `source`:
   - `header`, `text`: needs `text`.
   - `stat`: `colonists`, `cap`, `beds`, `guards`, `mood`, `fed`, `wealth`, `day`, `meal_target` or `researching`; optional `label`.

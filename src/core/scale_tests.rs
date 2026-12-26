@@ -8,6 +8,7 @@ use super::events::{LightOffsetEffect, PowerOutageEffect, TempOffsetEffect};
 use super::permissions::Rank;
 use super::pvp::{PvpPhase, PvpRaid};
 use super::rules::Rules;
+use super::temperature::{Climate, Dim};
 use super::scheduler::{self, Cap, Laps, PARTS, Part, Pass, Perf, TICK_BUDGET, WINDOW};
 use super::timing::{self, MC_DAY, SettlementClock, WAKE_LEAD, night_skip, settle};
 
@@ -267,7 +268,7 @@ fn a_threat_counts_until_it_is_over() {
     assert!(!c.has_room(Cap::Threats, c.active_threats()));
     c.raids.active = None;
     for (then, threats) in [(Then::Nothing, 0), (Then::SiegeCamp(3), 1)] {
-        c.rt.trade.structures = vec![Pending { then, spot: [0; 3], size: [1; 3] }];
+        c.trade.events.structures = vec![Pending { then, template: String::new(), spot: [0; 3], size: [1; 3], center: [0; 3], ring: [0, 0], seed: 0, tries: 0, announce: None, asked: false }];
         assert_eq!(c.active_threats(), threats, "{then:?} waits to be placed");
     }
 }
@@ -329,7 +330,8 @@ fn one_settlements_events_stop_at_its_neighbours_land() {
     e.light_offsets.push(LightOffsetEffect { id: "eclipse".into(), delta: -15, until });
     e.power_outages.push(PowerOutageEffect { id: "storm".into(), until });
     e.temp_offsets.push(TempOffsetEffect { id: "cold".into(), delta_c: -20.0, until });
-    let scope = EventScope::of(&camps, NOW, |_| Some(15.0));
+    let mild = Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 2_000, dim: Dim::Overworld, y: 64, season_c: -2.0 };
+    let scope = EventScope::of(&camps, NOW, |_| Some(mild));
     let (here, there) = (scope.sky_at([0, 64, 0]).unwrap(), scope.sky_at([160, 64, 0]).unwrap());
     assert!(here.eclipse && here.power_outage && here.cold_snap);
     assert_eq!(here.outdoor_c, Some(-5.0));
@@ -340,7 +342,7 @@ fn one_settlements_events_stop_at_its_neighbours_land() {
     let over = EventScope::of(&camps, until, |_| None);
     assert!(!over.sky_at([0, 64, 0]).unwrap().eclipse);
     camps[0].set_running(false, NOW);
-    let paused = EventScope::of(&camps, NOW, |_| Some(15.0));
+    let paused = EventScope::of(&camps, NOW, |_| Some(mild));
     assert!(!paused.sky_at([0, 64, 0]).unwrap().power_outage, "a paused settlement has no event weather");
 }
 
@@ -358,14 +360,59 @@ fn weapons_spare_allies_guests_and_strangers() {
         assert!(!hits(&camps, Target::Player(GUEST)), "{rank:?}");
     }
     camps[0].permissions.set_rank(GUEST, Rank::Hostile);
-    assert!(hits(&camps, Target::Player(GUEST)));
+    assert!(!hits(&camps, Target::Player(GUEST)), "a mark alone is no war");
     assert!(!may_target(&camps, 7, Weapon::Trap, Target::Foe, here), "no such settlement");
+}
+
+fn allow_pvp(camps: &mut [Camp], on: bool) {
+    camps.iter_mut().for_each(|c| c.rt.rules.pvp_raids_enabled = on);
+}
+
+#[test]
+fn a_player_marked_hostile_is_a_target_only_where_pvp_is_on_and_both_opted_in() {
+    let mut camps = neighbours();
+    camps[0].permissions.set_rank(B, Rank::Hostile);
+    let (home, theirs) = ([5, 64, 5], [160, 64, 0]);
+    let hits = |camps: &[Camp], at| [Weapon::Turret, Weapon::Trap].map(|w| may_target(camps, 0, w, Target::Player(B), at));
+    let opt = |camps: &mut [Camp], a, b| (camps[0].pvp.pvp_opt_in, camps[1].pvp.pvp_opt_in) = (a, b);
+    opt(&mut camps, true, true);
+    assert_eq!(hits(&camps, home), [false; 2], "PvP is off on the server");
+    allow_pvp(&mut camps, true);
+    for (a, b) in [(false, false), (true, false), (false, true)] {
+        opt(&mut camps, a, b);
+        assert_eq!(hits(&camps, home), [false; 2], "{a} {b}");
+    }
+    opt(&mut camps, true, true);
+    assert_eq!(hits(&camps, home), [true; 2]);
+    assert_eq!(hits(&camps, theirs), [false; 2], "not on their own land in peace");
+    let target = reload(&camps[1]);
+    raid(&mut camps[0], &target, PvpPhase::default());
+    assert_eq!(hits(&camps, theirs), [true; 2]);
+    allow_pvp(&mut camps, false);
+    assert_eq!(hits(&camps, home), [false; 2], "switched off during the raid");
+}
+
+#[test]
+fn a_hostile_player_is_safe_in_a_second_settlement_that_did_not_opt_in() {
+    let mut camps = neighbours();
+    let homestead = [5_000, 64, 0];
+    camps.push(camp(GUEST, "Ash", 3, homestead[0]));
+    camps[2].permissions.set_rank(B, Rank::Officer);
+    camps[0].permissions.set_rank(B, Rank::Hostile);
+    allow_pvp(&mut camps, true);
+    (camps[0].pvp.pvp_opt_in, camps[1].pvp.pvp_opt_in) = (true, true);
+    assert!(crate::core::claims::Claim::of(&camps[2]).holds(homestead));
+    for weapon in [Weapon::Turret, Weapon::Trap] {
+        assert!(!may_target(&camps, 0, weapon, Target::Player(B), homestead));
+        assert!(may_target(&camps, 0, weapon, Target::Player(B), [2_500, 64, 0]), "out in the wild");
+    }
 }
 
 #[test]
 fn a_pvp_raid_makes_the_two_sides_targets_and_nobody_else() {
     let mut camps = neighbours();
     camps.push(camp(GUEST, "Ash", 3, 5_000));
+    allow_pvp(&mut camps, true);
     let target = reload(&camps[0]);
     raid(&mut camps[1], &target, PvpPhase::default());
     let at = [5, 64, 5];
@@ -379,6 +426,47 @@ fn a_pvp_raid_makes_the_two_sides_targets_and_nobody_else() {
 }
 
 #[test]
+fn gear_rockets_hurt_only_whom_the_weapon_rule_allows() {
+    use super::animals::Owner;
+    use super::event_scope::enemy_players;
+    use super::utility_gear::{Struck, rocket_hurts};
+    let mut camps = neighbours();
+    for (camp, uuid) in camps.iter_mut().zip([501, 502]) {
+        camp.enlist(uuid, "Ann", 0);
+    }
+    let here = [5, 64, 5];
+    let hurts = |camps: &[Camp], hostile, who| rocket_hurts(camps, 1, hostile, who, here);
+    let safe = [Struck::Player(A), Struck::Player(B), Struck::Player(GUEST), Struck::Colonist(501), Struck::Colonist(502), Struck::Colonist(9), Struck::Animal(Owner::Player(B)), Struck::Animal(Owner::Colony(2)), Struck::Faction(1), Struck::Guest];
+    for who in safe {
+        assert!(!hurts(&camps, false, who), "{who:?}");
+    }
+    assert!(hurts(&camps, false, Struck::Foe) && enemy_players(&camps, 0).is_empty());
+    for (who, hit) in [(Struck::Player(A), true), (Struck::Player(B), false), (Struck::Player(GUEST), false), (Struck::Colonist(501), true), (Struck::Colonist(502), false), (Struck::Guest, false)] {
+        assert_eq!(hurts(&camps, true, who), hit, "a raider's: {who:?}");
+    }
+    assert!(!rocket_hurts(&camps, 1, true, Struck::Player(A), [160, 64, 0]), "the neighbour's land is spared");
+    assert!(!rocket_hurts(&camps, 99, false, Struck::Foe, here), "no such settlement");
+
+    let target = reload(&camps[0]);
+    raid(&mut camps[1], &target, PvpPhase::default());
+    camps[0].permissions.set_rank(GUEST, Rank::Hostile);
+    camps.push(camp(GUEST, "Ash", 3, 5_000));
+    camps[0].pvp.pvp_opt_in = true;
+    let foes = [Struck::Player(B), Struck::Colonist(502), Struck::Player(GUEST)];
+    camps[2].pvp.pvp_opt_in = true;
+    assert_eq!(foes.map(|who| hurts(&camps, false, who)), [false; 3], "PvP is off on the server");
+    assert!(enemy_players(&camps, 0).is_empty());
+    allow_pvp(&mut camps, true);
+    camps[2].pvp.pvp_opt_in = false;
+    assert_eq!(foes.map(|who| hurts(&camps, false, who)), [true, true, false], "the marked guest did not opt in");
+    assert_eq!(enemy_players(&camps, 0), [B].into());
+    camps[2].pvp.pvp_opt_in = true;
+    assert_eq!(foes.map(|who| hurts(&camps, false, who)), [true; 3]);
+    assert_eq!(enemy_players(&camps, 0), [B, GUEST].into());
+    assert!(!hurts(&camps, false, Struck::Player(A)), "the owner");
+}
+
+#[test]
 fn a_mortar_never_lands_on_a_neighbour_at_peace() {
     let mut camps = neighbours();
     let there = [160, 64, 0];
@@ -389,6 +477,7 @@ fn a_mortar_never_lands_on_a_neighbour_at_peace() {
         assert!(may_target(&camps, 0, area, Target::Foe, [4_000, 64, 0]), "open country");
     }
     assert!(may_target(&camps, 0, Weapon::Turret, Target::Foe, there), "a raider just over the border");
+    allow_pvp(&mut camps, true);
     let target = reload(&camps[1]);
     raid(&mut camps[0], &target, PvpPhase::default());
     assert!(may_target(&camps, 0, Weapon::Mortar, Target::Settlement(2), there));

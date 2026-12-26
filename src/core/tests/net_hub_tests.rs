@@ -70,7 +70,7 @@ fn networked() -> (Camp, Mock) {
 }
 
 /// A networked colony with a builder's hut that stood before the hub came.
-fn colony() -> (Camp, Mock, u32, u32) {
+pub(super) fn colony() -> (Camp, Mock, u32, u32) {
     let (mut camp, mut m) = networked();
     let hut = stand(&mut camp, &mut m, oak("build", 1), HUT_AT);
     let hub = stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);

@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "foundry_settlements:creeper_burst"
+    "foundry_settlements:creeper_burst",
+    "foundry_settlements:defence_blast"
   ]
 }

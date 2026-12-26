@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "foundry_settlements:turret_round",
+    "foundry_settlements:turret_slug"
+  ]
+}

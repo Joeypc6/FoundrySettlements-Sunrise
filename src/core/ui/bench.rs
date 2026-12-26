@@ -2,12 +2,13 @@
 //! bionic and medicine with its materials. The rules are `core::fabrication`; a row stands for the click the server
 //! applies (a left click orders one more, a right click takes one off).
 
-use super::paper::{Row, RowButton, Rows, Tone};
+use super::paper::{Opt, Row, RowButton, Rows, Tone};
 use super::sheet::{NO_TAB, Sheet};
 use super::view::{Body, Txt};
 use crate::core::bionics;
 use crate::core::body::Medicine;
 use crate::core::fabrication::{self, Product};
+use crate::core::line::Arg;
 use crate::core::revival::SERUM_ITEM;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::short;
@@ -16,6 +17,10 @@ use crate::line;
 /// The item's own name.
 pub(crate) fn item_txt(item: &str) -> Txt {
     Txt::key(&format!("item.foundry_settlements.{}", short(item)))
+}
+
+pub(super) fn title(def: &Product) -> Txt {
+    if def.dismantles() { Txt::from(line!("fabrication.foundry_settlements.dismantle", "Dismantle %s", Arg::item(def.id))) } else { item_txt(def.item()) }
 }
 
 /// "4x Iron, 2x Leather".
@@ -53,26 +58,32 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             RowButton { label: Txt::lit("+"), tip: None, right: false, enabled: more, marked: false },
             RowButton { label: Txt::lit("-"), tip: None, right: true, enabled: may, marked: false },
         ];
-        let row = Row::Goods { icon: def.item().to_owned(), title: item_txt(def.item()), sub, value: Txt::lit(format!("x{}", bill.left)), tone, buttons, tip: None };
+        let row = Row::Goods { icon: def.shown().to_owned(), title: title(&def), sub, value: Txt::lit(format!("x{}", bill.left)), tone, buttons, tip: None };
         b.act(row, click);
     }
     if camp.fabrication.is_empty() {
-        b.push(Row::text(Txt::key("ui.foundry_settlements.bench_empty"), Tone::Muted));
+        b.empty("minecraft:smithing_table", "ui.foundry_settlements.bench_nothing", "ui.foundry_settlements.bench_nothing_hint");
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.bench_recipes")));
     for def in fabrication::products().filter(|d| d.craftable && (d.id != SERUM_ITEM || camp.rt.rules.revival_serum_craftable)) {
         let click = click_of(&def);
-        let may = b.allowed(&click);
         let locked = camp.may_fabricate(def).err();
         let skill = Txt::Key { key: "ui.foundry_settlements.bench_skill".into(), args: vec![Txt::lit(def.skill.to_string())] };
         let secs = Txt::from(line!("fabrication.foundry_settlements.work", "Smith skill %s, %s s of work", def.skill, def.work_secs));
-        let (sub, tone, tip) = match locked {
-            Some(why) => (Txt::from(why.line()), Tone::Off, Some(materials(&def))),
-            None => (Txt::Template { en: "%s | %s".into(), args: vec![materials(&def), skill] }, Tone::Muted, Some(Txt::Template { en: "%s. %s".into(), args: vec![materials(&def), secs] })),
+        let (sub, tone, tip) = match &locked {
+            Some(why) => (Txt::from(why.line()), Tone::Off, materials(&def)),
+            None => (Txt::Template { en: "%s | %s".into(), args: vec![materials(&def), skill] }, Tone::Muted, Txt::Template { en: "%s. %s".into(), args: vec![materials(&def), secs] }),
         };
-        let order = RowButton { label: Txt::key("ui.foundry_settlements.bench_order"), tip, right: false, enabled: may && locked.is_none(), marked: camp.fabrication.queued(def.id) > 0 };
-        let row = Row::Goods { icon: def.item().to_owned(), title: item_txt(def.item()), sub, value: percent(&def), tone, buttons: vec![order], tip: None };
-        b.act(row, click);
+        let queued = camp.fabrication.queued(def.id);
+        let order = Opt::new(Txt::key("ui.foundry_settlements.bench_order"), click).tip(tip).marked(queued > 0);
+        let order = match locked {
+            Some(why) => order.ok_or(false, Txt::from(why.line())),
+            None => order,
+        };
+        // How good the product is belongs to its name.
+        let share = percent(&def);
+        let name = if share == Txt::lit("") { title(&def) } else { Txt::Template { en: "%s (%s)".into(), args: vec![title(&def), share] } };
+        b.entry(def.shown(), name, sub, tone, None, vec![order]);
     }
     super::bills::open_button(&mut b, Some(crate::core::bills::Bench::Fabrication));
     Sheet {

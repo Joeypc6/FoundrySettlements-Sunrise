@@ -264,6 +264,7 @@ fn region_and_site_save_round_trip_and_compat() {
         ruined_at: Some(150_000),
         built: 1,
         looted: vec![[501, 65, -399]],
+        rechecked: 0,
     };
     region.sites.push(seed_site);
     region.sites.push(founded);

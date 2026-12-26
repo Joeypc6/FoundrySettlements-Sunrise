@@ -13,7 +13,6 @@ use super::event_registry::{
     PowerAction, SpawnAt,
 };
 use super::factions::{FactionKind, Status as FactionStatus, Why};
-use super::heart_attack::{HeartAttack, WINDOW};
 use super::jail::Duty;
 use super::people::EventKind;
 use super::prison;
@@ -131,6 +130,8 @@ pub enum Role {
     // KIDNAP K7b (begin): rumour messenger walking in with a letter.
     Messenger,
     // KIDNAP K7b (end)
+    /// Sent by an allied faction to fight off a raid (`comms.rs`).
+    Fighter,
     /// Roams until tamed or knocked down (`wild.rs`).
     Wild { skill: Work, level: u32, next_try: u64 },
 }
@@ -140,7 +141,7 @@ impl Role {
     pub fn offers(&self) -> Option<(Work, u32)> {
         match *self {
             Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } | Role::Wild { skill, level, .. } => Some((skill, level)),
-            Role::Escort | Role::Cured | Role::Messenger => None,
+            Role::Escort | Role::Cured | Role::Messenger | Role::Fighter => None,
         }
     }
 
@@ -148,7 +149,7 @@ impl Role {
         match self {
             Role::Hireable { fee, .. } => Some(*fee),
             Role::Settler { .. } | Role::Cured => Some(0),
-            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger | Role::Wild { .. } => None,
+            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger | Role::Fighter | Role::Wild { .. } => None,
         }
     }
 }
@@ -287,6 +288,10 @@ pub struct EventMarker {
     pub expires_at: u64,
 }
 
+fn none_left(n: &u32) -> bool {
+    *n == 0
+}
+
 /// The event schedule: when the next one rolls, and when each kind last fired.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct EventState {
@@ -325,10 +330,18 @@ pub struct EventState {
     pub crypt: Option<super::sealed_crypt::SealedCrypt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fortress: Option<super::fortress::Fortress>,
+    /// Structures on their way into the world.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub structures: Vec<super::event_structures::Pending>,
     #[serde(default)]
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
     pub ash: super::ash_fall::AshState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hums: Vec<super::hazards::Hum>,
+    /// Sleepers freed from a ruin vault who are still on their way here.
+    #[serde(default, skip_serializing_if = "none_left")]
+    pub sleepers: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blight: Option<super::easy_events::Blight>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -429,6 +442,7 @@ impl Camp {
             let c = &mut self.colonists[i];
             c.begin_offering(skill, level);
             c.memory.record(now, EventKind::Welcomed);
+            self.bring_conditions(i);
         }
         self.rt.trade.renames.push((g.uuid, g.name));
         Some(id)
@@ -498,7 +512,7 @@ impl Camp {
 
     /// Sum of active event temperature offsets at `now`.
     pub fn event_temp_offset(&self, now: u64) -> f32 {
-        self.trade.events.temp_offsets.iter().filter(|o| o.until > now).map(|o| o.delta_c).sum()
+        self.trade.events.temp_offsets.iter().filter(|o| o.until > now).map(|o| o.delta_c).sum::<f32>() + super::quests::temp_offset(self, now)
     }
 
     pub fn event_light_offset(&self, now: u64) -> i32 {
@@ -567,6 +581,11 @@ impl Camp {
 
     /// Cooldown and requirements of `def`, without the category switches.
     pub(crate) fn event_conditions_ok(&self, def: &EventDef, now: u64) -> bool {
+        // A bandit camp costs no threat points, but its spawners are one.
+        let hostile = def.category.threat_cost() > 0.0 || def.effects.iter().any(|step| matches!(step, EffectStep::BanditCamp {}));
+        if hostile && !self.has_free_colonist() {
+            return false;
+        }
         let threat = matches!(def.category, EventCategory::ThreatBig | EventCategory::ThreatSmall);
         if threat && !self.has_room(super::scheduler::Cap::Threats, self.active_threats()) {
             return false;
@@ -756,9 +775,16 @@ impl Camp {
             w.guest_remove(uuid);
         }
         self.weather_events_step(w, now);
+        self.hum_step(w, now);
+        if self.trade.events.sleepers > 0 && self.room() && !self.has_active_guest("wanderer") && self.begin_guest_event(w, now, Kind::Wanderer) {
+            self.trade.events.sleepers -= 1;
+        }
         self.roof_collapse_step(w, now);
         self.rescue_scan(w, now);
-        self.cardiac_pass(w, now);
+        // Nobody free, no heart attack: its window pauses until someone is (see `cardiac_pass`).
+        if self.has_free_colonist() {
+            self.cardiac_pass(w, now);
+        }
         super::peace_talks::expire(self, now);
         super::faction_demand::step(self, w, now);
         self.pending_structures_step(w, now);
@@ -894,6 +920,7 @@ impl Camp {
             _ => at,
         };
         let mut done = 0;
+        let waiting = self.trade.events.structures.len();
         for (idx, step) in def.effects.iter().enumerate() {
             let step_seed = roll(seed ^ (idx as u64).wrapping_mul(0x9E37_79B9));
             if self.execute_effect(w, now, def, step, at, rolled_duration, step_seed) {
@@ -906,7 +933,29 @@ impl Camp {
         if done == 0 {
             return false;
         }
-        let outcome = if done == def.effects.len() { Outcome::Done } else { Outcome::Partial };
+        self.trade.events.last.insert(def.short_id().to_owned(), now);
+        if def.short_id() != def.id {
+            self.trade.events.last.insert(def.id.clone(), now);
+        }
+        // The storyteller's threat has come, even while its structure is still being placed.
+        if def.category.is_big_threat() {
+            self.story_struck(now);
+        }
+        let partial = done != def.effects.len();
+        let queued = self.trade.events.structures.len() - waiting;
+        // A queued structure is told about once it stands.
+        if queued == 0 {
+            self.announce_event(w, now, def, partial);
+        }
+        for p in &mut self.trade.events.structures[waiting..] {
+            p.announce = Some(super::event_structures::Announce { def: def.id.clone(), partial, others: done > queued });
+        }
+        true
+    }
+
+    /// The log entry, the letter and the big-threat pause of an event that happened.
+    fn announce_event(&mut self, w: &mut dyn World, now: u64, def: &EventDef, partial: bool) {
+        let outcome = if partial { Outcome::Partial } else { Outcome::Done };
         event_log::record(&mut self.trade.events.log, event_log::Entry::of(def, now, outcome));
         if let Some(letter) = &def.letter {
             let fallback = letter.fallback.clone().unwrap_or_else(|| letter.key.clone());
@@ -915,15 +964,9 @@ impl Camp {
                 w.event_letter_sound(&super::raid_run::receivers(self), sound);
             }
         }
-        self.trade.events.last.insert(def.short_id().to_owned(), now);
-        if def.short_id() != def.id {
-            self.trade.events.last.insert(def.id.clone(), now);
-        }
         if def.category.is_big_threat() {
             self.trade.events.last_big_threat_at = Some(now);
-            self.story_struck(now);
         }
-        true
     }
 
     fn resolve_event_spot(&self, w: &dyn World, at: Option<Pos>, mode: SpawnAt, salt: u64) -> Option<Pos> {
@@ -991,10 +1034,7 @@ impl Camp {
                         return true;
                     }
                     let i = pool[(roll(seed) % pool.len() as u64) as usize];
-                    self.colonists[i].body.heart_attack = Some(HeartAttack { until: now + WINDOW, failed: false, seen: now });
-                    let name = self.colonists[i].name.clone();
-                    self.rt.jail.notes.push(line!("message.foundry_settlements.heart_attack", "%s is having a heart attack and needs a doctor now.", name));
-                    self.sync_body(i, w, now);
+                    self.start_heart_attack(i, w, now);
                     return true;
                 }
                 let mut indices: Vec<usize> = (0..self.colonists.len())
@@ -1210,7 +1250,7 @@ impl Camp {
                 true
             }
             EffectStep::AirshipTrader { duration_ticks } => {
-                let span = duration_ticks.or(rolled_duration).unwrap_or(super::airship_trader::PASS_TICKS);
+                let span = duration_ticks.or(rolled_duration).unwrap_or_else(|| super::orbital_trade::pass_ticks(seed));
                 self.begin_airship(now, span, seed)
             }
             EffectStep::Drought { duration_ticks } => {
@@ -1224,6 +1264,11 @@ impl Camp {
             EffectStep::AshFall { duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(super::ash_fall::ASH_TICKS);
                 self.trade.events.ash.start(now, span);
+                true
+            }
+            EffectStep::Hum { kind, tier, duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(super::hazards::HUM_TICKS);
+                self.start_hum(w, *kind, tier.unwrap_or_else(|| super::hazards::HumTier::rolled(seed)), now, span);
                 true
             }
             EffectStep::LavaFlow {} => self.start_lava_flow(w, now, seed, at),
@@ -1325,48 +1370,111 @@ impl Camp {
     /// Places `template` on free ground in the claim around `center` and sets `then` up, at once or after the server tick has placed it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn place_event_structure(&mut self, w: &mut dyn World, now: u64, center: Pos, template: &str, lo: u32, hi: u32, seed: u64, then: super::event_structures::Then) -> bool {
+        let p = super::event_structures::Pending {
+            then,
+            template: template.to_owned(),
+            spot: [0; 3],
+            size: [0; 3],
+            center,
+            ring: [lo, hi],
+            seed,
+            tries: 0,
+            announce: None,
+            asked: true,
+        };
+        self.find_structure_spot(w, now, p)
+    }
+
+    fn find_structure_spot(&mut self, w: &mut dyn World, now: u64, mut p: super::event_structures::Pending) -> bool {
         use super::event_structures as es;
         let protected = es::protected_boxes(self);
+        let (center, [lo, hi]) = (p.center, p.ring);
         for n in 0..es::ATTEMPTS {
-            let col = es::candidate(center, lo, hi, seed, n);
+            let col = es::candidate(center, lo, hi, p.seed, n);
             let Some(spot) = super::traders::ground(w, col[0], col[2], center[1]) else { continue };
-            let Some(size) = w.event_structure_size(template, spot) else { return false };
+            let Some(size) = w.event_structure_size(&p.template, spot) else { return false };
             if es::in_claim(self, spot, size)
                 && es::safe_volume(spot, size, center, hi as i32 + size[0].max(size[2]), &protected, |_| true)
                 && w.event_volume_empty(spot, size)
             {
-                return match w.event_place_structure(template, spot) {
-                    Some(true) => self.finish_structure(w, now, then, spot, size),
+                (p.spot, p.size) = (spot, size);
+                return match w.event_place_structure(&p.template, spot) {
+                    Some(true) => self.structure_stands(w, now, p),
                     Some(false) => false,
                     None => {
-                        self.rt.trade.structures.push(es::Pending { then, spot, size });
+                        self.trade.events.structures.push(p);
                         true
                     }
                 };
             }
         }
-        log::warn!("Foundry Settlements: no free spot in the claim for event structure '{template}'");
+        log::warn!("Foundry Settlements: no free spot in the claim for event structure '{}'", p.template);
         false
     }
 
-    fn finish_structure(&mut self, w: &mut dyn World, now: u64, then: super::event_structures::Then, spot: Pos, size: Pos) -> bool {
+    fn structure_stands(&mut self, w: &mut dyn World, now: u64, p: super::event_structures::Pending) -> bool {
         use super::event_structures::Then;
-        match then {
+        let ok = match p.then {
             Then::Nothing => true,
-            Then::BanditCamp => self.raise_bandit_camp(w, now, spot, size),
-            Then::SiegeCamp(faction) => self.raise_siege_camp(w, now, faction, spot, size),
-            Then::Fortress(faction) => self.raise_field_fortress(w, faction, spot, size),
+            Then::BanditCamp => self.raise_bandit_camp(w, now, p.spot, p.size),
+            Then::SiegeCamp(faction) => self.raise_siege_camp(w, now, faction, p.spot, p.size),
+            Then::Fortress(faction) => self.raise_field_fortress(w, faction, p.spot, p.size),
+        };
+        if let Some(a) = p.announce.filter(|a| ok || a.others) {
+            self.announce_structure(w, now, &a, !ok);
+        }
+        ok
+    }
+
+    fn announce_structure(&mut self, w: &mut dyn World, now: u64, a: &super::event_structures::Announce, failed: bool) {
+        // Told once, by whichever of the event's structures gets there first.
+        for p in &mut self.trade.events.structures {
+            if p.announce.as_ref().is_some_and(|o| o.def == a.def) {
+                p.announce = None;
+            }
+        }
+        if let Some(def) = self.event_registry().get(&a.def).cloned() {
+            self.announce_event(w, now, &def, a.partial || failed);
+        }
+    }
+
+    /// A refused placement is tried on another spot a few times; then the event ends, and is told only if more of it happened.
+    fn structure_refused(&mut self, w: &mut dyn World, now: u64, mut p: super::event_structures::Pending) {
+        p.tries += 1;
+        if p.tries < super::event_structures::PLACE_TRIES {
+            p.seed = roll(p.seed);
+            p.asked = true;
+            if self.find_structure_spot(w, now, p.clone()) {
+                return;
+            }
+        }
+        log::warn!("Foundry Settlements: event structure '{}' could not be placed", p.template);
+        if let Some(a) = p.announce.filter(|a| a.others) {
+            self.announce_structure(w, now, &a, true);
         }
     }
 
     fn pending_structures_step(&mut self, w: &mut dyn World, now: u64) {
-        for p in std::mem::take(&mut self.rt.trade.structures) {
-            match w.event_structure_result(p.spot) {
-                None => self.rt.trade.structures.push(p),
+        for _ in 0..self.trade.events.structures.len() {
+            let mut p = self.trade.events.structures.remove(0);
+            let placed = if p.asked {
+                w.event_structure_result(p.spot)
+            } else if !super::event_structures::loaded(w, p.spot, p.size) {
+                None
+            } else if !w.event_volume_empty(p.spot, p.size) {
+                // Read back from a save, and it stands: only its quest was lost.
+                Some(true)
+            } else {
+                // Read back from a save with the ground still empty: the queue did not survive, so it is asked again.
+                p.asked = true;
+                w.event_place_structure(&p.template, p.spot)
+            };
+            match placed {
+                None => self.trade.events.structures.push(p),
                 Some(true) => {
-                    self.finish_structure(w, now, p.then, p.spot, p.size);
+                    self.structure_stands(w, now, p);
                 }
-                Some(false) => {}
+                Some(false) => self.structure_refused(w, now, p),
             }
         }
     }
@@ -1384,7 +1492,7 @@ impl Camp {
         ok
     }
 
-    fn begin_guest_event(&mut self, w: &mut dyn World, now: u64, kind: Kind) -> bool {
+    pub(super) fn begin_guest_event(&mut self, w: &mut dyn World, now: u64, kind: Kind) -> bool {
         let seed = self.seed() ^ now.wrapping_mul(31) ^ (kind as u64);
         let Some(edge) = self.edge_spot(w, 0xE7E0 ^ (kind as u64) << 8) else { return false };
         match kind {
@@ -1632,6 +1740,7 @@ impl Camp {
                 }
             }
             // KIDNAP K7b (end)
+            Role::Fighter => g.leaving = now >= g.leaves || self.fighter_step(w, g.uuid, pos),
             Role::Wild { next_try, .. } => {
                 if now >= g.leaves {
                     g.leaving = true;

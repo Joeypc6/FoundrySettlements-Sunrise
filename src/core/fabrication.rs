@@ -8,7 +8,9 @@
 use super::bionics::{self, Def};
 use super::body::{ADVANCED_MEDICINE, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE};
 use super::revival;
+use super::tonics::{BRIMLEAF, CALMING_HERB};
 use super::camp::{Camp, STORE_RETRY, TaskKind, block_of};
+use super::mobs::constructs;
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::{Counts, Face, Line, Pos, Reason, Recipe, Work, World};
 use crate::line;
@@ -38,6 +40,10 @@ pub struct Product {
     pub craftable: bool,
     /// A second recipe for an item: orders go by `id`, the bench hands out this.
     pub makes: Option<&'static str>,
+    /// Pieces of its item one run gives.
+    pub count: u32,
+    /// What else comes out: the parts of a dismantled husk.
+    pub also: &'static [(&'static str, u32)],
 }
 
 impl Product {
@@ -45,11 +51,21 @@ impl Product {
     pub fn item(&self) -> &'static str {
         self.makes.unwrap_or(self.id)
     }
+
+    /// Whether it takes its `id` apart instead of making something.
+    pub fn dismantles(&self) -> bool {
+        !self.also.is_empty()
+    }
+
+    /// The item that stands for it in a list.
+    pub fn shown(&self) -> &'static str {
+        if self.dismantles() { self.id } else { self.item() }
+    }
 }
 
 impl From<&Def> for Product {
     fn from(d: &Def) -> Product {
-        Product { id: d.id, ingredients: d.ingredients, work_secs: d.work_secs, skill: d.skill, research: d.research, requires: None, craftable: d.is_craftable(), makes: None }
+        Product { id: d.id, ingredients: d.ingredients, work_secs: d.work_secs, skill: d.skill, research: d.research, requires: None, craftable: d.is_craftable(), makes: None, count: 1, also: &[] }
     }
 }
 
@@ -62,6 +78,8 @@ const MEDICINES: [Product; 2] = [Product {
     requires: None,
     craftable: true,
     makes: None,
+    count: 1,
+    also: &[],
 }, super::alchemy::MEDICINE];
 
 /// Industrial medicine without Blood Magic, and revival serum (only with its rule on).
@@ -75,6 +93,8 @@ const LATE: [Product; 2] = [
         requires: None,
         craftable: true,
         makes: None,
+        count: 1,
+        also: &[],
     },
     Product {
         id: revival::SERUM_ITEM,
@@ -85,6 +105,8 @@ const LATE: [Product; 2] = [
         requires: None,
         craftable: true,
         makes: None,
+        count: 1,
+        also: &[],
     },
 ];
 
@@ -100,12 +122,88 @@ const BUILDING: [Product; 3] = [
 ];
 
 const fn silver(id: &'static str, ingredients: &'static [(&'static str, u32)], work_secs: u32) -> Product {
-    Product { id, ingredients, work_secs, skill: 0, research: "", requires: None, craftable: true, makes: None }
+    Product { id, ingredients, work_secs, skill: 0, research: "", requires: None, craftable: true, makes: None, count: 1, also: &[] }
 }
+
+/// MECHS: shock charges, and the constructs' husks taken apart.
+const CLOCKWORK: [Product; 6] = [
+    Product {
+        id: constructs::SHOCK_CHARGE,
+        ingredients: &[("minecraft:copper_ingot", 2), ("minecraft:redstone", 4), ("minecraft:gunpowder", 1), ("minecraft:iron_ingot", 1)],
+        work_secs: 30,
+        skill: 3,
+        research: "foundry/metallurgy",
+        requires: None,
+        craftable: true,
+        makes: None,
+        count: 2,
+        also: &[],
+    },
+    Product {
+        id: "foundry_settlements:clockwork_shock_charge",
+        ingredients: &[(constructs::COMPONENT, 1), ("minecraft:copper_ingot", 2), ("minecraft:redstone", 2)],
+        work_secs: 30,
+        skill: 3,
+        research: "foundry/metallurgy",
+        requires: None,
+        craftable: true,
+        makes: Some(constructs::SHOCK_CHARGE),
+        count: 6,
+        also: &[],
+    },
+    husk("foundry_settlements:blade_stalker_husk", &[("foundry_settlements:blade_stalker_husk", 1)], 30, 3, &[("minecraft:redstone", 2)]),
+    husk("foundry_settlements:arc_marksman_husk", &[("foundry_settlements:arc_marksman_husk", 1)], 30, 3, &[(constructs::COMPONENT, 1)]),
+    husk("foundry_settlements:siege_bombard_husk", &[("foundry_settlements:siege_bombard_husk", 1)], 45, 5, &[(constructs::COMPONENT, 1), ("minecraft:redstone", 4)]),
+    husk("foundry_settlements:dreadnought_golem_husk", &[("foundry_settlements:dreadnought_golem_husk", 1)], 90, 10, &[(constructs::COMPONENT, 3), ("minecraft:redstone", 4)]),
+];
+
+const fn husk(id: &'static str, itself: &'static [(&'static str, u32)], work_secs: u32, steel: u32, also: &'static [(&'static str, u32)]) -> Product {
+    Product { id, ingredients: itself, work_secs, skill: 0, research: "", requires: None, craftable: true, makes: Some("foundry_settlements:steel"), count: steel, also }
+}
+
+/// DRUGS1: the draughts that need more than a kitchen.
+const TONICS: [Product; 4] = [
+    tonic("foundry_settlements:glimmer_dust", &[(BRIMLEAF, 6), ("minecraft:redstone", 2)], 40, 4, "foundry/medicine"),
+    tonic("foundry_settlements:spark_tonic", &[(BRIMLEAF, 2), ("minecraft:glowstone_dust", 2), ("minecraft:sugar", 2)], 40, 4, "foundry/medicine"),
+    tonic("foundry_settlements:vigor_draught", &[("foundry_settlements:glimmer_dust", 1), ("foundry_settlements:spark_tonic", 1), (HERBAL_MEDICINE, 1)], 60, 6, ADVANCED_MEDICINE_RESEARCH),
+    tonic("foundry_settlements:feverbane", &[(CALMING_HERB, 3), (HERBAL_MEDICINE, 1), ("minecraft:glowstone_dust", 1)], 40, 4, "foundry/medicine"),
+];
+
+const fn tonic(id: &'static str, ingredients: &'static [(&'static str, u32)], work_secs: u32, skill: u32, research: &'static str) -> Product {
+    Product { id, ingredients, work_secs, skill, research, requires: None, craftable: true, makes: None, count: 1, also: &[] }
+}
+
+/// GEAR: the combat devices a smith can make.
+const DEVICES: [Product; 2] = [
+    Product {
+        id: "foundry_settlements:ward_belt",
+        ingredients: &[("foundry_settlements:plasteel", 2), ("minecraft:amethyst_shard", 4), ("minecraft:redstone", 8), ("minecraft:leather", 2)],
+        work_secs: 180,
+        skill: 5,
+        research: "foundry/metallurgy",
+        requires: None,
+        craftable: true,
+        makes: None,
+        count: 1,
+        also: &[],
+    },
+    Product {
+        id: "foundry_settlements:smoke_satchel",
+        ingredients: &[("minecraft:leather", 1), ("minecraft:gunpowder", 2), ("minecraft:charcoal", 2)],
+        work_secs: 40,
+        skill: 2,
+        research: "",
+        requires: None,
+        craftable: true,
+        makes: None,
+        count: 1,
+        also: &[],
+    },
+];
 
 /// Every product; `Click::Fabricate` indexes this order (body parts first, so only append).
 pub fn products() -> impl Iterator<Item = Product> {
-    bionics::DEFS.iter().map(Product::from).chain(MEDICINES).chain(BUILDING).chain(LATE)
+    bionics::DEFS.iter().map(Product::from).chain(MEDICINES).chain(BUILDING).chain(LATE).chain(TONICS).chain(DEVICES).chain(CLOCKWORK)
 }
 
 /// The product behind an item id.
@@ -184,7 +282,18 @@ fn needs_research(id: &str) -> Line {
 
 /// The recipe a definition is crafted with.
 pub fn recipe(def: &Product) -> Recipe {
-    Recipe { inputs: def.ingredients.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: def.item().to_owned(), count: 1, execution: None }
+    Recipe { inputs: def.ingredients.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: def.item().to_owned(), count: def.count, execution: None }
+}
+
+/// Hands the worker what else `runs` runs give; it goes to storage with the rest of the cargo.
+pub(super) fn hand_parts(w: &mut dyn World, worker: super::ColonistId, def: &Product, runs: u32) {
+    for (item, n) in def.also {
+        for _ in 0..n * runs {
+            if let Err(why) = w.give(worker, item, None) {
+                log::warn!("foundry: a dismantled {} gave no {item}: {why:?}", def.id);
+            }
+        }
+    }
 }
 
 /// The first material `stock` is short of for one piece.
@@ -386,11 +495,11 @@ impl Camp {
         for (item, n) in def.ingredients {
             self.fetch(w, item, *n, bench, cargo, stages, reserved)?;
         }
-        let dest = self.product_store(self.colonists[i].id, def.id, bench).ok_or(Reason::NoStorageSpace)?;
+        let dest = self.product_store(self.colonists[i].id, def.item(), bench).ok_or(Reason::NoStorageSpace)?;
         let made = recipe(&def);
         let ticks = w.material_data().work_ticks(&made.inputs, def.work_secs * TICKS_PER_SEC);
         stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: made }, self.workstation_ticks(bench, ticks)));
-        stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: def.item().to_owned(), count: 1 }));
+        stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: def.item().to_owned(), count: def.count }));
         Ok(())
     }
 
@@ -408,6 +517,7 @@ impl Camp {
             return Err(Reason::WaitingFor(item.clone()));
         }
         w.craft(id, recipe)?;
+        hand_parts(w, id, &def, 1);
         self.unorder_part(def.id, 1);
         Ok(true)
     }

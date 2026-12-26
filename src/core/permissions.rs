@@ -239,7 +239,10 @@ impl Action {
                 | Action::OpenContainer
                 | Action::ManageSchedules
                 | Action::ManageBills
+                | Action::ManageDrugs
+                | Action::ManageAreas
                 | Action::UseComms
+                | Action::StartReactor
         )
     }
 }
@@ -277,8 +280,7 @@ const SPLIT_FROM_MANAGE_HUTS: u64 = bit(Action::ManageSchedules)
     | bit(Action::ManageDrugs)
     | bit(Action::ManageAreas)
     | bit(Action::ManageDefences)
-    | bit(Action::UseComms)
-    | bit(Action::StartReactor);
+    | bit(Action::UseComms);
 const NEUTRAL: u64 = bit(Action::AccessToggleables) | bit(Action::MapBorder);
 const FRIEND: u64 = NEUTRAL
     | bit(Action::AccessHuts)
@@ -317,7 +319,7 @@ const MEMBER: u64 = FRIEND
     | bit(Action::ManageBills)
     | bit(Action::UseComms);
 const VISITOR: u64 = NEUTRAL | bit(Action::RightclickBlock) | bit(Action::RightclickEntity);
-const OWNER: u64 = OFFICER | bit(Action::EditPermissions);
+const OWNER: u64 = OFFICER | bit(Action::EditPermissions) | OWNER_ONLY;
 const HOSTILE: u64 = bit(Action::HurtCitizen) | bit(Action::HurtVisitor) | bit(Action::MapBorder);
 /// `Permissions.OP_RANK`: what an operator in creative mode may do whatever their rank.
 const OP_RANK: u64 = bit(Action::AccessHuts)
@@ -343,7 +345,9 @@ const OP_RANK: u64 = bit(Action::AccessHuts)
     | bit(Action::MapBorder)
     | SPLIT_FROM_MANAGE_HUTS;
 /// The owner can never lose these (`upgradePermissions`, "Fix bad saved values").
-const OWNER_LOCKED: u64 = bit(Action::EditPermissions) | bit(Action::AccessHuts) | bit(Action::ManageHuts);
+const OWNER_LOCKED: u64 = bit(Action::EditPermissions) | bit(Action::AccessHuts) | bit(Action::ManageHuts) | OWNER_ONLY;
+/// Nobody else can be given these, an operator included: launching an ark (#927).
+const OWNER_ONLY: u64 = bit(Action::StartReactor);
 
 /// W1-abandoned (`Permissions.fullyAbandonedPermissionsFlag`): every action except
 /// `EDIT_PERMISSIONS`, `MANAGE_HUTS`, `TELEPORT_TO_COLONY`, `EXPLODE`, `RALLY_GUARDS`.
@@ -352,6 +356,7 @@ const FULLY_ABANDONED_DENIED: u64 = bit(Action::EditPermissions)
     | bit(Action::TeleportToColony)
     | bit(Action::Explode)
     | bit(Action::RallyGuards)
+    | OWNER_ONLY
     | SPLIT_FROM_MANAGE_HUTS;
 
 pub const fn fully_abandoned_flag() -> u64 {
@@ -392,6 +397,13 @@ impl From<Saved> for Permissions {
             *slot = *kept;
             if saved.version == 1 && kept & bit(Action::ManageHuts) != 0 {
                 *slot |= SPLIT_FROM_MANAGE_HUTS;
+            }
+        }
+        for rank in Rank::ALL {
+            if rank == Rank::Owner {
+                flags[rank.id()] |= OWNER_ONLY;
+            } else {
+                flags[rank.id()] &= !OWNER_ONLY;
             }
         }
         // Version 0 stays: the camp still has its legacy members to migrate.
@@ -474,6 +486,9 @@ impl Permissions {
     pub fn set(&mut self, rank: Rank, action: Action, on: bool) -> Result<(), Line> {
         if !on && rank == Rank::Owner && OWNER_LOCKED & bit(action) != 0 {
             return Err(line!("message.foundry_settlements.perm_owner_locked", "The owner always keeps this permission."));
+        }
+        if on && rank != Rank::Owner && OWNER_ONLY & bit(action) != 0 {
+            return Err(line!("message.foundry_settlements.perm_owner_exclusive", "Only the owner can have this permission."));
         }
         if on {
             self.flags[rank.id()] |= bit(action);

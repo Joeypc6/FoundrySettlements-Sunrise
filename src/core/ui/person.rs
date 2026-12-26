@@ -1,5 +1,5 @@
 use super::build::Targets;
-use super::paper::{PaperView, Row, Rows, Tone, targets};
+use super::paper::{PaperView, Pill, Row, Rows, Tone, targets};
 use super::sheet::NO_TAB;
 use super::view::{Body, Txt, View};
 use crate::core::Work;
@@ -11,16 +11,20 @@ use crate::core::screens::Screen;
 
 /// A person's past: a line per story that explains itself, and what they never do.
 pub fn push_past(b: &mut Rows, past: &Backstory) {
+    push_past_after(b, Vec::new(), past);
+}
+
+/// The past after `badges`, which show even without one.
+pub(super) fn push_past_after(b: &mut Rows, mut badges: Vec<Pill>, past: &Backstory) {
     let registry = backstories::live();
     let stories = [(&past.childhood, "ui.foundry_settlements.story_childhood"), (&past.adulthood, "ui.foundry_settlements.story_adulthood")];
-    let known: Vec<_> = stories.into_iter().filter_map(|(id, key)| Some((registry.get(id.as_deref()?)?, key))).collect();
-    if known.is_empty() {
+    let known = stories.into_iter().filter_map(|(id, key)| Some((registry.get(id.as_deref()?)?, key)));
+    badges.extend(known.map(|(story, key)| Pill::new(Txt::Key { key: key.into(), args: vec![Txt::from(&story.title)] }, Tone::Muted).tip(Txt::from(story.tip()))));
+    if badges.is_empty() {
         return;
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.past_header")));
-    for (story, key) in known {
-        b.push(Row::Hint { text: Txt::Key { key: key.into(), args: vec![Txt::from(&story.title)] }, tip: Txt::from(story.tip()) });
-    }
+    b.pills(badges);
     if let Some(line) = past.incapable_line() {
         b.push(Row::text(Txt::from(line), Tone::Bad));
     }
@@ -34,7 +38,7 @@ fn push_prospect(b: &mut Rows, past: &Backstory, passions: &Passions, xp: impl F
         b.push(Row::Header(Txt::key("ui.foundry_settlements.person_skills")));
     }
     for (work, xp, passion) in skills {
-        b.push(Row::Skill { name: Txt::from(work.title_line()), level: people::level_for(xp).min(255) as u8, prio: 0, xp, act: false, passion });
+        b.push(Row::Skill { name: Txt::from(work.title_line()), level: people::level_for(xp).min(255) as u8, prio: 0, xp, act: false, passion, why: None });
     }
 }
 
@@ -70,7 +74,7 @@ pub fn view(camp: &Camp, uuid: u128, viewer: u128, scroll: u16) -> Option<(View,
     };
 
     let mut rows = Rows::new(camp, viewer);
-    rows.push(Row::text(Txt::key(role), Tone::Muted));
+    rows.pills(vec![Pill::new(Txt::key(role), Tone::Title)]);
     let guest = camp.trade.guests.iter().find(|guest| guest.uuid == uuid);
     let offers = guest.and_then(|guest| guest.role.offers()).or_else(|| camp.visitor.as_ref().filter(|v| v.uuid == uuid).map(|v| (v.skill, v.level)));
     if let Some((skill, level)) = offers {
@@ -135,6 +139,6 @@ mod tests {
         let camp = super::super::tests::camp();
         let prisoner = camp.colonists.iter().find(|c| c.prisoner.is_some()).unwrap();
         let Body::Person(card) = view(&camp, prisoner.uuid, camp.owner, 0).unwrap().0.body else { panic!("a card") };
-        assert_eq!(card.rows.iter().filter(|r| matches!(r, Row::Hint { .. })).count(), 2);
+        assert_eq!(card.rows[1..].iter().filter_map(|r| if let Row::Pills(pills) = r { Some(pills.iter().filter(|p| p.tip.is_some()).count()) } else { None }).sum::<usize>(), 2);
     }
 }

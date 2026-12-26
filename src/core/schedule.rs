@@ -241,10 +241,10 @@ impl Camp {
         }
     }
 
-    /// Whether colonist `i`'s recreation is a feast, or a visit that still has a meal to hand over.
+    /// Whether colonist `i`'s recreation is a feast or a gathering, or a visit that still has a meal to hand over.
     fn kept_on_shift(&self, i: usize) -> bool {
         self.colonists[i].task.as_ref().is_some_and(|t| {
-            matches!(t.kind, TaskKind::Recreate { activity: Activity::Feast, .. })
+            matches!(t.kind, TaskKind::Recreate { activity: Activity::Feast | Activity::Gathering, .. })
                 || t.stages.iter().any(|s| matches!(s.action, Action::Feed { .. }))
         })
     }

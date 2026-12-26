@@ -30,24 +30,33 @@ pub struct Ally {
 #[derive(Clone, Debug, Default)]
 pub struct Links {
     pub allies: Vec<Ally>,
+    /// Where cargo pods may go: the owner's other settlements and the allied ones.
+    pub friends: Vec<Ally>,
     /// Other colonies' claims as heart and chunk radius: no party is sent into them.
     pub claims: Vec<(super::Pos, i32)>,
     /// Leaders whose trade window is to be opened.
     pub open: Vec<u128>,
+    /// When goods that found no room are tried again.
+    pub unload_at: Option<u64>,
 }
 
 /// Each camp's allies: the colonies whose owner it ranks as one of its own, and the other way round.
 pub fn allies(camps: &[Camp]) -> Vec<Vec<Ally>> {
+    links(camps, super::comms::allied)
+}
+
+pub fn friends(camps: &[Camp]) -> Vec<Vec<Ally>> {
+    links(camps, super::pod_launcher::friends)
+}
+
+fn links(camps: &[Camp], friendly: impl Fn(&Camp, &Camp) -> bool) -> Vec<Vec<Ally>> {
     camps
         .iter()
         .map(|camp| {
             camps
                 .iter()
                 .filter(|o| o.colony_id != camp.colony_id)
-                .filter(|o| {
-                    camp.permissions.is_member(o.owner, camp.owner)
-                        && o.permissions.is_member(camp.owner, o.owner)
-                })
+                .filter(|o| friendly(camp, o))
                 .map(|o| Ally {
                     colony: o.colony_id,
                     name: o.name.clone(),

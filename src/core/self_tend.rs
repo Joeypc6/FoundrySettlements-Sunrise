@@ -24,6 +24,17 @@ impl Camp {
         matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Treat { patient })) if *patient == c.id.0)
     }
 
+    /// What colonist `i` can treat on themself: all from the skill gate up; below it, a doctor still keeps up the care of
+    /// their own conditions, which may have nobody else.
+    pub(crate) fn own_care(&self, i: usize, now: u64) -> Vec<Wound> {
+        let c = &self.colonists[i];
+        let mut care = own_wounds(&c.body);
+        if c.skill(Work::Doctor) < self.rt.rules.self_tend_min_skill.max(0) as u32 {
+            care.retain(|w| super::chronic::condition_of(w).is_some() && self.is_able_doctor(i, now));
+        }
+        care
+    }
+
     fn doctor_at_hand(&self, patient: usize, w: &dyn World, at: super::Pos, now: u64) -> bool {
         self.colonists.iter().enumerate().any(|(j, c)| {
             j != patient
@@ -70,9 +81,12 @@ impl Camp {
             {
                 continue;
             }
-            let wounds = own_wounds(&c.body);
-            let skilled = c.skill(Work::Doctor) >= self.rt.rules.self_tend_min_skill.max(0) as u32;
-            if wounds.is_empty() || (!skilled && c.body.bleed_rate() <= 0.0) {
+            let care = self.own_care(i, now);
+            if care.is_empty() && c.body.bleed_rate() <= 0.0 {
+                continue;
+            }
+            // The care of conditions can wait for the morning.
+            if c.asleep && c.body.bleed_rate() <= 0.0 && care.iter().all(|w| super::chronic::condition_of(w).is_some()) {
                 continue;
             }
             let id = c.id;
@@ -83,19 +97,15 @@ impl Camp {
             let Some(pick) = choose_pack_first(&c.body, self.medicine_policy_of(c), &cargo, &|_| 0) else {
                 continue;
             };
-            if super::infest::keeps_out(self, c, at) || self.doctor_at_hand(i, &*w, at, now) {
+            if super::infest::hive_keeps_out(self, c, at) || self.doctor_at_hand(i, &*w, at, now) {
                 continue;
             }
-            let item = if skilled {
-                pick.item.unwrap_or_default()
-            } else {
+            let item = if care.is_empty() {
                 ""
-            };
-            let of = if skilled {
-                wounds.len().clamp(1, 255) as u8
             } else {
-                1
+                pick.item.unwrap_or_default()
             };
+            let of = care.len().clamp(1, 255) as u8;
             let stages = (0..of)
                 .map(|step| {
                     Stage::timed(

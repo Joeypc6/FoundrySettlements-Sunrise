@@ -351,7 +351,7 @@ fn health_tab_and_town_hall_show_the_rules_and_whether_they_are_followed() {
     let id = camp.colonists[0].id;
     let health = screens::Screen::ColonistTab(id, 1);
     let (p, t) = built(&camp, health, &screens::Live::default());
-    assert_eq!(t.rows[0], Click::MedicineRule { id });
+    assert_eq!(t.clicks().next(), Some(&Click::MedicineRule { id }));
     assert!(texts_of(&p).iter().any(|l| l == "Follows the colony default"));
     camp.set_medicine_policy(id, MedicinePolicy::Herbal);
     let (p, _) = built(&camp, health, &screens::Live::default());
@@ -359,7 +359,7 @@ fn health_tab_and_town_hall_show_the_rules_and_whether_they_are_followed() {
 
     let (_, t) = crate::core::ui::build::view(&camp, screens::Screen::Orders, camp.owner, &screens::Live::default(), 0).unwrap();
     for group in MedGroup::ALL {
-        assert!(t.rows.contains(&Click::MedicineDefault { group }), "{group:?}");
+        assert!(t.offers(&Click::MedicineDefault { group }), "{group:?}");
     }
 }
 

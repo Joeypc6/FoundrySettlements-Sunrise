@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "foundry_settlements:brimleaf"
+  ],
+  "result": {
+    "id": "foundry_settlements:brimleaf_seeds",
+    "count": 1
+  }
+}
