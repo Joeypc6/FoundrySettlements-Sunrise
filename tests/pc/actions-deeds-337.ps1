@@ -59,20 +59,28 @@ function Camera([double] $x, [double] $z) {
     Try-Cmd "setblock $([math]::Floor($x)) 100 $([math]::Floor($z) - 4) minecraft:glass"
     Go $x 101 ($z - 3.5) 0 22
 }
+# Where the colonist stands, as x and z.
+function At([string] $n) {
+    $p = Text "data get entity $(Sel $n) Pos"
+    if ($p -notmatch '\[([-\d.E]+)d, ([-\d.E]+)d, ([-\d.E]+)d\]') { throw "No position: $p" }
+    [double] $Matches[1]; [double] $Matches[3]
+}
+# The colonist has walked to the block it was sent to.
+function Arrive([string] $n, [int] $x, [int] $z) {
+    Until 30 { $p = At $n; [math]::Abs($p[0] - $x - 0.5) -lt 1.5 -and [math]::Abs($p[1] - $z - 0.5) -lt 1.5 }
+}
 # The draft key on the colonist the player stands before.
 function Draft([string] $n) {
     # The list names no colonist, so take the one standing where the server says this one does; it may be walking.
     $near = @()
     foreach ($try in 1..8) {
-        $p = Text "data get entity $(Sel $n) Pos"
-        if ($p -notmatch '\[([-\d.E]+)d, ([-\d.E]+)d, ([-\d.E]+)d\]') { throw "No position: $p" }
-        $x = [double] $Matches[1]; $z = [double] $Matches[3]
+        $p = At $n; $x = $p[0]; $z = $p[1]
         $near = @((Ctl entities 8 'foundry_settlements:colonist' | ConvertFrom-Json).entities |
             Where-Object { [math]::Abs($_.pos[0] - $x) -lt 1.5 -and [math]::Abs($_.pos[2] - $z) -lt 1.5 })
         if ($near.Count) { break }
         Go $x 100 ($z - 2) 0 20
     }
-    if (-not $near.Count) { throw "$n is not on screen at $p : $(Ctl entities 40)" }
+    if (-not $near.Count) { throw "$n is not on screen at $x $z : $(Ctl entities 40)" }
     Ctl look-at entity $near[0].id | Out-Null
     Ctl key r tap | Out-Null
     Ctl wait 10 | Out-Null
@@ -103,13 +111,15 @@ Part 'potion' {
     Drop -8.5 -11.5 '{id:"minecraft:splash_potion",count:1,components:{"minecraft:potion_contents":{potion:"minecraft:swiftness"}}}'
     Say "foundry move $a -4 100 -12" | Out-Null
     $got = Until 40 { (Pack $a) -match 'splash_potion=1' }
+    # A throw reaches a few blocks, so the thrower is drafted only where it was sent.
+    $got = $got -and (Arrive $a -4 -12)
     $b = New-Colonist -4 -9
     Draft $a
     Camera -3.5 -10.5
     $ua = Uuid $a; $ub = Uuid $b
-    if ((Text "data get entity $(Sel $b) Pos") -notmatch '\[([-\d.E]+)d, ([-\d.E]+)d, ([-\d.E]+)d\]') { throw "No position of $b" }
+    $p = At $b
     # A vanilla mob beside the companion: the engine's splash reaches it, and no mod mob (the companion).
-    Cmd "summon minecraft:pig $($Matches[1]) 100 $([double] $Matches[3] + 1.2) {NoAI:1b,Tags:['foundry_potion_pig']}" | Out-Null
+    Cmd "summon minecraft:pig $($p[0]) 100 $($p[1] + 1.2) {NoAI:1b,Tags:['foundry_potion_pig']}" | Out-Null
     $queued = $false
     foreach ($slot in 0..14) { if ((Text "foundry potion $ua $ub $slot") -match 'queued') { $queued = $true; break } }
     $pig = 'data get entity @e[tag=foundry_potion_pig,limit=1] active_effects'
@@ -129,6 +139,7 @@ Part 'linger' {
     Drop 4.5 -17.5 '{id:"minecraft:lingering_potion",count:1,components:{"minecraft:potion_contents":{potion:"minecraft:swiftness"}}}'
     Say "foundry move $a 9 100 -18" | Out-Null
     $got = Until 40 { (Pack $a) -match 'lingering_potion=1' }
+    $got = $got -and (Arrive $a 9 -18)
     $b = New-Colonist 9 -15
     Draft $a
     Camera 9.5 -16.5
@@ -188,6 +199,9 @@ Part 'eat' {
 Part 'crossbow' {
     $g = New-Fighter 10 -8
     Cmd "item replace entity $(Sel $g) weapon.mainhand with minecraft:crossbow" | Out-Null
+    # A loaded crossbow is shot within a tick, so the raider starts walled off: unseen, the load stays on it.
+    $walls = '18 100 -9 20 102 -9', '18 100 -7 20 102 -7', '18 100 -8 18 102 -8', '20 100 -8 20 102 -8'
+    foreach ($wall in $walls) { Cmd "fill $wall minecraft:stone" | Out-Null }
     Draft $g
     Cmd 'tp @s 10 101 6' | Out-Null
     Say 'foundry debug raider barbarian melee' | Out-Null
@@ -197,31 +211,39 @@ Part 'crossbow' {
     Cmd "tp $foe 19.5 100 -7.5 90 0" | Out-Null
     Camera 12.5 -5.5
     $loaded = Until 40 { (Text "data get entity $(Sel $g) equipment.mainhand") -match 'charged_projectiles.*arrow' }
+    $p = At $g
+    Camera $p[0] $p[1]
     Evidence-Shot 'd2-crossbow-loaded'
+    $unhurt = (Text "data get entity $foe Health") -match 'data: 1000'
+    foreach ($wall in $walls) { Cmd "fill $wall minecraft:air" | Out-Null }
     $hit = Until 30 { (Text "data get entity $foe Health") -match 'data: (\d+)' -and [int] $Matches[1] -lt 1000 }
     Camera 15.5 -6.5
     Evidence-Shot 'd2-crossbow-hit'
-    Note "crossbow: loaded $loaded, raider hurt $hit, arrows left in stock $(Chest-Count 'arrow'); $(Pack $g)"
-    $checks['7 loads a crossbow with arrows from stock and shoots a raider'] = $loaded -and $hit -and (Chest-Count 'arrow') -lt 16
+    Note "crossbow: loaded $loaded, raider unhurt behind walls $unhurt, hurt after $hit, arrows left in stock $(Chest-Count 'arrow'); $(Pack $g)"
+    $checks['7 loads a crossbow with arrows from stock and shoots a raider'] = $loaded -and $unhurt -and $hit -and (Chest-Count 'arrow') -lt 16
     Try-Cmd "kill @e[tag=foundry_raid_probe]"
     Cmd "tp $(Sel $g) 20.5 100 -20.5" | Out-Null
 }
 
 Part 'shield' {
-    # Idle colonists run to fetch what lies about, the last raider's arrows and loot first.
+    # A dying raider still draws a brawler to it, and idle colonists run to fetch what lies about.
+    Ctl wait 60 | Out-Null
     foreach ($kind in 'item', 'arrow', 'experience_orb') { Try-Cmd "kill @e[type=minecraft:$kind]" }
     $f = New-Fighter -10 -2
     Cmd "item replace entity $(Sel $f) weapon.offhand with minecraft:shield" | Out-Null
     Draft $f
-    Note "shield colonist drafted at: $(Text "data get entity $(Sel $f) Pos")"
-    Cmd 'tp @s -10 101 4' | Out-Null
+    $p = At $f
+    Note "shield colonist drafted at $($p -join ' ')"
+    Cmd "tp @s $($p[0]) 101 $($p[1] + 6)" | Out-Null
     Say 'foundry debug raider barbarian melee' | Out-Null
     Try-Cmd "attribute $foe minecraft:max_health base set 1000"
     Try-Cmd "data merge entity $foe {Health:1000f,PersistenceRequired:1b}"
     # A shield takes no wear from a blow under 3, and this raider's own is 2.
     Try-Cmd "attribute $foe minecraft:attack_damage base set 8"
-    Cmd "tp $foe -9.5 100 1.5 180 0" | Out-Null
-    Camera -9.5 -0.5
+    Cmd "tp $foe $($p[0]) 100 $($p[1] + 3) 180 0" | Out-Null
+    # Seen from the side, so the shield arm shows.
+    Try-Cmd "setblock $([math]::Floor($p[0] - 3.5)) 100 $([math]::Floor($p[1] + 1)) minecraft:glass"
+    Go ($p[0] - 3.5) 101 ($p[1] + 1) -90 22
     $wear = { if ((Text "data get entity $(Sel $f) equipment.offhand") -match 'minecraft:damage"?: (\d+)') { [int] $Matches[1] } else { 0 } }
     $worn = Until 45 { (& $wear) -gt 0 }
     Evidence-Shot 'd1-shield'
