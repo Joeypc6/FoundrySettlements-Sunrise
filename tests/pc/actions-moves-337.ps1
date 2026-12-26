@@ -175,7 +175,7 @@ Part 'gate' {
 }
 
 Part 'horse' {
-    Say 'foundry config horse_riding true' | Out-Null
+    Say 'foundry config horse_riding false' | Out-Null
     Say 'foundry config vehicle_riding false' | Out-Null
     Cmd 'summon minecraft:horse -12.5 100 -9.5 {Tags:[fs337]}' | Out-Null
     $horse = '@e[type=minecraft:horse,tag=fs337,limit=1]'
@@ -184,6 +184,8 @@ Part 'horse' {
     Say 'foundry animal tame' | Out-Null
     Camera 16.5 106 -20.5 0 30
     Send @(-18, 100, -10) @(48, 100, -10)
+    # On only now: at the tp the last door order still ran, and a ride for it would cool down the next for 60 s.
+    Say 'foundry config horse_riding true' | Out-Null
     $ride = @{ on = $false }
     $there = Arrive @(48, 100, -10) 60 {
         param($p)
