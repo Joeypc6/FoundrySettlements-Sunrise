@@ -987,6 +987,11 @@ pub struct Runtime {
     pub force_play: Vec<(ColonistId, super::recreation::Activity)>,
     /// When this camp last planned (sister sites' needs date from their last plan).
     pub planned_at: u64,
+    /// Block ids the survey has no use for, and the blocks the events asked for when it learnt that.
+    pub dull: std::collections::HashSet<String>,
+    pub dull_for: std::collections::BTreeSet<String>,
+    /// This camp's place in the log of changed blocks.
+    pub changes_read: u64,
     /// Courier loads put down at sister sites: site, item, count, when. They count toward a sister's
     /// need until its next plan has seen them.
     pub sent: Vec<(String, String, u32, u64)>,
@@ -1000,7 +1005,7 @@ pub struct Runtime {
     /// What the camp is short of against its stock targets, as of the last plan.
     pub needs: Counts,
     /// The leader's other sites, as of this tick.
-    pub sisters: Vec<Sister>,
+    pub sisters: Vec<std::sync::Arc<Sister>>,
     /// Chairs, game blocks, snow, water and shelves for recreation, as of the last rescan.
     pub grounds: super::recreation::Grounds,
     /// The prison's runtime state (RC1).
@@ -1057,6 +1062,9 @@ pub struct Runtime {
     pub animal_spots: Vec<Pos>,
     pub feed_troughs: Vec<Pos>,
     pub feeding_spots: Vec<Pos>,
+    pub wedding_spots: Vec<Pos>,
+    /// Dining tables and campfires.
+    pub party_spots: Vec<Pos>,
     pub infest_rules: super::infest::Settings,
     /// Rotting animal bodies that stink (published by engine::animals::corpse).
     pub rotting_animals: Vec<Pos>,
@@ -1139,6 +1147,9 @@ pub struct Camp {
     /// MED: default medicine policy for tamed animals.
     #[serde(default = "super::medical_policy::default_animal_policy")]
     pub default_animal_med: super::medical_policy::MedicinePolicy,
+    /// Everyone healthy gets medicine from the stockpile against illnesses (`dose_pass`).
+    #[serde(default)]
+    pub preventive_doses: bool,
     pub next_id: u32,
     #[serde(default)]
     pub workplaces: Vec<Workplace>,
@@ -1527,6 +1538,7 @@ impl Camp {
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
             default_guest_med: super::medical_policy::MedicinePolicy::Smart,
             default_animal_med: super::medical_policy::default_animal_policy(),
+            preventive_doses: false,
             chronicle: Vec::new(),
             recent: Default::default(),
             workstation_notice: false,
@@ -1770,6 +1782,7 @@ impl Camp {
             c.passions = v.passions;
         }
         c.memory.record(now, EventKind::Welcomed);
+        self.bring_conditions(i);
         Some(id)
     }
 
@@ -1868,6 +1881,7 @@ impl Camp {
         if let Some(c) = self.colonists.last_mut() {
             c.begin_with(super::backstories::Backstory::of(uuid, None));
         }
+        self.bring_conditions(self.colonists.len() - 1);
         id
     }
 
@@ -1945,6 +1959,7 @@ impl Camp {
             apparel: c.apparel.clone(),
             buried: None,
             revived: None,
+            funeral: false,
         });
         let name = c.name.clone();
         // B-4: every route of death ends here, so the mourning is applied once, here.
@@ -2643,7 +2658,9 @@ impl Camp {
         if std::mem::take(&mut self.rt.replan) || self.rt.last_plan.is_none_or(|t| now >= t + PLAN_EVERY || now < t) {
             self.rt.last_plan = Some(super::scheduler::mark(now, PLAN_EVERY, self.rt.stagger, super::scheduler::Pass::Plan));
             self.convert_vanilla_beds(w);
+            w.stand_still(true);
             self.plan(w);
+            w.stand_still(false);
         }
         self.lap(Part::Plan);
         self.step_iceboxes(w);
@@ -2661,6 +2678,7 @@ impl Camp {
         self.lap(Part::Upkeep);
         // FIRE-F4
         self.fight_tick(w, now);
+        self.brawl_watch(w, now);
         for i in 0..self.colonists.len() {
             self.rt.acting = Some(self.colonists[i].id);
             let busy = self.colonists[i].task.is_some();
@@ -2683,7 +2701,9 @@ impl Camp {
             // FIRE-F4: after the rescues, before any other work.
             self.send_firefighters(w, now);
             let unfed = self.send_feeders(w, now);
+            w.stand_still(true);
             self.dispatch(w, now);
+            w.stand_still(false);
             self.report_unfed(&unfed, now);
             super::defence::assign(self, w);
         }
@@ -2700,6 +2720,7 @@ impl Camp {
             // KIDNAP (end)
             self.social(w, now);
             self.inspiration_pass(w, now);
+            self.social_events_pass(w, now);
             self.body_speeds(w);
         }
         self.lap(Part::Social);
@@ -2786,6 +2807,7 @@ impl Camp {
         for i in 0..self.colonists.len() {
             let on_barred = super::bed_convert::sleep_bed(&self.colonists[i]).is_some_and(|b| self.barred_bed(w, b));
             let away = self.colonist_away_on_caravan(i);
+            let observed = self.is_observed(i, &*w);
             let c = &mut self.colonists[i];
             let rest = if !c.asleep {
                 super::body::Rest::Active
@@ -2798,7 +2820,11 @@ impl Camp {
             };
             let (before, blood, had_sick) = (c.body.health_fraction(), c.body.blood, c.body.revival_sickness.is_some());
             let had_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
-            c.body.tick(&mut c.body_rng, hours * regen, rest);
+            let was_ill = c.body.disease;
+            c.body.heal(&mut c.body_rng, hours * regen, rest);
+            if observed {
+                c.body.sicken(hours, rest);
+            }
             let vomit = c.body.revival_sickness.is_some_and(|s| c.body_rng.chance(s.vomit_chance(hours)));
             let psych_break = c.prisoner.is_none()
                 && !away
@@ -2808,6 +2834,7 @@ impl Camp {
             let now_sick = c.body.revival_sickness.is_some();
             let now_psych = c.body.revival_effects.iter().find(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis).map(|e| e.severity);
             let cid = c.id;
+            self.note_illness(i, was_ill);
             if vomit {
                 if let Some(pos) = w.colonist_pos(cid).map(block_of) {
                     self.rt.vomits.push(pos);
@@ -2825,6 +2852,8 @@ impl Camp {
                 self.sync_body(i, w, now);
             }
         }
+        self.dose_pass(w);
+        self.chronic_pass(w, now, hours);
         self.part_aging(w, hours);
     }
 
@@ -3402,82 +3431,100 @@ impl Camp {
         let mut slot_machines = vec![];
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
         let mut animal_spots = vec![];
+        let (mut wedding_spots, mut party_spots) = (vec![], vec![]);
         let mut big_beds = BTreeMap::new();
         // FIRE-F4: the alarm sounds every bell the scan sees.
         let mut bells: Vec<Pos> = vec![];
-        for y in c[1] - 4..=c[1] + 4 {
-            for x in c[0] - r..=c[0] + r {
-                for z in c[2] - r..=c[2] + r {
-                    let p = [x, y, z];
-                    if self.machines.iter().any(|m| m.at == p) {
-                        continue;
+        // Blocks this scan has no use for wherever they stand: told once, passed over from then on (until
+        // the events ask for other blocks).
+        let mut dull = std::mem::take(&mut self.rt.dull);
+        if self.rt.dull_for != wanted {
+            dull.clear();
+            self.rt.dull_for = wanted.clone();
+        }
+        let spots = w.find_blocks([c[0] - r, c[1] - 4, c[2] - r], [c[0] + r, c[1] + 4, c[2] + r], &|id| !dull.contains(id));
+        for p in spots {
+            let [x, y, z] = p;
+            if let BlockView::Block { id, .. } = w.block(p) {
+                if dull.contains(&id) || self.machines.iter().any(|m| m.at == p) {
+                    continue;
+                }
+                let block = id.clone();
+                let mut of_use = false;
+                if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
+                    slot_machines.push((p, *kind));
+                    of_use = true;
+                }
+                super::event_ground::see(&wanted, &mut seen, &id);
+                let id = super::blueprint::acts_as(&id).to_owned();
+                if super::workstation_rule::is_production(&id) {
+                    production.push((p, id.clone()));
+                    of_use = true;
+                }
+                if super::beds::definition(&id).is_some() {
+                    if let Some(head) = super::beds::claim_pos(w, p) {
+                        if !home_beds.contains(&head) { home_beds.push(head); }
+                        if !beds.contains(&head) { beds.push(head); }
+                        if id == super::beds::HOSPITAL_BED && !medical_beds.contains(&head) { medical_beds.push(head); }
                     }
-                    if let BlockView::Block { id, .. } = w.block(p) {
-                        if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
-                            slot_machines.push((p, *kind));
-                        }
-                        super::event_ground::see(&wanted, &mut seen, &id);
-                        let id = super::blueprint::acts_as(&id).to_owned();
-                        if super::workstation_rule::is_production(&id) {
-                            production.push((p, id.clone()));
-                        }
-                        if super::beds::definition(&id).is_some() {
-                            if let Some(head) = super::beds::claim_pos(w, p) {
-                                if !home_beds.contains(&head) { home_beds.push(head); }
-                                if !beds.contains(&head) { beds.push(head); }
-                                if id == super::beds::HOSPITAL_BED && !medical_beds.contains(&head) { medical_beds.push(head); }
-                            }
-                        } else if super::animals::big_beds::is_big(&id) {
-                            super::animals::big_beds::scan(w, p, &mut animal_beds, &mut big_beds);
-                        } else if id == super::animals::ANIMAL_BED {
-                            animal_beds.push(p);
-                        } else if id == super::animals::ANIMAL_SLEEPING_SPOT {
-                            animal_spots.push(p);
-                        } else if id.ends_with("_bed") {
-                            // One claimable position per bed: skip the second half.
-                            if !beds.iter().any(|&b: &Pos| manhattan(b, p) == 1) {
-                                beds.push(p);
-                            }
-                        } else if id == "minecraft:smoker" || id == "minecraft:furnace" {
-                            stations.push(p);
-                            if id == "minecraft:furnace" {
-                                smelters.push(p);
-                            }
-                        } else if id == "minecraft:blast_furnace" || id == super::power_machines::ELECTRIC_FURNACE {
-                            smelters.push(p);
-                        } else if id == "minecraft:crafting_table" {
-                            tables.push(p);
-                        } else if id == "minecraft:lectern" {
-                            desks.push(p);
-                        } else if id == "minecraft:fire" || id == "minecraft:soul_fire" {
-                            fires.push(p);
-                        } else if id == super::icebox::ICE_BOX {
-                            iceboxes.push(p);
-                        } else if id == super::power_machines::ELECTRIC_FREEZER {
-                            electric_freezers.push(p);
-                        } else if id == super::sculpture::TABLE {
-                            sculpt_tables.push(p);
-                        } else if id == super::bionics::BENCH {
-                            benches.push(p);
-                        } else if id == super::corpses::GRAVE {
-                            graves.push(p);
-                        } else if id == super::animals::BUTCHER_TABLE {
-                            butcher_tables.push(p);
-                        } else if id == super::animals::FEED_TROUGH {
-                            feed_troughs.push(p);
-                        } else if id == super::animals::FEEDING_SPOT {
-                            feeding_spots.push(p);
-                        } else if id == super::fire_fighting::BELL {
-                            bells.push(p);
-                        } else if super::chores::ART.iter().any(|a| a.0 == id) {
-                            art.push(p);
-                        } else if super::chores::is_litter(&id, w.block([x, y - 1, z]).id()) {
-                            litter.push((p, id));
-                        }
+                } else if super::animals::big_beds::is_big(&id) {
+                    super::animals::big_beds::scan(w, p, &mut animal_beds, &mut big_beds);
+                } else if id == super::animals::ANIMAL_BED {
+                    animal_beds.push(p);
+                } else if id == super::animals::ANIMAL_SLEEPING_SPOT {
+                    animal_spots.push(p);
+                } else if id.ends_with("_bed") {
+                    // One claimable position per bed: skip the second half.
+                    if !beds.iter().any(|&b: &Pos| manhattan(b, p) == 1) {
+                        beds.push(p);
                     }
+                } else if id == "minecraft:smoker" || id == "minecraft:furnace" {
+                    stations.push(p);
+                    if id == "minecraft:furnace" {
+                        smelters.push(p);
+                    }
+                } else if id == "minecraft:blast_furnace" || id == super::power_machines::ELECTRIC_FURNACE {
+                    smelters.push(p);
+                } else if id == "minecraft:crafting_table" {
+                    tables.push(p);
+                } else if id == "minecraft:lectern" {
+                    desks.push(p);
+                } else if id == "minecraft:fire" || id == "minecraft:soul_fire" {
+                    fires.push(p);
+                } else if id == super::icebox::ICE_BOX {
+                    iceboxes.push(p);
+                } else if id == super::power_machines::ELECTRIC_FREEZER {
+                    electric_freezers.push(p);
+                } else if id == super::sculpture::TABLE {
+                    sculpt_tables.push(p);
+                } else if id == super::bionics::BENCH {
+                    benches.push(p);
+                } else if id == super::corpses::GRAVE {
+                    graves.push(p);
+                } else if id == super::animals::BUTCHER_TABLE {
+                    butcher_tables.push(p);
+                } else if id == super::animals::FEED_TROUGH {
+                    feed_troughs.push(p);
+                } else if id == super::animals::FEEDING_SPOT {
+                    feeding_spots.push(p);
+                } else if id == super::social_events::WEDDING_SPOT {
+                    wedding_spots.push(p);
+                } else if id.ends_with("dining_table") || id.ends_with("campfire") {
+                    party_spots.push(p);
+                } else if id == super::fire_fighting::BELL {
+                    bells.push(p);
+                } else if super::chores::ART.iter().any(|a| a.0 == id) {
+                    art.push(p);
+                } else if super::chores::litters_by_floor(&id) || super::chores::is_litter(&id, None) {
+                    if super::chores::is_litter(&id, w.block([x, y - 1, z]).id()) {
+                        litter.push((p, id));
+                    }
+                } else if !of_use && !wanted.contains(&block) && !wanted.contains(&id) && !super::part_spoil::is_part_block(&block) {
+                    dull.insert(block);
                 }
             }
         }
+        self.rt.dull = dull;
         // Filth in the camp's rooms is seen however far they stand from the centre.
         for room in &self.rt.rooms.rooms {
             for &p in &room.cells {
@@ -3576,6 +3623,8 @@ impl Camp {
         self.rt.animal_spots = animal_spots;
         self.rt.feed_troughs = feed_troughs;
         self.rt.feeding_spots = feeding_spots;
+        self.rt.wedding_spots = wedding_spots;
+        self.rt.party_spots = party_spots;
         // TS3: ice boxes in the camp's radius are stockpile containers, whatever the zones say.
         self.sync_iceboxes(&iceboxes, w);
         self.rt.electric_freezers = electric_freezers.clone();
@@ -4287,12 +4336,12 @@ impl Camp {
         {
             let base_hunger = super::food::hunger_per_tick(&self.rt.rules);
             let c = &mut self.colonists[i];
-            let hunger = base_hunger * traits::hunger_mult(&c.traits);
+            let hunger = base_hunger * c.hunger_mult();
             c.drain_hunger(hunger * dt);
             c.tick_hunger_effect(dt as u32);
             let bed_rate = c.sickbed.or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits) * bed_rate;
-            c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
+            c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * c.tire_mult() * dt).max(0.0) };
         }
         // RC1: prisoners, wardens on a round and carriers are driven by the prison (`jail_tick`).
         if self.jail_busy(i) {
@@ -4317,6 +4366,9 @@ impl Camp {
         // #192: the drafted do nothing but what they are told.
         if !down && self.colonists[i].drafted {
             self.draft_step(i, w, pos, now);
+            return;
+        }
+        if !down && self.brawl_step(i, w, pos, now) {
             return;
         }
         if let Some(leader) = self.caravan_leader(i).filter(|_| !down) {
@@ -4358,10 +4410,10 @@ impl Camp {
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
         let guarding = self.colonists[i].hired == Some(Work::Guard) && (self.rt.threats.iter().any(|t| !self.rt.reach.harmless.contains(&t.handle)) || super::defence::guard_up(self, i));
         let bedtime = self.bedtime(i, w);
-        // A rescue, a fire, an operation, or tending someone in danger is finished before bed.
+        // A rescue, a fire, an operation, a wedding or tending someone in danger is finished before bed.
         let emergency = match &kind {
             Some(TaskKind::Job(k)) if matches!(k, JobKey::Operate { .. }) || self.emergency_job(i, k) => true,
-            _ => self.fight_holds(i),
+            _ => self.fight_holds(i) || self.gathering_holds(i),
         };
         let ordered = matches!(self.colonists[i].order, Some(DirectOrder::MoveTo(_))) || matches!(kind, Some(TaskKind::Order));
         let sleep_wait = self.rt.sleep_retry.get(&id).is_some_and(|&until| now < until);
@@ -5410,15 +5462,19 @@ impl Camp {
                 let mut ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
                 ctx.bed_bonus += self.tend_light(w, p) + super::surgery::tend_room_quality(self.tend_room_cleanliness(w, p).flatten());
                 let min_skill = self.rt.rules.self_tend_min_skill.max(0) as u32;
+                let own = if p == i { self.own_care(i, now).first().copied() } else { None };
                 let c = &mut self.colonists[p];
                 if p != i {
                     if let Some(worst) = c.body.needing_tend().first().copied() {
                         c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
                     }
-                } else if skill < min_skill {
-                    c.body.bandage();
-                } else if let Some(worst) = super::self_tend::own_wounds(&c.body).first().copied() {
-                    c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
+                } else {
+                    if skill < min_skill {
+                        c.body.bandage();
+                    }
+                    if let Some(worst) = own {
+                        c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
+                    }
                 }
                 self.sync_body(p, w, now);
                 let healer = self.colonists[i].name.clone();

@@ -162,6 +162,7 @@ pub fn birth_from_couple(
             let lvl = (avg as i32 + delta).clamp(1, people::MAX_LEVEL as i32) as u32;
             c.xp.0[work.index()] = people::xp_for(lvl);
         }
+        camp.bring_conditions(ic);
     }
 
     // Collect existing children of either parent before adding the new ParentOf ties.

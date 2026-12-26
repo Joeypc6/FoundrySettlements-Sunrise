@@ -867,7 +867,7 @@ function Part-Sched {
 
 # ---------------------------------------------------------------------------------------------------------- #883
 function Status { if ((Say 'foundry raids status') -match 'Storyteller (.+?), difficulty (.+?): (\d+) raid points, wealth (\d+), adaptation (\d+)%') { [pscustomobject] @{ teller = $Matches[1]; level = $Matches[2]; points = [int] $Matches[3]; wealth = [int] $Matches[4]; adaptation = [int] $Matches[5] } } else { throw 'no storyteller in the status' } }
-function Town([string] $name) { Read-Camps | Where-Object { $_.name -eq $name } | Select-Object -First 1 }
+function Town([string] $name) { (Read-Camps) | Where-Object { $_.name -eq $name } | Select-Object -First 1 }
 function Gap($story) { [math]::Round(([long] $story.next.at - [long] $story.planned_from) / 24000, 2) }
 function Part-Story {
     Setup 'normal'

@@ -97,12 +97,18 @@ fn besiegers(camp: &Camp) -> Vec<u8> {
 
 pub(super) fn eligible(camp: &Camp) -> bool {
     camp.trade.events.siege.is_none()
-        && !camp.rt.trade.structures.iter().any(|p| matches!(p.then, Then::SiegeCamp(_)))
-        && camp.has_room(super::scheduler::Cap::Sieges, 0)
+        && camp.has_room(super::scheduler::Cap::Sieges, camp.sieges())
         && !besiegers(camp).is_empty()
 }
 
 impl Camp {
+    /// Sieges at the settlement now: camps standing or being placed, and raids that lay one.
+    pub fn sieges(&self) -> usize {
+        usize::from(self.trade.events.siege.is_some())
+            + self.rt.trade.structures.iter().filter(|p| matches!(p.then, Then::SiegeCamp(_))).count()
+            + usize::from(self.raids.active.as_ref().is_some_and(|r| r.siege.is_some()))
+    }
+
     pub(super) fn open_siege_camp(
         &mut self,
         w: &mut dyn World,
@@ -211,7 +217,8 @@ impl Camp {
             siege.next_shell = now.saturating_add(SHELL_EVERY);
         } else if now >= siege.next_shell {
             siege.next_shell = now.saturating_add(SHELL_EVERY);
-            if self.mortar_shell(w, siege.shells, now) {
+            let targets = self.shell_targets(w);
+            if self.mortar_shell(w, &targets, siege.shells, now) {
                 if siege.shells == 0 {
                     self.rt.jail.notes.push(line!(
                         "message.foundry_settlements.siege_mortars",
@@ -238,14 +245,15 @@ impl Camp {
         true
     }
 
-    /// Lands one shell on a loaded colony building; the lost blocks are recorded for repair.
-    fn mortar_shell(&mut self, w: &mut dyn World, shell: u32, now: u64) -> bool {
-        let targets: Vec<Pos> = self
-            .footprint_cells()
-            .into_iter()
-            .map(|(p, _)| p)
-            .filter(|&p| !raid_move::spared(self, w, p))
-            .collect();
+    /// The loaded building blocks a shell may land on, never on a neighbour's land.
+    pub(super) fn shell_targets(&self, w: &dyn World) -> Vec<Pos> {
+        let own = self.hall.unwrap_or(self.center);
+        self.footprint_cells().into_iter().map(|(p, _)| p).filter(|&p| !w.foreign_claim(p, own) && !raid_move::spared(self, w, p)).collect()
+    }
+
+    /// Lands one shell on one of `targets`; the lost blocks are recorded for repair. False without a target.
+    pub(super) fn mortar_shell(&mut self, w: &mut dyn World, targets: &[Pos], shell: u32, now: u64) -> bool {
+        let own = self.hall.unwrap_or(self.center);
         if targets.is_empty() {
             return false;
         }
@@ -253,7 +261,7 @@ impl Camp {
         w.mortar_burst(hit);
         for off in BLAST {
             let p = [hit[0] + off[0], hit[1] + off[1], hit[2] + off[2]];
-            if self.footprint(p).is_none() || raid_move::spared(self, w, p) {
+            if self.footprint(p).is_none() || w.foreign_claim(p, own) || raid_move::spared(self, w, p) {
                 continue;
             }
             self.damage(w, p, Cause::Explosion);

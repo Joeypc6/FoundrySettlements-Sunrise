@@ -32,7 +32,7 @@ fn fail(text: Text) -> Answer {
 
 #[cfg(test)]
 mod corpse_command_permission_tests {
-    use super::{cancel_corpse_cut, order_corpse_cut, Camp};
+    use super::{cancel_corpse_cut, order_corpse_cut, party_answer, Camp};
     use crate::core::{body::Body, legacy_bodies, part_items};
 
     fn camp_with_body() -> (Camp, u32) {
@@ -48,6 +48,15 @@ mod corpse_command_permission_tests {
         let (mut camp, corpse) = camp_with_body();
         assert!(order_corpse_cut(&mut camp, 2, corpse, "kidney", 1).is_err());
         assert!(camp.corpses[0].ops.is_empty());
+    }
+
+    #[test]
+    fn a_party_is_refused_without_manage_huts() {
+        let mut camp = Camp::new(1, "test", [0, 64, 0]);
+        assert_eq!(party_answer(&mut camp, 2, |_| panic!("a stranger calls no party")).len(), 1);
+        let mut called = false;
+        assert!(party_answer(&mut camp, 1, |_| { called = true; Ok(()) }).is_empty());
+        assert!(called);
     }
 
     #[test]
@@ -727,8 +736,16 @@ fn raids_toggle(host: &mut dyn ServerHost, source: &CommandSource, on: bool) -> 
     Ok(1)
 }
 
+/// `foundry raid tactic <archetype> [amount]`: forces a raid that comes this way.
+fn raid_tactic(host: &mut dyn ServerHost, source: &CommandSource, tactic: Option<&str>, amount: Option<i32>) -> Answer {
+    match tactic.and_then(crate::core::raid_tactics::Tactic::from_key) {
+        Some(tactic) => raid_start(host, source, None, amount, Some(tactic)),
+        None => fail(tr!("message.foundry_settlements.raid_tactics", "Raid archetypes: assault, sappers, siege, skyfall, split.")),
+    }
+}
+
 /// `foundry raid [culture] [amount]`: forces a raid now, skipping schedule and level (refuses on peaceful).
-fn raid_start(host: &mut dyn ServerHost, source: &CommandSource, culture: Option<&str>, amount: Option<i32>) -> Answer {
+fn raid_start(host: &mut dyn ServerHost, source: &CommandSource, culture: Option<&str>, amount: Option<i32>, tactic: Option<crate::core::raid_tactics::Tactic>) -> Answer {
     use crate::core::raids::{self, Culture, Start};
     let culture = match culture {
         None => None,
@@ -739,11 +756,15 @@ fn raid_start(host: &mut dyn ServerHost, source: &CommandSource, culture: Option
     };
     let count = amount.map(|n| n.max(1) as u32);
     with_raid_view(host, source, true, move |camp, w| {
-        vec![match raids::start(camp, w, true, culture, count) {
+        let started = raids::start_as(camp, w, true, culture, count, tactic);
+        // The ground may not allow the way that was asked for.
+        let way = camp.raids.active.as_ref().filter(|_| tactic.is_some() && started == Start::Started).map(|a| trx!("message.foundry_settlements.raid_comes_as", "It comes as: %s.", text(&a.tactic.title())));
+        let answer = match started {
             Start::Started => {
                 let came = camp.raids.active.as_ref().map_or(0, |a| a.initial);
                 tr!("message.foundry_settlements.raid_started", "The raid started with %s raiders.", came)
             }
+            Start::NoSiegeRoom => tr!("message.foundry_settlements.raid_no_siege", "No raid: this settlement may not be besieged (again) now; see its cap on sieges."),
             Start::NoSpawnPoint => tr!("message.foundry_settlements.raid_no_spawn", "No raid: there is no loaded place for the raiders to start from."),
             Start::CannotRaid | Start::TooSmall => {
                 if crate::core::World::peaceful(w) {
@@ -752,7 +773,8 @@ fn raid_start(host: &mut dyn ServerHost, source: &CommandSource, culture: Option
                     tr!("message.foundry_settlements.raid_cannot", "No raid: one is already under way, or the world is on peaceful.")
                 }
             }
-        }]
+        };
+        std::iter::once(answer).chain(way).collect()
     })
 }
 
@@ -1053,6 +1075,40 @@ fn debug_days(host: &mut dyn ServerHost, source: &CommandSource, days: i32) -> A
     })
 }
 
+fn party_answer(camp: &mut Camp, player: u128, call: impl FnOnce(&mut Camp) -> Result<(), Line>) -> Vec<Text> {
+    match check_manage_rights(camp, player) {
+        Err(refusal) => vec![*refusal],
+        Ok(()) => call(camp).err().iter().map(text).collect(),
+    }
+}
+
+/// `foundry party`: the settlement's people throw a party now, when enough of them have time.
+fn party(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    let player = player_of(source)?.uuid();
+    let answer = with_view(host, source, |camp, w| {
+        let now = crate::core::World::time(w);
+        party_answer(camp, player, |camp| camp.call_party(w, now))
+    });
+    with_state(|state| state.dirty = true);
+    answer
+}
+
+/// `foundry wed <a> <b>` and `foundry brawl <a> <b>` (test aids): it happens now, not when its time comes.
+fn social_pair(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation, fight: bool) -> Answer {
+    let (a, b) = (word(cmd, "a").unwrap_or_default().to_owned(), word(cmd, "b").unwrap_or_default().to_owned());
+    let answer = with_view(host, source, move |camp, w| {
+        let (a, b) = match (colonist(camp, &a), colonist(camp, &b)) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(unknown), _) | (_, Err(unknown)) => return vec![*unknown],
+        };
+        let now = crate::core::World::time(w);
+        let done = if fight { camp.brawl_now(a, b, w, now) } else { camp.wed_now(a, b, w, now) };
+        done.err().iter().map(text).collect()
+    });
+    with_state(|state| state.dirty = true);
+    answer
+}
+
 /// `foundry debug event due` (test aid): the scheduled event is due at once, so its wait can be read after.
 fn event_due(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     let now = overworld_time(host);
@@ -1094,14 +1150,14 @@ fn raid_now(host: &mut dyn ServerHost, source: &CommandSource, amount: Option<i3
                 tr!("message.foundry_settlements.raid_started", "The raid started with %s raiders.", came)
             }
             Start::NoSpawnPoint => tr!("message.foundry_settlements.raid_no_spawn", "No raid: there is no loaded place for the raiders to start from."),
-            Start::CannotRaid | Start::TooSmall => tr!("message.foundry_settlements.raid_cannot", "No raid: one is already under way, or the world is on peaceful."),
+            Start::CannotRaid | Start::TooSmall | Start::NoSiegeRoom => tr!("message.foundry_settlements.raid_cannot", "No raid: one is already under way, or the world is on peaceful."),
         }]
     })
 }
 
 /// `foundry debug raid state` (test aid): the running raid's roster, phase and nights.
 fn raid_state(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
-    with_view(host, source, |camp, _| {
+    with_view(host, source, |camp, w| {
         use crate::core::raid_run;
         use crate::core::raids::Phase;
         let Some(a) = camp.raids.active.as_ref() else {
@@ -1122,7 +1178,7 @@ fn raid_state(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
             lit(a.points.iter().map(|p| p.campfires.len()).sum::<usize>().to_string()),
             lit(a.nights_left.to_string()),
             text(&at)
-        )]
+        ), text(&crate::core::raid_tactics::status(a, crate::core::World::time(w)))]
     })
 }
 
@@ -3556,10 +3612,12 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry raids status", 2).executes(|host, source, _| raids_status(host, source)),
         Command::op("foundry raids on", 2).executes(|host, source, _| raids_toggle(host, source, true)),
         Command::op("foundry raids off", 2).executes(|host, source, _| raids_toggle(host, source, false)),
-        Command::op("foundry raid", 2).executes(|host, source, _| raid_start(host, source, None, None)),
+        Command::op("foundry raid", 2).executes(|host, source, _| raid_start(host, source, None, None, None)),
+        Command::op("foundry raid tactic <tactic:word>", 2).executes(|host, source, cmd| raid_tactic(host, source, word(cmd, "tactic"), None)),
+        Command::op("foundry raid tactic <tactic:word> <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_tactic(host, source, word(cmd, "tactic"), int(cmd, "amount"))),
         Command::op("foundry raid end", 2).executes(|host, source, _| raid_end(host, source)),
-        Command::op("foundry raid <culture:word>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), None)),
-        Command::op("foundry raid <culture:word> <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), int(cmd, "amount"))),
+        Command::op("foundry raid <culture:word>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), None, None)),
+        Command::op("foundry raid <culture:word> <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_start(host, source, word(cmd, "culture"), int(cmd, "amount"), None)),
         Command::op("foundry rally", 2).executes(|host, source, _| raid_rally(host, source)),
         // R6 / K6: player command, checks ManageHuts and queues payment.
         Command::new("foundry wood").executes(|host, source, _| wood_cmd(host, source, None, None)),
@@ -3612,6 +3670,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug wound infect <colonist:word> <percent:integer(0,100)>", 2).executes(|host, source, cmd| super::wound_debug::colonist(host, source, cmd, "infect")),
         Command::op("foundry debug wound tend <colonist:word>", 2).executes(|host, source, cmd| super::wound_debug::colonist(host, source, cmd, "tend")),
         Command::op("foundry debug wound scar <colonist:word>", 2).executes(|host, source, cmd| super::wound_debug::colonist(host, source, cmd, "scar")),
+        Command::op("foundry debug illness <colonist:word> <kind:word>", 2).executes(|host, source, cmd| super::wound_debug::illness(host, source, cmd)),
         Command::op("foundry debug hitboxes", 2).executes(|host, source, _| debug_hitboxes(host, source, None)),
         Command::op("foundry debug hitboxes on", 2).executes(|host, source, _| debug_hitboxes(host, source, Some(true))),
         Command::op("foundry debug hitboxes off", 2).executes(|host, source, _| debug_hitboxes(host, source, Some(false))),
@@ -4345,6 +4404,9 @@ pub fn all() -> Vec<CommandRegistration> {
             with_state(|state| state.dirty = true);
             answer
         }),
+        Command::new("foundry party").executes(|host, source, _| party(host, source)),
+        Command::op("foundry wed <a:word> <b:word>", 2).executes(|host, source, cmd| social_pair(host, source, cmd, false)),
+        Command::op("foundry brawl <a:word> <b:word>", 2).executes(|host, source, cmd| social_pair(host, source, cmd, true)),
         Command::op("foundry kin <a:word> <b:word> <tie:word>", 2).executes(|host, source, cmd| {
             let a = word(cmd, "a").unwrap_or_default().to_owned();
             let b = word(cmd, "b").unwrap_or_default().to_owned();

@@ -511,7 +511,7 @@ pub fn ration_forecast(
     let daily_drain: f32 = members
         .iter()
         .filter_map(|id| camp.index(*id).map(|i| &camp.colonists[i]))
-        .map(|c| per_tick * TICKS_PER_DAY * super::traits::hunger_mult(&c.traits))
+        .map(|c| per_tick * TICKS_PER_DAY * c.hunger_mult())
         .sum();
     let food_days = if daily_drain > 0.0 { food_points / daily_drain } else { 0.0 };
     RationForecast {

@@ -440,6 +440,7 @@ impl Colonist {
     #[cfg(test)]
     pub(crate) fn plain_story(&mut self) {
         self.begin_with(Backstory { childhood: Some(COLONY_CHILD.to_owned()), adulthood: Some(COLONY_GROWN.to_owned()) });
+        self.body.conditions.clear();
     }
 }
 

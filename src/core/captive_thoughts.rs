@@ -264,6 +264,7 @@ pub fn on_learned_death(camp: &mut Camp, record_id: u32, name: &str, now: u64) {
         apparel,
         buried: None,
         revived: None,
+        funeral: false,
     });
     camp.apply_death_mourning(ColonistId(record_id), None, now);
     kinship::on_death(camp, ColonistId(record_id));

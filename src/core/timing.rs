@@ -67,6 +67,16 @@ pub fn night_skip(was: (u64, u64), is: (u64, u64)) -> u64 {
     if is.0 % MC_DAY < DAWN && skipped > DAWN && skipped <= MC_DAY { skipped } else { 0 }
 }
 
+/// What to do with a colonist's body: `Some(true)` holds it still, `Some(false)` lets it go, `None` leaves it be.
+/// `held` marks the ones held here, saved with the body: whoever stands still for another reason is never let go.
+pub fn hold(paused: bool, held: bool, still: bool) -> Option<bool> {
+    match (paused, held) {
+        (true, false) if !still => Some(true),
+        (false, true) => Some(false),
+        _ => None,
+    }
+}
+
 /// Whether a settlement's time runs, saved with it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -177,6 +187,11 @@ impl Camp {
         // Whole days only, so the ticks left over count towards the next one.
         let days = self.clock.frozen / MC_DAY - self.clock.frozen.saturating_sub(by) / MC_DAY;
         Shift(days).all(self.social.couples.iter_mut().map(|c| &mut c.since));
+        s.all(self.social.couples.iter_mut().flat_map(|c| [&mut c.ask_after, &mut c.next_tender].into_iter().chain(&mut c.engaged)));
+        s.all([&mut self.social.next_ceremony, &mut self.social.next_party, &mut self.social.next_brawl]);
+        s.all(self.social.gathering.iter_mut().map(|g| &mut g.until));
+        s.all(self.social.funerals.iter_mut().map(|f| &mut f.lapses));
+        s.all(self.social.brawl.iter_mut().flat_map(|f| f.swing.iter_mut().chain([&mut f.until])));
         s.at(&mut self.last_visit);
         s.all(self.visitor.iter_mut().map(|v| &mut v.arrived));
         s.all(self.guilt.iter_mut().map(|g| &mut g.1));
@@ -238,7 +253,7 @@ impl Camp {
         s.all(self.raids.active.iter_mut().flat_map(|r| {
             // Its bar keeps the name it was put up with.
             r.bar = r.bar_id();
-            [&mut r.started, &mut r.updated]
+            r.stamps()
         }));
         s.all([&mut self.raid_ai.fates.raid, &mut self.raid_ai.fire.raid].into_iter().flatten());
         s.all(self.raid_ai.groups.iter_mut().map(|g| &mut g.started));
@@ -285,18 +300,20 @@ impl Camp {
             let bored = (work + idle + if traits::night_owl(&c.traits) { anything } else { 0 }) as f32;
             let awake = play + bored;
             let (food, fun, rest) = (c.hunger, c.recreation.level, c.rest);
-            c.drain_hunger(hunger * traits::hunger_mult(&c.traits) * ticks);
+            c.drain_hunger(hunger * c.hunger_mult() * ticks);
             c.hunger = c.hunger.max(food.min(NIGHT_FLOOR));
             c.recreation.level = (fun - recreation::DECAY_PER_TICK * bored + recreation::GAIN_PER_TICK * play).clamp(fun.min(NIGHT_FLOOR), recreation::FULL);
-            let rested = rest + REST_PER_TICK * traits::rest_mult(&c.traits) * (ticks - awake) - TIRE_PER_TICK * awake;
+            let rested = rest + REST_PER_TICK * traits::rest_mult(&c.traits) * (ticks - awake) - TIRE_PER_TICK * c.tire_mult() * awake;
             c.rest = rested.clamp(rest.min(NIGHT_FLOOR), super::camp::FULL);
         }
+        self.tender_nights(now, skipped);
         let nearer = |t: &mut u64| {
             if *t > now {
                 *t = t.saturating_sub(skipped).max((now + WAKE_LEAD).min(*t));
             }
         };
         self.colonists.iter_mut().filter(|c| !c.on_caravan()).filter_map(|c| c.inspiration.as_mut()).for_each(|x| nearer(&mut x.until));
+        nearer(&mut self.social.next_party);
         nearer(&mut self.trade.events.next_at);
         nearer(&mut self.mob_events.next_at);
         if let Some(planned) = &mut self.trade.events.planned {

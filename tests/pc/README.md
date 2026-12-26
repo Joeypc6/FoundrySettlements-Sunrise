@@ -26,6 +26,7 @@ also needs Powah.
 | `caravans-86.ps1` | a trip alone with its report, a rescue, a led trip, a trading caravan; `CARAVANS86_PART` 1-3 (#86) |
 | `weapons-237.ps1` | a steel axe's cuts and bruises on an armoured raider, a smith's weapon in a guard's hand, a fletcher's bow in a hunter's (#237, #497) |
 | `tier1-846-850.ps1` | pasts and passions, inspirations, day plans, production bills, the storyteller; `TIER1_PART` passion, packs, fade, insp, insp2, sched, bills, story (#871, #874, #877, #880, #883) |
+| `scale-867.ps1` | ranks of a LAN guest, one settlement's event beside its neighbour, a settlement that stands still while its owner is away, a night slept away, 40 settlements at 20 ticks a second; `SCALE867_PART` 1-4 (#867) |
 
 ## Jade and kidnapping scenarios
 

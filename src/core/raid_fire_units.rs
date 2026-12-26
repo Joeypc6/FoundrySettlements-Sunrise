@@ -133,6 +133,9 @@ fn sync(camp: &mut Camp) {
         }
         return;
     };
+    if raid.landing.is_some() {
+        return;
+    }
     let started = raid.started;
     let initial = raid.initial;
     let members: Vec<(u128, Role)> = raid

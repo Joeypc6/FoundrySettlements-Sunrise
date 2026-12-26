@@ -20,7 +20,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 257);
+    assert_eq!(r.list().len(), 261);
     assert!(r.offline_pause);
     assert_eq!((r.cap_turrets, r.cap_sieges, r.cap_threats, r.cap_quests), (40, 1, 5, 2));
     assert_eq!((r.storyteller, r.threat_min_percent, r.threat_max_percent, r.cap_raids_server), (true, 25, 250, 4));
@@ -36,6 +36,7 @@ fn defaults_match_the_table() {
     assert!(!r.revival_serum_craftable);
     assert!(r.revival_side_effects);
     assert!(!r.raid_doctors_shelter);
+    assert_eq!((r.raid_tactics, r.raid_breach_blocks), (true, 48));
     // VILLAGES-V1
     assert_eq!((r.villages_vanilla, r.villages_convert, r.zombie_infection), (false, true, false));
     // ANIMALS

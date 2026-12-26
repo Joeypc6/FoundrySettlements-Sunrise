@@ -92,6 +92,16 @@ fn a_night_skip_leaves_a_paused_settlement_alone() {
 }
 
 #[test]
+fn people_are_held_while_paused_and_let_go_after() {
+    assert_eq!(timing::hold(true, false, false), Some(true));
+    assert_eq!(timing::hold(true, true, true), None, "held already");
+    assert_eq!(timing::hold(false, true, true), Some(false), "also one that loads long after");
+    assert_eq!(timing::hold(false, false, true), None, "still for a reason of its own");
+    assert_eq!(timing::hold(true, false, true), None, "and it stays that way");
+    assert_eq!(timing::hold(false, false, false), None);
+}
+
+#[test]
 fn deadlines_wait_while_a_settlement_is_paused_even_across_a_restart() {
     let mut c = camp(A, "Oak", 1, 0);
     c.trade.events.next_at = NOW + 700;
@@ -386,4 +396,26 @@ fn a_mortar_never_lands_on_a_neighbour_at_peace() {
     assert!(!may_target(&camps, 0, Weapon::Mortar, Target::Settlement(2), there), "nobody shells a paused settlement");
     camps[0].set_running(false, NOW);
     assert!(!may_target(&camps, 0, Weapon::Turret, Target::Foe, [5, 64, 5]), "nor does one shoot");
+}
+
+#[test]
+fn every_settlement_reads_every_changed_block() {
+    use super::rooms::{ChangeLog, MAX_CHANGES};
+    let mut log = ChangeLog::new();
+    let (mut a, mut b) = (0, 0);
+    log.push([1, 0, 0]);
+    log.push([2, 0, 0]);
+    assert_eq!(log.since(&mut a), [[1, 0, 0], [2, 0, 0]]);
+    assert_eq!(log.since(&mut b), [[1, 0, 0], [2, 0, 0]], "the first reader took nothing away");
+    assert!(log.since(&mut a).is_empty(), "told once");
+    log.push([3, 0, 0]);
+    assert_eq!(log.since(&mut a), [[3, 0, 0]]);
+    for x in 0..MAX_CHANGES as i32 {
+        log.push([x, 9, 9]);
+    }
+    let late = log.since(&mut b);
+    assert_eq!((late.len(), late[0]), (MAX_CHANGES, [0, 9, 9]), "the oldest are gone, the log stays small");
+    assert!(log.since(&mut b).is_empty());
+    let mut other_run = u64::MAX;
+    assert_eq!(log.since(&mut other_run).len(), MAX_CHANGES);
 }

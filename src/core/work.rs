@@ -110,7 +110,7 @@ pub fn choose_medicine_for(body: &Body, policy: MedicinePolicy, stock: &dyn Fn(&
         MedicinePolicy::Medicine => &[Medicine::Medicine, Medicine::Herbal],
         MedicinePolicy::Advanced => &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal],
         MedicinePolicy::Smart => {
-            if body.capacities().consciousness < 0.5 || body.blood < 0.4 || body.infection_load() >= super::infection::LIFE_THREATENING || body.disease.is_some_and(|d| d.severity >= super::infection::LIFE_THREATENING) {
+            if body.capacities().consciousness < 0.5 || body.blood < 0.4 || body.infection_load() >= super::infection::LIFE_THREATENING || body.disease.is_some_and(|d| d.severity >= super::disease_outbreak::GRAVE) {
                 &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal]
             } else if body.disease.is_some() || wounds.iter().any(|w| w.bleeding > 0.0 || body.infection_due(w)) || wounds.iter().map(|w| w.hp).sum::<f32>() >= 5.0 {
                 &[Medicine::Medicine, Medicine::Herbal]
@@ -506,10 +506,14 @@ impl Camp {
 
     /// Surplus a sister site is short of: carried there for real.
     fn plan_couriers(&self, w: &dyn World, board: &mut Vec<Job>) {
+        // Many sites ask for the same things: the stores are counted once per item.
+        let mut surpluses = std::collections::HashMap::<&str, u32>::new();
         for sister in &self.rt.sisters {
             for (item, need) in &sister.needs {
-                let keep = self.wants.get(item).copied().unwrap_or(0);
-                let surplus = self.stock(w, item).saturating_sub(keep);
+                let surplus = *surpluses.entry(item).or_insert_with(|| self.stock(w, item).saturating_sub(self.wants.get(item).copied().unwrap_or(0)));
+                if surplus == 0 {
+                    continue;
+                }
                 // Loads on the road (still to put down there) and loads put down since the sister
                 // last planned count toward the need.
                 let on_way: u32 = self
@@ -572,14 +576,11 @@ impl Camp {
         for _ in 0..2 {
             self.rt.wood_row = (self.rt.wood_row + 1) % (2 * R + 1);
             let z = c[2] - R + self.rt.wood_row;
-            for x in c[0] - R..=c[0] + R {
-                for y in c[1] - 6..=c[1] + 24 {
-                    let p = [x, y, z];
-                    let blk = w.block(p);
-                    let Some(id) = blk.id() else { continue };
-                    if is_log(id) && !w.block([x, y - 1, z]).id().is_some_and(is_log) && !self.rt.wood_found.contains(&p) && self.rt.wood_found.len() < 48 && is_wild_tree(w, p) {
-                        self.rt.wood_found.push(p);
-                    }
+            let mut logs = w.find_blocks([c[0] - R, c[1] - 6, z], [c[0] + R, c[1] + 24, z], &is_log);
+            logs.sort_by_key(|p| (p[0], p[1]));
+            for p in logs {
+                if !w.block([p[0], p[1] - 1, z]).id().is_some_and(is_log) && !self.rt.wood_found.contains(&p) && self.rt.wood_found.len() < 48 && is_wild_tree(w, p) {
+                    self.rt.wood_found.push(p);
                 }
             }
         }
@@ -888,7 +889,7 @@ impl Camp {
             if self.on_pvp_party(c.id) {
                 continue;
             }
-            if hospital && !(c.sick && c.asleep) && !on_ground {
+            if hospital && !(c.sick && c.asleep) && !on_ground && !c.body.only_condition_care() {
                 continue;
             }
             let Some(pick) = choose_medicine_for(&c.body, self.medicine_policy_of(c), &|m| self.stock(w, m)) else { continue };
@@ -902,7 +903,7 @@ impl Camp {
             board.push(Job {
                 key: JobKey::Treat { patient: c.id.0 },
                 at: block_of(pos),
-                urgent: c.body.health_fraction() < 0.35 || c.body.bleed_rate() > 0.0 || c.body.infection_load() >= super::infection::LIFE_THREATENING || c.body.disease.is_some_and(|d| d.severity >= super::infection::LIFE_THREATENING),
+                urgent: c.body.health_fraction() < 0.35 || c.body.bleed_rate() > 0.0 || c.body.infection_load() >= super::infection::LIFE_THREATENING || c.body.disease.is_some_and(|d| d.is_urgent()),
                 detail: Detail::Treat { medicine: pick.item.unwrap_or_default().to_owned() },
             });
         }

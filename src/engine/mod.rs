@@ -147,10 +147,12 @@ pub mod scheduler;
 pub mod screens;
 pub mod sculpture_keep;
 pub mod sculpture_stack;
+mod seen;
 pub mod stack_quality;
 pub mod taint;
 pub mod stack_limits;
 pub mod state;
+mod still;
 pub mod titles;
 pub mod colonist_titles;
 /// SCALE1 (#864): paused settlements and slept-away nights.
@@ -588,7 +590,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             }
         }
         // Each site sees what its sister sites (same leader) are short of, for couriers.
-        let exports: Vec<(u128, crate::core::camp::Sister)> = camps.iter().filter_map(|c| c.export().map(|s| (c.owner, s))).collect();
+        let exports: Vec<(u128, std::sync::Arc<crate::core::camp::Sister>)> = camps.iter().filter_map(|c| c.export().map(|s| (c.owner, s.into()))).collect();
         let mut out = Vec::with_capacity(camps.len());
         // FIRE-F1: the record cap and the block writes are per world.
         let mut fire_records: usize = camps.iter().map(|c| c.fires.fires.len()).sum();

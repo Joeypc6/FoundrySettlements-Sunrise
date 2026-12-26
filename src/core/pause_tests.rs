@@ -90,6 +90,10 @@ fn clocks(c: &mut Colonist) {
 fn full() -> Camp {
     let mut c = camp();
     c.colonists.iter_mut().for_each(clocks);
+    for ill in ["plague", "gut_parasites", "asthma"] {
+        assert!(super::wound_debug::sicken(&mut c.colonists[0].body, ill));
+    }
+    c.colonists[1].body.dosed_left = 30.0;
     let mut taken = c.colonists[0].clone();
     taken.id = ColonistId(90);
     let body = c.died(c.colonists[2].id, "minecraft:zombie", [1, 64, 1], NOW - 600).unwrap();
@@ -149,7 +153,7 @@ fn full() -> Camp {
     c.illagers.patrol.insert(6, NOW - 24);
     c.mob_events.next_at = NOW + 800;
     c.infest.last_outbreak = NOW - 900;
-    c.raids.active = Some(raids::Active { started: NOW - 200, updated: NOW - 25, ..Default::default() });
+    c.raids.active = Some(raids::Active { started: NOW - 200, updated: NOW - 25, charge_at: NOW + 28, siege: Some(super::raid_siege::Works { next: NOW + 29, ..Default::default() }), landing: Some(super::raid_pods::Landing { at: NOW + 31, ..Default::default() }), ..Default::default() });
     c.trade.events.next_at = NOW + 1_000;
     c.story = StoryState {
         since: NOW - 2_000,
@@ -159,6 +163,17 @@ fn full() -> Camp {
         calm_from: NOW + 1_100,
         quiet_until: NOW + 1_200,
         next: Some(Major { at: NOW + 1_300, kind: MajorKind::Raid, strength: 1.0 }),
+        ..Default::default()
+    };
+    let (a, b) = (ColonistId(1), ColonistId(2));
+    c.social = super::social_days::SocialDays {
+        couples: vec![super::social_days::Couple { engaged: Some(NOW - 30), ask_after: NOW + 31, next_tender: NOW + 32, ..super::social_days::Couple::new(a, b, 0) }],
+        gathering: Some(of(serde_json::json!({"kind": "party", "at": [0, 64, 0], "began": true, "until": NOW + 33}))),
+        funerals: vec![super::social_events::Funeral { name: "P9".into(), person: 9, grave: [1, 64, 1], lapses: NOW + 34 }],
+        next_ceremony: NOW + 35,
+        next_party: NOW + 36,
+        brawl: Some(super::social_events::Brawl { a, b, until: NOW + 37, swing: [NOW + 38, NOW + 39], flees: false }),
+        next_brawl: NOW + 40,
         ..Default::default()
     };
     c.chronicle_add(super::chronicle::What::Built, "a hut", NOW - 26);
@@ -238,6 +253,9 @@ fn every_saved_stamp_waits_or_is_history() {
         "kidnapped[].colonist.child_until",
         "infected[].colonist.bitten",
         "raids.active.started",
+        "raids.active.charge_at",
+        "raids.active.siege.next",
+        "raids.active.landing.at",
         "story.since",
         "story.planned_from",
         "story.last",
@@ -245,6 +263,16 @@ fn every_saved_stamp_waits_or_is_history() {
         "story.calm_from",
         "story.quiet_until",
         "story.next.at",
+        "social.couples[].engaged",
+        "social.couples[].ask_after",
+        "social.couples[].next_tender",
+        "social.gathering.until",
+        "social.funerals[].lapses",
+        "social.next_ceremony",
+        "social.next_party",
+        "social.brawl.until",
+        "social.brawl.swing[]",
+        "social.next_brawl",
     ] {
         assert!(moved.contains(path), "{path} is not in {moved:#?}");
     }
@@ -278,7 +306,7 @@ fn a_carriers_duty_and_a_game_wait_too() {
 fn couples_marry_by_the_days_the_settlement_lived() {
     let mut c = camp();
     let day = NOW / MC_DAY;
-    c.social.couples.push(super::social_days::Couple { a: ColonistId(1), b: ColonistId(2), since: day, married: false });
+    c.social.couples.push(super::social_days::Couple::new(ColonistId(1), ColonistId(2), day));
     c.set_running(false, NOW);
     for t in 1..=(PAUSE / 20) {
         c.tick_paused(NOW + t * 20);

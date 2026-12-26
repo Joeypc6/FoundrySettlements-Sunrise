@@ -32,6 +32,42 @@ pub const MAX_VOLUME: usize = 1600;
 pub const DEBOUNCE: u64 = 60;
 /// Ticks between the safety rescans of every building.
 pub const RESCAN_ALL: u64 = 12_000;
+/// Block changes kept for settlements that have not read them yet (the oldest go first; [`RESCAN_ALL`]
+/// covers what is lost).
+pub const MAX_CHANGES: usize = 4096;
+
+/// The blocks that changed lately, for any number of readers: each settlement keeps its own place in the
+/// log, so one that reads first takes nothing from the others.
+#[derive(Debug, Default)]
+pub struct ChangeLog {
+    /// How many changes went into the log before `kept`.
+    gone: u64,
+    kept: std::collections::VecDeque<Pos>,
+}
+
+impl ChangeLog {
+    pub const fn new() -> Self {
+        Self { gone: 0, kept: std::collections::VecDeque::new() }
+    }
+
+    pub fn push(&mut self, p: Pos) {
+        if self.kept.len() == MAX_CHANGES {
+            self.kept.pop_front();
+            self.gone += 1;
+        }
+        self.kept.push_back(p);
+    }
+
+    /// What came in since `read`, and moves `read` to the end.
+    pub fn since(&self, read: &mut u64) -> Vec<Pos> {
+        let end = self.gone + self.kept.len() as u64;
+        // A place past the end is from another run of the game.
+        let from = if *read > end { 0 } else { read.saturating_sub(self.gone) as usize };
+        *read = end;
+        self.kept.iter().skip(from).copied().collect()
+    }
+}
+
 /// Most pasted buildings remembered (oldest dropped).
 pub const MAX_EXTRA: usize = 64;
 /// Buildings rescanned per [`RoomBook::update`].
@@ -825,7 +861,7 @@ impl super::camp::Camp {
         let now = w.time();
         let buildings = self.room_buildings();
         self.rt.rooms.sync(&buildings, now);
-        for p in w.block_changes() {
+        for p in w.block_changes(&mut self.rt.changes_read) {
             self.rt.reach.touch(p);
             self.rt.rooms.touch(p, now);
             if self.rt.roof_dirty.len() < 256 {
