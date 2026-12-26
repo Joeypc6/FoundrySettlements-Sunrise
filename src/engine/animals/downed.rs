@@ -376,12 +376,16 @@ fn on_animal_bed(host: &dyn Host, level: LevelRef, entity: EntityRef) -> Option<
 }
 
 pub(super) fn in_fire_or_lava(host: &dyn Host, level: LevelRef, entity: EntityRef) -> bool {
-    let Some(pos) = entity.position(host) else { return false };
-    let (x, y, z) = (pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32);
-    matches!(
-        block_id_at(host, level, [x, y, z]),
-        Some("minecraft:fire" | "minecraft:soul_fire" | "minecraft:lava" | "minecraft:campfire" | "minecraft:soul_campfire")
-    )
+    if entity.is_in_lava(host) == Some(true) {
+        return true;
+    }
+    let Some([x, y, z]) = entity.block_position(host) else { return false };
+    [y, y + 1].into_iter().any(|y| {
+        matches!(
+            block_id_at(host, level, [x, y, z]),
+            Some("minecraft:fire" | "minecraft:soul_fire" | "minecraft:lava" | "minecraft:campfire" | "minecraft:soul_campfire" | "minecraft:magma_block")
+        )
+    })
 }
 
 pub(super) fn game_time(host: &dyn ServerHost) -> u64 {
@@ -622,6 +626,7 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
     let HostSide::Server(host) = host else { return };
     let host: &mut dyn ServerHost = *host;
     let flags = super::table::get(event.entity);
+    put_out(host, event, flags);
     if !flags.corpse && is_bleeding_cached(event.entity) {
         if let Some(level) = host.level(event.dimension) {
             let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
@@ -668,9 +673,6 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
     if !flags.downed {
         return;
     }
-    if host.entity_type_in_tag(event.kind, UNDEAD_TAG) && !in_fire_or_lava(&*host, level, entity) {
-        let _ = entity.clear_fire(host);
-    }
     let on_bed = on_animal_bed(&*host, level, entity);
     set_on_bed(event.entity, on_bed);
     if has_tag(&*host, entity, TAG_HELD) {
@@ -688,6 +690,22 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
     }
     if now >= data.down_until {
         let _ = wake(host, entity);
+    }
+}
+
+/// Whether fire that no flame or lava feeds is put out on an undead: a downed one, or a tamed one not let burn.
+fn spared(flags: crate::core::animals::Flags, may_burn: bool) -> bool {
+    !flags.corpse && (flags.downed || flags.tamed && !may_burn)
+}
+
+/// The sun lights an undead in its own tick and the next one hurts it, so a spared one is put out in between.
+fn put_out(host: &mut dyn ServerHost, event: &EntityTickPostEvent<'_>, flags: crate::core::animals::Flags) {
+    if !spared(flags, current_settings().tamed_undead_burn) || !host.entity_type_in_tag(event.kind, UNDEAD_TAG) {
+        return;
+    }
+    let (Some(entity), Some(level)) = (host.entity(event.entity), host.level(event.dimension)) else { return };
+    if entity.fire_ticks(&*host).unwrap_or(0) > 0 && !in_fire_or_lava(&*host, level, entity) {
+        let _ = entity.clear_fire(host);
     }
 }
 
@@ -995,6 +1013,15 @@ pub fn reset() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_downed_or_tamed_undead_is_spared_the_sun_and_a_wild_one_or_a_body_is_not() {
+        let flags = |tamed, downed, corpse| crate::core::animals::Flags { tamed, downed, corpse, ..Default::default() };
+        assert!(spared(flags(true, false, false), false));
+        assert!(!spared(flags(true, false, false), true));
+        assert!(spared(flags(false, true, false), false) && spared(flags(true, true, false), true));
+        assert!(!spared(flags(false, false, false), false) && !spared(flags(false, true, true), false));
+    }
 
     #[test]
     fn a_sleeping_spot_wakes_a_downed_animal_slower_than_a_bed() {

@@ -26,7 +26,7 @@ $names = @{
         '135 an animal grazes', '135 the handler fills the trough', '42 the starved animal eats again', '395 the miner digs the mine', '395 and leaves the nest'
     '3' = 'M1 the creeper default is neutral', 'M1 a player rule is refused', 'M1 natural zombies stop', 'M1 summon and egg still spawn',
         'T1 a hand-tamed cow', 'T1 a wolf tamed by bone is adopted', 'T1 a calf of tamed cows is born tame', 'T1 the cooldown refuses and keeps the food',
-        'T1 lightning does not convert a tamed pig', 'T1 a tamed zombie does not burn', 'T1 tamed_undead_burn lets it burn',
+        'T1 lightning does not convert a tamed pig', 'T1 a tamed zombie does not burn', 'T1 a tamed zombie is not hurt by the sun', 'T1 tamed_undead_burn lets it burn',
         'T1 release drops the tame', 'A1 kill bypasses the knock-out', 'A1 an animal bed wakes twice as fast', 'M1 a neutral zombie does not attack',
         'M1 a hit provokes it', 'M1 the provocation expires', 'M1 a harmless zombie does not attack', 'A1 downed survives a reload',
         'A1 downed still lies after a reload', 'A2 a body still lies after a reload', 'T1 tamed survives a reload', 'M1 the rule survives a reload', 'M1 default restores vanilla'
@@ -900,7 +900,9 @@ if ($part -eq '3') {
             Summon 'zombie' 20 -22 't_sun' ',NoAI:1b'
             Ctl wait 80 | Out-Null
             $checks['T1 a tamed zombie does not burn'] = (Fire 't_sun') -gt 0 -and (Fire 't_dead') -le 0
-            Note "tamed zombie after 80 ticks in the sun: health $(Tagged 't_dead' 'Health')"
+            Ctl wait 120 | Out-Null
+            Note "tamed zombie after 200 ticks in the sun: $(Tagged 't_dead' 'Health')"
+            $checks['T1 a tamed zombie is not hurt by the sun'] = (Fire 't_sun') -gt 0 -and (Tagged 't_dead' 'Health') -match ': 20\.0f'
             Say 'foundry config tamed_undead_burn true' | Out-Null
             Ctl wait 80 | Out-Null
             $checks['T1 tamed_undead_burn lets it burn'] = (Fire 't_dead') -gt 0
