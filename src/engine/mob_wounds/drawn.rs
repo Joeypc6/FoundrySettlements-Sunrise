@@ -699,7 +699,8 @@ impl Frames {
                     let before = shown(&bands[0]);
                     let mut all: Vec<(f32, Band)> = bands.iter().map(|b| (shown(b), *b)).collect();
                     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(better(&a.1, &b.1)));
-                    let freer = all[0].0 < before;
+                    // Half a band in front is seen as one; it moves for a whole one, or when there is next to none.
+                    let freer = all[0].0 < 1.0 || (before > 2.0 && all[0].0 < before);
                     bands = all.into_iter().map(|(_, band)| band).collect();
                     if freer {
                         UNDER

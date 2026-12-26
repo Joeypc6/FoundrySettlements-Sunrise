@@ -2635,14 +2635,16 @@ fn seen_ahead(boxes: &[Solid]) -> Option<f32> {
         if normal[2].abs() < 0.9 {
             continue;
         }
-        let middle = corners.iter().map(|p| p[2]).sum::<f32>() / 4.0;
+        let centre: V3 = std::array::from_fn(|i| corners.iter().map(|p| p[i]).sum::<f32>() / 4.0);
         let open = points.iter().filter(|p| {
-            let to = [p[0], p[1], p[2] + 1.0];
-            !boxes.iter().any(|b| b.crosses(**p, to))
+            // Clear of the very edge, where a box may touch it.
+            let from: V3 = std::array::from_fn(|i| p[i] + (centre[i] - p[i]) * 0.05);
+            let to = [from[0], from[1], from[2] + 1.0];
+            !boxes.iter().any(|b| b.crosses(from, to))
         });
         let share = open.count() as f32 / points.len() as f32;
-        if best.is_none_or(|(z, _)| middle > z) {
-            best = Some((middle, share));
+        if best.is_none_or(|(z, _)| centre[2] > z) {
+            best = Some((centre[2], share));
         }
     }
     best.map(|(_, share)| share)
