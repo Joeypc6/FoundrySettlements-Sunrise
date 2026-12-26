@@ -2849,6 +2849,13 @@ fn a_marked_mine_stops_at_the_cobblestone_target_only_when_ores_are_off() {
     assert!(dig_positions(&mut camp, &m).is_empty());
     camp.mining.skip_ores = false;
     assert_eq!(dig_positions(&mut camp, &m).len(), 4);
+    // #334: what the miners carry is the colony's stone too.
+    camp.mining.skip_ores = true;
+    m.containers.get_mut(&STOCK).unwrap().clear();
+    assert_eq!(dig_positions(&mut camp, &m).len(), 4);
+    let id = camp.colonists[0].id;
+    add(m.cargo.entry(id).or_default(), "minecraft:cobblestone", 16);
+    assert!(dig_positions(&mut camp, &m).is_empty());
 }
 
 #[test]
@@ -3494,9 +3501,11 @@ fn combined_haul_carries_several_deliveries_in_one_trip() {
 #[test]
 fn a_miner_keeps_working_until_full_then_unloads() {
     let mut m = Mock::default();
-    let camp = camp_with(1, &mut m);
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
     let id = camp.colonists[0].id;
     m.cargo.entry(id).or_default().insert("minecraft:cobblestone".into(), 200);
+    stock(&mut m, "minecraft:cobblestone", camp::UNLOAD_BATCH);
     let job = jobs::Job { key: JobKey::Dig { pos: [0, 63, 0] }, at: [0, 63, 0], urgent: false, detail: jobs::Detail::Dig { tool: ToolKind::Pickaxe, ticks: 20 } };
     m.free_slots.insert(id, 3);
     let (cargo, uses) = camp.cargo_for(0, &m, &job);
@@ -3506,6 +3515,143 @@ fn a_miner_keeps_working_until_full_then_unloads() {
     let (cargo, uses) = camp.cargo_for(0, &m, &job);
     assert!(!uses);
     assert_eq!(cargo.get("minecraft:cobblestone"), Some(&200));
+}
+
+#[test]
+fn a_miner_takes_a_batch_in_before_its_pack_is_full_when_the_stockpile_is_short() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let id = camp.colonists[0].id;
+    m.free_slots.insert(id, 3);
+    let job = jobs::Job { key: JobKey::Dig { pos: [0, 63, 0] }, at: [0, 63, 0], urgent: false, detail: jobs::Detail::Dig { tool: ToolKind::Pickaxe, ticks: 20 } };
+    let uses = |camp: &Camp, m: &Mock| camp.cargo_for(0, m, &job).1;
+    add(m.cargo.entry(id).or_default(), "minecraft:cobblestone", camp::UNLOAD_BATCH - 1);
+    assert!(uses(&camp, &m), "less than a batch is not worth the walk");
+    add(m.cargo.entry(id).or_default(), "minecraft:cobblestone", 1);
+    assert!(!uses(&camp, &m), "an empty stockpile takes the batch");
+    stock(&mut m, "minecraft:cobblestone", camp::UNLOAD_BATCH);
+    assert!(uses(&camp, &m), "a stocked one lets it dig on");
+    camp.wants.insert("minecraft:cobblestone".into(), 64);
+    assert!(!uses(&camp, &m), "under the keep minimum it is still short");
+    camp.wants.clear();
+    m.containers.get_mut(&STOCK).unwrap().clear();
+    m.cargo.entry(id).or_default().clear();
+    add(m.cargo.entry(id).or_default(), "minecraft:ladder", 64);
+    assert!(uses(&camp, &m), "its own supplies stay with it");
+}
+
+#[test]
+fn a_load_a_digger_keeps_does_not_count_as_on_its_way_to_a_site() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let parts = (0..8).map(|x| blueprint::Part { at: [x, 0, 0], block: "minecraft:cobblestone".into(), item: "minecraft:cobblestone".into(), facing: None, props: Vec::new() }).collect();
+    let bp = Blueprint { name: "row".into(), parts, style: None, graves: Vec::new(), volume: None };
+    stock(&mut m, "minecraft:cobblestone", 8);
+    m.containers.insert(STAGING, Counts::new());
+    camp.add_order(bp, [0, 64, -10], 0, Some(STAGING)).unwrap();
+    let miner = camp.colonists[1].id;
+    m.cargo.entry(miner).or_default().insert("minecraft:cobblestone".into(), 64);
+    camp.colonists[1].task = Some(Task::new(TaskKind::Job(JobKey::Dig { pos: [0, 63, 8] }), vec![jobs::Stage::new([0, 64, 8], jobs::Action::Hold)], vec![], 0));
+    camp.plan(&m);
+    assert!(camp.rt.board.iter().any(|j| matches!(j.key, JobKey::Deliver { .. })), "{:?}", camp.rt.board);
+    // Asleep with it, the digger still keeps it.
+    camp.colonists[1].task = Some(Task::new(TaskKind::Sleep, vec![jobs::Stage::new([0, 64, 8], jobs::Action::Hold)], vec![], 0));
+    camp.plan(&m);
+    assert!(camp.rt.board.iter().any(|j| matches!(j.key, JobKey::Deliver { .. })), "{:?}", camp.rt.board);
+}
+
+#[test]
+fn food_sown_from_a_pack_takes_its_rot_record_along() {
+    const POTATO: &str = "minecraft:potato";
+    let (mut camp, mut m, id) = ripe_row(1, "minecraft:potatoes", 0);
+    m.pos.insert(id, [2.0, 64.0, 2.0]);
+    // One call of `step_carry` then ages a lot by about a day.
+    camp.rt.rot_scale = 40.0;
+    let recorded = |camp: &Camp| camp.rt.carry.get(&id).and_then(|c| c.get(POTATO)).map_or(0, |l| l.iter().map(|l| l.n).sum());
+    for day in 1..=60u64 {
+        let now = day * 24_000;
+        let before = m.cargo.get(&id).cloned().unwrap_or_default();
+        add(m.cargo.entry(id).or_default(), POTATO, 2);
+        camp.picked_lots(id, &before, &m.cargo[&id], now);
+        assert_eq!(recorded(&camp), 2, "day {day}");
+        // One is sown, the other stored.
+        m.cargo.get_mut(&id).unwrap().insert(POTATO.into(), 1);
+        camp.step_carry(&mut m, now);
+        assert_eq!(held(&m, id, POTATO), 1, "day {day}: a potato was taken as spoiled");
+        m.cargo.get_mut(&id).unwrap().remove(POTATO);
+        camp.ledger_put(id, STOCK, POTATO, 1, now);
+    }
+    assert_eq!(camp.rt.spoiled, 0);
+    let stored = &camp.ledger.at(STOCK).unwrap().lots[POTATO];
+    assert_eq!(stored.iter().map(|l| l.n).sum::<u32>(), 60);
+    assert!(stored.iter().all(|l| l.rot < 0.1), "{stored:?}");
+}
+
+#[test]
+fn food_taken_out_of_a_pack_cannot_spoil_what_comes_after() {
+    const POTATO: &str = "minecraft:potato";
+    let (mut camp, mut m, id) = ripe_row(1, "minecraft:potatoes", 0);
+    m.pos.insert(id, [2.0, 64.0, 2.0]);
+    camp.rt.rot_scale = 40.0;
+    add(m.cargo.entry(id).or_default(), POTATO, 10);
+    camp.picked_lots(id, &Counts::new(), &m.cargo[&id], 24_000);
+    // A player takes them; later the colonist is handed ten fresh ones.
+    m.cargo.get_mut(&id).unwrap().remove(POTATO);
+    camp.step_carry(&mut m, 48_000);
+    add(m.cargo.entry(id).or_default(), POTATO, 10);
+    for day in 3..60u64 {
+        camp.step_carry(&mut m, day * 24_000);
+    }
+    assert_eq!((held(&m, id, POTATO), camp.rt.spoiled), (10, 0));
+}
+
+#[test]
+fn stone_nobody_can_bring_in_does_not_count_toward_the_target() {
+    const STONE: &str = "minecraft:cobblestone";
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let id = camp.colonists[1].id;
+    add(m.cargo.entry(id).or_default(), STONE, 40);
+    assert_eq!(camp.stock_and_packs(&m, STONE), 40);
+    camp.colonists[1].drafted = true;
+    assert_eq!(camp.stock_and_packs(&m, STONE), 0, "drafted");
+    camp.colonists[1].drafted = false;
+    camp.rt.downed.push(id);
+    assert_eq!(camp.stock_and_packs(&m, STONE), 0, "downed");
+    camp.rt.downed.clear();
+    camp.colonists[1].prisoner = Some(prison::Prisoner { id: 1, kind: prison::Kind::Raider, resistance: 1.0, order: prison::Order::ReduceResistance, mood: 0, food: 1.0, cot: [0, 64, 0], break_in: 1.0, since_talk: 0, faction: None, guilty_until: 0, was_colonist: false, factionless: false, was_turned_captive: false });
+    assert_eq!(camp.stock_and_packs(&m, STONE), 0, "jailed");
+    camp.colonists[1].prisoner = None;
+    camp.colonists[1].task = Some(Task::new(TaskKind::Job(JobKey::Place { order: 1, part: 0 }), vec![jobs::Stage::new([0, 64, 8], jobs::Action::Hold)], vec![], 0));
+    assert_eq!(camp.stock_and_packs(&m, STONE), 0, "held for a build");
+}
+
+#[test]
+fn a_miner_digs_on_when_no_stockpile_has_room_for_the_batch() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let id = camp.colonists[0].id;
+    m.free_slots.insert(id, 3);
+    add(m.cargo.entry(id).or_default(), "minecraft:cobblestone", camp::UNLOAD_BATCH);
+    let job = jobs::Job { key: JobKey::Dig { pos: [0, 63, 0] }, at: [0, 63, 0], urgent: false, detail: jobs::Detail::Dig { tool: ToolKind::Pickaxe, ticks: 20 } };
+    assert!(!camp.cargo_for(0, &m, &job).1);
+    m.full.push(STOCK);
+    assert!(camp.cargo_for(0, &m, &job).1);
+}
+
+#[test]
+fn a_harvest_deposit_keeps_only_the_seeds_it_will_sow() {
+    let (mut camp, mut m, id) = ripe_row(1, "minecraft:wheat", 64);
+    add(m.cargo.entry(id).or_default(), "minecraft:wheat", camp::UNLOAD_BATCH);
+    add(m.cargo.entry(id).or_default(), "minecraft:wheat_seeds", 30);
+    let sow = |x: i32| jobs::Job { key: JobKey::Plant { pos: [x, 63, 2] }, at: [x, 63, 2], urgent: false, detail: jobs::Detail::Plant { seed: "minecraft:wheat_seeds".into() } };
+    camp.rt.board = vec![sow(2), sow(3)];
+    let (load, uses) = camp.cargo_for(0, &m, &jobs::Job { key: JobKey::Harvest { pos: [2, 64, 2] }, at: [2, 64, 2], urgent: false, detail: jobs::Detail::Harvest });
+    assert!(!uses);
+    assert_eq!(load.get("minecraft:wheat_seeds"), Some(&28));
 }
 
 #[test]
@@ -5997,4 +6143,119 @@ fn the_survey_passes_over_plain_ground_and_finds_every_new_station() {
     camp.rt.dull = ["minecraft:crafting_table".to_owned()].into();
     camp.scan(&m);
     assert_eq!(camp.rt.tables.len(), tables + 1);
+}
+
+// --- A farmer gathers what is near in one go, then stores it ----------------------------------------
+
+/// `n` ripe `crop` blocks in a farm row, one farmer, `meals` bread in stock.
+fn ripe_row(n: i32, crop: &str, meals: u32) -> (Camp, Mock, ColonistId) {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    for x in 2..2 + n {
+        m.blocks.insert([x, 63, 2], BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+        m.blocks.insert([x, 64, 2], BlockView::Block { id: crop.into(), mature: true });
+    }
+    camp.add_zone(ZoneKind::Farm, [2, 63, 2], [1 + n, 63, 2]).unwrap();
+    if meals > 0 {
+        stock(&mut m, "minecraft:bread", meals);
+    }
+    let id = camp.colonists[0].id;
+    (camp, m, id)
+}
+
+fn held(m: &Mock, id: ColonistId, item: &str) -> u32 {
+    m.cargo.get(&id).and_then(|c| c.get(item)).copied().unwrap_or(0)
+}
+
+fn stored(m: &Mock, item: &str) -> u32 {
+    m.containers[&STOCK].get(item).copied().unwrap_or(0)
+}
+
+/// Runs until `want` wheat is stored; what each delivery brought.
+fn deliveries(camp: &mut Camp, m: &mut Mock, want: u32) -> Vec<u32> {
+    let mut brought = Vec::new();
+    let mut before = stored(m, "minecraft:wheat");
+    for _ in 0..4000 {
+        camp.tick(m);
+        let now = stored(m, "minecraft:wheat");
+        if now > before {
+            brought.push(now - before);
+        }
+        before = now;
+        if now >= want {
+            break;
+        }
+        m.advance();
+    }
+    brought
+}
+
+#[test]
+fn a_fed_colonys_farmer_brings_a_whole_row_in_one_trip() {
+    let (mut camp, mut m, id) = ripe_row(6, "minecraft:wheat", 64);
+    assert_eq!(deliveries(&mut camp, &mut m, 12), vec![12]);
+    assert_eq!(held(&m, id, "minecraft:wheat"), 0);
+}
+
+#[test]
+fn a_hungry_colonys_farmer_stores_each_harvest_at_once() {
+    let (mut camp, mut m, _) = ripe_row(6, "minecraft:wheat", 0);
+    assert_eq!(deliveries(&mut camp, &mut m, 12).first(), Some(&2));
+}
+
+#[test]
+fn a_harvest_still_reaches_the_stockpile_after_a_night_or_a_draft() {
+    for night in [true, false] {
+        let (mut camp, mut m, id) = ripe_row(6, "minecraft:wheat", 64);
+        ordinary_bed(&mut m, [3, 64, 4]);
+        assert!(run(&mut camp, &mut m, 1000, |_, m| held(m, id, "minecraft:wheat") > 0));
+        if night {
+            m.night = true;
+        } else {
+            camp.draft(1, id, true, true).unwrap();
+        }
+        run(&mut camp, &mut m, 400, |_, _| false);
+        if night {
+            m.night = false;
+        } else {
+            camp.draft(1, id, false, true).unwrap();
+        }
+        assert!(run(&mut camp, &mut m, 4000, |_, m| stored(m, "minecraft:wheat") == 12), "night {night}: {} stored", stored(&m, "minecraft:wheat"));
+        assert_eq!(held(&m, id, "minecraft:wheat"), 0);
+    }
+}
+
+#[test]
+fn a_gatherer_keeps_its_load_only_while_more_is_near_and_nobody_waits_for_it() {
+    let (mut camp, mut m, id) = ripe_row(1, "minecraft:wheat", 64);
+    add(m.cargo.entry(id).or_default(), "minecraft:wheat", 4);
+    add(m.cargo.entry(id).or_default(), "minecraft:wheat_seeds", 3);
+    let harvest = |at: Pos| jobs::Job { key: JobKey::Harvest { pos: at }, at, urgent: false, detail: jobs::Detail::Harvest };
+    assert!(camp.cargo_for(0, &m, &harvest([2, 64, 2])).1);
+    // The next ripe crop is out of reach.
+    m.blocks.insert([60, 64, 2], BlockView::Block { id: "minecraft:wheat".into(), mature: true });
+    assert!(!camp.cargo_for(0, &m, &harvest([60, 64, 2])).1);
+    // A batch the stockpile lacks goes in, and the seeds stay to be sown.
+    camp.rt.board = (10..13).map(|x| jobs::Job { key: JobKey::Plant { pos: [x, 63, 2] }, at: [x, 63, 2], urgent: false, detail: jobs::Detail::Plant { seed: "minecraft:wheat_seeds".into() } }).collect();
+    add(m.cargo.entry(id).or_default(), "minecraft:wheat", camp::UNLOAD_BATCH);
+    let (load, uses) = camp.cargo_for(0, &m, &harvest([2, 64, 2]));
+    assert!(!uses);
+    assert_eq!(load.keys().collect::<Vec<_>>(), ["minecraft:wheat"]);
+    m.cargo.get_mut(&id).unwrap().remove("minecraft:wheat");
+    assert!(camp.cargo_for(0, &m, &harvest([60, 64, 2])).1, "seeds alone are not worth a trip");
+    // A shearer goes on while another sheep waits near.
+    add(m.cargo.entry(id).or_default(), "minecraft:white_wool", 2);
+    let shear = |at: Pos| jobs::Job { key: JobKey::Harvest { pos: at }, at, urgent: false, detail: jobs::Detail::Shear };
+    camp.rt.board.clear();
+    assert!(camp.cargo_for(0, &m, &shear([3, 64, 3])).1);
+    assert!(!camp.cargo_for(0, &m, &shear([60, 64, 3])).1);
+}
+
+#[test]
+fn food_picked_into_a_pack_starts_to_rot_there() {
+    let (mut camp, mut m, id) = ripe_row(2, "foundry_settlements:strawberry", 64);
+    assert!(run(&mut camp, &mut m, 1000, |_, m| held(m, id, "foundry_settlements:strawberry") > 0));
+    let lots = &camp.rt.carry[&id]["foundry_settlements:strawberry"];
+    assert_eq!(lots.iter().map(|l| l.n).sum::<u32>(), held(&m, id, "foundry_settlements:strawberry"));
 }

@@ -635,7 +635,7 @@ impl Camp {
     fn plan_mines(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         let zones = &self.zones;
         self.mine_stops.retain(|k| zones.iter().any(|z| z.kind == ZoneKind::Mine && (z.min, z.max) == (k.0, k.1)));
-        if self.mining.satisfied(self.stock(w, "minecraft:cobblestone")) {
+        if self.mining.satisfied(self.stock_and_packs(w, "minecraft:cobblestone")) {
             return;
         }
         let mut stops = Vec::new();

@@ -477,6 +477,16 @@ struct Larder {
 
 /// A colonist eats a food item for `nutrition * 5` hunger (times the saturation research) and loses
 /// `HUNGER_PER_TICK` all day (a Gourmand faster): the same numbers the camp's eating runs on.
+/// The overview's "short of food": under a day of it, or under 30% of the meals wanted.
+pub(crate) fn food_short(camp: &Camp, w: &dyn crate::core::World) -> bool {
+    let stock: Counts = camp.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default()).fold(Counts::new(), |mut all, (item, n)| {
+        *all.entry(item).or_default() += n;
+        all
+    });
+    let l = larder(camp, &stock);
+    l.days == Some(0) || l.percent < 30
+}
+
 fn larder(camp: &Camp, stock: &Counts) -> Larder {
     let rebalance = camp.rt.rules.food_rebalance;
     let (mut meals, mut points) = (0u32, 0.0f32);

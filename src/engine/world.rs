@@ -1493,27 +1493,29 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         Ok(())
     }
 
-    /// Gathers item entities around `pos` into the colonist's cargo.
-    fn gather(&mut self, c: ColonistId, pos: Pos) {
+    /// The item entities within gathering reach of `pos`.
+    fn items_near(&self, pos: Pos) -> Vec<(EntityRef, ItemStack)> {
         let level = self.level;
         let mut found = Vec::new();
-        {
-            let host = self.host.borrow();
-            let host: &dyn Host = &**host;
-            let min = [pos[0] as f64 - 1.5, pos[1] as f64 - 1.5, pos[2] as f64 - 1.5];
-            let max = [pos[0] as f64 + 2.5, pos[1] as f64 + 2.5, pos[2] as f64 + 2.5];
-            let _ = level.visit_entities_in(host, min, max, &mut |e| {
-                if let Some(item) = host.item_entity(e) {
-                    if let Some(Some(stack)) = item.with_stack(host, |v| v.project()) {
-                        found.push((e, stack));
-                    }
-                }
-                std::ops::ControlFlow::Continue(())
-            });
-        }
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let min = [pos[0] as f64 - 1.5, pos[1] as f64 - 1.5, pos[2] as f64 - 1.5];
+        let max = [pos[0] as f64 + 2.5, pos[1] as f64 + 2.5, pos[2] as f64 + 2.5];
+        let _ = level.visit_entities_in(host, min, max, &mut |e| {
+            if let Some(Some(stack)) = host.item_entity(e).and_then(|item| item.with_stack(host, |v| v.project())) {
+                found.push((e, stack));
+            }
+            std::ops::ControlFlow::Continue(())
+        });
+        found
+    }
+
+    /// Gathers what an action at `pos` dropped into the colonist's cargo; `before` is what lay there already.
+    fn gather(&mut self, c: ColonistId, pos: Pos, before: &[(EntityRef, ItemStack)]) {
+        let found = dropped_since(before, self.items_near(pos));
         let Some(uuid) = self.uuids.get(&c).copied() else { return };
+        // The camp step runs in a host transaction: the removal and the smaller stack commit with it.
         let host = &mut **self.host.get_mut();
-        if host.current_transaction(|_, _| ()).is_some() { return; }
         let cargo = self.cargo.entry(uuid).or_default();
         for (e, mut stack) in found {
             let accepted = stack.count().min(cargo.inv_free(&*host, &ItemResource::of(&stack)));
@@ -2614,6 +2616,7 @@ impl World for SunriseWorld<'_, '_> {
             }
             None => (None, false),
         };
+        let before = self.items_near(pos);
         let broke = super::townhall::with_crew_edit(|| self.act_from(eye, PlayerAction::BreakBlock { pos }, stack.clone(), point, false, None, true));
         let r = match broke {
             Ok(r) => r,
@@ -2631,7 +2634,7 @@ impl World for SunriseWorld<'_, '_> {
             return Err(Reason::Refused(format!("{:?}", r.outcome)));
         }
         // The drops fell into the world: gather the ones at the block.
-        self.gather(c, pos);
+        self.gather(c, pos, &before);
         Ok(())
     }
 
@@ -3570,6 +3573,8 @@ impl World for SunriseWorld<'_, '_> {
         };
         let (stack, to_hand) = self.take_tool(c, item).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
         let action = PlayerAction::InteractOn { hand: Hand::Main, target: e, location: [0.0, 0.5, 0.0] };
+        let at = [point[0].floor() as i32, point[1].floor() as i32, point[2].floor() as i32];
+        let before = self.items_near(at);
         match self.act(c, action, Some(stack.clone()), point, false) {
             Ok(r) => {
                 self.return_tool(c, r.held.clone(), to_hand);
@@ -3577,9 +3582,8 @@ impl World for SunriseWorld<'_, '_> {
                 for s in other {
                     let _ = self.retain_output(c, s, true);
                 }
-                let at = [point[0].floor() as i32, point[1].floor() as i32, point[2].floor() as i32];
                 // Wool and other drops land beside the animal.
-                self.gather(c, at);
+                self.gather(c, at, &before);
                 if r.outcome == ActionOutcome::Consumed { Ok(()) } else { Err(Reason::Refused(format!("{:?}", r.outcome))) }
             }
             Err(err) => {
@@ -5672,6 +5676,25 @@ fn apply_jump_strength(
         cache.insert(uuid, want);
     }
     (crawling || changed).then_some(if crawling { -1.0 } else { WATER_MALUS })
+}
+
+/// The items lying after an action that did not lie there before it: its drops, never what someone else left.
+fn dropped_since<E: PartialEq, T>(before: &[(E, T)], after: Vec<(E, T)>) -> Vec<(E, T)> {
+    after.into_iter().filter(|(e, _)| !before.iter().any(|(b, _)| b == e)).collect()
+}
+
+#[cfg(test)]
+mod gather_tests {
+    use super::dropped_since;
+
+    #[test]
+    fn only_what_the_action_dropped_is_taken() {
+        // A thrown item and a player's drop lie there already; the break adds one of the same kind.
+        let before = [(1, "thrown"), (2, "cobblestone")];
+        let after = vec![(1, "thrown"), (2, "cobblestone"), (3, "cobblestone")];
+        assert_eq!(dropped_since(&before, after), vec![(3, "cobblestone")]);
+        assert_eq!(dropped_since(&before, before.to_vec()), Vec::new());
+    }
 }
 
 #[cfg(test)]
