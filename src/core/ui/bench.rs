@@ -19,7 +19,7 @@ pub(crate) fn item_txt(item: &str) -> Txt {
     Txt::key(&format!("item.foundry_settlements.{}", short(item)))
 }
 
-fn title(def: &Product) -> Txt {
+pub(super) fn title(def: &Product) -> Txt {
     if def.dismantles() { Txt::from(line!("fabrication.foundry_settlements.dismantle", "Dismantle %s", Arg::item(def.id))) } else { item_txt(def.item()) }
 }
 

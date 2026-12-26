@@ -1230,7 +1230,7 @@ pub enum Note {
     /// R4: a hard hit comes back at the player who dealt it.
     Thorns { attacker: u32, amount: f32 },
     /// MECHS: a shock charge burst here.
-    ShockBurst { at: Vec3 },
+    ShockBurst { at: Vec3, by: u32 },
     /// MECHS: lightning struck a construct.
     Shocked { entity: u32 },
     /// MECHS: a bombard's shell came down.

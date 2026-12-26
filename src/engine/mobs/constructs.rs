@@ -1,15 +1,20 @@
 //! MECHS (#862): the constructs in the world: their long shots and shells, shock, and what their frames shrug off; hooks and goals only queue or note.
 
 use crate::core::Vec3;
-use crate::core::mobs::constructs::{self, Shot, is_construct};
+use crate::core::camp::Camp;
+use crate::core::mobs::constructs::{self, Quarry, Shot, Target, is_construct};
 use crate::core::raids::Note;
 use crate::engine::{raid_damage, raid_world, state};
 use mod_api::*;
-use std::sync::{Mutex, OnceLock};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Above the template's bow goal (4), below climbing, camping and the witch's throws.
 const SHOOT_PRIORITY: i32 = 3;
 const MAX_QUEUED: usize = 64;
+/// Ticks between two looks at whom each construct may fight.
+const QUARRY_EVERY: u64 = 10;
 
 /// A shot a goal let off, fired at the end of the tick: the AI step may not add entities.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,9 +28,91 @@ struct Fired {
 
 static SPARK: OnceLock<ParticleKey> = OnceLock::new();
 static FIRED: Mutex<Vec<Fired>> = Mutex::new(Vec::new());
+/// Whom each loaded construct may fight, for the hooks, which may not ask the state.
+static QUARRY: Mutex<Option<HashMap<u32, Arc<Quarry>>>> = Mutex::new(None);
+/// Outsiders who attacked a settlement's constructs, and until when they are fought for it.
+static PROVOKED: Mutex<Option<HashMap<(Option<u32>, u32), u64>>> = Mutex::new(None);
+/// Whom the shell going off now may reach.
+static BLAST: Mutex<Option<Arc<Quarry>>> = Mutex::new(None);
+static NOW: AtomicU64 = AtomicU64::new(0);
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A construct not looked at yet has nobody to fight.
+fn quarry_of(construct: u32) -> Arc<Quarry> {
+    lock(&QUARRY).as_ref().and_then(|q| q.get(&construct).cloned()).unwrap_or_default()
+}
+
+/// `attacker`, no raid unit, attacked `construct`: the machines of its raid fight back.
+pub fn provoke(construct: u32, attacker: u32) {
+    let colony = quarry_of(construct).colony;
+    lock(&PROVOKED).get_or_insert_with(HashMap::new).insert((colony, attacker), NOW.load(Ordering::Relaxed) + constructs::GRUDGE);
+}
+
+fn holds(quarry: &Quarry, target: &Target) -> bool {
+    let provoked = lock(&PROVOKED).as_ref().and_then(|p| p.get(&(quarry.colony, target.id)).copied()).is_some_and(|until| NOW.load(Ordering::Relaxed) < until);
+    quarry.holds(target, provoked)
+}
+
+fn target(host: &dyn Host, entity: EntityRef) -> Target {
+    let living = host.living(entity);
+    Target { id: entity.id().get(), living: living.is_some(), player: living.and_then(|l| l.player(host)).map(|p| p.uuid()) }
+}
+
+/// Each tick: who may be fought by whom, and foes that no longer count are let go.
+pub fn sync(host: &mut dyn ServerHost, level: LevelRef, camps: &[Camp], now: u64) {
+    NOW.store(now, Ordering::Relaxed);
+    if now % QUARRY_EVERY != 0 {
+        return;
+    }
+    if let Some(p) = lock(&PROVOKED).as_mut() {
+        p.retain(|_, until| now < *until);
+    }
+    let mut hunted: HashMap<usize, Arc<Quarry>> = HashMap::new();
+    let mut all = HashMap::new();
+    for id in crate::engine::raiders::loaded() {
+        let Some(entity) = host.entity(id).filter(|e| e.level(&*host) == Some(level)) else { continue };
+        if !is_construct(&crate::engine::kind_of(&*host, entity)) {
+            continue;
+        }
+        let (Some(uuid), Some(at)) = (entity.uuid(host), entity.position(&*host)) else { continue };
+        let Some(i) = constructs::camp_of(camps, uuid, at) else { continue };
+        let quarry = hunted.entry(i).or_insert_with(|| {
+            let ids = camps[i].colonists.iter().filter_map(|c| level.entity_by_uuid(&*host, EntityUuid(c.uuid))).map(|e| e.id().get()).collect();
+            Arc::new(Quarry::of(&camps[i], ids))
+        });
+        all.insert(id, quarry.clone());
+    }
+    let ids: Vec<u32> = all.keys().copied().collect();
+    *lock(&QUARRY) = Some(all);
+    for id in ids {
+        let Some(mob) = host.entity(id).and_then(|e| host.mob(e)) else { continue };
+        let Some(foe) = mob.target(&*host).map(|t| target(&*host, t.entity())) else { continue };
+        if !holds(&quarry_of(id), &foe) {
+            let _ = mob.set_target(host, None);
+        }
+    }
+}
+
+/// `living_change_target`: a construct leaves everybody alone but its raid's settlement and who attacks it.
+pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) {
+    let Some(foe) = event.new_target.map(|t| t.entity()) else { return };
+    let me = event.mob.entity();
+    if is_construct(&crate::engine::kind_of(host, me)) && !holds(&quarry_of(me.id().get()), &target(host, foe)) {
+        *event.new_target = None;
+    }
+}
+
+/// `explosion_detonate`: a bombard's shell reaches only whom the raid fights.
+pub fn detonate(host: &dyn Host, event: &mut ExplosionDetonateEvent<'_>) {
+    let Some(quarry) = lock(&BLAST).clone() else { return };
+    event.entities.retain(|&e| holds(&quarry, &target(host, e)));
+}
 
 fn queue(shot: Fired) -> bool {
-    let mut fired = FIRED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut fired = lock(&FIRED);
     if fired.len() >= MAX_QUEUED {
         return false;
     }
@@ -34,12 +121,15 @@ fn queue(shot: Fired) -> bool {
 }
 
 pub fn reset() {
-    FIRED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    lock(&FIRED).clear();
+    *lock(&QUARRY) = None;
+    *lock(&PROVOKED) = None;
+    *lock(&BLAST) = None;
 }
 
 /// `server_tick_post`: looses the shots of this tick.
 pub fn fire_queued(host: &mut dyn ServerHost) {
-    let shots = std::mem::take(&mut *FIRED.lock().unwrap_or_else(|e| e.into_inner()));
+    let shots = std::mem::take(&mut *lock(&FIRED));
     for shot in shots {
         let Some(shooter) = host.entity(shot.shooter) else { continue };
         let (Some(level), Some(uuid)) = (shooter.level(&*host), shooter.uuid(host)) else { continue };
@@ -146,7 +236,7 @@ pub fn projectile_impact(host: &dyn Host, event: &ProjectileImpactEvent<'_>) {
         return;
     }
     if event.kind == constructs::SHOCK_CHARGE {
-        raid_world::note(Note::ShockBurst { at: event.at });
+        raid_world::note(Note::ShockBurst { at: event.at, by: event.owner });
     } else if event.kind == "minecraft:arrow" && host.entity(event.owner).is_some_and(|o| crate::engine::kind_of(host, o) == constructs::SIEGE_BOMBARD) {
         raid_world::note(Note::Shell { projectile: event.projectile, owner: event.owner, at: event.at });
     }
@@ -207,10 +297,11 @@ pub fn halt_uuid(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, still: 
 pub fn apply(host: &mut dyn ServerHost, note: &Note) {
     let Some(level) = host.level(crate::engine::DIMENSION) else { return };
     match *note {
-        Note::ShockBurst { at } => {
+        Note::ShockBurst { at, by } => {
             sparks(host, level, at, constructs::SHOCK_RADIUS / 3.0, 60);
             level.play_sound(host, "minecraft:entity.lightning_bolt.impact", at, SoundSource::Players, 0.7, 1.8, None);
             for entity in constructs_near(host, level, at) {
+                provoke(entity.id().get(), by);
                 shock(host, level, entity);
             }
         }
@@ -223,9 +314,11 @@ pub fn apply(host: &mut dyn ServerHost, note: &Note) {
             if let Some(arrow) = host.entity(projectile) {
                 let _ = arrow.discard(host);
             }
-            // Its own maker as the source, so the blast spares the raid.
+            *lock(&BLAST) = Some(quarry_of(owner));
             let owner = host.entity(owner);
-            if let Err(e) = level.explode(host, owner, at, constructs::SHELL_POWER, false, ExplosionInteraction::None, ExplosionSettings::default()) {
+            let burst = level.explode(host, owner, at, constructs::SHELL_POWER, false, ExplosionInteraction::None, ExplosionSettings::default());
+            *lock(&BLAST) = None;
+            if let Err(e) = burst {
                 log::warn!("foundry: a bombard's shell did not go off: {e:?}");
             }
         }
@@ -272,9 +365,11 @@ fn sparks(host: &mut dyn ServerHost, level: LevelRef, at: Vec3, spread: f64, cou
     }
 }
 
-/// The shot queue and the notes, as the re-entrancy test runs them with the state held.
+/// The shot queue and the target tables, as the re-entrancy test runs them with the state held.
 #[cfg(test)]
 pub(crate) fn queue_probe() {
+    provoke(5, 6);
+    assert!(holds(&quarry_of(5), &Target { id: 6, living: true, player: None }));
     assert!(queue(Fired { shooter: 0, from: [0.0; 3], velocity: [1.0; 3], shell: true, damage: 1.0 }));
     reset();
 }
@@ -291,6 +386,26 @@ mod tests {
         assert_eq!((0..MAX_QUEUED + 5).filter(|_| queue(shot)).count(), MAX_QUEUED);
         reset();
         assert!(queue(shot));
+        reset();
+    }
+
+    #[test]
+    fn constructs_fight_an_outsider_only_for_a_while_after_an_attack_on_their_own_raid() {
+        let _lock = state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        NOW.store(100, Ordering::Relaxed);
+        let raid = |colony| Arc::new(Quarry { colony: Some(colony), players: vec![1], colonists: vec![20] });
+        *lock(&QUARRY) = Some(HashMap::from([(5, raid(1)), (6, raid(1)), (7, raid(2))]));
+        let outsider = Target { id: 30, living: true, player: Some(9) };
+        let fights = |construct, target: &Target| holds(&quarry_of(construct), target);
+        assert!(!fights(5, &outsider) && fights(5, &Target { player: Some(1), ..outsider }));
+        assert!(!fights(99, &Target { player: Some(1), ..outsider }), "one not looked at yet waits");
+        provoke(5, 30);
+        assert!(fights(5, &outsider) && fights(6, &outsider), "the whole raid answers");
+        assert!(!fights(7, &outsider), "another raid does not");
+        NOW.store(100 + constructs::GRUDGE, Ordering::Relaxed);
+        assert!(!fights(5, &outsider));
+        NOW.store(0, Ordering::Relaxed);
         reset();
     }
 

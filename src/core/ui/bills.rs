@@ -13,6 +13,15 @@ fn sheet<'a>(rows: Rows<'a>, title: Txt, back: Screen) -> Sheet<'a> {
     Sheet { rows, title, sub, tab: NO_TAB, row_h: 20, back, body: Body::Bench }
 }
 
+/// The icon and name of what a bench's `item` stands for; a husk is named by the work, not the steel.
+fn made(bench: Bench, item: &str) -> (String, Txt) {
+    match crate::core::fabrication::product(item).filter(|_| bench == Bench::Fabrication) {
+        Some(def) if def.dismantles() => (def.shown().to_owned(), super::bench::title(&def)),
+        Some(def) => (def.item().to_owned(), Txt::item(def.item())),
+        None => (item.to_owned(), Txt::item(item)),
+    }
+}
+
 fn amount(b: &Rows, bill: &ProductionBill) -> Txt {
     match bill.mode {
         BillMode::DoXTimes(n) => Txt::lit(format!("x{n}")),
@@ -27,9 +36,10 @@ pub(super) fn page(mut b: Rows<'_>, only: Option<Bench>) -> Sheet<'_> {
         b.push(Row::Header(Txt::from(bench.line())));
         for bill in camp.bills.of(bench) {
             let open = RowButton { label: Txt::from(line!("bill.foundry_settlements.details", "Details")), tip: None, right: false, enabled: true, marked: false };
+            let (icon, title) = made(bench, &bill.item);
             let row = Row::Goods {
-                icon: bill.output().to_owned(),
-                title: Txt::item(bill.output()),
+                icon,
+                title,
                 sub: Txt::from(camp.bill_state(bill)),
                 value: amount(&b, bill),
                 tone: if bill.suspended { Tone::Off } else { Tone::Muted },
@@ -54,10 +64,10 @@ pub(super) fn page(mut b: Rows<'_>, only: Option<Bench>) -> Sheet<'_> {
 
 pub(super) fn add_page(mut b: Rows<'_>, bench: Bench) -> Sheet<'_> {
     for item in bench.catalog() {
-        let shown = if bench == Bench::Fabrication { crate::core::fabrication::product(item).map_or(item, |p| p.shown()) } else { item };
+        let (icon, title) = made(bench, item);
         let click = Click::Bill(BillClick::Add { bench, item: item.to_owned() });
         let add = RowButton { label: Txt::from(line!("bill.foundry_settlements.add_short", "Add")), tip: None, right: false, enabled: b.allowed(&click), marked: b.camp.bills.of(bench).any(|x| x.item == item) };
-        let row = Row::Goods { icon: shown.to_owned(), title: Txt::item(shown), sub: Txt::lit(""), value: Txt::lit(""), tone: Tone::Muted, buttons: vec![add], tip: None };
+        let row = Row::Goods { icon, title, sub: Txt::lit(""), value: Txt::lit(""), tone: Tone::Muted, buttons: vec![add], tip: None };
         b.act(row, click);
     }
     sheet(b, Txt::from(bench.line()), Screen::Bills(Some(bench)))
@@ -134,7 +144,7 @@ pub(super) fn bill_page(mut b: Rows<'_>, id: u32) -> Option<Sheet<'_>> {
     };
     b.button(Some(Txt::from(line!("bill.foundry_settlements.output", "Take it"))), Txt::from(output), None, Click::Bill(BillClick::Output { id }), true, false);
     b.button(None, Txt::from(line!("bill.foundry_settlements.delete", "Delete the bill")), None, Click::Bill(BillClick::Delete { id }), true, false);
-    Some(sheet(b, Txt::item(item), Screen::Bills(Some(bench))))
+    Some(sheet(b, made(bench, &bill.item).1, Screen::Bills(Some(bench))))
 }
 
 /// The button other pages open the bills with.

@@ -295,6 +295,9 @@ pub fn damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
     let victim = event.entity as u32;
     if let Some(attacker) = by {
         if !raid_unit(attacker) {
+            if crate::core::mobs::constructs::is_construct(event.kind) {
+                super::mobs::constructs::provoke(victim, attacker);
+            }
             let hit = capture(level, event, amount);
             if is_flesh(event.kind) {
                 queue(victim, attacker, super::hand_of(level), ray, hit.clone());

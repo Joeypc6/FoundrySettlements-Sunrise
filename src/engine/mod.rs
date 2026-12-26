@@ -903,6 +903,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             end_day(host, state, &days);
         }
         raid_world::sweep_bars(host, &state.camps);
+        mobs::constructs::sync(host, level, &state.camps, time);
         // RAIDS-R4B
         raid_fire::sync(state.rules.arson, &state.camps);
         // REPAIR-RP2

@@ -495,7 +495,7 @@ impl Camp {
         for (item, n) in def.ingredients {
             self.fetch(w, item, *n, bench, cargo, stages, reserved)?;
         }
-        let dest = self.product_store(self.colonists[i].id, def.id, bench).ok_or(Reason::NoStorageSpace)?;
+        let dest = self.product_store(self.colonists[i].id, def.item(), bench).ok_or(Reason::NoStorageSpace)?;
         let made = recipe(&def);
         let ticks = w.material_data().work_ticks(&made.inputs, def.work_secs * TICKS_PER_SEC);
         stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: made }, self.workstation_ticks(bench, ticks)));

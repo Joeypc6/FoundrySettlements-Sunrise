@@ -3,9 +3,10 @@
 use crate::core::camp::Camp;
 use crate::core::factions::FactionKind;
 use crate::core::raid_run;
+use crate::core::raiders::FOLLOW_RANGE;
 use crate::core::raids::{self, Culture, Horde};
 use crate::core::recreation::roll;
-use crate::core::{Vec3, World, claims::Claim};
+use crate::core::{Vec3, World};
 use serde::{Deserialize, Serialize};
 
 pub const BLADE_STALKER: &str = "foundry_settlements:blade_stalker";
@@ -38,6 +39,8 @@ pub const HEAVY_STUN: u64 = 60;
 /// How long a construct that came to stays adapted.
 pub const ADAPT: u64 = 600;
 const STEP: u64 = 20;
+/// How long constructs go on fighting an outsider who attacked them.
+pub const GRUDGE: u64 = 1_200;
 
 pub fn is_construct(kind: &str) -> bool {
     raids::raider(kind).is_some_and(|(culture, _)| culture == Culture::Construct)
@@ -113,13 +116,44 @@ pub fn halted(camp: &Camp, uuid: u128, now: u64) -> bool {
     camp.shocked.iter().any(|s| s.uuid == uuid && now < s.until)
 }
 
-/// The camp that keeps the shock of a construct at `at`: the one it raids, else the nearest.
+/// The settlement a construct at `at` fights: the one it raids, else the nearest running one it could see from there.
 pub fn camp_of(camps: &[Camp], uuid: u128, at: Vec3) -> Option<usize> {
     let away = |c: &Camp| {
-        let heart = Claim::of(c).heart();
-        (f64::from(heart[0]) - at[0]).powi(2) + (f64::from(heart[2]) - at[2]).powi(2)
+        let heart = c.hall.unwrap_or(c.center);
+        (f64::from(heart[0]) - at[0]).hypot(f64::from(heart[2]) - at[2])
     };
-    camps.iter().position(|c| raid_run::on_roster(c, uuid)).or_else(|| (0..camps.len()).min_by(|&a, &b| away(&camps[a]).total_cmp(&away(&camps[b]))))
+    let near = |c: &Camp| !c.clock.paused() && !c.fully_abandoned && away(c) <= f64::from(c.claim_radius) * 16.0 + FOLLOW_RANGE;
+    camps
+        .iter()
+        .position(|c| raid_run::on_roster(c, uuid))
+        .or_else(|| (0..camps.len()).filter(|&i| near(&camps[i])).min_by(|&a, &b| away(&camps[a]).total_cmp(&away(&camps[b]))))
+}
+
+/// Whom a settlement's constructs fight: its residents and colonists (by entity id), nobody else unprovoked.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Quarry {
+    pub colony: Option<u32>,
+    pub players: Vec<u128>,
+    pub colonists: Vec<u32>,
+}
+
+/// An entity a construct could aim at or a shell could reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub id: u32,
+    pub living: bool,
+    pub player: Option<u128>,
+}
+
+impl Quarry {
+    pub fn of(camp: &Camp, colonists: Vec<u32>) -> Quarry {
+        Quarry { colony: Some(camp.colony_id), players: camp.permissions.residents(camp.owner), colonists }
+    }
+
+    /// Whether `target` is fair game; `provoked`: it attacked them lately.
+    pub fn holds(&self, target: &Target, provoked: bool) -> bool {
+        target.living && (provoked || target.player.map_or_else(|| self.colonists.contains(&target.id), |p| self.players.contains(&p)))
+    }
 }
 
 /// Holds the stunned still and lets them go again.
@@ -144,7 +178,7 @@ pub const FLESH_EFFECTS: [&str; 12] = [
 pub fn unfelt(damage_type: &str) -> bool {
     matches!(
         crate::core::short(damage_type),
-        "drown" | "starve" | "dry_out" | "freeze" | "wither" | "magic" | "on_fire" | "in_fire" | "hot_floor" | "campfire"
+        "drown" | "in_wall" | "starve" | "dry_out" | "freeze" | "wither" | "magic" | "on_fire" | "in_fire" | "hot_floor" | "campfire"
     )
 }
 

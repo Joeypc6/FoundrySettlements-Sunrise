@@ -189,7 +189,7 @@ fn construct_health_files_use_the_plan_without_blood_or_pain() {
 
 #[test]
 fn constructs_shrug_off_poison_suffocation_heat_and_cold_but_not_blows() {
-    for harm in ["minecraft:magic", "minecraft:wither", "minecraft:drown", "minecraft:starve", "minecraft:freeze", "minecraft:on_fire", "minecraft:in_fire", "minecraft:hot_floor"] {
+    for harm in ["minecraft:magic", "minecraft:wither", "minecraft:drown", "minecraft:in_wall", "minecraft:starve", "minecraft:freeze", "minecraft:on_fire", "minecraft:in_fire", "minecraft:hot_floor"] {
         assert!(cx::unfelt(harm), "{harm}");
     }
     for harm in ["minecraft:mob_attack", "minecraft:arrow", "minecraft:lava", "minecraft:explosion", "minecraft:player_attack", "minecraft:lightning_bolt", "minecraft:generic_kill", "minecraft:out_of_world"] {
@@ -210,8 +210,50 @@ fn a_fallen_construct_leaves_no_blood_body_or_captive() {
         assert!(raid_fate::died(&mut camp, uuid, &kind, Some([30.5, 64.0, 0.5]), NOW));
     }
     assert!(camp.corpses.is_empty());
-    let filth = serde_json::to_string(&camp).unwrap();
-    assert!(!filth.contains("\"Blood\""));
+    let blood = |c: &Camp| c.rt.filth.queue.iter().filter(|p| p.kind == crate::core::filth::Kind::Blood).count();
+    assert_eq!(blood(&camp), 0);
+    let (mut flesh, mut m) = (colony(8, 0.0), world());
+    assert_eq!(raids::start(&mut flesh, &mut m, true, Some(Culture::Barbarian), Some(1)), Start::Started);
+    let (uuid, kind) = members(&flesh).remove(0);
+    assert!(raid_fate::died(&mut flesh, uuid, &kind, Some([30.5, 64.0, 0.5]), NOW));
+    assert_eq!(blood(&flesh), 1, "flesh bleeds on the same ground");
+}
+
+#[test]
+fn a_construct_shell_reaches_only_residents_colonists_and_attackers() {
+    use crate::core::permissions::Rank;
+    let mut camp = colony(2, 0.0);
+    for (player, rank) in [(2, Rank::Officer), (3, Rank::Member), (4, Rank::Friend), (5, Rank::Visitor), (6, Rank::Hostile)] {
+        camp.permissions.set_rank(player, rank);
+    }
+    let quarry = cx::Quarry::of(&camp, vec![50, 51]);
+    let player = |id, uuid| cx::Target { id, living: true, player: Some(uuid) };
+    let mob = |id| cx::Target { id, living: true, player: None };
+    let thing = |id| cx::Target { id, living: false, player: None };
+    let mut caught = vec![player(1, OWNER), player(2, 2), player(3, 3), player(4, 4), player(5, 5), player(6, 6), player(7, 7), mob(50), mob(51), mob(60), mob(61), thing(70), thing(50)];
+    // The neutral player 7 and the foreign guard 61 shot at them; so did a cart's rider, not the cart 70.
+    caught.retain(|t| quarry.holds(t, [7, 61, 70].contains(&t.id)));
+    assert_eq!(caught, [player(1, OWNER), player(2, 2), player(3, 3), player(7, 7), mob(50), mob(51), mob(61)]);
+    assert!(!cx::Quarry::default().holds(&player(1, OWNER), false), "a stray far from everyone fights nobody");
+}
+
+#[test]
+fn the_clockwork_remnant_takes_no_gift_call_or_peace() {
+    use crate::core::peace_talks;
+    let id = FactionKind::Clockwork.slot();
+    let mut camp = colony(4, 0.0);
+    camp.factions = crate::core::factions::FactionBook::new(7);
+    assert_eq!(camp.factions.gift(id, 10_000, NOW), 0.0);
+    assert!(!camp.factions.can_call(id, NOW) && !camp.factions.call(id, NOW));
+    assert_eq!(camp.factions.get(id).unwrap().goodwill, -100.0);
+    for seed in 0..200 {
+        camp.trade.events.peace_talks = None;
+        assert!(peace_talks::invite(&mut camp, NOW, seed));
+        assert_ne!(camp.trade.events.peace_talks.unwrap().faction, id);
+    }
+    camp.trade.events.peace_talks = None;
+    camp.factions.list.retain(|f| f.id == id);
+    assert!(!peace_talks::can_invite(&camp));
 }
 
 #[test]
@@ -258,8 +300,15 @@ fn the_construct_tick_holds_the_stunned_then_lets_them_go() {
 #[test]
 fn a_shock_is_kept_by_the_camp_the_construct_raids() {
     let (raided, _) = raided(3);
-    let near = Camp::new(5, "Near", [500, 64, 0]);
+    let mut near = Camp::new(5, "Near", [500, 64, 0]);
     let uuid = members(&raided)[0].0;
+    let reach = f64::from(near.claim_radius) * 16.0 + raiders::FOLLOW_RANGE;
+    let far = [500.0 + reach + 1.0, 64.0, 0.0];
+    assert_eq!(cx::camp_of(std::slice::from_ref(&near), 0xDEAD, [500.0 + reach, 64.0, 0.0]), Some(0));
+    assert_eq!(cx::camp_of(std::slice::from_ref(&near), 0xDEAD, far), None, "too far off to be its business");
+    near.clock.paused_since = Some(NOW);
+    assert_eq!(cx::camp_of(std::slice::from_ref(&near), 0xDEAD, [500.0, 64.0, 0.0]), None, "a paused settlement takes no strays");
+    near.clock.paused_since = None;
     let camps = [near, raided];
     assert_eq!(cx::camp_of(&camps, uuid, [500.0, 64.0, 0.0]), Some(1));
     assert_eq!(cx::camp_of(&camps, 0xDEAD, [490.0, 64.0, 0.0]), Some(0), "a stray one: the nearest");
@@ -335,6 +384,22 @@ fn a_bill_takes_construct_husks_apart() {
     camp.order_production(&m, Bench::Fabrication, def.id, BillMode::DoXTimes(2)).unwrap();
     assert!(run(&mut camp, &mut m, 12_000, |_, m| in_stock(m, STEEL) == 6 && in_stock(m, COMPONENT) == 2), "{:?} {}", m.containers[&STOCK], camp.colonists[0].status);
     assert_eq!(total(&m, def.id), 0);
+}
+
+#[test]
+fn construct_husk_bills_are_named_by_the_husk() {
+    use crate::core::screens::{Live, Screen};
+    let mut m = Mock::default();
+    let mut camp = smithy(&mut m);
+    let ids: Vec<(u32, &str)> = KINDS.map(|k| husk(k).id).into_iter().map(|h| (camp.order_production(&m, Bench::Fabrication, h, BillMode::DoXTimes(1)).unwrap(), h)).collect();
+    let shown = |screen| format!("{:?}", crate::core::ui::build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap().0);
+    let list = shown(Screen::Bills(Some(Bench::Fabrication)));
+    for (id, husk) in ids {
+        let name = format!("fabrication.foundry_settlements.dismantle\", args: [Item(\"{husk}\")]");
+        assert!(list.contains(&name), "{husk}: {list}");
+        assert!(shown(Screen::Bill(id)).contains(&name), "{husk}");
+    }
+    assert!(!list.contains("item.foundry_settlements.steel") && !list.contains(&format!("Item(\"{STEEL}\")")));
 }
 
 #[test]
