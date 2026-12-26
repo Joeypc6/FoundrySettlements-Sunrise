@@ -142,6 +142,7 @@ fn full() -> Camp {
         halt: Some(([0.0; 3], NOW - 17)),
         walk: Some(super::animals::leading::WalkIn { since: NOW - 16, next: NOW + 4, pen: 1, to: [0; 3], outside: 0.0 }),
         gates: Vec::new(),
+        via: Some(super::animals::leading::Via { gate: [0; 3], front: [0.0; 3], past: [0.0; 3], through: true, push: false, since: NOW - 25 }),
     });
     c.herd.push(HerdAnimal { uuid: 8, kind: "minecraft:wolf".into(), data: trained(), ..Default::default() });
     c.cures.push(mobs::cure::Treatment { zombie: 1, bed: [0; 3], started: NOW - 23, progress: 5 });

@@ -72,6 +72,9 @@ pub struct Via {
     pub past: Vec3,
     /// Lined up, now walking through.
     pub through: bool,
+    /// The animal stopped at the row and is being moved in by hand.
+    #[serde(default)]
+    pub push: bool,
     pub since: u64,
 }
 
@@ -131,6 +134,7 @@ impl Lead {
             .chain(self.still.iter_mut().map(|s| &mut s.1))
             .chain(self.halt.iter_mut().map(|h| &mut h.1))
             .chain(self.walk.iter_mut().flat_map(|w| [&mut w.since, &mut w.next]))
+            .chain(self.via.iter_mut().map(|v| &mut v.since))
     }
 }
 
@@ -357,6 +361,7 @@ fn gateway(w: &dyn World, gates: &[HeldGate], primary: &HeldGate, width: f64, no
         front: spot(width / 2.0 + 2.0)?,
         past: spot(-(width / 2.0 + 3.0))?,
         through: false,
+        push: false,
         since: now,
     })
 }
@@ -376,9 +381,31 @@ fn line_up(camp: &mut Camp, w: &dyn World, k: usize, first: usize, now: u64) {
     }
 }
 
+/// Where to move a stalled animal next: onto the middle line before the gates while it is off it, else straight
+/// through until its whole body is past them. `None` once it is far from the row.
+fn push_to(g: &HeldGate, via: &Via, width: f64, beast: Vec3) -> Option<Vec3> {
+    let (along, across) = offsets(g, beast);
+    if along.abs() >= width / 2.0 + 1.0 {
+        return None;
+    }
+    let (on, side_to) = if g.x_axis { (0, 2) } else { (2, 0) };
+    let middle = via.past[side_to] - f64::from(g.at[side_to]) - 0.5;
+    let from = f64::from(g.from);
+    let to = if along * from > 0.0 && (across - middle).abs() > 0.3 {
+        from * (width / 2.0 + 0.5)
+    } else {
+        -from * (width / 2.0 + 1.0)
+    };
+    let mut at = beast;
+    at[on] = f64::from(g.at[on]) + 0.5 + to;
+    at[side_to] = via.past[side_to];
+    Some(at)
+}
+
 /// Takes the handler to the line-up spot and on through; false once the animal is past the gates.
 fn pass_gateway(camp: &mut Camp, w: &mut dyn World, k: usize, pos: Vec3, beast: Vec3, now: u64) -> bool {
     let margin = margin(w, camp.leads[k].animal);
+    let width = width(w, camp.leads[k].animal);
     let lead = &mut camp.leads[k];
     let Some(mut via) = lead.via else {
         return false;
@@ -391,14 +418,31 @@ fn pass_gateway(camp: &mut Camp, w: &mut dyn World, k: usize, pos: Vec3, beast: 
     {
         (via.through, via.since) = (true, now);
     }
-    let clear = (lead.gates.iter())
-        .find(|g| g.at == via.gate)
-        .is_none_or(|g| side(offsets(g, beast).0, margin) == -g.from);
+    let gate = lead.gates.iter().find(|g| g.at == via.gate);
+    // A pushed body goes on until it is out of the gate's whole block.
+    let margin = if via.push { width / 2.0 + 0.5 } else { margin };
+    let clear = gate.is_none_or(|g| side(offsets(g, beast).0, margin) == -g.from);
+    // The game's own walking can stop at the row, on the lead or off it: a path for a wide body starts at its
+    // middle block, and from between the posts there is none.
+    let still = match lead.halt {
+        Some((at, since)) if apart(at, beast) <= HALT_MOVE => now >= since + HALT_TICKS,
+        _ => {
+            lead.halt = Some((beast, now));
+            false
+        }
+    };
+    let push = gate.and_then(|g| push_to(g, &via, width, beast));
+    if via.through && !via.push && still && push.is_some() {
+        (via.push, via.since) = (true, now);
+    }
     if via.through && (clear || now >= via.since + THROUGH_TICKS) {
         lead.via = None;
         return false;
     }
     lead.via = Some(via);
+    if let Some(at) = push.filter(|_| via.push) {
+        w.step_animal(lead.animal, at);
+    }
     let to = if via.through { via.past } else { via.front };
     if via.through && behind > LAG {
         w.stop(id);

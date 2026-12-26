@@ -1746,6 +1746,21 @@ fn crate_rest_key(at: Pos) -> u128 {
     0xF0C4_A7E5_u128 << 96 | u128::from(at[0] as u32) << 64 | u128::from(at[1] as u32) << 32 | u128::from(at[2] as u32)
 }
 
+/// One tick's walk straight at `at`, past the mob's own navigation.
+fn push(host: &mut dyn ServerHost, e: EntityRef, at: Vec3) {
+    const STEP: f64 = 0.12;
+    if let Some(mob) = host.mob(e) {
+        mob.stop(host);
+    }
+    let Some(pos) = e.position(&*host) else { return };
+    let fall = e.delta_movement(&*host).map_or(0.0, |v| v[1]);
+    let (x, z) = (at[0] - pos[0], at[2] - pos[2]);
+    let k = STEP / x.hypot(z).max(STEP);
+    if let Err(err) = e.set_delta_movement(host, [x * k, fall, z * k]) {
+        log::debug!("foundry: stepping velocity refused: {err:?}");
+    }
+}
+
 impl World for SunriseWorld<'_, '_> {
     fn material_data(&self) -> std::sync::Arc<crate::core::materials::MaterialData> { super::materials::data() }
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
@@ -1848,19 +1863,14 @@ impl World for SunriseWorld<'_, '_> {
 
     // Navigation goes to whole blocks only; a point between two is walked at by velocity.
     fn step_to(&mut self, c: ColonistId, at: Vec3) {
-        const STEP: f64 = 0.12;
         let Some(&e) = self.entities.get(&c) else { return };
         super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
-        let host = &mut **self.host.get_mut();
-        if let Some(mob) = host.mob(e) {
-            mob.stop(host);
-        }
-        let Some(pos) = e.position(&*host) else { return };
-        let fall = e.delta_movement(&*host).map_or(0.0, |v| v[1]);
-        let (x, z) = (at[0] - pos[0], at[2] - pos[2]);
-        let k = STEP / x.hypot(z).max(STEP);
-        if let Err(err) = e.set_delta_movement(host, [x * k, fall, z * k]) {
-            log::debug!("foundry: stepping velocity refused: {err:?}");
+        push(&mut **self.host.get_mut(), e, at);
+    }
+
+    fn step_animal(&mut self, handle: u64, at: Vec3) {
+        if let Some(e) = self.creature(handle) {
+            push(&mut **self.host.get_mut(), e, at);
         }
     }
 

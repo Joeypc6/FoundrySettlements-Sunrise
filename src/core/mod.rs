@@ -1173,6 +1173,10 @@ pub trait World {
     fn step_to(&mut self, c: ColonistId, at: Vec3) {
         self.walk_to(c, camp::block_of(at), camp::SPEED);
     }
+    /// Moves an animal straight at a point, where its own path finder finds no way.
+    fn step_animal(&mut self, animal: u64, at: Vec3) {
+        self.walk_animal(animal, camp::block_of(at));
+    }
     /// Walk urgently, using the entity's sprint state where available.
     fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         self.walk_to(c, target, speed);

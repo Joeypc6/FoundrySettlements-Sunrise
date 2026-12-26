@@ -64,6 +64,8 @@ struct Field {
     width: f32,
     /// On its lead the cow is a box pulled straight at the handler, as the game's leash pulls it.
     body: bool,
+    /// Nothing moves it by hand either.
+    no_push: bool,
 }
 
 /// One of the gate blocks beside `GATE` in a gateway `wide` blocks across.
@@ -179,6 +181,7 @@ impl Field {
             beside: HashSet::new(),
             width: 0.9,
             body: false,
+            no_push: false,
         }
     }
 
@@ -235,12 +238,15 @@ impl Field {
         cells(p[0]).any(|x| cells(p[2]).any(|z| self.cell([x, 64, z], true).solid.is_some()))
     }
 
-    /// Pulled in a straight line until within two blocks; a blocked axis stays, the other slides.
+    /// Pulled in a straight line until within two blocks.
     fn drag_cow(&mut self) {
-        if flat(self.cow, self.handler) <= 2.0 {
-            return;
+        if flat(self.cow, self.handler) > 2.0 {
+            self.push_cow(toward(self.cow, self.handler, self.cow_speed));
         }
-        let next = toward(self.cow, self.handler, self.cow_speed);
+    }
+
+    /// Moves the cow's box to `next`; a blocked axis stays, the other slides.
+    fn push_cow(&mut self, next: Vec3) {
         for axis in [0, 2] {
             let mut to = self.cow;
             to[axis] = next[axis];
@@ -327,6 +333,11 @@ impl World for Field {
     }
     fn step_to(&mut self, _c: ColonistId, at: Vec3) {
         self.handler = toward(self.handler, at, 0.25);
+    }
+    fn step_animal(&mut self, _handle: u64, at: Vec3) {
+        if !self.no_push {
+            self.push_cow(toward(self.cow, at, 0.1));
+        }
     }
     fn walk_cell(&self, p: Pos) -> Option<Cell> {
         Some(self.cell(p, false))
@@ -963,6 +974,7 @@ fn held_gates_are_saved_shut_after_a_reload_and_old_saves_load() {
             front: [3.0, 64.0, 1.5],
             past: [-3.0, 64.0, 1.5],
             through: true,
+            push: true,
             since: 8,
         }),
     });
@@ -1040,6 +1052,29 @@ fn a_wide_body_on_the_lead_gets_through_the_middle_of_the_gateway() {
         assert!(camp.rt.backoff.is_empty(), "{width} through {wide}: {:?}", camp.rt.backoff);
         assert!(w.moved.is_empty(), "nobody is teleported");
     }
+}
+
+#[test]
+fn a_wide_body_that_stalls_in_the_gateway_is_walked_the_rest_of_the_way_in() {
+    // The game finds no path for a wide mob from the middle of a gateway: it moves neither on its lead nor to an
+    // order once its own middle is past the fence line.
+    for (width, wide) in [(4.0, 5), (3.5, 4)] {
+        let mut w = Field::new(9);
+        (w.width, w.wide, w.body, w.balks_at) = (width, wide, true, 0.0);
+        let mut camp = roping(&w);
+        until_done(&mut camp, &mut w, 1200);
+        wait_out_the_doorway(&mut camp, &mut w);
+        assert!(w.cow[0] - f64::from(width) / 2.0 >= 0.0, "{width} through {wide}: still in the gateway at {:?}", w.cow);
+        assert!(!w.gate_open && w.open_extra.is_empty() && !w.leashed, "{width} through {wide}");
+        assert!(camp.rt.backoff.is_empty(), "{width} through {wide}: {:?}", camp.rt.backoff);
+        assert!(w.moved.is_empty(), "nobody is teleported");
+    }
+    // The control: with nothing to move it, the same animal is left in the gateway.
+    let mut w = Field::new(9);
+    (w.width, w.wide, w.body, w.balks_at, w.no_push) = (4.0, 5, true, 0.0, true);
+    let mut camp = roping(&w);
+    until_done(&mut camp, &mut w, 1200);
+    assert!(w.cow[0] < 2.0, "{:?}", w.cow);
 }
 
 #[test]
