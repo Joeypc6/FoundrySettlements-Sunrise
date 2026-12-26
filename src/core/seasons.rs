@@ -95,14 +95,14 @@ impl Calendar {
 fn curve(day_clock: u64, season_days: u64) -> f32 {
     /// Seasons since the start of spring, and degrees.
     const PTS: [(f32, f32); 8] = [
-        (0.0, -10.0),
-        (0.5, 0.0),
+        (0.0, 0.0),
+        (0.5, 2.0),
         (1.5, 10.0),
         (2.5, 0.0),
         (3.0, -10.0),
         (3.25, WINTER_C),
-        (3.75, WINTER_C),
-        (4.0, -10.0),
+        (3.6, WINTER_C),
+        (4.0, 0.0),
     ];
     let season = MC_DAY * season_days.max(1);
     let t = (day_clock % (season * 4)) as f32 / season as f32;

@@ -49,7 +49,7 @@ fn slept_nights_bring_the_next_season_closer() {
 #[test]
 fn the_year_warms_and_cools_without_jumps() {
     let at = |days: f32| season_c((days * DAY as f32) as u64, 5, 0.8);
-    assert!(at(7.5) > 9.0 && at(2.5).abs() < 0.5 && at(12.5).abs() < 0.5);
+    assert!(at(7.5) > 9.0 && (1.0..4.0).contains(&at(2.5)) && at(12.5).abs() < 0.5);
     assert_eq!(at(17.5), WINTER_C);
     let steps: Vec<f32> = (0..=80).map(|i| at(i as f32 / 4.0)).collect();
     for w in steps.windows(2) {
@@ -148,6 +148,10 @@ fn planned(camp: &mut Camp, m: &Mock) -> Vec<(Pos, String)> {
     out
 }
 
+fn running(camp: &mut Camp) -> &mut Greenhouse {
+    std::sync::Arc::make_mut(&mut camp.rt.greenhouse)
+}
+
 fn farm(bed: &str) -> (Mock, Camp) {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
@@ -182,12 +186,14 @@ fn loam_and_running_basins_are_beds() {
     assert_eq!(planned(&mut camp, &m), vec![(FIELD, "foundry_settlements:rice_seeds".to_owned())]);
     let (mut m, mut camp) = farm(HYDROPONIC_BASIN);
     assert_eq!(planned(&mut camp, &m), [], "a basin without power is not sown");
-    camp.rt.greenhouse.basins.insert(FIELD);
+    running(&mut camp).basins.insert(FIELD);
     assert_eq!(planned(&mut camp, &m), vec![(FIELD, "foundry_settlements:rice_seeds".to_owned())]);
     m.climate = Some(climate(0.8, 17.5));
     assert_eq!(planned(&mut camp, &m), [], "too cold in the open");
-    camp.rt.greenhouse.lamps.push([2, 66, 2]);
+    running(&mut camp).lamps.push([2, 66, 2]);
     assert_eq!(planned(&mut camp, &m).len(), 1, "the sun lamp keeps it warm");
+    running(&mut camp).night = true;
+    assert_eq!(planned(&mut camp, &m).len(), 1, "sown at night for the lamp's next day");
     m.blocks.insert(OVER, BlockView::Block { id: "minecraft:wheat".into(), mature: true });
     camp.plan(&m);
     assert!(camp.rt.board.iter().any(|j| j.key == JobKey::Harvest { pos: OVER }));
@@ -211,7 +217,7 @@ fn state(grid: &mut PowerGrid) -> &mut ConsumerState {
 fn a_powered_basin_grows_every_crop_faster() {
     let mut grid = grid(ConsumerKind::HydroponicBasin, 8);
     grid.step_consumers(&Rules::default());
-    let mut green = Greenhouse::of(&grid);
+    let mut green = Greenhouse::of(&grid, &Rules::default());
     assert_eq!(green.basin_speed(FIELD, true), BASIN_SPEED);
     let dim = green.basin_speed(FIELD, false);
     assert!(dim > 0.0 && dim < 1.0);
@@ -227,7 +233,7 @@ fn a_powered_basin_grows_every_crop_faster() {
     }
     grid.step_consumers(&Rules::default());
     grid.step_consumers(&Rules::default());
-    assert_eq!(Greenhouse::of(&grid).basin_speed(FIELD, true), 0.0, "the charge is gone");
+    assert_eq!(Greenhouse::of(&grid, &Rules::default()).basin_speed(FIELD, true), 0.0, "the charge is gone");
     let rice = crops::def("foundry_settlements:rice").unwrap();
     assert_eq!(crops::jade_status(rice, 3, 20.0, 15, &Bed::Basin { speed: 0.0 }).key, "message.foundry_settlements.jade_crop_unpowered");
 }
@@ -239,15 +245,15 @@ fn a_sun_lamp_shines_by_day_and_glows_at_night() {
     grid.set_night(false);
     assert_eq!(grid.step_consumers(&rules), [(FIELD, true)]);
     assert_eq!(state(&mut grid).stored_eu, 76);
-    let day = Greenhouse::of(&grid);
+    let day = Greenhouse::of(&grid, &Rules::default());
     let edge = [FIELD[0] + LAMP_REACH as i32, FIELD[1], FIELD[2]];
     assert!(day.shines_on(edge) && !day.shines_on([edge[0] + 1, edge[1], edge[2]]));
     grid.set_night(true);
     assert_eq!(grid.step_consumers(&rules), [], "it stays lit");
     assert_eq!(state(&mut grid).stored_eu, 76 - SUN_LAMP_NIGHT_EU);
     assert_eq!(grid.colony_summary(FIELD, 16, &rules).demand_eu, SUN_LAMP_NIGHT_EU);
-    let night = Greenhouse::of(&grid);
-    assert!(night.warms(edge) && !night.shines_on(edge));
+    let night = Greenhouse::of(&grid, &Rules::default());
+    assert!(night.reaches(edge) && !night.shines_on(edge), "the glow neither warms nor feeds");
     let mut camp = Camp::new(1, "Glass", [0, 64, 0]);
     camp.sync_power_with_rules(&grid, &rules);
     assert_eq!(camp.rt.powered_lights, [FIELD]);
@@ -260,22 +266,101 @@ fn crops_wilt_only_after_a_long_outage() {
     assert_ne!(wilts_after([0, 64, 0]), wilts_after([1, 64, 0]), "not all at once");
     let mut grid = grid(ConsumerKind::HydroponicBasin, 0);
     grid.step_consumers(&rules);
-    assert_eq!(grid.dry_basins(), [(FIELD, false)]);
-    state(&mut grid).dry_ticks = wilts_after(FIELD) - 1;
-    // A settlement whose time stands still does not dry out.
+    assert_eq!(state(&mut grid).dry_ticks, 1);
+    let almost = wilts_after(FIELD) - 1;
+    state(&mut grid).dry_ticks = almost;
+    // A settlement whose time stands still does not dry out, not even under a neighbour's power storm.
     grid.hold(|_| true);
+    grid.outage(|_| true);
     grid.step_consumers(&rules);
-    assert_eq!((state(&mut grid).dry_ticks, grid.dry_basins()), (wilts_after(FIELD) - 1, vec![]));
+    assert_eq!(state(&mut grid).dry_ticks, almost);
     grid.hold(|_| false);
+    grid.outage(|_| false);
     grid.on_chunk_unload(chunk_of(FIELD));
     grid.step_consumers(&rules);
-    assert_eq!(state(&mut grid).dry_ticks, wilts_after(FIELD) - 1, "nor does an unloaded one");
+    assert_eq!(state(&mut grid).dry_ticks, almost, "nor does an unloaded one");
     grid.on_chunk_load(chunk_of(FIELD));
-    // A power storm counts as an outage.
+    assert_eq!(grid.wilting_basins(|_| Some(true)), Vec::<Pos>::new());
+    // Its own power storm counts as an outage.
     grid.outage(|_| true);
-    assert_eq!(grid.dry_basins(), [(FIELD, true)]);
-    grid.refresh_basin(FIELD);
-    assert_eq!(grid.dry_basins(), []);
+    assert_eq!(grid.wilting_basins(|_| Some(true)), [FIELD]);
+    assert_eq!(state(&mut grid).dry_ticks, 0);
+}
+
+#[test]
+fn a_slept_night_does_not_dry_a_basin() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let mut grid = grid(ConsumerKind::HydroponicBasin, 0);
+    grid.step_consumers(&Rules::default());
+    m.time = 1_000;
+    camp.tick(&mut m);
+    m.slept = 10_000;
+    camp.skip_night(10_000, m.time, 24_000);
+    m.time += 1;
+    camp.tick(&mut m);
+    grid.step_consumers(&Rules::default());
+    assert_eq!(state(&mut grid).dry_ticks, 2, "one tick passed for the machines");
+    assert_eq!(camp.calendar(m.time).day, 0);
+}
+
+#[test]
+fn power_off_by_rule_stops_basins_and_darkens_lamps() {
+    let off = Rules { power_enabled: false, ..Rules::default() };
+    let mut grid = grid(ConsumerKind::SunLamp, 100);
+    let basin = [FIELD[0], FIELD[1], FIELD[2] + 1];
+    grid.set_node(basin, PowerNode::Consumer(ConsumerState { stored_eu: 100, ..ConsumerState::new(ConsumerKind::HydroponicBasin) }));
+    grid.step_consumers(&Rules::default());
+    // The saved flags still say powered.
+    assert_eq!(Greenhouse::of(&grid, &Rules::default()).basins.len(), 1);
+    let green = Greenhouse::of(&grid, &off);
+    assert!(green.basins.is_empty() && green.lamps.is_empty());
+    let (mut m, mut camp) = farm(HYDROPONIC_BASIN);
+    camp.sync_power_with_rules(&grid, &off);
+    m.blocks.insert(FIELD, BlockView::Block { id: HYDROPONIC_BASIN.into(), mature: false });
+    assert_eq!(planned(&mut camp, &m), []);
+    assert_eq!(grid.shut_off(), [(FIELD, false)]);
+    assert_eq!(grid.shut_off(), [], "told once");
+    camp.sync_power_with_rules(&grid, &off);
+    assert!(camp.rt.powered_lights.is_empty());
+    assert_eq!(grid.step_consumers(&Rules::default()), [(FIELD, true)], "back with the rule");
+}
+
+#[test]
+fn vanilla_growth_is_sown_in_the_frost_too() {
+    let (mut m, mut camp) = farm("minecraft:farmland");
+    m.climate = Some(climate(0.8, 17.5));
+    assert_eq!(planned(&mut camp, &m), []);
+    camp.rt.rules.food_rebalance = false;
+    assert_eq!(planned(&mut camp, &m), vec![(FIELD, "minecraft:wheat_seeds".to_owned())]);
+    for id in ["foundry_settlements:healing_herb", "foundry_settlements:brimleaf", "foundry_settlements:calming_herb"] {
+        assert!(crops::is_tuned(crops::def(id).unwrap(), false), "{id} always follows its own profile");
+    }
+}
+
+#[test]
+fn a_running_sun_lamp_or_a_warm_room_beats_a_cold_snap() {
+    let mut sky = Sky { cold_snap: true, ..Sky::default() };
+    let mut green = Greenhouse::default();
+    assert!(sky.snap_stops(OVER, true, &green) && !sky.snap_stops(OVER, false, &green));
+    green.lamps.push([2, 66, 2]);
+    assert!(!sky.snap_stops(OVER, true, &green));
+    green.night = true;
+    assert!(sky.snap_stops(OVER, true, &green), "the glow at night does not warm");
+    sky.rooms.push((std::sync::Arc::new([OVER].into()), 10.0));
+    assert!(sky.snap_stops(OVER, true, &green), "a cool room does not either");
+    sky.rooms[0].1 = 18.0;
+    assert!(!sky.snap_stops(OVER, true, &green));
+}
+
+#[test]
+fn a_new_world_starts_in_a_mild_spring() {
+    for biome in [0.0, 0.5, 0.8, 2.0] {
+        assert_eq!(season_c(0, 5, biome), 0.0);
+        assert!(season_c(DAY, 5, biome) >= 0.0, "and it only gets warmer");
+    }
+    let night = Climate { day_time: 20_000, ..climate(0.8, 0.0) };
+    assert!(outdoor_c(&night) > 10.0, "the first night in the plains");
 }
 
 #[test]
@@ -295,11 +380,11 @@ fn saves_from_before_the_seasons_load() {
     let old: ConsumerState = serde_json::from_str(r#"{"kind":"ElectricLight","stored_eu":40,"powered":true,"smelt_ticks":0}"#).unwrap();
     assert_eq!((old.kind, old.stored_eu, old.dry_ticks), (ConsumerKind::ElectricLight, 40, 0));
     let mut json = serde_json::to_value(Rules::default()).unwrap();
-    for key in ["season_days", "winter_crop_freeze"] {
+    for key in ["season_days", "seasonal_temperature", "winter_crop_freeze"] {
         assert!(json.as_object_mut().unwrap().remove(key).is_some(), "{key}");
     }
     let rules: Rules = serde_json::from_value(json).unwrap();
-    assert_eq!((rules.season_days, rules.winter_crop_freeze), (5, true));
+    assert_eq!((rules.season_days, rules.seasonal_temperature, rules.winter_crop_freeze), (5, true, true));
     let back: Rules = serde_json::from_value(serde_json::to_value(Rules { season_days: 7, winter_crop_freeze: false, ..rules }).unwrap()).unwrap();
     assert_eq!((back.season_days, back.winter_crop_freeze), (7, false));
 }

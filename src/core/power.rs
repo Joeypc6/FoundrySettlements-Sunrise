@@ -1509,9 +1509,9 @@ impl PowerGrid {
     }
 
     /// A power storm over the chunks for which `hit` holds: they leave the grid, every consumer there stops and
-    /// its lamp goes dark; stored EU is kept. The other chunks go on.
+    /// its lamp goes dark; stored EU is kept. The other chunks go on, and those [`Self::hold`] halted stay as they are.
     pub fn outage(&mut self, hit: impl Fn([i32; 2]) -> bool) -> Vec<(Pos, bool)> {
-        let dark: BTreeSet<[i32; 2]> = self.loaded_chunks.iter().copied().filter(|c| hit(*c)).collect();
+        let dark: BTreeSet<[i32; 2]> = self.loaded_chunks.iter().copied().filter(|c| !self.still_chunks.contains(c) && hit(*c)).collect();
         if dark != self.dark_chunks {
             self.dark_chunks = dark;
             self.dirty = true;
@@ -1531,6 +1531,23 @@ impl PowerGrid {
             c.powered = false;
             c.working = false;
             c.track_dryness();
+        }
+        light_changes
+    }
+
+    /// `power_enabled` is off: every loaded consumer stops, and the lamps to darken are named once.
+    pub fn shut_off(&mut self) -> Vec<(Pos, bool)> {
+        let mut light_changes = Vec::new();
+        for (&pos, node) in &mut self.nodes {
+            let PowerNode::Consumer(c) = node else { continue };
+            if !c.powered || !self.loaded_chunks.contains(&chunk_of(pos)) {
+                continue;
+            }
+            c.powered = false;
+            c.working = false;
+            if c.kind.is_lamp() {
+                light_changes.push((pos, false));
+            }
         }
         light_changes
     }

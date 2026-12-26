@@ -22,10 +22,11 @@ struct CropCfg {
     growth_percent: i32,
     yield_percent: i32,
     season_days: i32,
+    seasonal_temperature: bool,
     winter_freeze: bool,
 }
 
-const DEFAULT_CFG: CropCfg = CropCfg { rebalance: true, growth_percent: 100, yield_percent: 100, season_days: crate::core::seasons::SEASON_DAYS as i32, winter_freeze: true };
+const DEFAULT_CFG: CropCfg = CropCfg { rebalance: true, growth_percent: 100, yield_percent: 100, season_days: crate::core::seasons::SEASON_DAYS as i32, seasonal_temperature: true, winter_freeze: true };
 
 impl Default for CropCfg {
     fn default() -> Self {
@@ -51,15 +52,18 @@ pub fn publish(rules: &Rules) {
     c.growth_percent = rules.crop_growth_percent;
     c.yield_percent = rules.crop_yield_percent;
     c.season_days = rules.season_days;
+    c.seasonal_temperature = rules.seasonal_temperature;
     c.winter_freeze = rules.winter_crop_freeze;
 }
 
-pub(super) fn season_days() -> u64 {
-    CROP_CFG.lock().unwrap_or_else(|e| e.into_inner()).season_days.max(1) as u64
+/// The season's share of the temperature by the last published rules.
+pub(super) fn season_c(day_clock: u64, biome_t: f32) -> f32 {
+    let cfg = *CROP_CFG.lock().unwrap_or_else(|e| e.into_inner());
+    if cfg.seasonal_temperature { crate::core::seasons::season_c(day_clock, cfg.season_days.max(1) as u64, biome_t) } else { 0.0 }
 }
 
-pub(super) fn publish_greenhouse(greenhouse: Greenhouse) {
-    *GREENHOUSE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(greenhouse));
+pub(super) fn publish_greenhouse(greenhouse: Arc<Greenhouse>) {
+    *GREENHOUSE.lock().unwrap_or_else(|e| e.into_inner()) = Some(greenhouse);
 }
 
 pub(super) fn greenhouse() -> Arc<Greenhouse> {
@@ -110,7 +114,7 @@ pub(super) fn light_offset_near(pos: Pos) -> i32 {
 fn crop_air(pos: Pos, under_sky: bool, raw_light: i32, freeze: bool, green: &Greenhouse) -> (f32, u8) {
     let temp_c = sky_at(pos, |sky, _| sky.crop_c(pos, under_sky, freeze)).flatten().unwrap_or(20.0);
     let light = (raw_light.clamp(0, 15) + light_offset_near(pos)).clamp(0, 15) as u8;
-    (if green.warms(pos) { temp_c.max(hydroponics::LAMP_C) } else { temp_c }, if green.shines_on(pos) { 15 } else { light })
+    if green.shines_on(pos) { (temp_c.max(hydroponics::LAMP_C), 15) } else { (temp_c, light) }
 }
 
 /// Whether the sun stands high enough to light what the sky sees.
@@ -123,12 +127,10 @@ fn sun_up(sky_darken: i32) -> bool {
 pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEvent<'_>) {
     let cfg = *CROP_CFG.lock().unwrap_or_else(|e| e.into_inner());
     let pos = [event.pos.x, event.pos.y, event.pos.z];
-    let (stopped, cold, dry) = sky_at(pos, |sky, _| (sky.growth_stopped(pos), sky.cold_snap, sky.drought)).unwrap_or_default();
+    let green = greenhouse();
+    let under_sky = level.can_see_sky(pos) == Some(true);
+    let (stopped, dry) = sky_at(pos, |sky, _| (sky.growth_stopped(pos) || sky.snap_stops(pos, under_sky, &green), sky.drought)).unwrap_or_default();
     if matches!(event.dimension, LevelDimension::Overworld) && stopped {
-        *event.result = TriState::False;
-        return;
-    }
-    if matches!(event.dimension, LevelDimension::Overworld) && cold && level.can_see_sky(pos) == Some(true) {
         *event.result = TriState::False;
         return;
     }
@@ -139,14 +141,13 @@ pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEve
         st.property(&*meta, "moisture").ok().flatten()?.parse::<u8>().ok()
     });
     let kind = bed_state.and_then(|st| level.state_block(st)).map_or(BedKind::Ground, BedKind::of);
-    let green = greenhouse();
     if kind == BedKind::Basin && (!matches!(event.dimension, LevelDimension::Overworld) || !green.basins.contains(&below)) {
         *event.result = TriState::False;
         return;
     }
     let drought = weather_events::drought_growth_factor(dry, moisture);
     let def = level.state_block(event.state).and_then(core::def);
-    let Some(def) = def.filter(|d| cfg.rebalance || matches!(d.id, "foundry_settlements:healing_herb" | "foundry_settlements:brimleaf" | "foundry_settlements:calming_herb")) else {
+    let Some(def) = def.filter(|d| core::is_tuned(d, cfg.rebalance)) else {
         if drought < 1.0 && core::roll_at(pos, level.game_time().unwrap_or(0).max(0) as u64) >= drought {
             *event.result = TriState::False;
         }
@@ -154,7 +155,6 @@ pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEve
     };
 
     let sky_darken = level.sky_darken().unwrap_or(0);
-    let under_sky = level.can_see_sky(pos) == Some(true);
     let raw_light = level.raw_brightness(pos, sky_darken);
     // Seasons, settlements and the power grid are the overworld's.
     let (temp_c, light) = if matches!(event.dimension, LevelDimension::Overworld) {

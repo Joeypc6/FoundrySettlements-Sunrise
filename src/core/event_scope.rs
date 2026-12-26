@@ -7,6 +7,7 @@
 use super::Pos;
 use super::camp::Camp;
 use super::claims::{chunk, within};
+use super::hydroponics::{Greenhouse, LAMP_C};
 use super::permissions::Rank;
 use super::temperature::{Climate, outdoor_c};
 use std::collections::HashSet;
@@ -88,6 +89,11 @@ impl Sky {
             growth_stops: camp.trade.events.growth_stops.iter().filter(|g| g.until > now).map(|g| (g.center, g.radius)).collect(),
             ..calm
         }
+    }
+
+    /// Whether a cold snap stops the crop at `pos`: a running sun lamp or a warm room shields it.
+    pub fn snap_stops(&self, pos: Pos, under_sky: bool, green: &Greenhouse) -> bool {
+        self.cold_snap && under_sky && !green.shines_on(pos) && self.room_c(pos).is_none_or(|t| t < LAMP_C)
     }
 
     /// How warm the settlement's room at `pos` is, if one is there.

@@ -22,7 +22,7 @@ pub fn read(host: &dyn Host, level: LevelRef, p: Pos) -> Option<Climate> {
     let props = level.biome_properties(host, &biome)?;
     let raining = level.is_raining_at(host, p).unwrap_or(false);
     let clock = level.day_time(host)?.max(0) as u64;
-    let season_c = crate::core::seasons::season_c(clock, super::crops::season_days(), props.temperature);
+    let season_c = super::crops::season_c(clock, props.temperature);
     Some(Climate { biome_t: props.temperature, frozen: props.frozen, raining, day_time: clock % 24_000, dim: Dim::Overworld, y: p[1], season_c })
 }
 

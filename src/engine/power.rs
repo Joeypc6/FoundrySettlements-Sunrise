@@ -18,7 +18,7 @@ use crate::core::{Pos, fire::Cause};
 use crate::tr;
 use mod_api::*;
 use std::ops::ControlFlow;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// More than one `/fill` changes: a lost note would leave the old machine in the grid.
@@ -496,10 +496,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
 
     if !state.rules.power_enabled || state.power.is_empty() {
         note_live_change(live_wires().clear());
-        for camp in &mut state.camps {
-            camp.sync_power_with_rules(&state.power, &state.rules);
+        for (pos, lit) in state.power.shut_off() {
+            let _ = level.set_block_property(host, pos, "lit", if lit { "true" } else { "false" }, BlockUpdateFlags::CLIENTS);
+            state.dirty = true;
         }
-        super::crops::publish_greenhouse(Greenhouse::default());
+        share_power(state);
         return;
     }
 
@@ -507,13 +508,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     let scope = crate::core::event_scope::EventScope::of(&state.camps, time, |_| None);
     let storm = scope.skies.iter().any(|s| s.power_outage);
     let over = |chunk: [i32; 2]| storm && scope.sky_at([chunk[0] * 16 + 8, 0, chunk[1] * 16 + 8]).is_some_and(|s| s.power_outage);
-    for (pos, lit) in state.power.outage(over) {
-        let _ = level.set_block_property(host, pos, "lit", if lit { "true" } else { "false" }, BlockUpdateFlags::CLIENTS);
-    }
-
     // A settlement whose time stands still burns no fuel and drains no battery.
     let still: Vec<_> = state.camps.iter().filter(|c| c.clock.paused()).map(crate::core::event_scope::Ground::of).collect();
     state.power.hold(|chunk| still.iter().any(|g| crate::core::claims::within(g.heart, chunk, g.radius)));
+    for (pos, lit) in state.power.outage(over) {
+        let _ = level.set_block_property(host, pos, "lit", if lit { "true" } else { "false" }, BlockUpdateFlags::CLIENTS);
+    }
 
     state.power.begin_tick();
     if state.rules.power_rf_converter {
@@ -545,36 +545,38 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         apply_event(host, level, state, ev);
     }
     super::battery::spawn_scattered(host, level, state);
-    super::crops::publish_greenhouse(Greenhouse::of(&state.power));
     if time % 20 == 0 {
-        wilt_dry_basins(host, level, state);
+        let planted = |pos: Pos| {
+            let over = level.block_state(&*host, [pos[0], pos[1] + 1, pos[2]])?;
+            Some(over.block().id(&*host).is_some_and(|id| crate::core::crops::def(id).is_some()))
+        };
+        let wilted = wilt_dry_basins(state, planted);
+        // Without neighbour updates: they would uproot the crops around it if the lamps are dark too.
+        if let Some(air) = state_of(&*host, "minecraft:air") {
+            for pos in wilted {
+                let _ = level.set_block(host, [pos[0], pos[1] + 1, pos[2]], air, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE);
+            }
+        }
     }
-
-    for camp in &mut state.camps {
-        camp.sync_power_with_rules(&state.power, &state.rules);
-    }
+    share_power(state);
 
     note_live_change(live_wires().update(&state.power, &state.rules, time));
 }
 
-/// Crops wilt in basins that stood without power too long; an empty basin starts afresh.
-fn wilt_dry_basins(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) {
-    for (pos, wilts) in state.power.dry_basins() {
-        let above = [pos[0], pos[1] + 1, pos[2]];
-        let Some(over) = level.block_state(&*host, above) else { continue };
-        if over.block().id(&*host).is_none_or(|id| crate::core::crops::def(id).is_none()) {
-            state.power.refresh_basin(pos);
-        } else if wilts {
-            // Without neighbour updates: they would uproot the crops around it if the lamps are dark too.
-            if let Some(air) = state_of(&*host, "minecraft:air") {
-                let _ = level.set_block(host, above, air, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE);
-            }
-            state.power.refresh_basin(pos);
-        } else {
-            continue;
-        }
-        state.dirty = true;
+/// Tells the settlements and the crop hook what runs, from one look at the grid for the greenhouses.
+fn share_power(state: &mut State) {
+    let green = Arc::new(Greenhouse::of(&state.power, &state.rules));
+    for camp in &mut state.camps {
+        camp.sync_power_shared(&state.power, &state.rules, &green);
     }
+    super::crops::publish_greenhouse(green);
+}
+
+/// The basins whose crop has to go; only those are worth a save.
+pub(super) fn wilt_dry_basins(state: &mut State, planted: impl FnMut(Pos) -> Option<bool>) -> Vec<Pos> {
+    let wilted = state.power.wilting_basins(planted);
+    state.dirty |= !wilted.is_empty();
+    wilted
 }
 
 fn state_of(host: &dyn ServerHost, id: &str) -> Option<BlockState> {

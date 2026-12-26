@@ -341,6 +341,11 @@ pub fn def(block_id: &str) -> Option<&'static CropDef> {
     CROP_DEFS.iter().find(|c| c.id == block_id)
 }
 
+/// Whether the mod decides this crop's growth: all of them with `food_rebalance`, else only its own herbs.
+pub fn is_tuned(def: &CropDef, food_rebalance: bool) -> bool {
+    food_rebalance || matches!(def.id, "foundry_settlements:healing_herb" | "foundry_settlements:brimleaf" | "foundry_settlements:calming_herb")
+}
+
 /// Look up a crop definition by seed item id (e.g. `"minecraft:wheat_seeds"`).
 pub fn by_seed(seed_id: &str) -> Option<&'static CropDef> {
     CROP_DEFS.iter().find(|c| c.seed == seed_id)

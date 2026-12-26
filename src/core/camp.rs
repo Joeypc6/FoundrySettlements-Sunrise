@@ -822,7 +822,7 @@ pub struct Runtime {
     /// Revived bodies still to get their burst and chime.
     pub revival_bursts: Vec<Pos>,
     pub powered_telegraphs: Vec<Pos>,
-    pub greenhouse: super::hydroponics::Greenhouse,
+    pub greenhouse: std::sync::Arc<super::hydroponics::Greenhouse>,
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
     pub worn_converters: Vec<Pos>,
@@ -4222,6 +4222,9 @@ impl Camp {
     }
 
     fn plan_farms(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        if !self.zones.iter().any(|z| z.kind == ZoneKind::Farm) {
+            return;
+        }
         let mut seeds: Vec<&'static str> = CROPS
             .iter()
             .map(|(s, _)| *s)
@@ -6013,10 +6016,15 @@ impl Camp {
     }
 
     pub fn sync_power_with_rules(&mut self, grid: &super::power::PowerGrid, rules: &super::rules::Rules) {
+        self.sync_power_shared(grid, rules, &std::sync::Arc::new(super::hydroponics::Greenhouse::of(grid, rules)));
+    }
+
+    /// As [`Self::sync_power_with_rules`], with the tick's one greenhouse for all settlements.
+    pub fn sync_power_shared(&mut self, grid: &super::power::PowerGrid, rules: &super::rules::Rules, green: &std::sync::Arc<super::hydroponics::Greenhouse>) {
         use super::power_machines::ConsumerKind;
         self.rt.powered_lights = grid.powered_consumers(ConsumerKind::ElectricLight);
-        self.rt.powered_lights.extend(grid.powered_consumers(ConsumerKind::SunLamp));
-        self.rt.greenhouse = super::hydroponics::Greenhouse::of(grid);
+        self.rt.powered_lights.extend_from_slice(&green.lamps);
+        self.rt.greenhouse = green.clone();
         self.rt.powered_freezers = grid.powered_consumers(ConsumerKind::ElectricFreezer);
         self.rt.powered_workshops = grid.powered_consumers(ConsumerKind::ElectricWorkshop);
         self.rt.powered_furnaces = grid.powered_consumers(ConsumerKind::ElectricFurnace);

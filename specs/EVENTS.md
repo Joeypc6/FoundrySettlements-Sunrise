@@ -31,7 +31,7 @@ Unknown fields or unknown effect types are rejected with a clear error message.
 
 ### Seasons
 
-The colony year is the 60-day trade year, split into four seasons of 15 days, counted from the world's first day: spring is days 1 to 15, summer 16 to 30, autumn 31 to 45, winter 46 to 60, then spring again. `/foundry event list` shows the season and its day. Seasons only filter events; they do not change the weather, temperature or crops.
+The seasonal year has four seasons of 5 days each (rule `season_days`, 1 to 30), so 20 days, counted by the world's day clock from its first day: spring is days 1 to 5, summer 6 to 10, autumn 11 to 15, winter 16 to 20, then spring again; nights the players sleep away count. The town hall and `/foundry event list` show the season and its day. Seasons also change the outdoor temperature (rule `seasonal_temperature`) and stop outdoor crops in winter (rule `winter_crop_freeze`). The 60-day trade year of the caravans and birthdays is separate and stays 60 days.
 
 ### Biomes and required blocks
 

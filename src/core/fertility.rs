@@ -121,8 +121,8 @@ impl Camp {
             let mean = t - swing(*day_time);
             (mean - DAY_SWING_C, mean + DAY_SWING_C)
         };
-        let warm = |t: f32| if self.rt.greenhouse.warms(pos) { t.max(hydroponics::LAMP_C) } else { t };
-        Some((warm(low), warm(high)))
+        // Planned at night too: what counts is that the lamp runs by day.
+        Some((low, if self.rt.greenhouse.reaches(pos) { high.max(hydroponics::LAMP_C) } else { high }))
     }
 
     /// What to sow at `pos` (the free cell over a bed) out of `stock`, if any of it can grow there now.
@@ -136,7 +136,7 @@ impl Camp {
             .iter()
             .copied()
             .filter(|s| match (crops::by_seed(s), day) {
-                (Some(def), Some((low, high))) => grows_between(def, low, high),
+                (Some(def), Some((low, high))) if crops::is_tuned(def, self.rt.rules.food_rebalance) => grows_between(def, low, high),
                 _ => true,
             })
             .collect();
