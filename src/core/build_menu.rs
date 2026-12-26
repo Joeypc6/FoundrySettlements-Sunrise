@@ -239,6 +239,8 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         power_machines::ELECTRIC_FURNACE,
         power_machines::ELECTRIC_WORKSHOP,
         super::airship_trader::RADIO_TELEGRAPH,
+        power_machines::HYDROPONIC_BASIN,
+        super::fertility::RICH_LOAM,
         rf_converter::RF_CONVERTER_BLOCK,
     ]).map(str::to_owned));
     prod_blocks.extend(super::power::ALL_CABLE_IDS.into_iter().map(str::to_owned));
@@ -286,6 +288,7 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         lights::LANTERN_ITEM,
         lights::COLORED_LAMP_BLOCK,
         power_machines::ELECTRIC_LIGHT,
+        power_machines::SUN_LAMP,
     ];
     for block in furniture_blocks {
         push(block_entry(Category::Furniture, block, props::prop_cost(block), None));
@@ -527,6 +530,9 @@ mod tests {
             (power_machines::ELECTRIC_FREEZER, Category::StorageZones, include_str!("../../data/foundry_settlements/sunrise/block/electric_freezer.json"), include_str!("../../data/foundry_settlements/recipe/electric_freezer.json")),
             (power_machines::ELECTRIC_FURNACE, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/electric_furnace.json"), include_str!("../../data/foundry_settlements/recipe/electric_furnace.json")),
             (power_machines::ELECTRIC_WORKSHOP, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/electric_workshop.json"), include_str!("../../data/foundry_settlements/recipe/electric_workshop.json")),
+            (power_machines::HYDROPONIC_BASIN, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/hydroponic_basin.json"), include_str!("../../data/foundry_settlements/recipe/hydroponic_basin.json")),
+            (power_machines::SUN_LAMP, Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/sun_lamp.json"), include_str!("../../data/foundry_settlements/recipe/sun_lamp.json")),
+            (super::super::fertility::RICH_LOAM, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/rich_loam.json"), include_str!("../../data/foundry_settlements/recipe/rich_loam.json")),
             (super::super::airship_trader::RADIO_TELEGRAPH, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/radio_telegraph.json"), include_str!("../../data/foundry_settlements/recipe/radio_telegraph.json")),
             (recreation::Venue::Billiards.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/billiards_table.json"), include_str!("../../data/foundry_settlements/recipe/billiards_table.json")),
             (recreation::Venue::Chess.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/chess_table.json"), include_str!("../../data/foundry_settlements/recipe/chess_table.json")),

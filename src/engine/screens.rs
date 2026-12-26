@@ -661,9 +661,16 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) -> 
     }
     let lookup = &*host;
     let fence = matches!(click, Click::Draft { .. }).then(super::potion_execution::fence_orders);
-    let (next, changed) = with_state(|s| run_click_tracking_draft(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
+    let ((next, changed), reply) = with_state(|s| {
+        let done = run_click_tracking_draft(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l));
+        let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1);
+        (done, camp.and_then(|c| c.rt.click_reply.take()))
+    });
     if let Some(actor) = changed { super::potion_execution::cancel(actor); }
     drop(fence);
+    if let Some(why) = reply {
+        let _ = player.tell(host, super::lang::text(&why));
+    }
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
     allowed
 }
@@ -1280,7 +1287,7 @@ mod window_tests {
         let part = PartRef { kind: Kind::Arm, side: Side::Left, index: 0 };
         let sheets = [
             Screen::Stock, Screen::StockStorage(0), Screen::Orders, Screen::Trade, Screen::Operations(colonist), Screen::OperationPart(colonist, part),
-            Screen::Bench, Screen::Bills(None), Screen::BillAdd(crate::core::bills::Bench::Cook), Screen::Bill(1), Screen::Butcher([0, 64, 0]), Screen::Activity, Screen::Infestation, Screen::Corpse(1), Screen::Memorials,
+            Screen::Bench, Screen::Bills(None), Screen::BillAdd(crate::core::bills::Bench::Cook), Screen::Bill(1), Screen::Tonics, Screen::TonicPolicy(1), Screen::TonicRule(1, crate::core::tonics::Tonic::Feverbane), Screen::Butcher([0, 64, 0]), Screen::Activity, Screen::Infestation, Screen::Corpse(1), Screen::Memorials,
             Screen::CraftPermissions, Screen::MakeList(None), Screen::Recipe(RecipeRef::Request(1)), Screen::Seller { mob: 1 },
         ];
         assert!(sheets.iter().all(|&screen| ui::sheet::is_sheet(screen)));

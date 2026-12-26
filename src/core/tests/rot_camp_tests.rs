@@ -14,7 +14,7 @@ const BEEF: &str = "minecraft:beef";
 const DAY: u64 = 24_000;
 
 fn warm(raining: bool) -> Climate {
-    Climate { biome_t: 0.8, frozen: false, raining, day_time: 6000, dim: Dim::Overworld, y: 64 }
+    Climate { biome_t: 0.8, frozen: false, raining, day_time: 6000, dim: Dim::Overworld, y: 64, season_c: 0.0 }
 }
 
 fn setup(roofed: bool) -> (Mock, Camp) {

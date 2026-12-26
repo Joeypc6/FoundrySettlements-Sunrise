@@ -274,6 +274,8 @@ struct Mock {
     child_scales: HashMap<ColonistId, bool>,
     /// TS1: the climate every position has (None: unknown).
     climate: Option<temperature::Climate>,
+    /// How far slept-through nights put the day clock ahead.
+    slept: u64,
     /// AP-quality-stack: items given with a quality (non-Normal ones), and the per-quality stock the
     /// world reports instead of the plain counts when set.
     given_quality: Vec<(ColonistId, String, garments::Quality)>,
@@ -640,6 +642,9 @@ impl World for Mock {
     fn climate_at(&self, _p: Pos) -> Option<temperature::Climate> {
         self.climate
     }
+    fn day_clock(&self) -> u64 {
+        self.time + self.slept
+    }
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
         self.pos.get(&c).copied()
     }
@@ -791,7 +796,7 @@ impl World for Mock {
     fn storage_members(&self, p: Pos) -> Vec<Pos> { self.storage_pairs.get(&p).cloned().unwrap_or_else(|| vec![p]) }
     fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign_storage.contains(&p) }
     fn is_colony_storage(&self, p: Pos) -> bool {
-        self.block(p).id() == Some("minecraft:chest")
+        matches!(self.block(p).id(), Some("minecraft:chest" | "minecraft:barrel"))
     }
     fn block_in_tag(&self, p: Pos, tag: &str) -> bool {
         matches!(self.blocks.get(&p), Some(BlockView::Block { id, .. }) if self.block_tags.contains(&(id.clone(), tag.to_owned())))
@@ -1073,6 +1078,15 @@ impl World for Mock {
             }
             None => 0,
         }
+    }
+    fn stock_exchange(&mut self, take: &[(Pos, String, u32)], give: &[(Pos, String, u32)]) -> bool {
+        let held = |(p, item, n): &(Pos, String, u32)| self.containers.get(p).and_then(|c| c.get(item)).is_some_and(|have| have >= n);
+        if !take.iter().all(held) || !give.iter().all(|(p, ..)| self.containers.contains_key(p)) {
+            return false;
+        }
+        take.iter().for_each(|(p, item, n)| { self.stock_take(*p, item, *n); });
+        give.iter().for_each(|(p, item, n)| { self.stock_give(*p, item, *n); });
+        true
     }
     fn break_with(&mut self, c: ColonistId, pos: Pos, tool: Option<&str>) -> Result<(), Reason> {
         if let Some(t) = tool {
@@ -5321,6 +5335,7 @@ mod bed_convert_tests;
 mod bed_definition_tests;
 mod hospital_bed_tests;
 mod crops_tests;
+mod seasons_tests;
 mod care_scenario_tests;
 mod friend_visit_tests;
 mod mob_parity_tests;
@@ -5417,6 +5432,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
 mod task_queue_tests;
 mod inspiration_tests;
 mod social_events_tests;
+mod tonic_tests;
 mod caravan_field_tests;
 mod caravan_rescue_tests;
 mod caravan_tests;

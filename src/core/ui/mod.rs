@@ -55,6 +55,7 @@ mod loadout;
 mod medicine;
 pub mod pvp;
 pub mod threat;
+pub mod tonics;
 pub mod trade;
 pub mod tutorial;
 pub mod view;

@@ -62,6 +62,7 @@ pub(crate) fn sample_overview() -> View {
             ],
             abandoned: 0,
             away_hours: 0,
+            season: Txt::from(crate::core::seasons::Calendar::at(17 * 24_000, 5).short()),
             rows: Vec::new(),
         }),
     }

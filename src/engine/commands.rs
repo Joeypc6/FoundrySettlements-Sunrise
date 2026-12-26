@@ -5,6 +5,7 @@ use super::lang::{lit, text};
 use crate::{tr, trx};
 use super::state::{State, with_state};
 use super::bill_commands;
+use super::tonic_commands;
 use super::{COLONIST, DIMENSION, camp_of, named, world};
 use crate::core::blueprint::Blueprint;
 use crate::core::permissions::{Action, Rank};
@@ -3640,6 +3641,16 @@ pub fn all() -> Vec<CommandRegistration> {
             bill_commands::run(host, source, bill_commands::Order::Ingredient { id: number(cmd, "bill"), rule: word(cmd, "rule").unwrap_or_default(), what: id(cmd, "what").unwrap_or_default() })
         }),
         Command::new("foundry bill remove <bill:integer(1,1000000)>").executes(|host, source, cmd| bill_commands::run(host, source, bill_commands::Order::Remove { id: number(cmd, "bill") })),
+        Command::new("foundry tonic").executes(|host, source, _| tonic_commands::run(host, source, tonic_commands::Order::List)),
+        Command::new("foundry tonic policy <colonist:word> <policy:word>").executes(|host, source, cmd| {
+            tonic_commands::run(host, source, tonic_commands::Order::Policy { colonist: word(cmd, "colonist").unwrap_or_default(), policy: word(cmd, "policy").unwrap_or_default() })
+        }),
+        Command::new("foundry tonic default <policy:word>").executes(|host, source, cmd| tonic_commands::run(host, source, tonic_commands::Order::Default { policy: word(cmd, "policy").unwrap_or_default() })),
+        Command::new("foundry tonic add <name:word>").executes(|host, source, cmd| tonic_commands::run(host, source, tonic_commands::Order::Add { name: word(cmd, "name").unwrap_or_default() })),
+        Command::new("foundry tonic remove <name:word>").executes(|host, source, cmd| tonic_commands::run(host, source, tonic_commands::Order::Remove { name: word(cmd, "name").unwrap_or_default() })),
+        Command::new("foundry tonic take <colonist:word> <item:word>").executes(|host, source, cmd| {
+            tonic_commands::run(host, source, tonic_commands::Order::Take { colonist: word(cmd, "colonist").unwrap_or_default(), item: word(cmd, "item").unwrap_or_default() })
+        }),
         Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
         Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::op("foundry machine run <recipe:id> <runs:integer(1,64)>", 2).executes(|host, source, cmd| {
@@ -3979,7 +3990,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let now = overworld_time(host);
             with_camp(host, source, |host, camp| {
                 say(host, tr!("message.foundry_settlements.event_list_header", "Registered events (%s):", reg.len()));
-                say(host, super::lang::text(&crate::core::seasons::report(now)));
+                say(host, super::lang::text(&camp.calendar(now).report()));
                 for def in reg.all() {
                     let left = camp.event_cooldown_left(def, now);
                     if left == 0 && !camp.event_ground_ok(def, now) {

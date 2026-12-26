@@ -723,6 +723,12 @@ impl C<'_> {
             }
         }
         let mut ay = y + 26.0;
+        let season = self.txt(&o.season);
+        for line in self.wrap(&season, col_w) {
+            self.text(&line, lx, ay, MUTED, false);
+            ay += 10.0;
+        }
+        ay += 2.0;
         if o.spoiled > 0 {
             let spoiled = Txt::Key { key: "screen.foundry_settlements.spoiled".into(), args: vec![Txt::lit(o.spoiled.to_string())] };
             let s = self.txt(&spoiled);
@@ -756,8 +762,8 @@ impl C<'_> {
                 ay += 10.0;
             }
         }
-        // The narrow column's wrapped notes push the defence line down.
-        let dy = if page.narrow() { ay.max(194.0) } else { 194.0 };
+        // Wrapped notes push the defence line down.
+        let dy = ay.max(194.0);
         let def_lbl = self.key("ui.foundry_settlements.overview_defence");
         self.text(&def_lbl, lx, dy, MUTED, false);
         let defence = Txt::Key { key: "ui.foundry_settlements.defence_value".into(), args: vec![Txt::lit(o.guards.to_string()), Txt::lit(o.threats.to_string())] };

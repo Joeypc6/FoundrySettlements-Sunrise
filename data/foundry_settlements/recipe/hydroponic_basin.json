@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "IGI",
+    "GBG",
+    "IWI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "G": "minecraft:glass",
+    "B": "minecraft:barrel",
+    "W": "foundry_settlements:copper_cable_1x"
+  },
+  "result": {
+    "id": "foundry_settlements:hydroponic_basin",
+    "count": 2
+  }
+}

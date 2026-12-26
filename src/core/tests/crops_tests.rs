@@ -8,11 +8,15 @@ use crate::core::crops::{
     SURVIVAL_SEEDS, allow_growth_step, farmland_fertility, fertility_factor, grass_seed_drop,
     growth_chance, growth_rate, jade_status, roll_seeds, roll_yield, temp_factor,
 };
+use crate::core::fertility::Bed;
 use crate::core::food::{self, ATE_RAW_FOOD, gives_raw_mood_penalty};
 use crate::core::perish;
 use crate::core::research_effects::{self, DropKind};
 use crate::core::rules::Rules;
 use crate::core::traders::{self, Kind as TraderKind};
+
+const MOIST: Bed = Bed::Soil { fertility: FERTILITY_HYDRATED, dry: false };
+const DRY: Bed = Bed::Soil { fertility: FERTILITY_DRY, dry: true };
 
 #[test]
 fn crop_growth_stops_below_min_temp_and_scales_with_fertility_and_light() {
@@ -67,7 +71,7 @@ fn crop_growth_stops_below_min_temp_and_scales_with_fertility_and_light() {
 
 #[test]
 fn retuned_vanilla_crop_yields_respect_bounds_and_config_percent() {
-    assert_eq!(CROP_DEFS.len(), 9);
+    assert_eq!(CROP_DEFS.len(), 11);
     let potato = crops::def("minecraft:potatoes").unwrap();
     let wheat = crops::def("minecraft:wheat").unwrap();
 
@@ -211,12 +215,12 @@ fn wild_grass_drops_survival_seeds_and_jade_reports_crop_status() {
 
     // Jade crop status reports mature, too cold, too hot, low light, dry soil, and growing.
     let rice = crops::def("foundry_settlements:rice").unwrap();
-    assert_eq!(jade_status(rice, 7, 22.0, 15, FERTILITY_HYDRATED).key, "message.foundry_settlements.jade_crop_mature");
-    assert_eq!(jade_status(rice, 3, 2.0, 15, FERTILITY_HYDRATED).key, "message.foundry_settlements.jade_crop_cold");
-    assert_eq!(jade_status(rice, 3, 50.0, 15, FERTILITY_HYDRATED).key, "message.foundry_settlements.jade_crop_hot");
-    assert_eq!(jade_status(rice, 3, 22.0, 4, FERTILITY_HYDRATED).key, "message.foundry_settlements.jade_crop_dark");
-    assert_eq!(jade_status(rice, 3, 22.0, 15, FERTILITY_DRY).key, "message.foundry_settlements.jade_crop_dry");
-    assert_eq!(jade_status(rice, 3, 22.0, 15, FERTILITY_HYDRATED).key, "message.foundry_settlements.jade_crop_growing");
+    assert_eq!(jade_status(rice, 7, 22.0, 15, &MOIST).key, "message.foundry_settlements.jade_crop_mature");
+    assert_eq!(jade_status(rice, 3, 2.0, 15, &MOIST).key, "message.foundry_settlements.jade_crop_cold");
+    assert_eq!(jade_status(rice, 3, 50.0, 15, &MOIST).key, "message.foundry_settlements.jade_crop_hot");
+    assert_eq!(jade_status(rice, 3, 22.0, 4, &MOIST).key, "message.foundry_settlements.jade_crop_dark");
+    assert_eq!(jade_status(rice, 3, 22.0, 15, &DRY).key, "message.foundry_settlements.jade_crop_dry");
+    assert_eq!(jade_status(rice, 3, 22.0, 15, &MOIST).key, "message.foundry_settlements.jade_crop_growing");
 }
 
 #[test]

@@ -46,6 +46,10 @@ pub enum Screen {
     Bills(Option<super::bills::Bench>),
     BillAdd(super::bills::Bench),
     Bill(u32),
+    /// #901: the tonic policies; one of them; its rule for one tonic.
+    Tonics,
+    TonicPolicy(u32),
+    TonicRule(u32, super::tonics::Tonic),
     /// The butcher table's bills.
     Butcher(super::Pos),
     // M1-work-orders: the work-order list, at a page.
@@ -175,6 +179,7 @@ pub enum Click {
     /// BN1: order one more of a bench product (left click) or take one off (right click); `def` indexes `fabrication::products()`.
     Fabricate { def: u8 },
     Bill(super::bills::BillClick),
+    Tonic(super::tonic_policy::TonicClick),
     /// The butcher table: `limit` false toggles the bills on or off, true steps the meat limit (right click: down).
     ButcherBill { limit: bool },
     ButcherStockBill { bones: bool, limit: bool },
@@ -587,6 +592,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
                 _ => screen,
             })
         }
+        Click::Tonic(click) => {
+            use super::tonic_policy::TonicClick;
+            Some(match camp.click_tonic(click, right) {
+                Some(added) => Screen::TonicPolicy(added),
+                None if matches!(click, TonicClick::Delete { .. }) => Screen::Tonics,
+                None => screen,
+            })
+        }
         // REPAIR-RP2
         Click::DamageClear { building } => {
             camp.click_clear(*building);
@@ -818,7 +831,7 @@ pub fn click_needs(click: &Click) -> Option<Action> {
         Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         Click::Schedule(_) => Some(Action::ManageSchedules),
-        Click::PreventiveDoses => Some(Action::ManageDrugs),
+        Click::PreventiveDoses | Click::Tonic(_) => Some(Action::ManageDrugs),
         Click::CraftOrder { .. } | Click::CraftCancel { .. } | Click::CraftAnswer { .. } | Click::Sew { .. } | Click::Fabricate { .. } | Click::Bill(_) | Click::ButcherBill { .. } | Click::ButcherStockBill { .. } => Some(Action::ManageBills),
         Click::ResearchStart(_) | Click::ResearchCancel(_) | Click::ResearchQueue(_) | Click::ResearchUnqueue(_) => Some(super::research_tree::RIGHT),
         Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(Action::TossItem),

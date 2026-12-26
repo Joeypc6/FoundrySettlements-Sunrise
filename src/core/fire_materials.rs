@@ -63,7 +63,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         "stone_single_bed" | "stone_double_bed_left" | "stone_double_bed_right" | "stone_royal_bed_left" | "stone_royal_bed_right" | "metal_single_bed" | "metal_double_bed_left" | "metal_double_bed_right" | "metal_royal_bed_left" | "metal_royal_bed_right" => BED,
         "feeding_spot" | "animal_sleeping_spot" => HAY,
         "wedding_spot" => CARPET,
-        "rice" | "corn" | "strawberry" | "soybean" | "healing_herb" => PLANT,
+        "rice" | "corn" | "strawberry" | "soybean" | "healing_herb" | "brimleaf" | "calming_herb" => PLANT,
         "hive" => m(1.0, 90.0),
         "corpse" => m(0.7, 40.0), // flam [wiki pawn]
         p if p.starts_with("placed_part_") => m(0.7, 40.0),
@@ -73,7 +73,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         p if p.starts_with("hut_") => NEVER,
         "town_hall" | "fireplace" | "fabrication_bench" | "grave" | "named_grave" | "hoopstone_ring" | "blood" | "vomit" | "filth" | "sterile_tile" | "silver_tile" | "boss_remains" | "burnt_cable" | "rf_converter" | "infrastructure_cable" | "building_terminal"
         | "steam_turbine_lv" | "combustion_generator_lv" | "combustion_generator_mv" | "solar_panel_ulv"
-        | "electric_light" | "electric_freezer" | "electric_furnace" | "electric_workshop" | "radio_telegraph" => NEVER,
+        | "electric_light" | "electric_freezer" | "electric_furnace" | "electric_workshop" | "radio_telegraph" | "hydroponic_basin" | "sun_lamp" | "rich_loam" => NEVER,
         // PWR1: metal cables, wires and transformers are non-combustible.
         p if p.starts_with("tin_cable_")
             || p.starts_with("tin_wire_")

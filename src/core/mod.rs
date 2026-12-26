@@ -212,6 +212,10 @@ pub mod people;
 pub mod perish;
 pub mod permissions;
 pub mod timing;
+pub mod tonic_casks;
+pub mod tonic_dependence;
+pub mod tonic_policy;
+pub mod tonics;
 pub mod scheduler;
 pub mod event_scope;
 #[cfg(test)]
@@ -2141,6 +2145,10 @@ pub trait World {
     fn day_time(&self) -> u64 {
         self.time() % 24_000
     }
+    /// The world's days in ticks; unlike [`World::time`] it jumps when a night is slept through.
+    fn day_clock(&self) -> u64 {
+        self.time()
+    }
     /// The world difficulty: peaceful 0, easy 1, normal 2, hard 3.
     fn difficulty_id(&self) -> u8 {
         if self.peaceful() { 0 } else { 2 }
@@ -2606,7 +2614,7 @@ pub const COOKABLE: [(&str, &str); 10] = [
 pub const FUELS: [&str; 5] = ["minecraft:coal", "minecraft:charcoal", "minecraft:oak_log", "minecraft:oak_planks", animals::volatile_oil::VOLATILE_OIL];
 
 /// Crops a grower plants: seed item, crop block.
-pub const CROPS: [(&str, &str); 9] = [
+pub const CROPS: [(&str, &str); 11] = [
     ("minecraft:wheat_seeds", "minecraft:wheat"),
     ("minecraft:potato", "minecraft:potatoes"),
     ("minecraft:carrot", "minecraft:carrots"),
@@ -2616,6 +2624,8 @@ pub const CROPS: [(&str, &str); 9] = [
     ("foundry_settlements:strawberry_seeds", "foundry_settlements:strawberry"),
     ("foundry_settlements:soybean_seeds", "foundry_settlements:soybean"),
     ("foundry_settlements:healing_herb_seeds", "foundry_settlements:healing_herb"),
+    ("foundry_settlements:brimleaf_seeds", "foundry_settlements:brimleaf"),
+    ("foundry_settlements:calming_herb_seeds", "foundry_settlements:calming_herb"),
 ];
 
 // RC2 traders and RC3 events.
@@ -2624,6 +2634,8 @@ pub mod wild;
 pub mod weather_events;
 pub mod ash_fall;
 pub mod traders;
+pub mod fertility;
+pub mod hydroponics;
 pub mod airship_trader;
 pub mod titles;
 pub mod village_trade;

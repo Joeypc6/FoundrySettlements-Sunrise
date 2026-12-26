@@ -123,6 +123,9 @@ impl Kind {
                 ("foundry_settlements:strawberry_seeds", 8),
                 ("foundry_settlements:soybean_seeds", 8),
                 ("foundry_settlements:healing_herb_seeds", 8),
+                ("foundry_settlements:brimleaf_seeds", 8),
+                ("foundry_settlements:calming_herb_seeds", 8),
+                ("foundry_settlements:hearth_ale", 8),
             ],
             Kind::Combat => &[
                 ("minecraft:iron_sword", 1),
@@ -154,6 +157,8 @@ impl Kind {
                 ("minecraft:slime_ball", 4),
                 ("foundry_settlements:medicine", 2),
                 ("foundry_settlements:advanced_medicine", 1),
+                ("foundry_settlements:feverbane", 2),
+                ("foundry_settlements:everflame_elixir", 1),
             ],
             Kind::Slaver => &[
                 ("minecraft:iron_sword", 1),
@@ -282,9 +287,21 @@ pub fn listed(item: &str) -> Option<u32> {
         | "foundry_settlements:corn_seeds"
         | "foundry_settlements:strawberry_seeds"
         | "foundry_settlements:soybean_seeds"
-        | "foundry_settlements:healing_herb_seeds" => 2,
+        | "foundry_settlements:healing_herb_seeds"
+        | "foundry_settlements:brimleaf_seeds"
+        | "foundry_settlements:calming_herb_seeds" => 2,
+        "foundry_settlements:brimleaf" => 3,
+        "foundry_settlements:hearth_mash" => 4,
+        "foundry_settlements:hearth_ale" | "foundry_settlements:brimleaf_tea" => 12,
+        "foundry_settlements:haze_roll" => 16,
+        "foundry_settlements:sunpetal" => 30,
+        "foundry_settlements:glimmer_dust" => 40,
+        "foundry_settlements:spark_tonic" => 55,
+        "foundry_settlements:feverbane" => 70,
+        "foundry_settlements:vigor_draught" => 160,
+        "foundry_settlements:everflame_elixir" => 600,
         "minecraft:apple" | "minecraft:oak_log" | "foundry_settlements:strawberry" | "minecraft:sugar" | "minecraft:brown_mushroom" | "minecraft:red_mushroom" => 3,
-        "minecraft:spider_eye" | "foundry_settlements:healing_herb" => 4,
+        "minecraft:spider_eye" | "foundry_settlements:healing_herb" | "foundry_settlements:calming_herb" => 4,
         "minecraft:string" | "minecraft:white_wool" | "minecraft:bread" | "foundry_settlements:rice_bowl" => 5,
         "minecraft:coal" | "minecraft:redstone" | "minecraft:gunpowder" | "minecraft:glowstone_dust" | "minecraft:lapis_lazuli" | "foundry_settlements:roasted_corn" => 6,
         "minecraft:cooked_beef" | "minecraft:cooked_porkchop" | "minecraft:cooked_mutton" | "minecraft:leather" | "minecraft:copper_ingot" | "minecraft:slime_ball" | "foundry_settlements:soybean_stew" => 8,

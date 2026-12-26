@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "SGS",
+    "LRL",
+    "SWS"
+  ],
+  "key": {
+    "S": "foundry_settlements:steel",
+    "G": "minecraft:glowstone_dust",
+    "L": "minecraft:glass",
+    "R": "minecraft:redstone_block",
+    "W": "foundry_settlements:copper_cable_1x"
+  },
+  "result": {
+    "id": "foundry_settlements:sun_lamp",
+    "count": 1
+  }
+}

@@ -45,8 +45,8 @@ impl Span {
 pub const DISEASE: Span = Span::days(20, 30);
 pub const INSPIRATION: Span = Span::days(20, 30);
 pub const SEASON: Span = Span::days(40, 50);
-/// Getting over an addiction.
-pub const WITHDRAWAL: Span = Span::days(50, 80);
+/// Getting over a dependence.
+pub const WITHDRAWAL: Span = Span::days(30, 50);
 /// The quiet between two big threats.
 pub const THREAT_GAP: Span = Span::days(15, 30);
 /// A great machine's start, such as a reactor's.
@@ -192,6 +192,7 @@ impl Camp {
         s.all(self.social.gathering.iter_mut().map(|g| &mut g.until));
         s.all(self.social.funerals.iter_mut().map(|f| &mut f.lapses));
         s.all(self.social.brawl.iter_mut().flat_map(|f| f.swing.iter_mut().chain([&mut f.until])));
+        s.all(self.casks.iter_mut().map(|c| &mut c.ready));
         s.at(&mut self.last_visit);
         s.all(self.visitor.iter_mut().map(|v| &mut v.arrived));
         s.all(self.guilt.iter_mut().map(|g| &mut g.1));
@@ -314,6 +315,8 @@ impl Camp {
         };
         self.colonists.iter_mut().filter(|c| !c.on_caravan()).filter_map(|c| c.inspiration.as_mut()).for_each(|x| nearer(&mut x.until));
         nearer(&mut self.social.next_party);
+        self.colonists.iter_mut().filter(|c| !c.on_caravan()).for_each(|c| c.tonics.slept(skipped, now, c.prisoner.is_some(), nearer));
+        self.casks.iter_mut().for_each(|c| nearer(&mut c.ready));
         nearer(&mut self.trade.events.next_at);
         nearer(&mut self.mob_events.next_at);
         if let Some(planned) = &mut self.trade.events.planned {
@@ -344,6 +347,7 @@ fn shift_colonist(c: &mut Colonist, s: &Shift) {
     s.all(c.mind.active.iter_mut().flat_map(|a| [&mut a.started, &mut a.until, &mut a.next]));
     s.all(c.mind.buffs.iter_mut().map(|b| &mut b.until));
     s.all(c.inspiration.iter_mut().map(|x| &mut x.until));
+    c.tonics.shift(s);
     s.all(c.hand.iter_mut().map(|h| &mut h.stamp));
     s.all(c.memory.recent.iter_mut().map(|e| &mut e.time));
     s.all(c.duty.iter_mut().flat_map(|d| d.stamps()));

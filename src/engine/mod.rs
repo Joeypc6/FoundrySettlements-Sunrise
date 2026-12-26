@@ -15,6 +15,7 @@ pub mod battery;
 pub mod bench;
 pub mod big_beds;
 mod bill_commands;
+mod tonic_commands;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;
@@ -647,6 +648,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 let _ = (allies.next(), fire_asks.next(), raid_arrow_hits.next());
                 camp.rt.rules = state.rules.clone();
                 camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
+                camp.rt.day_ahead = level.day_time(&*host).unwrap_or(0).max(0) as i64 - time as i64;
                 camp.tick_paused(time);
                 crypt_found |= camp.trade.events.crypt.is_some();
                 abandon_notices.extend(camp.rt.abandon_notice.take());

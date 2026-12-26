@@ -9,6 +9,7 @@ use super::jail::Duty;
 use super::part_spoil::HeldPart;
 use super::storyteller::{Major, MajorKind, StoryState};
 use super::timing::MC_DAY;
+use super::tonics::Tonic;
 use super::{ColonistId, corpses, mobs, raids};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,6 +85,7 @@ fn clocks(c: &mut Colonist) {
     c.mind.last_check = NOW - 1;
     c.mind.orders = vec![NOW - 40];
     c.inspiration = Some(Inspiration { kind: Kind::GoFrenzy, until: NOW + 900 });
+    c.tonics.dose(Tonic::SparkTonic, 1.0, [0.0; 3], NOW - 200);
 }
 
 /// A settlement with something running in every part of its save that keeps a clock of its own.
@@ -94,6 +96,7 @@ fn full() -> Camp {
         assert!(super::wound_debug::sicken(&mut c.colonists[0].body, ill));
     }
     c.colonists[1].body.dosed_left = 30.0;
+    c.casks.push(super::tonic_casks::Cask { pos: [4, 64, 4], count: 3, ready: NOW + 1_500 });
     let mut taken = c.colonists[0].clone();
     taken.id = ColonistId(90);
     let body = c.died(c.colonists[2].id, "minecraft:zombie", [1, 64, 1], NOW - 600).unwrap();
@@ -250,6 +253,12 @@ fn every_saved_stamp_waits_or_is_history() {
         "colonists[].joined",
         "colonists[].hand.stamp",
         "colonists[].inspiration.until",
+        "colonists[].tonics.doses[].until",
+        "colonists[].tonics.habits[].last",
+        "colonists[].tonics.overdose.until",
+        "colonists[].tonics.seen",
+        "kidnapped[].colonist.tonics.habits[].last",
+        "casks[].ready",
         "kidnapped[].colonist.child_until",
         "infected[].colonist.bitten",
         "raids.active.started",

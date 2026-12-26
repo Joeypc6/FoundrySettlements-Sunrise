@@ -326,7 +326,7 @@ pub struct Room {
     pub building: u32,
     pub role: Role,
     /// Every open cell: floor to ceiling.
-    pub cells: HashSet<Pos>,
+    pub cells: std::sync::Arc<HashSet<Pos>>,
     /// Floor cells: its area.
     pub floor: u32,
     /// Door blocks on its boundary.
@@ -541,7 +541,7 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
     let mut room = Room {
         building,
         role: Role::Room,
-        cells: HashSet::new(),
+        cells: Default::default(),
         floor,
         doors: doors.into_iter().collect(),
         beds: vec![],
@@ -650,7 +650,7 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
     let beauty_room = beauty_sum / weighted;
     room.stats = Stats { wealth, beauty: beauty_room, space, cleanliness, impressiveness: impressiveness(wealth, beauty_room, space, cleanliness) };
     room.thermal = super::temperature::collect(&cells, &room.doors, &mut |p| cache.get(p).map(|(c, id)| super::temperature::Probe { solid: c == Cls::Wall, id: id.map(str::to_owned) }).map_err(|_| ())).map_err(|_| Unloaded)?;
-    room.cells = cells;
+    room.cells = cells.into();
     room.hint.hospital |= hospital_bed_cells > 0 && other_bed_cells == 0 && !room.hint.prison;
     room.role = role_of(&room);
     Ok(room)
