@@ -50,13 +50,26 @@ function Camera([double] $x, [double] $z) {
     Try-Cmd "setblock $([math]::Floor($x)) 100 $([math]::Floor($z) - 4) minecraft:glass"
     Go $x 101 ($z - 3.5) 0 22
 }
+# The draft key on the colonist the player stands before.
+function Draft([string] $n) {
+    $p = Text "data get entity $(Sel $n) Pos"
+    if ($p -notmatch '\[([-\d.E]+)d, ([-\d.E]+)d, ([-\d.E]+)d\]') { throw "No position: $p" }
+    Go ([double] $Matches[1]) 100 ([double] $Matches[3] - 2) 0 20
+    $near = @((Ctl entities 6 'foundry_settlements:colonist' | ConvertFrom-Json).entities | Sort-Object distance)
+    if (-not $near.Count) { throw "No colonist near $n" }
+    Ctl look-at entity $near[0].id | Out-Null
+    Ctl key r tap | Out-Null
+    Ctl wait 10 | Out-Null
+    $said = "$(Ctl messages 5)"
+    if ($said -notmatch "$n is drafted") { throw "Not drafted: $said" }
+}
 # A dropped item old enough for a passing colonist to pick up.
 function Drop([double] $x, [double] $z, [string] $stack) { Cmd "summon minecraft:item $x 100.1 $z {Item:$stack,Age:200,PickupDelay:0}" | Out-Null }
 function Part([string] $label, [scriptblock] $body) { try { & $body } catch { Note "$label stopped: $_" } }
 
 foreach ($c in '6 a raised shield takes a raider blow', '7 loads a crossbow with arrows from stock and shoots a raider',
     '8 takes bread from stock and eats it when hungry', '9 picks up a splash potion and throws it at a companion',
-    '10 a totem saves a colonist from a deadly blow', '10 the same blow kills a colonist without one',
+    '10 an unhurt colonist with a totem survives deadly blows and the totem is used', '10 the same blows kill one without, by its body',
     '11 breeds two colony cows with wheat from stock') { $checks[$c] = $false }
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'time set 1000', 'weather clear', 'difficulty easy', 'gamemode creative') { Try-Cmd $c }
@@ -74,6 +87,7 @@ Part 'potion' {
     Say "foundry move $a -4 100 -12" | Out-Null
     $got = Until 40 { (Pack $a) -match 'splash_potion=1' }
     $b = New-Colonist -4 -9
+    Draft $a
     Camera -3.5 -10.5
     $ua = Uuid $a; $ub = Uuid $b
     $queued = $false
@@ -91,17 +105,23 @@ Part 'totem' {
     $got = Until 40 { (Pack $c) -match 'totem_of_undying=1' }
     $d = New-Colonist 0 12
     Camera -3.5 12.5
-    Try-Cmd "damage $(Sel $c) 100 minecraft:generic"
-    Ctl wait 4 | Out-Null
+    # The body takes each blow cut to what leaves the entity alive, so it may take several; iframes between.
+    function Blow([string] $n) { Try-Cmd "damage $(Sel $n) 100 minecraft:generic"; Ctl wait 30 | Out-Null }
+    Blow $c
+    $first = Alive $c
     Evidence-Shot 'd5-totem'
-    Ctl wait 40 | Out-Null
+    $blows = 1
+    while ($blows -lt 30 -and (Alive $c) -and (Pack $c) -match 'totem_of_undying') { Blow $c; $blows++ }
     $saved = (Alive $c) -and (Pack $c) -notmatch 'totem_of_undying'
-    Note "totem picked up $got, holder alive and totem gone $saved : $(Say "foundry info $c")"
-    Try-Cmd "damage $(Sel $d) 100 minecraft:generic"
-    $died = Until 15 { -not (Alive $d) }
+    Note "totem picked up $got, alive after one blow $first, alive and totem gone after $blows blows $saved : $(Say "foundry info $c")"
+    $others = 0
+    while ($others -lt 40 -and (Alive $d)) { Blow $d; $others++ }
+    $said = "$(Ctl messages 30)"
+    $byBody = -not (Alive $d) -and $said -match "$d (died of|was finished off)"
+    Note "without a totem: dead after $others blows, the body's death line $byBody"
     Evidence-Shot 'd5-without'
-    $checks['10 a totem saves a colonist from a deadly blow'] = $got -and $saved
-    $checks['10 the same blow kills a colonist without one'] = $died
+    $checks['10 an unhurt colonist with a totem survives deadly blows and the totem is used'] = $got -and $first -and $saved
+    $checks['10 the same blows kill one without, by its body'] = $byBody
 }
 
 Cmd "setblock $chest minecraft:chest" | Out-Null
@@ -123,8 +143,8 @@ Part 'eat' {
 
 Part 'crossbow' {
     $g = New-Colonist 10 -8
-    Say "foundry hire $g guard" | Out-Null
     Cmd "item replace entity $(Sel $g) weapon.mainhand with minecraft:crossbow" | Out-Null
+    Draft $g
     Cmd 'tp @s 10 101 6' | Out-Null
     Say 'foundry debug raider barbarian melee' | Out-Null
     Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
@@ -140,15 +160,13 @@ Part 'crossbow' {
     Note "crossbow: loaded $loaded, raider hurt $hit, arrows left in stock $(Chest-Count 'arrow'); $(Pack $g)"
     $checks['7 loads a crossbow with arrows from stock and shoots a raider'] = $loaded -and $hit -and (Chest-Count 'arrow') -lt 16
     Try-Cmd "kill @e[tag=foundry_raid_probe]"
-    Try-Cmd "foundry hire $g haul"
     Cmd "tp $(Sel $g) 20.5 100 -20.5" | Out-Null
 }
 
 Part 'shield' {
     $f = New-Colonist -10 -2
-    Say "foundry hire $f guard" | Out-Null
     Cmd "item replace entity $(Sel $f) weapon.offhand with minecraft:shield" | Out-Null
-    Try-Cmd "effect give $(Sel $f) minecraft:resistance 900 3 true"
+    Draft $f
     Cmd 'tp @s -10 101 4' | Out-Null
     Say 'foundry debug raider barbarian melee' | Out-Null
     Try-Cmd "attribute $foe minecraft:max_health base set 1000"
@@ -161,7 +179,6 @@ Part 'shield' {
     Note "shield wear $(& $wear); $(Say "foundry info $f")"
     $checks['6 a raised shield takes a raider blow'] = $worn -and (Alive $f)
     Try-Cmd "kill @e[tag=foundry_raid_probe]"
-    Try-Cmd "foundry hire $f haul"
     Cmd "tp $(Sel $f) -20.5 100 -20.5" | Out-Null
 }
 
