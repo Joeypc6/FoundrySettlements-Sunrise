@@ -463,7 +463,7 @@ her: refusal line.
 - A player-built golem inside a claim the builder may manage becomes the colony's: tag `foundry.tamed`, owner
   `Colony`, restricted to the claim. Village golems (not player-created) are untouched. A built golem gets no
   `finalize_spawn`, so the builder is learnt from `entity_place`: a player placing a carved pumpkin is noted (uuid, pos,
-  tick); a player-created golem joining within 3 blocks in that tick is theirs.
+  tick); a player-created golem joining within 3 blocks in that tick or the two after it is theirs.
 - **Colony-built**: Town hall > Animals > *Golems*: *Order iron golem*, with a spot (the player's position). The builder
   delivers 4 iron blocks and 1 carved pumpkin and the golem is spawned there with `PlayerCreated:1b`. Research
   `golemcraft` (after the smithy) unlocks it. Max `golem_cap` (4).

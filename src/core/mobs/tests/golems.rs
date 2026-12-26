@@ -121,10 +121,12 @@ fn materials_and_repair_threshold_match_spec() {
 }
 
 #[test]
-fn pumpkin_note_matches_same_tick_within_three_blocks() {
+fn pumpkin_note_matches_within_two_ticks_and_three_blocks() {
     assert!(golems::is_pumpkin_head(CARVED_PUMPKIN));
     assert!(golems::pumpkin_matches([10, 66, 10], 100, [10.5, 64.0, 10.5], 100));
-    assert!(!golems::pumpkin_matches([10, 66, 10], 99, [10.5, 64.0, 10.5], 100));
+    assert!(golems::pumpkin_matches([10, 66, 10], 98, [10.5, 64.0, 10.5], 100));
+    assert!(!golems::pumpkin_matches([10, 66, 10], 97, [10.5, 64.0, 10.5], 100));
+    assert!(!golems::pumpkin_matches([10, 66, 10], 101, [10.5, 64.0, 10.5], 100));
     assert!(!golems::pumpkin_matches([10, 66, 10], 100, [14.0, 64.0, 10.5], 100));
 }
 
