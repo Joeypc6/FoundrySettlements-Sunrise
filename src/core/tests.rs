@@ -192,6 +192,10 @@ struct Mock {
     ranged_loose: bool,
     /// A pickup finds no room in the colonist's cargo.
     pickup_full: bool,
+    /// The world takes no item entity.
+    spill_refused: bool,
+    /// The biome of every block; None leaves it unknown.
+    biome: Option<&'static str>,
     /// Items that stack below 64.
     stack_sizes: HashMap<String, u32>,
     installed: Vec<String>,
@@ -638,8 +642,12 @@ impl World for Mock {
         }
         self.sets_blocks
     }
-    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        if self.spill_refused {
+            return 0;
+        }
         self.raid.spilled.push((at, item.to_owned(), n));
+        n
     }
     // RAIDS-R4B
     fn raider_offhand(&mut self, uuid: u128, item: Option<&str>) {
@@ -690,6 +698,9 @@ impl World for Mock {
     }
     fn is_night(&self) -> bool {
         self.night
+    }
+    fn biome_is(&self, _p: Pos, selector: &str) -> Option<bool> {
+        self.biome.map(|b| b == selector)
     }
     fn climate_at(&self, _p: Pos) -> Option<temperature::Climate> {
         self.climate
@@ -5266,6 +5277,8 @@ mod cold_camp_tests;
 mod body_look_camp_tests;
 
 mod room_mood_tests;
+mod faction_build_tests;
+mod caravan_point_tests;
 mod player_recipe_tests;
 mod decor_tests;
 mod downed_fate_tests;

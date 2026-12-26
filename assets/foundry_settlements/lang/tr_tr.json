@@ -4687,6 +4687,7 @@
   "ui.foundry_settlements.event_expedition": "%s numaralı sefer sona erdi",
   "message.foundry_settlements.expedition_lost": "#%s numaralı sefer kayboldu.",
   "message.foundry_settlements.expedition_returned": "#%s numaralı sefer döndü. Raporu kervan penceresinde.",
+  "message.foundry_settlements.expedition_goods_dropped": "Sefer #%s: %s eşya depolanamadı ve belediye binasının önünde duruyor.",
   "screen.foundry_settlements.caravan_reports": "Sefer raporları",
   "screen.foundry_settlements.caravan_read": "Oku",
   "screen.foundry_settlements.caravan_close_report": "Kervanlara dön",

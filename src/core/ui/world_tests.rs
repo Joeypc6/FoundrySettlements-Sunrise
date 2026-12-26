@@ -369,7 +369,7 @@ fn the_device_the_season_and_the_waiting_party_stay_on_their_pages() {
     expect(&camp, Screen::Caravans, 501, &[(toggles(super::caravan::CaravanClick::DormantArk), false, "owner")]);
     // A party whose goods find no room in the stores says so in its report.
     let waits = en(&Txt::from(crate::core::caravan_travel::waits_line(&camp.caravans[0])));
-    camp.caravan_report = Some(1);
+    camp.caravan_report.insert(owner, 1);
     camp.caravans[0].state = CaravanState::Returned;
     assert!(texts(&camp, Screen::Caravans).contains(&waits), "{waits}");
     camp.caravans[0].trip.waiting = false;

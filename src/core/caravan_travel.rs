@@ -12,7 +12,8 @@ use super::caravan::{
 use super::caravan_trade::Stall;
 use super::chronicle::What;
 use super::claims::chunk;
-use super::{ColonistId, Pos, Work, World, food, manhattan, perish, traits};
+use super::camp::ZoneKind;
+use super::{BlockView, ColonistId, Pos, Work, World, food, manhattan, perish, traits};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -89,6 +90,9 @@ pub struct Trip {
     pub bagged: Vec<u128>,
     /// The captive this party freed and is bringing home.
     pub freed: Option<u32>,
+    /// When a packing party's assembly point was last tried for a way to it.
+    #[serde(skip)]
+    pub looked: u64,
 }
 
 /// A colonist or pack animal whose entity the game keeps until it is put back.
@@ -285,10 +289,7 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
         // Leading the party away ends the trade.
         c.trip.stall = None;
         c.state = CaravanState::Returning;
-    } else if c.state == CaravanState::Returning
-        && distance_2d(at, camp.center) <= camp.radius.max(16) as f32
-        && home_open(camp, w)
-    {
+    } else if c.state == CaravanState::Returning && distance_2d(at, camp.center) <= camp.radius.max(16) as f32 {
         // A downed member can lie far behind a party that is home.
         let near = camp.radius.max(16) as f32 + LEFT_BEHIND;
         let behind: Vec<usize> = party
@@ -515,9 +516,15 @@ fn bring_home(camp: &Camp, c: &mut Caravan, w: &mut dyn World, now: u64) -> Vec<
     restored
 }
 
-/// Puts returned goods into the open stock, each lot as old as it is; what finds no room waits with the caravan.
+/// Puts returned goods into the open stock, each lot as old as it is. What finds no room in a store waits
+/// with the caravan; with no store at all it is dropped at the town hall.
 fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
-    if !home_open(camp, w) {
+    let hall = camp.hall.unwrap_or(camp.center);
+    // A store is a stockpile container or the network, loaded, powered or not. Without one the goods go on the
+    // ground, once everywhere a store could be has been looked at.
+    let network = camp.hubbed() && camp.net.huts.iter().any(|t| t.standing);
+    let store = network || camp.net_access().is_some() || !camp.rt.stockpiles.is_empty();
+    if store && !home_open(camp, w) || !store && (!camp.rt.stores_seen || w.block(hall) == BlockView::Unloaded) {
         return;
     }
     let resting = camp.rt.caravan.unload_at.is_some_and(|t| now < t && t - now <= UNLOAD_RETRY);
@@ -533,6 +540,7 @@ fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
             *goods.entry(item.clone()).or_default() += n;
         }
         let mut lots = std::mem::take(&mut c.perishables);
+        let (id, mut dropped) = (c.id, 0);
         let mut rest = BTreeMap::new();
         for (item, n) in goods {
             let mut held = lots.remove(&item).unwrap_or_default();
@@ -556,6 +564,12 @@ fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
                     camp.ledger.put(p, &item, moved, now);
                 }
             }
+            // With no store at all the goods go on the ground; what the world refuses waits like the rest.
+            if left > 0 && !store {
+                let landed = w.stock_spill(hall, &item, left).min(left);
+                dropped += landed;
+                left -= landed;
+            }
             if left > 0 {
                 if perish::tracked_item(&item) {
                     lots.insert(item.clone(), held);
@@ -571,9 +585,17 @@ fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
         if waits {
             let note = waits_line(c);
             camp.rt.caravan.unload_at = Some(now + UNLOAD_RETRY);
-            if first {
+            if first && store {
                 camp.rt.jail.notes.push(note);
             }
+        }
+        if dropped > 0 {
+            camp.rt.jail.notes.push(line!(
+                "message.foundry_settlements.expedition_goods_dropped",
+                "Expedition #%s: %s items could not be stored and lie at the town hall.",
+                id,
+                dropped
+            ));
         }
     }
 }
@@ -659,9 +681,25 @@ fn send_home(camp: &mut Camp, c: &mut Caravan, now: u64) {
     }
 }
 
-/// Whether a stockpile is loaded or the network answers, so a party can come home.
+/// Whether a stockpile is loaded or the network answers, so goods can go in.
 fn home_open(camp: &Camp, w: &dyn World) -> bool {
     camp.net_access().is_some() || camp.rt.stockpiles.iter().any(|&p| w.container(p).is_some())
+}
+
+/// Whether every place a store of this camp could be is loaded: stockpile zones, warehouses, ice boxes
+/// and the ground round the hall that the scan looks through.
+pub(super) fn stores_loaded(camp: &Camp, w: &dyn World) -> bool {
+    let loaded = |p: Pos| w.block(p) != BlockView::Unloaded;
+    let (c, r) = (camp.center, camp.radius.min(16));
+    [-r, 0, r].iter().all(|&x| [-r, 0, r].iter().all(|&z| loaded([c[0] + x, c[1], c[2] + z])))
+        && camp.zones.iter().filter(|z| z.kind == ZoneKind::Stockpile).all(|z| z.cells().all(loaded))
+        && camp.workplaces.iter().filter(|wp| wp.building_id() == "warehouse").all(|wp| loaded(wp.station))
+        && camp
+            .orders
+            .iter()
+            .filter(|o| o.done && o.blueprint.building_id().as_deref() == Some("warehouse"))
+            .all(|o| (0..o.blueprint.parts.len()).all(|k| loaded(o.part_pos(k))))
+        && camp.freezer.boxes.iter().all(|b| loaded(b.pos))
 }
 
 fn muster(camp: &Camp, c: &mut Caravan) {
@@ -704,10 +742,8 @@ fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
             c.state = CaravanState::AtSite;
             c.record(c.eta_tick, Event::Arrived, String::new());
         } else {
-            // Unloading needs a loaded stockpile or the network.
-            if home_open(camp, w) {
-                finish(camp, c, now);
-            }
+            // Home with or without a stockpile: `unload` sees to the goods.
+            finish(camp, c, now);
             return;
         }
     }

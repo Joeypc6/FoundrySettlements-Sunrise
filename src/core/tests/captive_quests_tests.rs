@@ -197,8 +197,9 @@ impl World for QuestWorld {
         *c.entry(item.to_owned()).or_default() += fits;
         fits
     }
-    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         self.dropped.push((at, item.to_owned(), n));
+        n
     }
     fn spawn_event_items(&mut self, at: Pos, _: Option<&str>, item: Option<&str>, count: u32, _: bool) -> u32 {
         self.dropped.push((at, item.unwrap_or_default().to_owned(), count));

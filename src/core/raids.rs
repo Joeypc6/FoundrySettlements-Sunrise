@@ -872,7 +872,7 @@ pub enum Start {
 
 /// `canRaid` (RM): not peaceful, raids on in the world and the colony, the owner or an officer online.
 pub fn can_raid(camp: &Camp, w: &dyn World) -> bool {
-    !w.peaceful() && camp.rt.raid_settings.enabled && camp.raids.enabled && camp.has_room(super::scheduler::Cap::Threats, camp.active_threats()) && server_has_room(camp) && w.any_online(&camp.permissions.managers(camp.owner))
+    !w.peaceful() && camp.has_free_colonist() && camp.rt.raid_settings.enabled && camp.raids.enabled && camp.has_room(super::scheduler::Cap::Threats, camp.active_threats()) && server_has_room(camp) && w.any_online(&camp.permissions.managers(camp.owner))
 }
 
 /// Whether the server's cap leaves room for one more raid.
