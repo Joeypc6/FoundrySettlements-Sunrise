@@ -883,9 +883,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
 == Orders
   sprite tab_left_side1 [0.0, 10.0, 32.0, 14.0]
   sprite main [11.0, 13.0, 8.0, 8.0]
@@ -929,9 +929,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
   page tab 2 row_h 20 back true title Key { key: "screen.foundry_settlements.orders_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.zones_sum", args: [Lit("5"), Lit("0")] }
   Button { lead: None, label: Key { key: "screen.foundry_settlements.work_orders", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.work_orders_lore", args: [Lit("0")] }), enabled: true, marked: false } => Open(WorkOrders(0))
   Header(Key { key: "ui.foundry_settlements.zones_workplaces", args: [] }) => Nothing
@@ -1001,9 +1001,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
   page tab 3 row_h 18 back true title Key { key: "screen.foundry_settlements.stock_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.stock_sum", args: [Lit("1"), Lit("12")] }
   Button { lead: None, label: Key { key: "ui.foundry_settlements.storage_access", args: [] }, tip: None, enabled: true, marked: false } => Open(StockStorage(0))
   Header(Key { key: "ui.foundry_settlements.stock_cat_food", args: [] }) => Nothing
@@ -1051,9 +1051,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [6.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
   page tab 10 row_h 24 back true title Key { key: "ui.foundry_settlements.activity_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.activity_sum", args: [Lit("4"), Lit("0")] }
   Item { title: Key { key: "ui.foundry_settlements.activity_row", args: [Lit("C0"), Key { key: "status.foundry_settlements.idle", args: [] }] }, sub: Key { key: "ui.foundry_settlements.activity_unloaded", args: [] }, tone: Off, act: true } => Open(Colonist(ColonistId(1)))
   Item { title: Key { key: "ui.foundry_settlements.activity_row", args: [Lit("C1"), Key { key: "status.foundry_settlements.idle", args: [] }] }, sub: Key { key: "ui.foundry_settlements.activity_unloaded", args: [] }, tone: Off, act: true } => Open(Colonist(ColonistId(2)))
@@ -1102,9 +1102,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
 == Research
   sprite tab_left_side1 [0.0, 10.0, 32.0, 14.0]
   sprite main [11.0, 13.0, 8.0, 8.0]
@@ -1148,9 +1148,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
 == Rooms
   sprite tab_left_side1 [0.0, 10.0, 32.0, 14.0]
   sprite main [11.0, 13.0, 8.0, 8.0]
@@ -1194,9 +1194,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
 == Permissions(2)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 14.0]
   sprite main [11.0, 13.0, 8.0, 8.0]
@@ -1240,9 +1240,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
 == Citizens
   sprite tab_left_side1 [0.0, 10.0, 32.0, 14.0]
   sprite main [11.0, 13.0, 8.0, 8.0]
@@ -1286,9 +1286,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
 == WorkOrders(0)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 14.0]
   sprite main [11.0, 13.0, 8.0, 8.0]
@@ -1332,9 +1332,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
 == Work
   sprite tab_left_side1 [0.0, 10.0, 32.0, 14.0]
   sprite main [11.0, 13.0, 8.0, 8.0]
@@ -1378,9 +1378,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
   work simple false title Key { key: "screen.foundry_settlements.work_title", args: [Lit("Test")] }
   WorkRow { name: "C0", child: false, hired: Some(1), prio: [3, 1, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, Interested, None, None, None, None, None, None, None, None, None, None, Interested, None, None, None, None, None, None, Burning, None], cant: 0, stories: [] }
   WorkRow { name: "C1", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, Interested, None, None, None, None, None, None, None, None, Interested, None, None, None, Interested, None, None, None, None], cant: 0, stories: [] }
@@ -1429,9 +1429,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
   page tab 255 row_h 20 back true title Key { key: "screen.foundry_settlements.trade_title", args: [Lit("Test")] } sub Key { key: "screen.foundry_settlements.trade_nobody", args: [] }
   Goods { icon: "foundry_settlements:silver", title: Key { key: "screen.foundry_settlements.trade_treasury", args: [Lit("0")] }, sub: Key { key: "screen.foundry_settlements.trade_treasury_lore", args: [] }, value: Lit(""), tone: Muted, buttons: [], tip: None } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.trade_nobody_lore", args: [] }, tone: Muted } => Nothing
@@ -1478,9 +1478,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
   page tab 255 row_h 20 back true title Key { key: "fabrication.foundry_settlements.title", args: [Lit("Test")] } sub Key { key: "fabrication.foundry_settlements.on_order", args: [Lit("0")] }
   Header(Key { key: "ui.foundry_settlements.bench_ordered", args: [] }) => Nothing
   Text { text: Key { key: "ui.foundry_settlements.bench_empty", args: [] }, tone: Muted } => Nothing
@@ -1556,9 +1556,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
   page tab 255 row_h 20 back true title Key { key: "operations.foundry_settlements.title", args: [Lit("C0")] } sub Key { key: "operations.foundry_settlements.bills_count", args: [Lit("1"), Lit("5")] }
   Header(Key { key: "ui.foundry_settlements.ops_ordered", args: [] }) => Nothing
   Goods { icon: "minecraft:shears", title: Key { key: "operations.foundry_settlements.bill", args: [Key { key: "operations.foundry_settlements.remove", args: [] }, Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.eye", args: [] }] }] }, sub: Template { en: "%s", args: [Key { key: "operations.foundry_settlements.chance", args: [Lit("7")] }] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.ops_cancel", args: [] }, tip: Some(Key { key: "operations.foundry_settlements.bill_skill", args: [Lit("0")] }), right: true, enabled: true, marked: false }], tip: None } => Op(Bill { id: ColonistId(1), bill: 1 })
@@ -1654,9 +1654,9 @@
   tab [0.0, 136.0, 32.0, 14.0] Some("Day plans") -> Some(Open(Schedule { picked: None, copying: false, brush: None }))
   tab [0.0, 150.0, 32.0, 14.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 164.0, 32.0, 14.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(22) }))
-  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(27) }))
-  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(34) }))
+  tab [0.0, 178.0, 32.0, 14.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(23) }))
+  tab [0.0, 192.0, 32.0, 14.0] Some("Quests") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(28) }))
+  tab [0.0, 206.0, 32.0, 14.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(35) }))
   page tab 255 row_h 18 back false title Key { key: "screen.foundry_settlements.reactivate_title", args: [Lit("Stoneford")] } sub Key { key: "ui.foundry_settlements.coords", args: [Lit("0"), Lit("64"), Lit("0")] }
   Header(Lit("Stoneford")) => Nothing
   Text { text: Key { key: "story.foundry_settlements.abandoned_1", args: [] }, tone: Ink } => Nothing
