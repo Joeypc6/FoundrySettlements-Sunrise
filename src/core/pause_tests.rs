@@ -90,6 +90,10 @@ fn clocks(c: &mut Colonist) {
 fn full() -> Camp {
     let mut c = camp();
     c.colonists.iter_mut().for_each(clocks);
+    for ill in ["plague", "gut_parasites", "asthma"] {
+        assert!(super::wound_debug::sicken(&mut c.colonists[0].body, ill));
+    }
+    c.colonists[1].body.dosed_left = 30.0;
     let mut taken = c.colonists[0].clone();
     taken.id = ColonistId(90);
     let body = c.died(c.colonists[2].id, "minecraft:zombie", [1, 64, 1], NOW - 600).unwrap();

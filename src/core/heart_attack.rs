@@ -3,6 +3,7 @@
 use super::World;
 use super::camp::Camp;
 use super::traders::SCAN;
+use crate::line;
 use serde::{Deserialize, Serialize};
 
 /// Ticks to treat an attack (6 game hours): a treatment cures until the attack is marked failed, up to `SCAN` before `until`, and never after.
@@ -30,6 +31,20 @@ impl HeartAttack {
 }
 
 impl Camp {
+    pub(crate) fn start_heart_attack(&mut self, i: usize, w: &mut dyn World, now: u64) {
+        self.colonists[i].body.heart_attack = Some(HeartAttack {
+            until: now + WINDOW,
+            failed: false,
+            seen: now,
+        });
+        self.rt.jail.notes.push(line!(
+            "message.foundry_settlements.heart_attack",
+            "%s is having a heart attack and needs a doctor now.",
+            self.colonists[i].name.clone()
+        ));
+        self.sync_body(i, w, now);
+    }
+
     /// Unobserved time pauses the window: a gap over `SCAN` between sightings (unloaded, carried off, no pass) is added back, and that pass never fails.
     pub(crate) fn cardiac_pass(&mut self, w: &mut dyn World, now: u64) {
         for i in 0..self.colonists.len() {

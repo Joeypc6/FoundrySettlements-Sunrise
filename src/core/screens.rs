@@ -139,6 +139,8 @@ pub enum Click {
     MedicineRule { id: ColonistId },
     /// MED: cycle a camp-default medicine rule (right click: back).
     MedicineDefault { group: super::medical_policy::MedGroup },
+    /// Start or stop giving everyone preventive doses.
+    PreventiveDoses,
     /// #347: edit a colonist's loadout or its work type's default (right click: back).
     Loadout { id: ColonistId, act: super::loadout::LoadoutAct },
     /// Give or take an armour piece or weapon on a colonist's gear slot.
@@ -658,6 +660,10 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             camp.cycle_medicine_rule(*id, right);
             Some(screen)
         }
+        Click::PreventiveDoses => {
+            camp.preventive_doses = !camp.preventive_doses;
+            Some(screen)
+        }
         Click::MedicineDefault { group } => {
             camp.cycle_medicine_default(*group, right);
             Some(screen)
@@ -812,6 +818,7 @@ pub fn click_needs(click: &Click) -> Option<Action> {
         Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         Click::Schedule(_) => Some(Action::ManageSchedules),
+        Click::PreventiveDoses => Some(Action::ManageDrugs),
         Click::CraftOrder { .. } | Click::CraftCancel { .. } | Click::CraftAnswer { .. } | Click::Sew { .. } | Click::Fabricate { .. } | Click::Bill(_) | Click::ButcherBill { .. } | Click::ButcherStockBill { .. } => Some(Action::ManageBills),
         Click::ResearchStart(_) | Click::ResearchCancel(_) | Click::ResearchQueue(_) | Click::ResearchUnqueue(_) => Some(super::research_tree::RIGHT),
         Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(Action::TossItem),

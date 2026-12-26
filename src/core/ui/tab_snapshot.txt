@@ -60,6 +60,7 @@
   Text { text: Key { key: "screen.foundry_settlements.recreation_line", args: [Lit("100")] }, tone: Muted } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.untended_line", args: [Lit("0")] }, tone: Muted } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.comfort_line", args: [Lit("16"), Lit("26")] }, tone: Muted } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.person_age", args: [] }, right: Lit("18"), tone: Muted } => Nothing
   Header(Key { key: "ui.foundry_settlements.past_header", args: [] }) => Nothing
   Hint { text: Key { key: "ui.foundry_settlements.story_childhood", args: [Key { key: "backstory.foundry_settlements.colony_child", args: [] }] }, tip: Template { en: "%s", args: [Key { key: "backstory_desc.foundry_settlements.colony_child", args: [] }] } } => Nothing
   Hint { text: Key { key: "ui.foundry_settlements.story_adulthood", args: [Key { key: "backstory.foundry_settlements.colony_grown", args: [] }] }, tip: Template { en: "%s", args: [Key { key: "backstory_desc.foundry_settlements.colony_grown", args: [] }] } } => Nothing
@@ -400,6 +401,7 @@
   Text { text: Key { key: "screen.foundry_settlements.recreation_line", args: [Lit("100")] }, tone: Muted } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.untended_line", args: [Lit("0")] }, tone: Muted } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.comfort_line", args: [Lit("16"), Lit("26")] }, tone: Muted } => Nothing
+  Pair { left: Key { key: "ui.foundry_settlements.person_age", args: [] }, right: Lit("18"), tone: Muted } => Nothing
   Header(Key { key: "ui.foundry_settlements.past_header", args: [] }) => Nothing
   Hint { text: Key { key: "ui.foundry_settlements.story_childhood", args: [Key { key: "backstory.foundry_settlements.colony_child", args: [] }] }, tip: Template { en: "%s", args: [Key { key: "backstory_desc.foundry_settlements.colony_child", args: [] }] } } => Nothing
   Hint { text: Key { key: "ui.foundry_settlements.story_adulthood", args: [Key { key: "backstory.foundry_settlements.colony_grown", args: [] }] }, tip: Template { en: "%s", args: [Key { key: "backstory_desc.foundry_settlements.colony_grown", args: [] }] } } => Nothing
@@ -939,6 +941,7 @@
   Button { lead: Some(Key { key: "ui.foundry_settlements.medicine_group_prisoner", args: [] }), label: Key { key: "screen.foundry_settlements.medicine_herbal", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => MedicineDefault { group: Prisoner }
   Button { lead: Some(Key { key: "ui.foundry_settlements.medicine_group_guest", args: [] }), label: Key { key: "screen.foundry_settlements.medicine_policy_smart", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => MedicineDefault { group: Guest }
   Button { lead: Some(Key { key: "ui.foundry_settlements.medicine_group_animal", args: [] }), label: Key { key: "screen.foundry_settlements.medicine_policy_no_care", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => MedicineDefault { group: Animal }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.preventive_doses", args: [] }), label: Key { key: "screen.foundry_settlements.val_off", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.preventive_doses_tip", args: [Lit("3"), Lit("5")] }), enabled: true, marked: false } => PreventiveDoses
   Text { text: Key { key: "ui.foundry_settlements.medicine_guest_note", args: [] }, tone: Muted } => Nothing
   Text { text: Key { key: "ui.foundry_settlements.medicine_animal_note", args: [] }, tone: Muted } => Nothing
 == Stock

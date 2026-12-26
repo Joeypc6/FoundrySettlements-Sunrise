@@ -82,6 +82,10 @@ pub struct Rules {
     pub draft_permission_rank: String,
     /// #192: colonists carry the downed to a bed on their own.
     pub rescue_downed: bool,
+    /// #856: illnesses break out in settlements.
+    pub diseases: bool,
+    /// #856: age and old injuries bring lasting conditions.
+    pub chronic_conditions: bool,
     /// #346: the lowest Doctoring level that tends its own wounds; below it, only a bandage.
     pub self_tend_min_skill: i32,
     /// #350: what a tainted piece loses, in percent.
@@ -460,6 +464,8 @@ impl Default for Rules {
             raid_doctors_shelter: false,
             draft_permission_rank: "officer".into(),
             rescue_downed: true,
+            diseases: true,
+            chronic_conditions: true,
             self_tend_min_skill: 8,
             taint_armour_percent: 25,
             taint_tool_speed_percent: 20,
@@ -699,7 +705,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 257] = [
+const KEYS: [(&str, Kind); 259] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -744,6 +750,8 @@ const KEYS: [(&str, Kind); 257] = [
     ("raid_doctors_shelter", Kind::Bool),
     ("draft_permission_rank", Kind::Choice(&["owner", "officer", "member", "friend"])),
     ("rescue_downed", Kind::Bool),
+    ("diseases", Kind::Bool),
+    ("chronic_conditions", Kind::Bool),
     ("self_tend_min_skill", Kind::Int(0, 10)),
     ("taint_armour_percent", Kind::Int(0, 100)),
     ("taint_tool_speed_percent", Kind::Int(0, 100)),
@@ -1163,6 +1171,8 @@ impl Rules {
             "raid_break_doors" => &mut self.raid_break_doors,
             "raid_doctors_shelter" => &mut self.raid_doctors_shelter,
             "rescue_downed" => &mut self.rescue_downed,
+            "diseases" => &mut self.diseases,
+            "chronic_conditions" => &mut self.chronic_conditions,
             "pvp_raids_enabled" => &mut self.pvp_raids_enabled,
             "pvp_offline_protection" => &mut self.pvp_offline_protection,
             "pvp_allow_arson" => &mut self.pvp_allow_arson,

@@ -733,6 +733,11 @@ pub struct Body {
     pub heart_attack: Option<super::heart_attack::HeartAttack>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disease: Option<super::disease_outbreak::Disease>,
+    /// Hours the last preventive dose still protects.
+    #[serde(default, skip_serializing_if = "none_left")]
+    pub dosed_left: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<super::chronic::Condition>,
 }
 
 #[derive(Deserialize)]
@@ -749,6 +754,14 @@ struct StoredBody {
     heart_attack: Option<super::heart_attack::HeartAttack>,
     #[serde(default)]
     disease: Option<super::disease_outbreak::Disease>,
+    #[serde(default)]
+    dosed_left: f32,
+    #[serde(default)]
+    conditions: Vec<super::chronic::Condition>,
+}
+
+fn none_left(hours: &f32) -> bool {
+    *hours <= 0.0
 }
 
 impl From<StoredBody> for Body {
@@ -761,6 +774,8 @@ impl From<StoredBody> for Body {
             revival_effects: s.revival_effects,
             heart_attack: s.heart_attack,
             disease: s.disease,
+            dosed_left: s.dosed_left,
+            conditions: s.conditions,
         };
         body.ensure_neck();
         body
@@ -857,7 +872,7 @@ impl Body {
         // BN2: the nose, last, so the indexes of every older body stay as they were.
         add(Kind::Nose, Side::Center, 0, Some(head), 0.04, false);
         add(Kind::Neck, Side::Center, 0, Some(torso), 0.05, false);
-        Body { parts, blood: 1.0, slain: false, revival_sickness: None, revival_effects: Vec::new(), heart_attack: None, disease: None }
+        Body { parts, blood: 1.0, slain: false, revival_sickness: None, revival_effects: Vec::new(), heart_attack: None, disease: None, dosed_left: 0.0, conditions: Vec::new() }
     }
 
     pub fn ensure_neck(&mut self) {
@@ -1148,7 +1163,8 @@ impl Body {
             .collect()
     }
 
-    /// Whether nothing has touched it: no wound, no blood lost, every part natural and unscarred.
+    /// Whether nothing has touched it: no wound, no blood lost, every part natural and unscarred. Lasting conditions are
+    /// no injury.
     pub fn is_unhurt(&self) -> bool {
         !self.slain && self.heart_attack.is_none() && self.disease.is_none() && self.blood >= 0.999 && self.parts.iter().all(|p| p.injuries.is_empty() && p.scar == 0.0 && matches!(p.state, State::Natural))
     }
@@ -1202,9 +1218,9 @@ impl Body {
         Some(eff.kind)
     }
 
-    /// Learning/XP multiplier from revival side effects (1.0 when unaffected).
+    /// Learning/XP multiplier from revival side effects and conditions (1.0 when unaffected).
     pub fn learning_mult(&self) -> f32 {
-        self.revival_effects.iter().fold(1.0_f32, |acc, e| acc * e.learning_mult())
+        self.revival_effects.iter().fold(1.0_f32, |acc, e| acc * e.learning_mult()) * self.condition_learning()
     }
 
     /// A hit on a given part.
@@ -1272,6 +1288,7 @@ impl Body {
             self.parts[g].scar = 0.0;
             self.parts[g].scar_marks = 0;
         }
+        self.drop_partless_conditions();
         let torn = torn && flesh;
         // What bleeds: limbs and digits, and torn-off eyes, ears, nose or jaw. Organs leave none.
         let stump = match self.parts[idx].kind {
@@ -1393,7 +1410,7 @@ impl Body {
                 p += super::infection::PAIN * i.infection.map_or(0.0, |f| f.severity);
             }
         }
-        p.min(1.0)
+        (p + self.condition_pain()).min(1.0)
     }
 
     /// Blood lost per hour now.
@@ -1446,7 +1463,9 @@ impl Body {
         let arms: Vec<usize> = self.all(Kind::Arm);
         let arm_avg = arms.iter().map(|&a| self.chain(a)).sum::<f32>() / arms.len().max(1) as f32;
         let manipulation = arm_avg * c * vital * sick_manip;
-        Capacities { consciousness, sight, hearing, moving, manipulation, breathing, blood_pumping: pumping, filtration }
+        let mut caps = Capacities { consciousness, sight, hearing, moving, manipulation, breathing, blood_pumping: pumping, filtration };
+        self.apply_conditions(&mut caps);
+        caps
     }
 
     pub fn work_speed_factor(&self) -> f32 {
@@ -1536,6 +1555,7 @@ impl Body {
             }
         }
         out.sort_by(|a, b| b.bleeding.partial_cmp(&a.bleeding).unwrap_or(std::cmp::Ordering::Equal).then(b.hp.partial_cmp(&a.hp).unwrap_or(std::cmp::Ordering::Equal)));
+        out.extend(self.condition_wounds());
         if self.disease.is_some_and(|d| d.needs_tend()) {
             let part = self.find(Kind::Torso, Side::Center).unwrap_or(0);
             out.insert(0, Wound { part, injury: super::disease_outbreak::SICKNESS, hp: 0.0, bleeding: 0.0 });
@@ -1570,12 +1590,18 @@ impl Body {
         if injury == super::heart_attack::CARDIAC {
             return self.heart_attack.take_if(|a| !a.failed).map(|_| medicine.max_q());
         }
+        let own = if ctx.self_tend { 0.7 } else { 1.0 };
         if injury == super::disease_outbreak::SICKNESS {
             let d = self.disease.as_mut().filter(|d| d.needs_tend())?;
-            let own = if ctx.self_tend { 0.7 } else { 1.0 };
             let q = tend_quality(rng, skill, medicine, own, ctx.bed_bonus);
             d.tended_q = Some(q);
-            d.tended_left = super::infection::TEND_HOURS;
+            d.tended_left = super::disease_outbreak::TEND_HOURS;
+            return Some(q);
+        }
+        if let Some(n) = super::chronic::condition_of(&Wound { part, injury, hp: 0.0, bleeding: 0.0 }) {
+            let c = self.conditions.get_mut(n).filter(|c| c.needs_tend())?;
+            let q = tend_quality(rng, skill, medicine, own, ctx.bed_bonus);
+            c.tended(q);
             return Some(q);
         }
         let inj = self.parts.get_mut(part)?.injuries.get_mut(injury)?;
@@ -1583,7 +1609,6 @@ impl Body {
         if inj.tended.is_some() && !infection_due {
             return None;
         }
-        let own = if ctx.self_tend { 0.7 } else { 1.0 };
         let q = tend_quality(rng, skill, medicine, own, ctx.bed_bonus);
         if inj.tended.is_none() {
             inj.tended = Some(q);
@@ -1611,10 +1636,25 @@ impl Body {
         worst
     }
 
+    /// `hours` pass for wounds and illnesses alike.
+    pub fn tick(&mut self, rng: &mut Rng, hours: f32, rest: Rest) {
+        self.heal(rng, hours, rest);
+        self.sicken(hours, rest);
+    }
+
+    /// `hours` pass for illnesses and conditions; faster healing of wounds never speeds these up.
+    pub fn sicken(&mut self, hours: f32, rest: Rest) {
+        if let Some(mut d) = self.disease {
+            self.disease = d.step(hours, 1.0 + rest.bonus() / 100.0).then_some(d);
+        }
+        self.dosed_left = (self.dosed_left - hours).max(0.0);
+        self.step_conditions(hours);
+    }
+
     /// `hours` pass: wounds heal (the colony sim: 8 hit points a day, plus the rest bonus, plus 4 to 12 when
     /// tended; an untended stump does not), blood drains along each wound's clotting curve or returns;
     /// big healed wounds may leave a scar.
-    pub fn tick(&mut self, rng: &mut Rng, hours: f32, rest: Rest) {
+    pub fn heal(&mut self, rng: &mut Rng, hours: f32, rest: Rest) {
         let lost: f32 = self.parts.iter().flat_map(|p| p.injuries.iter()).map(|i| i.blood_over(hours)).sum();
         if lost > 0.0 {
             self.blood = (self.blood - lost).max(0.0);
@@ -1663,9 +1703,6 @@ impl Body {
         }
         for eff in &mut self.revival_effects {
             eff.tick(hours);
-        }
-        if let Some(mut d) = self.disease {
-            self.disease = d.step(hours, 1.0 + rest.bonus() / 100.0).then_some(d);
         }
     }
 }

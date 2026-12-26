@@ -13,7 +13,6 @@ use super::event_registry::{
     PowerAction, SpawnAt,
 };
 use super::factions::{FactionKind, Status as FactionStatus, Why};
-use super::heart_attack::{HeartAttack, WINDOW};
 use super::jail::Duty;
 use super::people::EventKind;
 use super::prison;
@@ -991,10 +990,7 @@ impl Camp {
                         return true;
                     }
                     let i = pool[(roll(seed) % pool.len() as u64) as usize];
-                    self.colonists[i].body.heart_attack = Some(HeartAttack { until: now + WINDOW, failed: false, seen: now });
-                    let name = self.colonists[i].name.clone();
-                    self.rt.jail.notes.push(line!("message.foundry_settlements.heart_attack", "%s is having a heart attack and needs a doctor now.", name));
-                    self.sync_body(i, w, now);
+                    self.start_heart_attack(i, w, now);
                     return true;
                 }
                 let mut indices: Vec<usize> = (0..self.colonists.len())

@@ -93,6 +93,7 @@ mod colony_needs_tests;
 pub mod colony_build;
 pub mod colony_distance;
 pub mod chores;
+pub mod chronic;
 pub mod idle_work;
 pub mod loiter;
 pub mod chronicle;

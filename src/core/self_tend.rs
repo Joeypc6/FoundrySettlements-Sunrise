@@ -9,11 +9,12 @@ use super::{Work, World, manhattan};
 /// A doctor this close is waited for, even a busy one.
 pub(crate) const DOCTOR_NEAR: u32 = 16;
 
-/// The untended wounds someone can work on alone: no sickness and no heart attack.
+/// The untended wounds someone can work on alone: no sickness, no lasting condition and no heart attack.
 pub(crate) fn own_wounds(body: &Body) -> Vec<Wound> {
     let mut wounds = body.needing_tend();
     wounds.retain(|w| {
         w.injury != super::disease_outbreak::SICKNESS && w.injury != super::heart_attack::CARDIAC
+            && super::chronic::condition_of(w).is_none()
     });
     wounds
 }
