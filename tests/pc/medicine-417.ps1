@@ -34,6 +34,11 @@ function Tended([string] $name, [int] $polls) {
     -1.0
 }
 function In-Range([double] $q, [string] $tier) { $q -ge $ranges[$tier][0] -and $q -le $ranges[$tier][1] }
+function Stock-Three { Put 0 $items.herbal; Put 1 $items.medicine; Put 2 $items.advanced }
+function Clear-Chest { foreach ($slot in 0..26) { Try-Cmd "item replace block $store container.$slot with minecraft:air" } }
+function Open-Window([string] $c) { Say $c | Out-Null; Ctl wait 30 | Out-Null }
+function Close-Window { Ctl close | Out-Null; Ctl wait 20 | Out-Null }
+function Press([string] $button) { Note (Say "foundry debug press $button"); Ctl wait 15 | Out-Null }
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'time set 6000', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4 true', 'gamemode creative') { Try-Cmd $c }
 Cmd 'tp @s 0 101 0' | Out-Null
@@ -81,6 +86,37 @@ $q = Tended $b 60
 Check "no medicine left: bare hands at low quality (got $q)" (In-Range $q 'none')
 Say "foundry body heal $b" | Out-Null
 
+# Part 1b (#89, #416): the rule set on the Health tab. A rule that follows the default steps to "no care", then
+# "no medicine", then "herbal": three presses, and only herbal may be used although all three lie there.
+Open-Window "foundry menu $b health"
+Evidence-Shot '1b-health-tab'
+foreach ($press in 1..3) { Press 'MedicineRule' }
+Evidence-Shot '1b-health-tab-herbal'
+Close-Window
+Stock-Three
+Hit $b
+$q = Tended $b 60
+Note "picker: $(Wounds $b)"
+# The doctor fills its pack from the chest, so what is left in it says nothing; the quality shows what was used.
+Check "the Health tab's rule is what the doctor follows: herbal (got $q)" (In-Range $q 'herbal')
+Say "foundry body heal $b" | Out-Null
+Clear-Chest
+
+# Part 1c (#89, #416): the colony default on the town hall's Orders page. From "no care" one press is "no medicine".
+Say 'foundry medicine default colonist no_care' | Out-Null
+Open-Window 'foundry menu zones'
+Press 'MedicineDefault'
+Evidence-Shot '1c-defaults-page'
+Close-Window
+Stock-Three
+Hit $e
+$q = Tended $e 60
+Note "default: $(Wounds $e)"
+Check "the Orders page's default reaches a colonist who follows it: bare hands (got $q)" (In-Range $q 'none')
+Say "foundry body heal $e" | Out-Null
+Say 'foundry medicine default colonist advanced' | Out-Null
+Clear-Chest
+
 # Part 2 (#89): three patients wounded alike, three rules.
 Say "foundry medicine $b no_medicine" | Out-Null
 Say "foundry medicine $c herbal" | Out-Null
@@ -117,6 +153,16 @@ Keep-Awake
 $q = Tended $b 30
 Check 'no_care rule survives a reload' ($q -lt 0 -and (Wounds $b) -match 'untended')
 Say "foundry body heal $b" | Out-Null
+Clear-Chest
+Stock-Three
+Hit $c
+$qc = Tended $c 60
+Check "herbal rule survives a reload (got $qc)" (In-Range $qc 'herbal')
+Say "foundry body heal $c" | Out-Null
+# The pack goes before the chest, so a tend cannot show the advanced rule here; its Health tab does.
+Open-Window "foundry menu $d health"
+Evidence-Shot '3-advanced-after-reload'
+Close-Window
 Say "foundry medicine $b smart" | Out-Null
 
 # Part 4 (#89): a Farmer 4 plants healing herbs and harvests herbal medicine.
@@ -166,3 +212,12 @@ Check 'the bench makes medicine' (Stored $items.medicine)
 Note (Chest-Text)
 Go -3.5 100 1.5 0 30
 Evidence-Shot '5-bench'
+
+# The guide page and the icons.
+Open-Window 'foundry guide medicine'
+Evidence-Shot '6-guide'
+Close-Window
+$hot = @($items.herbal, $items.medicine, $items.advanced, 'foundry_settlements:healing_herb_seeds')
+foreach ($slot in 0..3) { Try-Cmd "item replace entity @s hotbar.$slot with $($hot[$slot])" }
+Go 0.5 100 0.5 0 0
+Evidence-Shot '6-icons'
