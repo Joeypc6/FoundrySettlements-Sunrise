@@ -676,6 +676,7 @@ impl Camp {
             let Some(i) = self.index(id) else { continue };
             let name = self.colonists[i].name.clone();
             let now = w.time();
+            self.leave_goods(i, w);
             w.dismiss(id);
             self.remove(id);
             // B-4: the others mourn one who left (friends grieve, rivals rejoice).

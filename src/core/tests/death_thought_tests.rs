@@ -207,6 +207,31 @@ fn a_walkout_is_a_lost_colonist() {
     assert!(has(&camp, 1, "my_rival_lost", now));
 }
 
+#[test]
+fn one_who_leaves_takes_its_gear_and_leaves_the_colonys_goods() {
+    for banished in [true, false] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(2, &mut m);
+        let id = camp.colonists[0].id;
+        m.pos.insert(id, [4.0, 64.0, 4.0]);
+        let pack = m.cargo.entry(id).or_default();
+        for (item, n) in [("minecraft:wheat", 10), ("minecraft:bread", 3), ("minecraft:iron_sword", 1), ("minecraft:iron_helmet", 1)] {
+            pack.insert(item.into(), n);
+        }
+        if banished {
+            camp.rt.banished.push(id);
+            camp.banish_pass(&mut m, 900);
+        } else {
+            camp.rt.walkouts.push((id, crate::core::mind::BreakKind::GiveUp));
+            camp.mind_walkouts(&mut m);
+        }
+        let mut left: Vec<_> = m.loose.iter().map(|l| (l.item.as_str(), l.count)).collect();
+        left.sort();
+        assert_eq!(left, [("minecraft:bread", 3), ("minecraft:wheat", 10)], "banished {banished}");
+        assert!(m.dismissed.contains(&id));
+    }
+}
+
 /// RAIDS R6 (KIDNAP 0.1 / 4.1): raiders carrying a downed colonist off gives kidnapped thoughts by strongest tie.
 #[test]
 fn a_kidnapped_colonist_is_missed() {

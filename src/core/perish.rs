@@ -458,8 +458,19 @@ impl Camp {
         out
     }
 
+    /// Food that left the pack another way (planted, fed, dropped, taken) takes its rot records along.
+    pub(crate) fn trim_carry(&mut self, who: super::ColonistId, held: &super::Counts) {
+        let Some(items) = self.rt.carry.get_mut(&who) else { return };
+        for (item, lots) in items.iter_mut() {
+            let known: u32 = lots.iter().map(|l| l.n).sum();
+            take_oldest(lots, known.saturating_sub(held.get(item).copied().unwrap_or(0)));
+        }
+        items.retain(|_, lots| !lots.is_empty());
+    }
+
     /// What a colonist just picked into its pack starts to rot there, not only once it is stored.
     pub(crate) fn picked_lots(&mut self, who: super::ColonistId, before: &super::Counts, after: &super::Counts, now: u64) {
+        self.trim_carry(who, before);
         for (item, n) in after {
             let got = n.saturating_sub(before.get(item).copied().unwrap_or(0));
             if got > 0 && tracked_item(item) {

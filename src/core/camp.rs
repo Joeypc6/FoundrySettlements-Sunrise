@@ -1038,6 +1038,8 @@ pub struct Runtime {
     pub force_poison: Vec<ColonistId>,
     /// TS4: when the haulers' carried lots last rotted, and when the part pass last ran.
     pub last_carry: Option<u64>,
+    /// The tick and answer of the last food-shortage look, for [`Camp::food_short_now`].
+    pub food_short: std::cell::Cell<Option<(u64, bool)>>,
     pub last_parts: Option<u64>,
     /// RAIDS: the world's raid rules and evolution factor (set before each tick).
     pub raid_settings: super::raids::Settings,
@@ -1890,12 +1892,27 @@ impl Camp {
         if let Some(i) = self.index(id) {
             self.abort(i);
             self.colonists.remove(i);
+            self.rt.carry.remove(&id);
             for c in &mut self.colonists {
                 if c.mentorship.is_some_and(|p| p.mentor == id) {
                     c.mentorship = None;
                 }
             }
             self.rt.escape.repair_dirty |= self.escape_repairs.remove(&id).is_some();
+        }
+    }
+
+    /// One who leaves takes its own gear; the colony's goods stay where it stood.
+    pub(crate) fn leave_goods(&mut self, i: usize, w: &mut dyn World) {
+        let c = &self.colonists[i];
+        let (id, hired, guard, name) = (c.id, c.hired, c.guards(), c.name.clone());
+        let Some(at) = w.colonist_pos(id).map(block_of) else { return };
+        for (item, n) in keepable(&w.cargo(id), hired, guard) {
+            match w.drop_cargo(id, at, &item, n) {
+                Ok(dropped) if dropped > 0 => self.note_far_drop(at),
+                Ok(_) => {}
+                Err(reason) => log::warn!("foundry: {}: {name} left with {n} {item}: {reason:?}", self.name),
+            }
         }
     }
 
@@ -2559,14 +2576,41 @@ impl Camp {
         self.supply_containers(w).into_iter().filter(|p| self.is_stock(*p)).map(|p| self.available(w, p, item)).sum()
     }
 
-    /// `item` in the stockpile and in the colonists' packs: what the colony already has of it.
+    /// `item` in the stockpile and in the packs that will get there: what the colony already has of it.
     pub(crate) fn stock_and_packs(&self, w: &dyn World, item: &str) -> u32 {
-        self.stock(w, item) + self.colonists.iter().map(|c| w.cargo(c.id).get(item).copied().unwrap_or(0)).sum::<u32>()
+        let builds = |c: &Colonist| matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
+        let packs = (0..self.colonists.len())
+            .filter(|&i| self.can_bring(i) && !builds(&self.colonists[i]))
+            .map(|i| w.cargo(self.colonists[i].id).get(item).copied().unwrap_or(0));
+        self.stock(w, item) + packs.sum::<u32>()
     }
 
-    /// Whether these hold a batch of something the stockpile is short of: under a batch, or under its keep minimum.
+    /// Whether what colonist `i` carries can still come in: it is here, up and takes its own orders.
+    fn can_bring(&self, i: usize) -> bool {
+        let c = &self.colonists[i];
+        !c.drafted && !self.rt.downed.contains(&c.id) && !self.colonist_away_on_caravan(i)
+    }
+
+    /// Whether a stockpile chest takes `item` and has room for it.
+    fn takes_now(&self, w: &dyn World, item: &str) -> bool {
+        self.rt.stockpiles.iter().any(|&p| self.accepts(p, item) && !self.rt.no_room.contains_key(&(p, item.to_owned())) && w.has_room(p, item))
+    }
+
+    /// [`ui::build::food_short`](super::ui::build::food_short), read once a tick.
+    fn food_short_now(&self, w: &dyn World) -> bool {
+        let now = w.time();
+        if let Some((_, short)) = self.rt.food_short.get().filter(|(at, _)| *at == now) {
+            return short;
+        }
+        let short = super::ui::build::food_short(self, w);
+        self.rt.food_short.set(Some((now, short)));
+        short
+    }
+
+    /// Whether these hold a batch of something a stockpile has room for and is short of: under a batch, or under
+    /// its keep minimum.
     fn owes_stock<'a>(&self, w: &dyn World, mut load: impl Iterator<Item = (&'a String, &'a u32)>) -> bool {
-        load.any(|(item, n)| *n >= UNLOAD_BATCH && self.stock(w, item) < self.wants.get(item).copied().unwrap_or(0).max(UNLOAD_BATCH))
+        load.any(|(item, n)| *n >= UNLOAD_BATCH && self.stock(w, item) < self.wants.get(item).copied().unwrap_or(0).max(UNLOAD_BATCH) && self.takes_now(w, item))
     }
 
     /// Whether colonist `i`, on a farm or shearing job, goes on with its load: it has a free slot, more to gather
@@ -2580,10 +2624,10 @@ impl Camp {
         let near = |p: Pos| (0..3).all(|k| (p[k] - from[k]).abs() <= GATHER_REACH);
         let shearing = job.detail == Detail::Shear;
         let more = |j: &Job| if shearing { j.detail == Detail::Shear } else { j.detail == Detail::Harvest && still_open(j, w) };
-        if !(more(job) && near(job.at)) && !self.rt.board.iter().any(|j| more(j) && near(j.at)) {
+        if !(near(job.at) && more(job)) && !self.rt.board.iter().any(|j| near(j.at) && more(j)) {
             return false;
         }
-        !(cargo.keys().any(|item| super::crops::CROP_DEFS.iter().any(|d| d.produce == item)) && super::ui::build::food_short(self, w))
+        !(cargo.keys().any(|item| super::crops::CROP_DEFS.iter().any(|d| d.produce == item)) && self.food_short_now(w))
     }
 
     pub(crate) fn stock_for_order(&self, w: &dyn World, item: &str, order: Option<u32>) -> u32 {
@@ -4012,10 +4056,11 @@ impl Camp {
                     }
                 }
                 for (item, n) in need {
-                    // A digger at work keeps its load, so that is not on its way to the site.
-                    let carried: u32 = self.colonists.iter()
-                        .filter(|c| !matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Dig { .. } | JobKey::MineSet { .. } | JobKey::Chop { .. }))))
-                        .map(|c| w.cargo(c.id).get(&item).copied().unwrap_or(0)).sum();
+                    // A digger keeps its load while it works, eats or sleeps, so that is not on its way to the site.
+                    let kept = |k: &TaskKind| matches!(k, TaskKind::Sleep | TaskKind::Eat | TaskKind::Job(JobKey::Dig { .. } | JobKey::MineSet { .. } | JobKey::Chop { .. }));
+                    let carried: u32 = (0..self.colonists.len())
+                        .filter(|&i| self.can_bring(i) && !self.colonists[i].task.as_ref().is_some_and(|t| kept(&t.kind)))
+                        .map(|i| w.cargo(self.colonists[i].id).get(&item).copied().unwrap_or(0)).sum();
                     let incoming: u32 = self
                         .colonists
                         .iter()
@@ -6175,10 +6220,17 @@ impl Camp {
             Detail::RepairPower { block, .. } => cargo.contains_key(block),
             _ => false,
         };
-        // Storing a harvest keeps what is about to be sown: the seeds, or the job's own potato or carrot.
+        // Storing a harvest keeps what is about to be sown: a seed for each cell to sow or about to be cut, or
+        // the job's own potato or carrot.
         if !uses && matches!(job.detail, Detail::Harvest | Detail::Till | Detail::Plant { .. }) {
             let sown = if let Detail::Plant { seed } = &job.detail { Some(seed) } else { None };
-            cargo.retain(|item, _| !is_sown_seed(item) && sown != Some(item));
+            cargo.retain(|item, n| {
+                if is_sown_seed(item) {
+                    let need = self.rt.board.iter().filter(|j| matches!(&j.detail, Detail::Plant { seed } if seed == item) || j.detail == Detail::Harvest).count();
+                    *n = n.saturating_sub(need as u32);
+                }
+                *n > 0 && sown != Some(item)
+            });
         }
         let uses = uses || cargo.is_empty();
         (cargo, uses)
