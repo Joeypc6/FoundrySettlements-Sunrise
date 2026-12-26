@@ -1962,6 +1962,7 @@ fn given_up_after(s: &mut Site, at: Vec3, ticks: u64) -> Option<u64> {
     (1..=ticks).find(|&tick| {
         let now = s.m.time + tick;
         s.camp.run_stage(0, &mut s.m, at, now);
+        s.camp.sample_ai(&s.m, now);
         s.camp.colonists[0].task.is_none()
     })
 }
@@ -1987,10 +1988,12 @@ fn a_builder_on_its_own_block_with_nowhere_to_step_gives_the_job_up_soon() {
     s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key), vec![stage], vec![], s.m.time));
     let others: Vec<Pos> = (-5..=1).flat_map(|x| (28..=34).map(move |z| [x, 100, z])).filter(|&p| p != [-2, 100, 31] && p != spot).collect();
     walls(&mut s, others);
+    s.camp.set_ai_counters(true);
     let gave_up = given_up_after(&mut s, at, 100);
     assert!(gave_up.is_some_and(|tick| tick <= 45), "{gave_up:?}");
     let job = JobKey::Clear { order: s.order, pos: under };
     assert!(s.camp.rt.backoff.contains_key(&job), "the job backs off, so it is not taken again at once");
+    assert_eq!(s.camp.ai.as_ref().unwrap().counts(s.id).stuck, 1, "a give-up is a stuck");
     assert!(s.camp.rt.fails.last().is_some_and(|f| f.contains("Clear") && f.contains("step asides 0")), "{:?}", s.camp.rt.fails);
 }
 
@@ -2009,9 +2012,11 @@ fn a_builder_stopped_just_short_of_an_item_gives_it_up_soon() {
     s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key), vec![jobs::Stage::new(spot, jobs::Action::PickUp { handle: 11 })], vec![], s.m.time));
     let others = (4..=5).flat_map(|x| (21..=25).map(move |z| [x, 100, z])).chain([[3, 100, 22], [3, 100, 24]]);
     walls(&mut s, others.collect::<Vec<_>>());
+    s.camp.set_ai_counters(true);
     let gave_up = given_up_after(&mut s, at, 80);
     assert!(gave_up.is_some_and(|tick| tick <= 55), "{gave_up:?}");
     assert!(s.camp.rt.backoff.contains_key(&JobKey::Collect { handle: 11 }));
+    assert_eq!(s.camp.ai.as_ref().unwrap().counts(s.id).stuck, 1, "a give-up is a stuck");
 }
 
 #[test]

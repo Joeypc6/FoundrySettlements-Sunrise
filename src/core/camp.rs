@@ -5055,6 +5055,7 @@ impl Camp {
     fn give_up_stage(&mut self, i: usize, w: &mut dyn World, pos: Vec3, at: Pos, now: u64) {
         let id = self.colonists[i].id;
         self.note_no_way(i, pos, at, now, true);
+        self.count_stall(i, w, now);
         self.fail(i, Reason::NoPath, now);
         w.stop(id);
     }

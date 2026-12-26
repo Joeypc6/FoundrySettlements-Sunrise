@@ -224,6 +224,16 @@ impl ReachRt {
         self.told.retain(|t| !(0..3).all(|k| (t[k] - p[k]).abs() <= FORGET));
     }
 
+    /// A monster that hurts someone ends the rest after a lost chase; one that has not moved is still left alone.
+    fn rouse(&mut self, handle: u64) {
+        let end = self.now + IGNORE_TICKS / 2;
+        for ((_, h), (_, until)) in &mut self.gave_up {
+            if *h == handle {
+                *until = (*until).min(end);
+            }
+        }
+    }
+
     fn ignores(&self, who: ColonistId, target: &Creature, from: Option<Vec3>) -> bool {
         self.gave_up.get(&(who, target.handle)).is_some_and(|(at, until)| {
             let resting = self.now + IGNORE_TICKS / 2 < *until && !from.is_some_and(|p| apart2(p, target.pos) < MOVED2);
@@ -622,7 +632,12 @@ impl Camp {
 
     fn judge_reach(&mut self, i: usize, w: &dyn World, probe: &mut Probe, t: &Creature) -> Reach {
         let id = self.colonists[i].id;
-        let stay = if self.hurts_someone(w, t) { Reach::Cover } else { Reach::Ignore };
+        let stay = if self.hurts_someone(w, t) {
+            self.rt.reach.rouse(t.handle);
+            Reach::Cover
+        } else {
+            Reach::Ignore
+        };
         // One it can shoot needs no walk, given up or not.
         if self.shootable(i, w, t) {
             return Reach::Fight;

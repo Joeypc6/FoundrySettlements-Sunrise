@@ -340,3 +340,9 @@ fn standing_at_its_spot_unable_to_work_counts_as_stuck() {
     sample(&mut camp, &m, 1, 60);
     assert_eq!(counts(&camp, 0).stuck, 1);
 }
+
+#[test]
+fn counters_saved_without_the_newer_fields_still_load() {
+    let old: crate::core::ai_counters::AiCounters = serde_json::from_str("{\"watch\":{}}").unwrap();
+    assert_eq!(old.ticks, 0);
+}

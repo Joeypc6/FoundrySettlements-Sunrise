@@ -177,6 +177,21 @@ impl Camp {
         self.ai = on.then(|| Box::new(AiCounters { live: true, ..AiCounters::default() }));
     }
 
+    /// A job given up because its colonist stood stuck on it counts as stuck, short of the limit or not.
+    pub(crate) fn count_stall(&mut self, i: usize, w: &dyn World, now: u64) {
+        let Some(mut ai) = self.ai.take() else {
+            return;
+        };
+        let watch = ai.entry(self.colonists[i].id);
+        if !watch.still.is_some_and(|s| s.counted) {
+            watch.counts.stuck += 1;
+            if ai.notes.len() < NOTE_CAP {
+                ai.notes.push(self.ai_note(i, w, now, "stood still and gave up its job"));
+            }
+        }
+        self.ai = Some(ai);
+    }
+
     /// Reads every colonist once; called at the end of a tick.
     pub(crate) fn sample_ai(&mut self, w: &dyn World, now: u64) {
         let Some(mut ai) = self.ai.take() else {

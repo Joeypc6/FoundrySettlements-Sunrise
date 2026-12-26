@@ -532,3 +532,20 @@ fn a_walled_in_archer_still_shoots() {
     m.cargo.entry(id).or_default().insert("minecraft:arrow".into(), 8);
     assert!(run(&mut camp, &mut m, 40, |_, m| !m.shots.is_empty()), "{}", camp.colonists[0].status.to_english());
 }
+
+#[test]
+fn a_given_up_monster_that_hurts_someone_is_fought_again() {
+    let mut m = Mock::default();
+    let mut camp = guard_camp(&mut m);
+    m.creatures.push(creature(9, "minecraft:zombie", [3.5, 64.0, 3.5], true));
+    camp.tick(&mut m);
+    assert!(fighting_any(&camp), "the guard sets out");
+    m.frozen.extend(camp.colonists.iter().map(|c| c.id));
+    assert!(run(&mut camp, &mut m, 200, |c, _| !fighting_any(c)), "the chase ends");
+    m.creatures[0].pos = [12.5, 64.0, 3.5];
+    assert!(!run(&mut camp, &mut m, 40, |c, _| fighting_any(c)));
+    let victim = ColonistId(999);
+    m.pos.insert(victim, [13.5, 64.0, 3.5]);
+    camp.note_hit(victim, "minecraft:zombie", m.time);
+    assert!(run(&mut camp, &mut m, 40, |c, _| fighting_any(c)), "{}", camp.colonists[0].status.to_english());
+}
