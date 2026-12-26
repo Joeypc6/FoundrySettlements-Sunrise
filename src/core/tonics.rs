@@ -363,12 +363,26 @@ impl Camp {
         super::infest::hive_free(self, i, task)
     }
 
+    /// How long colonist `i`, dependent on the elixir, has gone without; 0 for anyone else.
+    fn elixir_gap(&self, i: usize, now: u64) -> u64 {
+        self.colonists[i].tonics.habit(Tonic::EverflameElixir).filter(|h| h.dependent).map_or(0, |h| now.saturating_sub(h.last))
+    }
+
+    fn fetches_elixir(&self, i: usize) -> bool {
+        let item = Tonic::EverflameElixir.item();
+        self.colonists[i].task.iter().flat_map(|t| &t.stages).any(|s| matches!(&s.action, Action::Take { item: k, .. } if k == item))
+    }
+
+    /// Whether colonist `i` fetches the elixir it goes mad or dies without.
+    pub(crate) fn fetches_last_elixir(&self, i: usize, now: u64) -> bool {
+        self.fetches_elixir(i) && self.elixir_gap(i, now) >= dependence::EVERFLAME_BERSERK
+    }
+
     /// Whether colonist `i` has the elixir or is on its way to one; drops whatever it does, a break too, to fetch it.
     fn reach_elixir(&mut self, i: usize, w: &mut dyn World, now: u64) -> bool {
         let id = self.colonists[i].id;
         let item = Tonic::EverflameElixir.item();
-        let fetching = self.colonists[i].task.iter().flat_map(|t| &t.stages).any(|s| matches!(&s.action, Action::Take { item: k, .. } if k == item));
-        if fetching || w.cargo(id).contains_key(item) {
+        if self.fetches_elixir(i) || w.cargo(id).contains_key(item) {
             return true;
         }
         if self.rt.downed.contains(&id) || self.off_board(i) {
@@ -405,7 +419,7 @@ impl Camp {
                 continue;
             }
             self.tonic_upkeep(i, w, now);
-            let gap = self.colonists[i].tonics.habit(Tonic::EverflameElixir).filter(|h| h.dependent).map_or(0, |h| now.saturating_sub(h.last));
+            let gap = self.elixir_gap(i, now);
             let took = self.take_wanted(i, w, now);
             if !took && gap >= dependence::EVERFLAME_DEATH {
                 lost.push(self.colonists[i].id);

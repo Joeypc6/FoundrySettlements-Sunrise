@@ -4432,10 +4432,10 @@ impl Camp {
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
         let guarding = self.colonists[i].hired == Some(Work::Guard) && (self.rt.threats.iter().any(|t| !self.rt.reach.harmless.contains(&t.handle)) || super::defence::guard_up(self, i));
         let bedtime = self.bedtime(i, w);
-        // A rescue, a fire, an operation, a wedding or tending someone in danger is finished before bed.
+        // A rescue, a fire, an operation, a wedding, tending someone in danger or fetching a last elixir is finished before bed.
         let emergency = match &kind {
             Some(TaskKind::Job(k)) if matches!(k, JobKey::Operate { .. }) || self.emergency_job(i, k) => true,
-            _ => self.fight_holds(i) || self.gathering_holds(i),
+            _ => self.fight_holds(i) || self.gathering_holds(i) || self.fetches_last_elixir(i, now),
         };
         let ordered = matches!(self.colonists[i].order, Some(DirectOrder::MoveTo(_))) || matches!(kind, Some(TaskKind::Order));
         let sleep_wait = self.rt.sleep_retry.get(&id).is_some_and(|&until| now < until);

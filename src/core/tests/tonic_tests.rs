@@ -551,6 +551,25 @@ fn an_elixir_put_in_stock_after_the_berserk_began_saves_the_colonist() {
 }
 
 #[test]
+fn bedtime_does_not_end_the_errand_for_a_last_elixir() {
+    let (mut camp, mut m) = camp_of(1);
+    idle_ground(&mut camp, &mut m);
+    ordinary_bed(&mut m, [3, 64, 3]);
+    m.night = true;
+    assert!(run(&mut camp, &mut m, 400, |c, _| c.colonists[0].asleep), "{}", camp.colonists[0].status);
+    let now = m.time;
+    camp.colonists[0].tonics = hooked(Tonic::EverflameElixir, now - EVERFLAME_BERSERK);
+    camp.colonists[0].tonics.seen = now;
+    stock(&mut m, Tonic::EverflameElixir.item(), 1);
+    camp.tonic_pass(&mut m, now);
+    assert!(camp.fetches_last_elixir(0, now) && !camp.colonists[0].asleep);
+    camp.tick(&mut m);
+    assert!(camp.fetches_last_elixir(0, now), "{}", camp.colonists[0].status);
+    assert!(run(&mut camp, &mut m, 3_000, |c, m| c.colonists[0].tonics.active(Tonic::EverflameElixir, m.time)), "{}", camp.colonists[0].status);
+    assert!(m.night && run(&mut camp, &mut m, 400, |c, _| c.colonists[0].asleep), "then back to bed");
+}
+
+#[test]
 fn a_berserk_colonist_takes_the_elixir_it_holds_even_at_the_last_moment() {
     let (mut camp, mut m) = camp_of(1);
     starve(&mut camp, EVERFLAME_BERSERK);
