@@ -129,7 +129,8 @@ Run-Group 'elephant' 150 {
     $row = Say 'foundry animals'
     # Walking in by itself is no proof: a handler had the job and the herd list names its pen.
     $checks['the elephant is led into the pasture'] = $adopted -and $arrived -and $seen.rope -ne '' -and $row -match '\(elephant\) \[[^\]]*pen:\d'
-    Cmd 'tp @s -9 101 -2 90 20' | Out-Null
+    # From outside: a camera beside the pen ends up inside a four-wide body.
+    Cmd 'tp @s -5 102 7 135 20' | Out-Null
     Ctl wait 20 | Out-Null
     Evidence-Shot 'look-elephant-in-pasture'
     Say 'foundry menu pens' | Out-Null
@@ -218,7 +219,10 @@ if ($scorpions) { Run-Group 'scorpion' 130 {
     Note "walled $walled at $((Text "data get entity @e[type=foundry_settlements:colonist,name=$walled,limit=1] Pos") -replace '.*data: '), scorpion at $((Text 'data get entity @e[tag=t_sco,limit=1] Pos') -replace '.*data: '): $((Cmd 'foundry roster').chat -join ' | ')"
     $checks['guard gets the fight job with a colonist walled in'] = Wait-Until { ((Cmd 'foundry roster').chat -join ' | ') -match "$guard \([^|]*Fight an? [^|]*scorpion" } 1200 20
     Say 'foundry roster' | Out-Null
+    Cmd 'tp @s 3.5 101 16 180 15' | Out-Null
+    Ctl wait 10 | Out-Null
     Evidence-Shot 'look-scorpion'
+    Cmd 'tp @s 0 108 0' | Out-Null
     Say "foundry priority $guard guard 0" | Out-Null
     $tamed = Tame-Downed 'scorpions:scorpion' 't_sco'
     $checks['a downed scorpion is marked and tamed'] = $tamed -and (Owner-Of 't_sco') -eq 'Colony'
