@@ -121,6 +121,15 @@ struct Fixed {
     at: Placement,
     /// What a bandage goes round where the part is more than one box.
     round: Option<Cube>,
+    /// How the height of a band round a head was chosen.
+    band: Option<&'static str>,
+}
+
+const UNDER: &str = "under what hides the top in front";
+
+/// Whether a part is a leg the mob shows none of: a mark for it anywhere else would be wrong.
+fn is_astray(part: &str, found: bool) -> bool {
+    !found && part.starts_with("leg_")
 }
 
 /// A face of one box of a part, and which of its texels no other box covers.
@@ -367,17 +376,29 @@ impl Frames {
             return Vec::new();
         };
         let (spot, limb) = settled(cube);
-        place(cube, code, spot, limb, false, seed)
-            .map(|at| Fixed {
-                solid: host.solid,
-                cube: cube.clone(),
-                spot,
-                limb,
-                at,
-                round: None,
-            })
-            .into_iter()
-            .collect()
+        let Some(at) = place(cube, code, spot, limb, false, seed) else {
+            return Vec::new();
+        };
+        let fixed = Fixed {
+            solid: host.solid,
+            cube: cube.clone(),
+            spot,
+            limb,
+            at,
+            round: None,
+            band: None,
+        };
+        // One box alone needs no measuring unless another stands before it.
+        let alone = mob_shapes::Stack {
+            boxes: vec![host.solid],
+            round: vec![host.solid],
+        };
+        let wrapped = (role == Role::Head).then(|| self.wrapped(fixed.clone(), &alone, code));
+        vec![match wrapped {
+            Some(wrapped) if wrapped.band == Some(UNDER) => wrapped,
+            Some(Fixed { band, .. }) => Fixed { band, ..fixed },
+            None => fixed,
+        }]
     }
 
     fn look(
@@ -419,6 +440,7 @@ impl Frames {
                 limb,
                 at,
                 round: None,
+                band: None,
             })
         };
         if let Spot::Front(across, down) = spot {
@@ -617,29 +639,60 @@ impl Frames {
             let mut slab = [y, y + h].map(|v| cube.min[long] + v);
             if on_head(PARTS[code].0) {
                 let below = y < 2.0;
-                let bands = stack.boxes.iter().enumerate().filter_map(|(nth, &i)| {
-                    let [low, high] = ends(i, None)?;
-                    let (top, slab) = if below {
-                        (low[long], [low[long] + 1.0, low[long] + 3.0])
+                let [least, most] = [cube.min[long], cube.max[long]];
+                let band = |top: f32, own: bool| -> Option<Band> {
+                    let (left, slab) = if below {
+                        (most - top, [top + 1.0, top + 3.0])
                     } else {
-                        (high[long], [high[long] - 3.0, high[long] - 1.0])
-                    };
-                    let left = if below {
-                        cube.max[long] - top
-                    } else {
-                        top - cube.min[long]
+                        (top - least, [top - 3.0, top - 1.0])
                     };
                     let (gap, area) = snug(&bounds, long, slab)?;
-                    (left >= 6.0).then_some((gap, area, nth == 0, top, slab))
+                    (left >= 6.0).then_some((gap, area, own, top, slab))
+                };
+                let bands = stack.boxes.iter().enumerate().filter_map(|(nth, &i)| {
+                    let [low, high] = ends(i, None)?;
+                    band(if below { low[long] } else { high[long] }, nth == 0)
                 });
                 let mut bands: Vec<_> = bands.collect();
                 // On the head's own box if the cloth lies on the skin there, else on the widest box where it does.
-                bands.sort_by(|a, b| {
+                let better = |a: &Band, b: &Band| {
                     let loose = |gap: f32| if gap < 0.25 { 0.0 } else { gap };
                     loose(a.0)
                         .total_cmp(&loose(b.0))
                         .then(b.2.cmp(&a.2))
                         .then(b.1.total_cmp(&a.1))
+                };
+                bands.sort_by(better);
+                // How much of it is behind what stands out in front and is not of the part, and what that is.
+                let behind =
+                    |slab: [f32; 2]| self.behind(fixed.solid, stack, long, slab, &ends, &bounds);
+                let first = bands.first().map(|b| behind(b.4)).unwrap_or_default();
+                fixed.band = Some(if bands.is_empty() {
+                    "too low for a band"
+                } else if first.0 < 0.25 {
+                    "at the top, free in front"
+                } else {
+                    let under = first.1.iter().filter_map(|&i| {
+                        let [low, high] = ends(i, None)?;
+                        let top = if below {
+                            high[long] - 1.0
+                        } else {
+                            low[long] + 1.0
+                        };
+                        band(top, false)
+                    });
+                    bands.extend(under);
+                    // The first of those that show most.
+                    let shown = |b: &Band| (behind(b.4).0 * 4.0).round();
+                    let mut all: Vec<(f32, Band)> = bands.iter().map(|b| (shown(b), *b)).collect();
+                    all.sort_by(|a, b| a.0.total_cmp(&b.0).then(better(&a.1, &b.1)));
+                    let free = all[0].0 < 1.0;
+                    bands = all.into_iter().map(|(_, band)| band).collect();
+                    if free {
+                        UNDER
+                    } else {
+                        "hidden in front at every height"
+                    }
                 });
                 if let Some(&(_, _, _, top, band)) = bands.first() {
                     slab = band;
@@ -659,7 +712,56 @@ impl Frames {
         fixed.round = Some(cube);
         fixed
     }
+
+    /// How much of the front of a band round the part at `slab` other boxes hide, and which they are.
+    fn behind(
+        &self,
+        solid: usize,
+        stack: &mob_shapes::Stack,
+        long: usize,
+        slab: [f32; 2],
+        ends: &impl Fn(usize, Option<(usize, [f32; 2])>) -> Option<[[f32; 3]; 2]>,
+        bounds: &impl Fn(Option<(usize, [f32; 2])>) -> Option<[[f32; 3]; 2]>,
+    ) -> (f32, Vec<usize>) {
+        let (Some(frame), Some([min, max])) = (self.solids.get(solid), bounds(Some((long, slab))))
+        else {
+            return Default::default();
+        };
+        let across = [(long + 1) % 3, (long + 2) % 3];
+        let ahead = |k: usize| frame.axes[k][2];
+        let [front, side] = if ahead(across[0]).abs() >= ahead(across[1]).abs() {
+            across
+        } else {
+            [across[1], across[0]]
+        };
+        let mut spans: Vec<([f32; 2], usize)> = Vec::new();
+        for i in (0..self.solids.len().min(MAX_BOXES)).filter(|i| !stack.round.contains(i)) {
+            let Some([low, high]) = ends(i, Some((long, slab))) else {
+                continue;
+            };
+            let (near, far) = if ahead(front) > 0.0 {
+                (low[front] - max[front], high[front] - max[front])
+            } else {
+                (min[front] - high[front], min[front] - low[front])
+            };
+            let span = [low[side].max(min[side]), high[side].min(max[side])];
+            if near < SIGHT && far > OFFSET + BANDAGE && span[0] < span[1] {
+                spans.push((span, i));
+            }
+        }
+        spans.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+        let (mut hidden, mut to) = (0.0, min[side]);
+        for ([from, end], _) in &spans {
+            hidden += (end - from.max(to)).max(0.0);
+            to = to.max(*end);
+        }
+        let share = hidden / (max[side] - min[side]).max(1e-3);
+        (share, spans.into_iter().map(|(_, i)| i).collect())
+    }
 }
+
+/// A band round a head: how loose it is, how much it goes round, whether it is on the head's own box, its top, its ends.
+type Band = (f32, f32, bool, f32, [f32; 2]);
 
 /// How far cloth round a slab hangs off the narrowest height of it, and how much room it goes round.
 fn snug(
@@ -890,6 +992,7 @@ impl Baked {
             node.sole = sole(&node.part);
         }
         let solids: Vec<Solid> = all.iter().map(|n| n.solid).collect();
+        let solids = mob_shapes::grown(&solids);
         let (build, shape) = (Build::new(&solids), shape_of(&count));
         let mut homes = HashMap::new();
         for &(part, _) in PARTS {
@@ -988,6 +1091,9 @@ impl Baked {
                 let Some(&host) = parts.get(part) else {
                     continue;
                 };
+                if is_astray(part, host.found) {
+                    break;
+                }
                 let fixed = places
                     .entry((mark.part, own, mark.seed))
                     .or_insert_with(|| frames.fix(mark.part, host, !own, mark.seed));
@@ -1014,6 +1120,7 @@ impl View {
             .filter(|i| (shown[i / 64] >> (i % 64)) & 1 == 1)
             .collect();
         let solids: Vec<Solid> = numbers.iter().map(|&i| nodes[i].solid).collect();
+        let solids = mob_shapes::grown(&solids);
         let cubes: Vec<Option<Cube>> = numbers
             .iter()
             .map(|&i| {
@@ -1625,6 +1732,8 @@ impl BlockEntityDrawContext for Recorder<'_> {
 /// The build of a kind with some number of boxes, learnt once.
 #[derive(Clone, Debug)]
 struct Known {
+    /// For the log.
+    kind: String,
     build: Build,
     /// How far forward each leg stands at rest.
     swings: Vec<f32>,
@@ -1662,9 +1771,10 @@ impl Known {
             .map(|leg| build.swing(solids, leg).map_or(0.0, |s| s.1))
             .collect();
         Some(Known {
+            kind: String::new(),
             swings,
             frames: Frames {
-                solids: solids.to_vec(),
+                solids: mob_shapes::grown(solids),
                 cubes,
                 build: Some(build.clone()),
                 looks: HashMap::new(),
@@ -1684,6 +1794,7 @@ impl Known {
 
     fn draw(&mut self, mob: &Marked<'_>, solids: &[Solid], draw: &mut dyn BlockEntityDrawContext) {
         let Known {
+            kind,
             build,
             frames,
             unit,
@@ -1692,17 +1803,26 @@ impl Known {
         } = self;
         for mark in mob.seen.marks.iter().filter_map(|&raw| Mark::decode(raw)) {
             places.entry((mark.part, mark.seed)).or_insert_with(|| {
-                let own = build.host(&frames.solids, PARTS[mark.part].0);
+                let part = PARTS[mark.part].0;
+                let own = build.host(&frames.solids, part);
+                if is_astray(part, own.found) {
+                    log::debug!("foundry: {kind}: no {part}, its marks are not drawn");
+                    return Vec::new();
+                }
                 let body = mob_shapes::Host {
                     solid: build.body,
                     found: false,
                     foot: false,
                 };
-                [own, body]
+                let found = [own, body]
                     .into_iter()
                     .map(|host| frames.fix(mark.part, host, false, mark.seed))
                     .find(|fixed| !fixed.is_empty())
-                    .unwrap_or_default()
+                    .unwrap_or_default();
+                if let Some(band) = found.first().and_then(|f| f.band) {
+                    log::debug!("foundry: {kind}: a band for {part} is {band}");
+                }
+                found
             });
         }
         let (places, unit) = (&*places, *unit);
@@ -1869,9 +1989,8 @@ impl Subject<'_> {
             .as_ref()
             .filter(|_| log::log_enabled!(log::Level::Debug))
         {
-            // For a picture that shows a mark in the wrong place.
-            let boxes: Vec<_> = solids.iter().map(|s| (s.at, s.half)).collect();
-            log::debug!("foundry: {} is read as {build:?} from {boxes:?}", self.kind);
+            // For a picture that shows a mark in the wrong place: what was decided, never the shape itself.
+            log::debug!("foundry: {}: {}", self.kind, build.told(solids.len()));
         }
         let known = build.and_then(|b| Known::of(b, &solids, self.scale));
         let rest = Rest {
@@ -1879,7 +1998,8 @@ impl Subject<'_> {
             biped: known.as_ref().is_some_and(|k| k.build.is_biped()),
             scale: self.scale,
         };
-        if let Some(known) = known {
+        if let Some(mut known) = known {
+            known.kind = self.kind.to_owned();
             insert(
                 &KNOWN,
                 CACHE,

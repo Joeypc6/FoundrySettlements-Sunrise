@@ -1,7 +1,7 @@
 use super::*;
 use crate::core::health::{CreatureBody, HealthData, Observed, Stage};
 use crate::engine::mob_shapes::tests::{
-    beast, biped, bird, clawed, crawler, flapper, heavy, solid,
+    Flat, beast, biped, bird, clawed, crawler, flapper, heavy, scaled, scorpion, scorpions, solid,
 };
 use crate::engine::mob_shapes::work;
 use mod_api::__private::{built, frame_model_part};
@@ -2522,4 +2522,140 @@ fn a_small_head_is_dressed_as_a_small_one_of_the_games() {
         }
     }
     assert!(small > 0 && large > 0, "{small} {large}");
+}
+
+#[test]
+fn each_leg_of_a_flat_mob_takes_its_own_marks_and_nothing_else_does() {
+    for (of, legs) in scorpions() {
+        for scale in [1.0, 0.2] {
+            let boxes = scaled(&scorpion(of), scale);
+            let mut known = Known::new(&boxes, 1.0).unwrap();
+            let mut used = HashSet::new();
+            for part in ["leg_1", "leg_2", "leg_3", "leg_4", "leg_5", "leg_6"] {
+                let host = known.build.host(&known.frames.solids, part);
+                assert!(host.found, "{of:?} {scale} {part}");
+                let leg = legs.iter().position(|l| l.contains(&host.solid));
+                assert!(leg.is_some_and(|l| used.insert(l)), "{of:?} {scale} {part}");
+                // Odd ones are on the left, which is the animal's own.
+                let left = boxes[host.solid].at[0] > 0.0;
+                assert_eq!(left, ["leg_1", "leg_3", "leg_5"].contains(&part));
+                let found = known.frames.fix(part_code(part).unwrap(), host, false, 3);
+                assert!(!found.is_empty(), "{of:?} {scale} {part}");
+                for fixed in found {
+                    assert!(legs[leg.unwrap()].contains(&fixed.solid), "{of:?} {part}");
+                }
+            }
+        }
+    }
+}
+
+fn tiny(_: f32) -> Vec<Solid> {
+    let of = Flat {
+        belly: 0.2,
+        foot: 0.0,
+        joints: 2,
+        thick: 2.0,
+        out: 5.0,
+    };
+    scaled(&scorpion(of), 0.2)
+}
+
+fn legless(_: f32) -> Vec<Solid> {
+    vec![solid([-4.0, 0.0, -4.0], [8.0, 8.0, 8.0])]
+}
+
+#[test]
+fn a_mark_of_a_leg_is_drawn_on_that_leg_or_not_at_all() {
+    let _alone = alone();
+    for part in ["leg_1", "leg_2", "leg_3", "leg_4", "leg_5", "leg_6"] {
+        for tended in [false, true] {
+            let effects = Effects {
+                wounds: Some(wound(part, tended, 3)),
+                ..Effects::default()
+            };
+            let state = state(41, 0.0, 1.0, [0.0; 2]);
+            let canvas = drawn("testmod:tiny", &Restless(tiny), &state, &effects);
+            assert!(!canvas.marks.is_empty(), "{part} {tended}");
+            // Off the flat body and the claws, on a box of a leg.
+            let legs = &tiny(0.0)[9..25];
+            for p in canvas.marks.iter().flat_map(|(_, points)| points) {
+                let near = legs.iter().any(|leg| outside(leg, *p) < 0.2);
+                assert!(near, "{part} {tended}: {p:?}");
+            }
+            let canvas = drawn("testmod:legless", &Restless(legless), &state, &effects);
+            assert!(canvas.marks.is_empty(), "{part} {tended}: on the body");
+        }
+    }
+}
+
+/// A beast whose head, of one box or of three, has a slab before its upper half that is no part of the head.
+fn browed(boxes: usize) -> Vec<Solid> {
+    let mut all = if boxes == 1 { beast() } else { nested() };
+    let head = if boxes == 1 { 1 } else { 3 };
+    let front = all[head..head + boxes].iter().map(|s| s.high(2) * 16.0);
+    let front = front.fold(f32::MIN, f32::max);
+    let (top, half) = (all[head].high(1) * 16.0, all[head].reach(0) * 16.0);
+    // The slab is wider than the head and as high as a third of it.
+    all.push(solid(
+        [-half - 2.0, top - 4.0, front],
+        [2.0 * half + 4.0, 5.0, 2.0],
+    ));
+    all
+}
+
+/// How much of the front of the band round a head no other box covers, looking at it from ahead.
+fn seen_ahead(boxes: &[Solid]) -> Option<f32> {
+    let mut known = Known::new(boxes, 1.0).unwrap();
+    let host = known.build.host(boxes, "head");
+    let found = known.frames.fix(part_code("head").unwrap(), host, false, 3);
+    let first = &found[0];
+    let site = Site {
+        cube: first.round.as_ref().unwrap_or(&first.cube),
+        code: part_code("head").unwrap(),
+        spot: first.spot,
+        limb: first.limb,
+        at: first.at,
+        over: None,
+        skin: 0.0,
+    };
+    let cloths = dressing(&site, BANDAGE);
+    if cloths.len() < 5 {
+        return None;
+    }
+    let mut best = None;
+    for cloth in &cloths[..4] {
+        let [x, y, w, h] = cloth.rect;
+        let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|p| {
+            on_body(
+                &boxes[first.solid],
+                &first.cube,
+                cloth.grid.point(p, cloth.lift),
+            )
+        });
+        let (points, normal) = spread(&corners);
+        if normal[2].abs() < 0.9 {
+            continue;
+        }
+        let middle = corners.iter().map(|p| p[2]).sum::<f32>() / 4.0;
+        let open = points.iter().filter(|p| {
+            let to = [p[0], p[1], p[2] + 1.0];
+            !boxes.iter().any(|b| b.crosses(**p, to))
+        });
+        let share = open.count() as f32 / points.len() as f32;
+        if best.is_none_or(|(z, _)| middle > z) {
+            best = Some((middle, share));
+        }
+    }
+    best.map(|(_, share)| share)
+}
+
+#[test]
+fn a_band_round_a_head_shows_in_front_under_a_slab_that_would_hide_it() {
+    for (name, boxes) in [("beast", beast()), ("nested", nested())] {
+        assert!(seen_ahead(&boxes).unwrap() > 0.9, "{name}");
+    }
+    for boxes in [1, 3] {
+        let share = seen_ahead(&browed(boxes)).unwrap();
+        assert!(share > 0.9, "{boxes}: {share}");
+    }
 }
