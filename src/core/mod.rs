@@ -2145,6 +2145,10 @@ pub trait World {
     fn day_time(&self) -> u64 {
         self.time() % 24_000
     }
+    /// The world's days in ticks; unlike [`World::time`] it jumps when a night is slept through.
+    fn day_clock(&self) -> u64 {
+        self.time()
+    }
     /// The world difficulty: peaceful 0, easy 1, normal 2, hard 3.
     fn difficulty_id(&self) -> u8 {
         if self.peaceful() { 0 } else { 2 }
@@ -2630,6 +2634,8 @@ pub mod wild;
 pub mod weather_events;
 pub mod ash_fall;
 pub mod traders;
+pub mod fertility;
+pub mod hydroponics;
 pub mod airship_trader;
 pub mod titles;
 pub mod village_trade;

@@ -8,6 +8,7 @@ use super::events::{LightOffsetEffect, PowerOutageEffect, TempOffsetEffect};
 use super::permissions::Rank;
 use super::pvp::{PvpPhase, PvpRaid};
 use super::rules::Rules;
+use super::temperature::{Climate, Dim};
 use super::scheduler::{self, Cap, Laps, PARTS, Part, Pass, Perf, TICK_BUDGET, WINDOW};
 use super::timing::{self, MC_DAY, SettlementClock, WAKE_LEAD, night_skip, settle};
 
@@ -329,7 +330,8 @@ fn one_settlements_events_stop_at_its_neighbours_land() {
     e.light_offsets.push(LightOffsetEffect { id: "eclipse".into(), delta: -15, until });
     e.power_outages.push(PowerOutageEffect { id: "storm".into(), until });
     e.temp_offsets.push(TempOffsetEffect { id: "cold".into(), delta_c: -20.0, until });
-    let scope = EventScope::of(&camps, NOW, |_| Some(15.0));
+    let mild = Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 2_000, dim: Dim::Overworld, y: 64, season_c: -2.0 };
+    let scope = EventScope::of(&camps, NOW, |_| Some(mild));
     let (here, there) = (scope.sky_at([0, 64, 0]).unwrap(), scope.sky_at([160, 64, 0]).unwrap());
     assert!(here.eclipse && here.power_outage && here.cold_snap);
     assert_eq!(here.outdoor_c, Some(-5.0));
@@ -340,7 +342,7 @@ fn one_settlements_events_stop_at_its_neighbours_land() {
     let over = EventScope::of(&camps, until, |_| None);
     assert!(!over.sky_at([0, 64, 0]).unwrap().eclipse);
     camps[0].set_running(false, NOW);
-    let paused = EventScope::of(&camps, NOW, |_| Some(15.0));
+    let paused = EventScope::of(&camps, NOW, |_| Some(mild));
     assert!(!paused.sky_at([0, 64, 0]).unwrap().power_outage, "a paused settlement has no event weather");
 }
 

@@ -1033,7 +1033,7 @@ pub fn camp_colored_lights(camp: &Camp, settings: Settings) -> Vec<DynamicLight>
         if (room.role == Role::Hospital || sterile) && !room.cells.is_empty() {
             let n = room.cells.len() as f64;
             let (mut sx, mut sy, mut sz) = (0.0, 0.0, 0.0);
-            for c in &room.cells {
+            for c in room.cells.iter() {
                 sx += f64::from(c[0]) + 0.5;
                 sy += f64::from(c[1]) + 1.5;
                 sz += f64::from(c[2]) + 0.5;
@@ -1401,7 +1401,7 @@ mod tests {
         Room {
             building: 1,
             role: Role::Room,
-            cells: std::collections::HashSet::from([[2, 64, 2]]),
+            cells: std::collections::HashSet::from([[2, 64, 2]]).into(),
             floor: 1,
             doors: vec![],
             beds: vec![],

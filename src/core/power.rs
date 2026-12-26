@@ -612,7 +612,7 @@ pub enum MeterReading {
     RfConverter { stored_eu: u32, capacity_eu: u32, last_rf_in: u32, last_eu_out: u32, wear_percent: u32, worn_out: bool },
     BatteryBuffer { tier: VoltageTier, batteries: usize, slots: usize, stored_eu: u64, capacity_eu: u64, comparator: u8, last_voltage: u32, last_amps: u32 },
     Generator { kind: GeneratorKind, stored_eu: u32, capacity_eu: u32, fuel_eu: u64, steam_mb: u32, last_eu_out: u32, last_voltage: u32, last_amps: u32, active: bool },
-    Consumer { kind: ConsumerKind, stored_eu: u32, capacity_eu: u32, powered: bool, working: bool, last_voltage: u32, last_amps: u32 },
+    Consumer { kind: ConsumerKind, stored_eu: u32, capacity_eu: u32, draw_eu: u32, powered: bool, working: bool, last_voltage: u32, last_amps: u32 },
 }
 
 /// Connected component of loaded cables.
@@ -750,6 +750,8 @@ pub struct PowerGrid {
     #[serde(skip)]
     still_chunks: BTreeSet<[i32; 2]>,
     #[serde(skip)]
+    night: bool,
+    #[serde(skip)]
     networks: Vec<PowerNetwork>,
     #[serde(skip)]
     pos_to_net: BTreeMap<Pos, usize>,
@@ -791,6 +793,30 @@ impl PowerGrid {
     pub fn is_pos_loaded(&self, pos: Pos) -> bool {
         let chunk = chunk_of(pos);
         self.loaded_chunks.contains(&chunk) && !self.dark_chunks.contains(&chunk) && !self.still_chunks.contains(&chunk)
+    }
+
+    /// Whether time runs for a machine at `pos`, with power or in a power storm.
+    pub fn ticks(&self, pos: Pos) -> bool {
+        let chunk = chunk_of(pos);
+        self.loaded_chunks.contains(&chunk) && !self.still_chunks.contains(&chunk)
+    }
+
+    pub fn nodes(&self) -> impl Iterator<Item = (&Pos, &PowerNode)> {
+        self.nodes.iter()
+    }
+
+    pub fn is_night(&self) -> bool {
+        self.night
+    }
+
+    /// Sun lamps only glow at night.
+    pub fn set_night(&mut self, night: bool) {
+        self.night = night;
+        for node in self.nodes.values_mut() {
+            if let PowerNode::Consumer(c) = node {
+                c.asleep = night && c.kind == ConsumerKind::SunLamp;
+            }
+        }
     }
 
     pub fn loaded_chunk_count(&self) -> usize {
@@ -1085,6 +1111,7 @@ impl PowerGrid {
                 kind: c.kind,
                 stored_eu: c.stored_eu,
                 capacity_eu: c.capacity_eu(),
+                draw_eu: c.draw_eu(),
                 powered: c.powered,
                 working: c.working,
                 last_voltage: c.last_voltage,
@@ -1450,13 +1477,16 @@ impl PowerGrid {
                 let was = c.powered;
                 c.powered = false;
                 c.working = false;
-                if c.kind == ConsumerKind::ElectricLight && was {
+                if c.kind.is_lamp() && was {
                     light_changes.push((pos, false));
+                }
+                if c.shed {
+                    c.track_dryness();
                 }
                 continue;
             }
             match c.kind {
-                ConsumerKind::ElectricLight => {
+                ConsumerKind::ElectricLight | ConsumerKind::SunLamp => {
                     let was = c.powered;
                     let now = c.tick_consume(true);
                     if now != was {
@@ -1465,6 +1495,10 @@ impl PowerGrid {
                 }
                 ConsumerKind::ElectricFreezer | ConsumerKind::ElectricWorkshop | ConsumerKind::RadioTelegraph => {
                     c.tick_consume(true);
+                }
+                ConsumerKind::HydroponicBasin => {
+                    c.tick_consume(true);
+                    c.track_dryness();
                 }
                 ConsumerKind::ElectricFurnace => {
                     c.powered = c.stored_eu >= c.kind.draw_eu_per_tick();
@@ -1475,9 +1509,9 @@ impl PowerGrid {
     }
 
     /// A power storm over the chunks for which `hit` holds: they leave the grid, every consumer there stops and
-    /// its lamp goes dark; stored EU is kept. The other chunks go on.
+    /// its lamp goes dark; stored EU is kept. The other chunks go on, and those [`Self::hold`] halted stay as they are.
     pub fn outage(&mut self, hit: impl Fn([i32; 2]) -> bool) -> Vec<(Pos, bool)> {
-        let dark: BTreeSet<[i32; 2]> = self.loaded_chunks.iter().copied().filter(|c| hit(*c)).collect();
+        let dark: BTreeSet<[i32; 2]> = self.loaded_chunks.iter().copied().filter(|c| !self.still_chunks.contains(c) && hit(*c)).collect();
         if dark != self.dark_chunks {
             self.dark_chunks = dark;
             self.dirty = true;
@@ -1491,11 +1525,29 @@ impl PowerGrid {
                 continue;
             }
             let PowerNode::Consumer(c) = node else { continue };
-            if c.kind == ConsumerKind::ElectricLight && c.powered {
+            if c.kind.is_lamp() && c.powered {
                 light_changes.push((pos, false));
             }
             c.powered = false;
             c.working = false;
+            c.track_dryness();
+        }
+        light_changes
+    }
+
+    /// `power_enabled` is off: every loaded consumer stops, and the lamps to darken are named once.
+    pub fn shut_off(&mut self) -> Vec<(Pos, bool)> {
+        let mut light_changes = Vec::new();
+        for (&pos, node) in &mut self.nodes {
+            let PowerNode::Consumer(c) = node else { continue };
+            if !c.powered || !self.loaded_chunks.contains(&chunk_of(pos)) {
+                continue;
+            }
+            c.powered = false;
+            c.working = false;
+            if c.kind.is_lamp() {
+                light_changes.push((pos, false));
+            }
         }
         light_changes
     }
@@ -1558,9 +1610,9 @@ impl PowerGrid {
                             still_shed.push(cur);
                             held_priority = held_priority.max(c.kind.keep_priority());
                         } else {
-                            one_is_low |= c.stored_eu < c.kind.draw_eu_per_tick() * rf_converter::LOW_CHARGE_TICKS;
+                            one_is_low |= c.stored_eu < c.draw_eu() * rf_converter::LOW_CHARGE_TICKS;
                         }
-                        consumers.push((cur, c.kind, c.kind.draw_eu_per_tick()));
+                        consumers.push((cur, c.kind, c.draw_eu()));
                     }
                     _ => {}
                 }
@@ -1648,13 +1700,13 @@ impl PowerGrid {
                 }
                 PowerNode::Consumer(c) => {
                     if self.is_pos_loaded(pos) {
-                        s.demand_eu = s.demand_eu.saturating_add(c.kind.draw_eu_per_tick());
+                        s.demand_eu = s.demand_eu.saturating_add(c.draw_eu());
                         let used = &mut s.tiers[c.kind.max_tier() as usize][1];
-                        *used = used.saturating_add(c.kind.draw_eu_per_tick());
+                        *used = used.saturating_add(c.draw_eu());
                         if c.shed {
                             s.brownout = true;
                             s.shed_count = s.shed_count.saturating_add(1);
-                            if c.kind == ConsumerKind::ElectricLight {
+                            if c.kind.is_lamp() {
                                 s.lights_shed = true;
                             } else if c.kind == ConsumerKind::ElectricFreezer {
                                 s.freezer_shed = true;
@@ -2244,13 +2296,13 @@ impl MeterReading {
                     active,
                 }
             }
-            MeterReading::Consumer { kind, stored_eu, capacity_eu, powered, working, last_voltage, last_amps } => {
+            MeterReading::Consumer { kind, stored_eu, capacity_eu, draw_eu, powered, working, last_voltage, last_amps } => {
                 MeterLine::Consumer {
                     kind,
                     tier: kind.max_tier().name(),
                     stored_eu,
                     capacity_eu,
-                    draw_eu: kind.draw_eu_per_tick(),
+                    draw_eu,
                     powered,
                     working,
                     voltage: last_voltage,

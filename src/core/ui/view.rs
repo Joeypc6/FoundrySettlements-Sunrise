@@ -410,6 +410,8 @@ pub struct Overview {
     pub abandoned: u8,
     /// W1-abandoned: whole hours with no manager in range (0 when active).
     pub away_hours: u32,
+    /// The season and its day.
+    pub season: Txt,
     /// Rows features add to the page (`registry::SECTIONS`).
     pub rows: Vec<Row>,
 }
@@ -627,6 +629,7 @@ impl View {
                 write_args(&mut w, &o.events);
                 w.u8(o.abandoned);
                 w.u32(o.away_hours);
+                o.season.write(&mut w);
                 w.u16(o.rows.len().min(MAX_PAPER_ROWS) as u16);
                 for row in o.rows.iter().take(MAX_PAPER_ROWS) {
                     row.write(&mut w);
@@ -822,6 +825,7 @@ impl View {
                 events: read_args(&mut r, 0)?,
                 abandoned: r.u8()?,
                 away_hours: r.u32()?,
+                season: Txt::read(&mut r, 0)?,
                 rows: {
                     let n = r.count(1)?;
                     if n > MAX_PAPER_ROWS {
