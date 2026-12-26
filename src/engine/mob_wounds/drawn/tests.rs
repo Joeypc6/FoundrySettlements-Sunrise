@@ -2192,8 +2192,8 @@ fn the_most_boxes_there_can_be_are_learnt_with_bounded_work() {
             [250_000, 1_700_000, 1_600_000],
         ),
         (heap(MAX_BOXES, 60.0, true), [250_000, 1_500_000, 300_000]),
-        (swarm(false), [700_000, 3_000, 100]),
-        (swarm(true), [600_000, 3_000, 100]),
+        (swarm(false), [700_000, 3_000, 400]),
+        (swarm(true), [600_000, 3_000, 400]),
         (pile(), [110_000, 21_000, 2_500]),
     ];
     let mut over = Vec::new();

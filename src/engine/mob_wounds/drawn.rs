@@ -76,6 +76,18 @@ fn cube_of_solid(solid: &Solid, unit: f32) -> Cube {
     }
 }
 
+/// The same for a box of a kind whose marks have `unit`: finer where it is thinner than a texel, which no mark would fit.
+fn cube_of_thin(solid: &Solid, unit: f32) -> Cube {
+    let mut sides = solid.half.map(|h| h * 32.0 / unit);
+    sides.sort_by(f32::total_cmp);
+    let fine = if sides[1] < 0.99 {
+        (sides[1] / 2.0).max(0.02)
+    } else {
+        1.0
+    };
+    cube_of_solid(solid, unit * fine)
+}
+
 /// Where the box is this frame, and how much larger than when it was learnt.
 fn pose_of(solid: &Solid, cube: &Cube, unit: f32) -> PartPose {
     let [x, y, z] = solid.at.map(|v| v / unit);
@@ -640,18 +652,18 @@ impl Frames {
             if on_head(PARTS[code].0) {
                 let below = y < 2.0;
                 let [least, most] = [cube.min[long], cube.max[long]];
-                let band = |top: f32, own: bool| -> Option<Band> {
+                let band = |top: f32, own: bool, room: f32| -> Option<Band> {
                     let (left, slab) = if below {
                         (most - top, [top + 1.0, top + 3.0])
                     } else {
                         (top - least, [top - 3.0, top - 1.0])
                     };
                     let (gap, area) = snug(&bounds, long, slab)?;
-                    (left >= 6.0).then_some((gap, area, own, top, slab))
+                    (left >= room).then_some((gap, area, own, top, slab))
                 };
                 let bands = stack.boxes.iter().enumerate().filter_map(|(nth, &i)| {
                     let [low, high] = ends(i, None)?;
-                    band(if below { low[long] } else { high[long] }, nth == 0)
+                    band(if below { low[long] } else { high[long] }, nth == 0, 6.0)
                 });
                 let mut bands: Vec<_> = bands.collect();
                 // On the head's own box if the cloth lies on the skin there, else on the widest box where it does.
@@ -679,7 +691,7 @@ impl Frames {
                         } else {
                             low[long] + 1.0
                         };
-                        band(top, false)
+                        band(top, false, 3.0)
                     });
                     bands.extend(under);
                     // The first of those that show most.
@@ -696,10 +708,11 @@ impl Frames {
                 });
                 if let Some(&(_, _, _, top, band)) = bands.first() {
                     slab = band;
+                    // Under another box less may be left of the head than what a band is asked for.
                     if below {
-                        cube.min[long] = top;
+                        (cube.min[long], cube.max[long]) = (top, most.max(top + 6.0));
                     } else {
-                        cube.max[long] = top;
+                        (cube.min[long], cube.max[long]) = (least.min(top - 6.0), top);
                     }
                 }
             }
@@ -1765,7 +1778,7 @@ impl Known {
         let unit = scale * (sides[1] / 4.0).clamp(0.2, 1.0);
         let cubes = solids
             .iter()
-            .map(|solid| Some(cube_of_solid(solid, unit)))
+            .map(|solid| Some(cube_of_thin(solid, unit)))
             .collect();
         let swings = (0..build.legs.len())
             .map(|leg| build.swing(solids, leg).map_or(0.0, |s| s.1))
@@ -1814,7 +1827,13 @@ impl Known {
                     found: false,
                     foot: false,
                 };
-                let found = [own, body]
+                // A leg has its marks on itself alone.
+                let hosts = if part.starts_with("leg_") {
+                    vec![own]
+                } else {
+                    vec![own, body]
+                };
+                let found = hosts
                     .into_iter()
                     .map(|host| frames.fix(mark.part, host, false, mark.seed))
                     .find(|fixed| !fixed.is_empty())
