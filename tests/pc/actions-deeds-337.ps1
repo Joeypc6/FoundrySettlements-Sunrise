@@ -45,6 +45,15 @@ function Uuid([string] $n) {
     $h = -join (1..4 | ForEach-Object { '{0:x8}' -f [BitConverter]::ToUInt32([BitConverter]::GetBytes([int] $m[$_]), 0) })
     '{0}-{1}-{2}-{3}-{4}' -f $h.Substring(0, 8), $h.Substring(8, 4), $h.Substring(12, 4), $h.Substring(16, 4), $h.Substring(20, 12)
 }
+# A recruit who can be drafted and has both hands: pasts and lost hands rule some out.
+function New-Fighter([int] $x, [int] $z) {
+    foreach ($try in 1..8) {
+        $n = New-Colonist $x $z
+        if ((Text "foundry info $n") -notmatch 'needs two hands|Incapable of:[^|]*violence') { return $n }
+        Cmd "tp $(Sel $n) $(22 - 2 * $try).5 100 22.5" | Out-Null
+    }
+    throw 'Eight recruits in a row cannot fight'
+}
 # A camera north of the spot, looking south and down.
 function Camera([double] $x, [double] $z) {
     Try-Cmd "setblock $([math]::Floor($x)) 100 $([math]::Floor($z) - 4) minecraft:glass"
@@ -90,7 +99,7 @@ Say 'foundry found Deeds' | Out-Null
 
 # Potion and totem come first: with no stockpile yet, what a colonist picks up stays in its pack.
 Part 'potion' {
-    $a = New-Colonist -12 -12
+    $a = New-Fighter -12 -12
     Drop -8.5 -11.5 '{id:"minecraft:splash_potion",count:1,components:{"minecraft:potion_contents":{potion:"minecraft:swiftness"}}}'
     Say "foundry move $a -4 100 -12" | Out-Null
     $got = Until 40 { (Pack $a) -match 'splash_potion=1' }
@@ -116,7 +125,7 @@ Part 'potion' {
 
 # A lingering potion's cloud looks at every entity, so this one does reach a colonist.
 Part 'linger' {
-    $a = New-Colonist 1 -18
+    $a = New-Fighter 1 -18
     Drop 4.5 -17.5 '{id:"minecraft:lingering_potion",count:1,components:{"minecraft:potion_contents":{potion:"minecraft:swiftness"}}}'
     Say "foundry move $a 9 100 -18" | Out-Null
     $got = Until 40 { (Pack $a) -match 'lingering_potion=1' }
@@ -177,7 +186,7 @@ Part 'eat' {
 }
 
 Part 'crossbow' {
-    $g = New-Colonist 10 -8
+    $g = New-Fighter 10 -8
     Cmd "item replace entity $(Sel $g) weapon.mainhand with minecraft:crossbow" | Out-Null
     Draft $g
     Cmd 'tp @s 10 101 6' | Out-Null
@@ -199,9 +208,12 @@ Part 'crossbow' {
 }
 
 Part 'shield' {
-    $f = New-Colonist -10 -2
+    # Idle colonists run to fetch what lies about, the last raider's arrows and loot first.
+    foreach ($kind in 'item', 'arrow', 'experience_orb') { Try-Cmd "kill @e[type=minecraft:$kind]" }
+    $f = New-Fighter -10 -2
     Cmd "item replace entity $(Sel $f) weapon.offhand with minecraft:shield" | Out-Null
     Draft $f
+    Note "shield colonist drafted at: $(Text "data get entity $(Sel $f) Pos")"
     Cmd 'tp @s -10 101 4' | Out-Null
     Say 'foundry debug raider barbarian melee' | Out-Null
     Try-Cmd "attribute $foe minecraft:max_health base set 1000"
