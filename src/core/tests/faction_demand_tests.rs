@@ -158,6 +158,7 @@ fn the_deadline_waits_for_a_manager_and_then_refuses() {
 fn a_refused_demand_sends_no_raid_while_nobody_is_free() {
     for jailed in [false, true] {
         let (mut camp, mut m) = setup();
+        m.raid.on = true; // the mock can put a raid on the ground
         demand(&mut camp, Want::Goods { item: SILVER.into(), count: 5 });
         if jailed {
             for i in 0..camp.colonists.len() {

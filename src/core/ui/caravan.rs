@@ -606,7 +606,7 @@ fn report(camp: &Camp, viewer: u128, c: &Caravan, scroll: u16) -> (View, Targets
     let mut b = Rows::new(camp, viewer);
     b.choice(Txt::lit(""), None, vec![Opt::new(Txt::key("screen.foundry_settlements.caravan_close_report"), Click::Caravan(CaravanClick::CloseReport))]);
     // Also before the first try: no store of the colony is loaded or powered yet.
-    if c.trip.unload {
+    if c.trip.waiting || c.trip.unload {
         b.push(Row::text(Txt::from(crate::core::caravan_travel::waits_line(c)), Tone::Bad));
     }
     let card = |icon: &str, key: &str, value: String, bad: bool| {
