@@ -32,6 +32,7 @@ mod animals_tests;
 
 use super::camp::{Camp, Colonist};
 use super::jobs::{Action, Detail, Job, Stage};
+use super::timing::Shift;
 use super::{Arg, Counts, Creature, Line, Pos, Reason, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -133,7 +134,7 @@ pub struct CorpseState {
     pub frenzied: bool,
 }
 
-fn is_zero(n: &u64) -> bool {
+pub(super) fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
@@ -174,6 +175,24 @@ pub struct AnimalData {
     pub own_tamed: bool,
     /// Taken over from its own mod and leaves no body: no slaughter order is taken for it (#157).
     pub never_butcher: bool,
+    /// How long its settlement had stood still when these clocks were last put right (`SettlementClock::frozen`).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub frozen_seen: u64,
+}
+
+impl AnimalData {
+    /// Moves its clocks past the time its settlement stood still since they were last put right; `frozen` is all
+    /// of that time so far. An animal that was away for it catches up here, before anything reads its clocks.
+    pub fn thaw(&mut self, frozen: u64) {
+        self.shift(&Shift(frozen.saturating_sub(self.frozen_seen)));
+        self.frozen_seen = frozen;
+    }
+
+    pub(super) fn shift(&mut self, s: &Shift) {
+        s.all([&mut self.down_until, &mut self.fed_at, &mut self.decay_at, &mut self.next_tame, &mut self.next_train, &mut self.loot_until]);
+        s.all(&mut self.next_product);
+        s.all(self.corpse.iter_mut().flat_map(|c| [&mut c.died, &mut c.last]));
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

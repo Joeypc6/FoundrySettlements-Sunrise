@@ -12,8 +12,7 @@ fn on(n: usize, m: &mut Mock) -> Camp {
 }
 
 fn counts(camp: &Camp, i: usize) -> Ai {
-    camp.rt
-        .ai
+    camp.ai
         .as_ref()
         .expect("counters on")
         .counts(camp.colonists[i].id)
@@ -36,7 +35,7 @@ fn nothing_is_counted_until_someone_turns_it_on() {
     camp.colonists[0].hunger = 10.0;
     stock(&mut m, "minecraft:bread", 8);
     run(&mut camp, &mut m, 60, |_, _| false);
-    assert!(camp.rt.ai.is_none());
+    assert!(camp.ai.is_none());
     assert_eq!(camp.ai_report().len(), 1);
     assert_eq!(
         camp.ai_report()[0].key,
@@ -45,9 +44,9 @@ fn nothing_is_counted_until_someone_turns_it_on() {
 
     camp.set_ai_counters(true);
     camp.tick(&mut m);
-    assert_eq!(camp.rt.ai.as_ref().unwrap().ticks, 1, "a tick samples once");
+    assert_eq!(camp.ai.as_ref().unwrap().ticks, 1, "a tick samples once");
     camp.set_ai_counters(false);
-    assert!(camp.rt.ai.is_none());
+    assert!(camp.ai.is_none());
 }
 
 #[test]
@@ -190,7 +189,7 @@ fn pauses_between_two_blocks_in_reach_are_measured_and_walks_are_not() {
     let mut camp = on(1, &mut m);
     let id = camp.colonists[0].id;
     let next: Pos = [1, 64, 0];
-    camp.rt.ai.as_mut().unwrap().block_done(id, 10);
+    camp.ai.as_mut().unwrap().block_done(id, 10);
     task(
         &mut camp,
         TaskKind::Job(JobKey::Clear {
@@ -214,7 +213,7 @@ fn pauses_between_two_blocks_in_reach_are_measured_and_walks_are_not() {
     );
 
     let far: Pos = [40, 64, 0];
-    camp.rt.ai.as_mut().unwrap().block_done(id, 20);
+    camp.ai.as_mut().unwrap().block_done(id, 20);
     task(
         &mut camp,
         TaskKind::Job(JobKey::Clear { order: 1, pos: far }),
@@ -292,4 +291,22 @@ fn the_camp_row_keeps_the_counts_of_a_colonist_that_is_gone() {
     camp.colonists.remove(1);
     let all = camp.ai_report()[3].to_english();
     assert!(all.starts_with("All | 0.0 | 0.0 | 1 | "), "{all}");
+}
+
+#[test]
+fn a_broken_limit_is_noted_and_the_counts_survive_a_save() {
+    let mut m = Mock::default();
+    let mut camp = on(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    stock(&mut m, "minecraft:bread", 8);
+    camp.colonists[0].hunger = 20.0;
+    sample(&mut camp, &m, 0, 700);
+    let notes = camp.ai_breaches();
+    let hungry = notes.iter().filter(|l| l.to_string().contains("hungry 601 ticks")).count();
+    assert_eq!(hungry, 1, "one note per run: {notes:?}");
+
+    let saved = serde_json::to_string(&camp).unwrap();
+    let camp: Camp = serde_json::from_str(&saved).unwrap();
+    assert_eq!(counts(&camp, 0).hungry_longest, 700);
+    assert_eq!(camp.ai_breaches().len(), notes.len());
 }

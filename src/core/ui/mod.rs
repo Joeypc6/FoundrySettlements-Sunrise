@@ -13,6 +13,7 @@
 
 pub mod activity;
 pub mod bench;
+pub mod bills;
 pub mod body;
 pub mod build;
 pub mod butcher;

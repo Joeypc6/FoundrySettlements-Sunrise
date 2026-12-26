@@ -10,9 +10,11 @@ pub mod ae2_net;
 mod net_terminal;
 pub mod animals;
 pub mod ae2;
+pub mod backstories;
 pub mod battery;
 pub mod bench;
 pub mod big_beds;
+mod bill_commands;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;
@@ -140,15 +142,21 @@ pub mod radio_telegraph;
 pub mod roads;
 pub mod roof_collapse;
 pub mod rooms;
+/// SCALE2 (#865): `/foundry perf` and `/foundry cap`.
+pub mod scheduler;
 pub mod screens;
 pub mod sculpture_keep;
 pub mod sculpture_stack;
+mod seen;
 pub mod stack_quality;
 pub mod taint;
 pub mod stack_limits;
 pub mod state;
+mod still;
 pub mod titles;
 pub mod colonist_titles;
+/// SCALE1 (#864): paused settlements and slept-away nights.
+pub mod timing;
 pub mod townhall;
 pub mod turned;
 pub mod tutorial;
@@ -171,6 +179,7 @@ mod window_c_tests;
 mod window_d_tests;
 
 use crate::core::ColonistId;
+use crate::core::scheduler::{Laps, Part};
 use crate::{tr, trx};
 use mod_api::*;
 use state::{steering, with_state};
@@ -421,6 +430,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     let night = (13000..23000).contains(&day);
     let mut village_writes = Vec::new();
     with_state(|state| {
+        let mut laps = Laps::start();
         if !state.loaded {
             state::load(host, state);
             if state.loaded {
@@ -453,6 +463,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         crops::publish(&state.rules);
         ores::ensure_loaded(&*host);
         ores::publish_difficulty(level.difficulty(&*host));
+        if state.loaded {
+            timing::level_tick(host, level, state, time);
+        }
         if state.loaded && time % 200 == 0 {
             crops::publish_climates(&*host, level, &state.camps, time);
         }
@@ -463,13 +476,18 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             ae2::pass(host, level, state, time);
         }
         if state.loaded {
+            laps.lap(Part::Other);
             animals::level_tick(host, level, state, time);
+            laps.lap(Part::Animals);
             infest::level_tick(host, level, state, time);
+            laps.lap(Part::Infestations);
             mobs::level_tick(host, level, state, time);
             wild::publish(&*host, level, &state.camps);
+            laps.lap(Part::Mobs);
             power::level_tick(host, level, state, time);
             // NET6: after the grid took this tick's block changes.
             ae2_net::level_tick(host, level, &mut state.power, time);
+            laps.lap(Part::Power);
             battery::recover_shipments(host, level, state, time);
             lights::level_tick(state, time);
         }
@@ -496,6 +514,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 state.last_save = time;
                 state::save(host, state);
             }
+            laps.lap(Part::Other);
+            scheduler::end_tick(&laps.spent);
             return;
         }
         let now = time;
@@ -570,7 +590,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             }
         }
         // Each site sees what its sister sites (same leader) are short of, for couriers.
-        let exports: Vec<(u128, crate::core::camp::Sister)> = camps.iter().filter_map(|c| c.export().map(|s| (c.owner, s))).collect();
+        let exports: Vec<(u128, std::sync::Arc<crate::core::camp::Sister>)> = camps.iter().filter_map(|c| c.export().map(|s| (c.owner, s.into()))).collect();
         let mut out = Vec::with_capacity(camps.len());
         // FIRE-F1: the record cap and the block writes are per world.
         let mut fire_records: usize = camps.iter().map(|c| c.fires.fires.len()).sum();
@@ -618,7 +638,24 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let politics_ready = state.rules.factions_enabled && state.roster.as_ref().is_some_and(|r| crate::core::faction_politics::ready(r, time));
         let mut politics: Option<u64> = None;
         let mut crypt_found = crate::core::sealed_crypt::found(state.crypt_found, &camps);
+        // STORY2: raids under way on the server, for its cap.
+        let mut raids_on = camps.iter().filter(|c| !c.clock.paused() && c.raids.active.is_some()).count() as u32;
+        laps.lap(Part::Other);
         for mut camp in camps {
+            if camp.clock.paused() {
+                // Its share of what the hooks queued is dropped: nothing burns or gets hurt meanwhile.
+                let _ = (allies.next(), fire_asks.next(), raid_arrow_hits.next());
+                camp.rt.rules = state.rules.clone();
+                camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
+                camp.tick_paused(time);
+                crypt_found |= camp.trade.events.crypt.is_some();
+                abandon_notices.extend(camp.rt.abandon_notice.take());
+                ae2_net::terminal_tick(host, level, &mut camp);
+                out.push(camp);
+                continue;
+            }
+            camp.rt.laps = Some(Laps::start());
+            camp.rt.stagger = Some(camp.colony_id);
             // An unread `world.json` may already say the crypt is taken.
             camp.rt.crypt_elsewhere = (crypt_found || !state.world_loaded) && camp.trade.events.crypt.is_none();
             camp.rt.politics_ready = politics_ready;
@@ -675,7 +712,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.mob_rules = crate::core::mobs::Settings::of(&state.rules);
             // RAIDS: the world's raid rules, and the evolution its `raid_mods` reads.
             camp.rt.raid_settings = crate::core::raids::Settings::of(&state.rules);
+            camp.rt.raid_settings.max_raiders = camp.cap_of(crate::core::scheduler::Cap::Raiders) as i32;
             camp.rt.evolution = state.evolution.evolution.factor();
+            raids_on -= u32::from(camp.raids.active.is_some());
+            camp.rt.raids_elsewhere = raids_on;
             // FIRE-F1
             fire_records -= camp.fires.fires.len();
             // FIRE-F1
@@ -707,8 +747,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             // W1-abandoned
             camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
             horse_nav::begin_camp(state.rules.horse_riding, state.rules.vehicle_riding);
+            camp.lap(Part::Other);
             townhall::with_crew_camp(camp.owner, camp.name.clone(), || camp.tick(&mut w));
             horse_nav::finish_camp(&camp);
+            raids_on += u32::from(camp.raids.active.is_some());
             crypt_found |= camp.trade.events.crypt.is_some();
             for note in std::mem::take(&mut camp.rt.notices) {
                 camp_notices.extend(online_managers.iter().filter(|(player, _)| camp.is_manager(*player)).map(|(player, _)| (*player, note.clone())));
@@ -744,7 +786,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             for note in std::mem::take(&mut camp.rt.jail.notes) {
                 tell(host, &camp, || lang::text(&note));
             }
-            if time % 20 == 0 {
+            if crate::core::scheduler::due(time, 20, camp.colony_id) {
                 let titles = crate::core::titles::data();
                 for (name, title) in camp.new_titles(&titles, time / 24_000) {
                     state.dirty = true;
@@ -759,6 +801,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);
             politics = politics.or(camp.rt.politics.take());
+            if let Some(mut spent) = camp.rt.laps.take() {
+                spent.lap(Part::Other);
+                scheduler::settlement(camp.colony_id, &spent.spent);
+                laps.take_over(&spent.spent);
+            }
             out.push(camp);
         }
         if let Some((seed, roster)) = politics.zip(state.roster.as_mut()) {
@@ -805,6 +852,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             townhall::refresh(&state.camps);
             state::save(host, state);
         }
+        laps.lap(Part::Other);
+        scheduler::end_tick(&laps.spent);
     });
     // #148: outside the state lock, since hurting fires hooks
     power::shock_tick(host, level, time);
@@ -853,6 +902,13 @@ fn end_day(host: &mut dyn ServerHost, state: &mut state::State, camps: &[(f64, u
     state.dirty = true;
     if let Some(tier) = crossed {
         let _ = host.messages().broadcast(lang::text(&crate::core::evolution::tier_crossed(tier)));
+    }
+}
+
+/// Places the event structures the level tick queued.
+pub fn place_event_structures(host: &mut dyn ServerHost) {
+    if let Some(level) = host.level(DIMENSION) {
+        event_structures::run_queued_placements(host, level);
     }
 }
 
@@ -1011,6 +1067,10 @@ fn visitors(host: &mut dyn ServerHost, level: LevelRef, camp: &mut crate::core::
             lang::lit(wants.clone())
         ),
     );
+    let past = crate::core::backstories::Backstory::of(v.uuid, Some(v.skill));
+    for about in past.line().into_iter().chain(past.incapable_line()) {
+        tell(host, camp, || lang::text(&about));
+    }
 }
 
 /// A line to the camp's leader and every player whose rank has RECEIVE_MESSAGES, who are online.

@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, HashSet};
 use super::camp::{Camp, ZoneKind};
 use super::events::{self, EventState, Guest, Role};
 use super::factions::{Status, visit_chance};
+use super::inspirations::TRADE_BONUS;
 use super::jail::{JailEvent, PRISONER_SOLD};
 use super::prison;
 use super::recreation::roll;
@@ -400,33 +401,52 @@ pub fn social_mult(level: u32) -> f64 {
     1.0 + 0.03 * f64::from(level.clamp(1, 10) - 1)
 }
 
+/// What a price depends on beside the goods: the talker's level, and whether an inspired trader is at the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Terms {
+    pub level: u32,
+    pub inspired: bool,
+}
+
+impl From<u32> for Terms {
+    fn from(level: u32) -> Terms {
+        Terms { level, inspired: false }
+    }
+}
+
+impl Terms {
+    pub fn mult(self) -> f64 {
+        social_mult(self.level) * if self.inspired { TRADE_BONUS } else { 1.0 }
+    }
+}
+
 /// Silver the colony gets for `n` of `item` (rounded down; 0: not worth the trip).
-pub fn sell_price(item: &str, n: u32, level: u32) -> Option<u32> {
+pub fn sell_price(item: &str, n: u32, terms: impl Into<Terms>) -> Option<u32> {
     let v = value(item)?;
-    Some((f64::from(v) * f64::from(n) * SELL_MULT * sell_kind_mult(item) * social_mult(level) + 1e-9).floor() as u32)
+    Some((f64::from(v) * f64::from(n) * SELL_MULT * sell_kind_mult(item) * terms.into().mult() + 1e-9).floor() as u32)
 }
 
 /// Silver the colony pays for `n` of `item` (rounded up, at least one).
-pub fn buy_price(item: &str, n: u32, level: u32) -> Option<u32> {
+pub fn buy_price(item: &str, n: u32, terms: impl Into<Terms>) -> Option<u32> {
     let v = value(item)?;
-    Some(((f64::from(v) * f64::from(n) * BUY_MULT / social_mult(level) - 1e-9).ceil() as u32).max(1))
+    Some(((f64::from(v) * f64::from(n) * BUY_MULT / terms.into().mult() - 1e-9).ceil() as u32).max(1))
 }
 
-pub fn unit_sell_value(item: &str, level: u32) -> Option<f64> {
-    Some(f64::from(value(item)?) * SELL_MULT * sell_kind_mult(item) * social_mult(level))
+pub fn unit_sell_value(item: &str, terms: impl Into<Terms>) -> Option<f64> {
+    Some(f64::from(value(item)?) * SELL_MULT * sell_kind_mult(item) * terms.into().mult())
 }
 
-pub fn unit_buy_value(item: &str, level: u32) -> Option<f64> {
-    Some(f64::from(value(item)?) * BUY_MULT / social_mult(level))
+pub fn unit_buy_value(item: &str, terms: impl Into<Terms>) -> Option<f64> {
+    Some(f64::from(value(item)?) * BUY_MULT / terms.into().mult())
 }
 
-pub fn prisoner_sell_price(kind: prison::Kind, level: u32) -> u32 {
+pub fn prisoner_sell_price(kind: prison::Kind, terms: impl Into<Terms>) -> u32 {
     let base: u32 = match kind {
         prison::Kind::Innocent => 250,
         prison::Kind::Barbarian => 350,
         _ => 300,
     };
-    ((f64::from(base) * SELL_MULT * social_mult(level) + 1e-9).floor() as u32).max(1)
+    ((f64::from(base) * SELL_MULT * terms.into().mult() + 1e-9).floor() as u32).max(1)
 }
 
 pub fn animal_value(kind: &str) -> u32 {
@@ -438,8 +458,8 @@ pub fn animal_value(kind: &str) -> u32 {
     }
 }
 
-pub fn animal_sell_price(kind: &str, level: u32) -> u32 {
-    ((f64::from(animal_value(kind)) * SELL_MULT * social_mult(level) + 1e-9).floor() as u32).max(1)
+pub fn animal_sell_price(kind: &str, terms: impl Into<Terms>) -> u32 {
+    ((f64::from(animal_value(kind)) * SELL_MULT * terms.into().mult() + 1e-9).floor() as u32).max(1)
 }
 
 /// How many of `item` one click sells: the fewest that pay at least one silver (all of a dear item is one).
@@ -640,6 +660,7 @@ pub struct TradeRt {
     pub force_caravan: Option<Kind>,
     pub force_event: Option<events::Kind>,
     pub force_event_id: Option<(String, Option<Pos>)>,
+    pub structures: Vec<super::event_structures::Pending>,
     pub event_registry: Option<std::sync::Arc<super::event_registry::EventRegistry>>,
     /// Guests who joined: the adapter gives their entity the colonist's plain name.
     pub renames: Vec<(u128, String)>,
@@ -803,6 +824,11 @@ impl Camp {
         self.talker().map_or(1, |t| t.1)
     }
 
+    /// The terms of the next deal the players make here. The colonists' own restocking gets the plain ones.
+    pub fn trade_terms(&self) -> Terms {
+        Terms { level: self.social_level(), inspired: self.inspired_trader().is_some() }
+    }
+
     /// One pass of trading: stockpile moves, the caravan, the guests and the random events.
     pub fn trade_tick(&mut self, w: &mut dyn World, now: u64) {
         if !self.colonists.is_empty() && self.colonists.iter().all(|c| c.prisoner.is_some()) {
@@ -811,7 +837,7 @@ impl Camp {
         if self.rt.trade.last.is_some_and(|t| now >= t && now < t + SCAN) {
             return;
         }
-        self.rt.trade.last = Some(now);
+        self.rt.trade.last = Some(super::scheduler::mark(now, SCAN, self.rt.stagger, super::scheduler::Pass::Trade));
         if self.trade.start.is_none() {
             self.trade.start = Some(now);
         }
@@ -955,26 +981,26 @@ impl Camp {
 
     /// Computes totals, net silver balance, trader silver cap, and gift excess for the pending cart.
     pub fn trade_cart_summary(&self) -> CartSummary {
-        let level = self.social_level();
+        let terms = self.trade_terms();
         let silver = self.rt.trade.stock.get(SILVER).copied().unwrap_or(0);
         let purse = self.trade.caravan.as_ref().map_or(0, |c| c.purse);
         let mut buy_total: u32 = 0;
         let mut sell_total: u32 = 0;
         for (item, &qty) in &self.rt.trade.cart.items {
             if qty > 0 {
-                buy_total = buy_total.saturating_add(buy_price(item, qty as u32, level).unwrap_or(0));
+                buy_total = buy_total.saturating_add(buy_price(item, qty as u32, terms).unwrap_or(0));
             } else if qty < 0 {
-                sell_total = sell_total.saturating_add(sell_price(item, (-qty) as u32, level).unwrap_or(0));
+                sell_total = sell_total.saturating_add(sell_price(item, (-qty) as u32, terms).unwrap_or(0));
             }
         }
         for &pid in &self.rt.trade.cart.sell_prisoners {
             if let Some(p) = self.index(pid).and_then(|i| self.colonists[i].prisoner.as_ref()) {
-                sell_total = sell_total.saturating_add(prisoner_sell_price(p.kind, level));
+                sell_total = sell_total.saturating_add(prisoner_sell_price(p.kind, terms));
             }
         }
         for &aid in &self.rt.trade.cart.sell_animals {
             if let Some(a) = self.herd.iter().find(|a| a.uuid == aid && a.data.corpse.is_none()) {
-                sell_total = sell_total.saturating_add(animal_sell_price(&a.kind, level));
+                sell_total = sell_total.saturating_add(animal_sell_price(&a.kind, terms));
             }
         }
         if let Some(car) = self.trade.caravan.as_ref() {
@@ -1288,11 +1314,21 @@ impl Camp {
             }
             _ => {}
         }
+        let cart = &self.rt.trade.cart;
+        let haggled = match act {
+            Act::Buy(_) | Act::Sell(_) => true,
+            Act::Accept => cart.items.values().any(|&n| n != 0) || !cart.sell_prisoners.is_empty() || !cart.sell_animals.is_empty(),
+            _ => false,
+        };
+        let inspired = self.inspired_trader().filter(|_| haggled).map(|i| self.colonists[i].id);
         let result = self.trade_act_inner(act, all, now);
         let ok = result.is_ok();
         self.rt.jail.notes.push(match result {
             Ok(line) | Err(line) => line,
         });
+        if let Some(i) = inspired.filter(|_| ok).and_then(|id| self.index(id)) {
+            self.spend_inspiration(i);
+        }
         ok
     }
 
@@ -1370,13 +1406,13 @@ impl Camp {
         if !matches!(act, Act::Hire(_)) && !self.airship_reachable() {
             return Err(line!("message.foundry_settlements.airship_no_radio", "The airship can only be reached by a powered radio telegraph."));
         }
-        let level = self.social_level();
+        let terms = self.trade_terms();
         let silver = self.rt.trade.stock.get(SILVER).copied().unwrap_or(0);
         match act {
             Act::Buy(i) => {
                 let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
                 let offer = car.offers.get(*i).filter(|o| o.left > 0).ok_or_else(|| line!("message.foundry_settlements.sold_out", "Sold out."))?.clone();
-                let price = buy_price(&offer.item, offer.lot, level).ok_or_else(|| line!("message.foundry_settlements.not_for_sale", "Not for sale."))?;
+                let price = buy_price(&offer.item, offer.lot, terms).ok_or_else(|| line!("message.foundry_settlements.not_for_sale", "Not for sale."))?;
                 if silver < price {
                     return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s silver.", price));
                 }
@@ -1402,7 +1438,7 @@ impl Camp {
                 if n == 0 {
                     return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
                 }
-                let price = sell_price(item, n, level).unwrap_or(0);
+                let price = sell_price(item, n, terms).unwrap_or(0);
                 if price == 0 {
                     return Err(line!("message.foundry_settlements.worth_nothing", "That is worth less than one silver."));
                 }

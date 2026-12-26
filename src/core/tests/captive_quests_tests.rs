@@ -273,11 +273,11 @@ fn one_of_each() {
     assert_eq!(camp.quests.iter().filter(|q| q.kind == QuestKind::Rescue).count(), 1);
     assert_eq!(camp.quests.len(), 1);
 
-    // Triggering a Stranger quest gives 1 Rescue + 1 Stranger (total 2 = QUEST_CAP).
+    // Triggering a Stranger quest gives 1 Rescue + 1 Stranger (total 2, the default cap).
     captive_quests::force_stranger(&mut camp, &w, 2_000).expect("stranger quest starts");
     assert_eq!(camp.quests.iter().filter(|q| q.kind == QuestKind::Rescue).count(), 1);
     assert_eq!(camp.quests.iter().filter(|q| q.kind == QuestKind::Stranger).count(), 1);
-    assert_eq!(camp.quests.len(), captive_quests::QUEST_CAP);
+    assert_eq!(camp.quests.len(), camp.cap_of(super::super::scheduler::Cap::Quests) as usize);
 
     // A second stranger quest is refused, and another pass never adds a second rescue quest.
     assert!(captive_quests::force_stranger(&mut camp, &w, 3_000).is_err());

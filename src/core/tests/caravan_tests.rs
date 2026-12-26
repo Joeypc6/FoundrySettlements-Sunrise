@@ -173,6 +173,35 @@ fn packing_job_hauls_manifest_and_departs_caravan() {
     assert_eq!(camp.colonists[0].status.to_english(), "On caravan");
 }
 
+/// Plain labor is hauling, but whoever is in the party packs for it and leaves with it.
+#[test]
+fn members_who_never_haul_still_pack_and_depart() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(3, &mut m);
+    stock(&mut m, "minecraft:bread", 24);
+    for (i, story) in [(0, ("farm_child", "scholar")), (1, ("sheltered_noble", "farmhand"))] {
+        let id = |s: &str| Some(format!("foundry_settlements:{s}"));
+        camp.colonists[i].begin_with(crate::core::backstories::Backstory { childhood: id(story.0), adulthood: id(story.1) });
+        assert!(camp.colonists[i].incapable(Work::Haul));
+    }
+    // The third only has hauling switched off.
+    camp.colonists[2].priorities.set(Work::Haul, 0);
+    let members: Vec<_> = camp.colonists.iter().map(|c| c.id).collect();
+    let draft = CaravanDraft {
+        purpose: Purpose::Expedition { site: None, kind: ExpeditionKind::Resource },
+        mode: TravelMode::Autonomous,
+        destination: [400, 64, 0],
+        members,
+        manifest: BTreeMap::from([("minecraft:bread".to_owned(), 10)]),
+        ..Default::default()
+    };
+    let id = camp.form_caravan(Some(&m), draft, 0).unwrap();
+    let departed = run(&mut camp, &mut m, 3000, |c, _| c.caravan(id).is_some_and(|car| car.state == CaravanState::Outbound));
+    let car = camp.caravan(id).unwrap();
+    assert!(departed, "packed {:?}, assembled {:?}, statuses {:?}", car.cargo, car.assembled, camp.colonists.iter().map(|c| c.status.to_english()).collect::<Vec<_>>());
+    assert_eq!(car.cargo.get("minecraft:bread").copied(), Some(10));
+}
+
 #[test]
 fn caravan_and_on_caravan_colonists_survive_save_reload() {
     let mut m = Mock::default();
@@ -312,4 +341,28 @@ fn packed_food_keeps_its_age() {
     }));
     let lots = &camp.caravan(id).unwrap().perishables["minecraft:bread"];
     assert!(lots.iter().all(|l| l.rot >= 0.5), "{lots:?}");
+}
+
+#[test]
+fn an_assembly_point_inside_a_hill_moves_to_ground_a_colonist_can_stand_on() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let members = vec![camp.colonists[0].id];
+    // Away from the point, so the party does not leave on the first pass.
+    m.pos.insert(members[0], [-40.0, 64.0, 0.0]);
+    let draft = CaravanDraft { destination: [300, 64, 0], members, ..Default::default() };
+    camp.form_caravan(None, draft, 0).unwrap();
+    let planned = camp.caravans[0].assembly;
+    crate::core::caravan::tick(&mut camp, &m, 1);
+    assert_eq!(camp.caravans[0].assembly, planned, "a free point stays");
+
+    for x in planned[0] - 2..=planned[0] + 2 {
+        for y in 64..70 {
+            m.blocks.insert([x, y, planned[2]], BlockView::Block { id: "minecraft:stone".into(), mature: false });
+        }
+    }
+    crate::core::caravan::tick(&mut camp, &m, 2);
+    let moved = camp.caravans[0].assembly;
+    assert!(crate::core::camp::standable(&m, moved), "{moved:?}");
+    assert!(moved[0] > CENTER[0] && moved[0] < planned[0] - 2, "back towards the hall: {moved:?}");
 }

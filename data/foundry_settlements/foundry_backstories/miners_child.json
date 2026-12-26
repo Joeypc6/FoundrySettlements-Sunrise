@@ -1,0 +1,9 @@
+{
+  "stage": "childhood",
+  "title": "Miner's Child",
+  "description": "Learned to count by carts of coal.",
+  "skills": {
+    "mine": 2,
+    "haul": 1
+  }
+}

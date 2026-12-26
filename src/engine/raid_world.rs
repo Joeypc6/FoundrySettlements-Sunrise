@@ -128,7 +128,7 @@ pub fn sweep_bars(host: &mut dyn ServerHost, camps: &[crate::core::camp::Camp]) 
     if BARS_SWEPT.swap(true, Ordering::Relaxed) {
         return;
     }
-    let live: Vec<String> = camps.iter().filter_map(|c| c.raids.active.as_ref().map(|a| bar_id((c.center, a.started)))).collect();
+    let live: Vec<String> = camps.iter().filter_map(|c| c.raids.active.as_ref().map(|a| bar_id((c.center, a.bar_id())))).collect();
     for handle in host.boss_bars() {
         if handle.id(&*host).is_some_and(|id| id.starts_with(BAR_PREFIX) && !live.contains(&id)) {
             let _ = handle.remove(host);

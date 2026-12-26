@@ -1,0 +1,9 @@
+{
+  "stage": "childhood",
+  "title": "Smith's Helper",
+  "description": "Worked the bellows until the smith handed over a hammer.",
+  "skills": {
+    "smith": 2,
+    "craft": 1
+  }
+}

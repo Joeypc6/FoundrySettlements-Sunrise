@@ -249,6 +249,7 @@ fn needs<'a>(camp: &'a Camp, j: &'a Job, w: &dyn World) -> Vec<&'a str> {
             all
         }
         Detail::Decorate { recipe } | Detail::Prepare { recipe, .. } => recipe.inputs.iter().map(|(item, _)| item.as_str()).collect(),
+        Detail::Bill { work } => work.recipe.inputs.iter().map(|(item, _)| item.as_str()).collect(),
         Detail::CraftStep { job, step, .. } => camp.craft_jobs.iter().find(|c| c.id == *job).and_then(|c| c.steps.get(*step as usize)).map_or_else(Vec::new, |s| s.inputs.iter().map(|(item, _)| item.as_str()).collect()),
         _ => Vec::new(),
     }

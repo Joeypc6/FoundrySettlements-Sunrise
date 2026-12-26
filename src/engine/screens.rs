@@ -97,7 +97,7 @@ fn person_interact_target(s: &State, uuid: u128, viewer: u128) -> Option<(CampKe
         if let Some(id) = camp.by_uuid(uuid) {
             return Some((key, if !camp.admits(viewer) || camp.colonists[camp.index(id)?].prisoner.is_some() { PersonRoute::Card } else { PersonRoute::Colonist(id) }));
         }
-        if camp.trade.guests.iter().any(|guest| guest.uuid == uuid) {
+        if camp.trade.guests.iter().any(|guest| guest.uuid == uuid) || camp.visitor.as_ref().is_some_and(|v| v.uuid == uuid) {
             return Some((key, PersonRoute::Card));
         }
         None
@@ -458,7 +458,7 @@ fn refusal(camp: &crate::core::camp::Camp, uuid: u128, screen: Screen, click: &C
     if !camp.admits(uuid) || matches!(screen, Screen::Butcher(pos) if !crate::core::claims::Claim::of(camp).holds(pos)) {
         return Some(None);
     }
-    screens::click_needs(click).is_some_and(|need| !camp.can(uuid, need)).then_some(Some(screen))
+    (!screens::may_click(camp, uuid, click)).then_some(Some(screen))
 }
 
 /// Applies `click` for `uuid` in their camp and says what to show next (`None` closes). Only the
@@ -1280,7 +1280,7 @@ mod window_tests {
         let part = PartRef { kind: Kind::Arm, side: Side::Left, index: 0 };
         let sheets = [
             Screen::Stock, Screen::StockStorage(0), Screen::Orders, Screen::Trade, Screen::Operations(colonist), Screen::OperationPart(colonist, part),
-            Screen::Bench, Screen::Butcher([0, 64, 0]), Screen::Activity, Screen::Infestation, Screen::Corpse(1), Screen::Memorials,
+            Screen::Bench, Screen::Bills(None), Screen::BillAdd(crate::core::bills::Bench::Cook), Screen::Bill(1), Screen::Butcher([0, 64, 0]), Screen::Activity, Screen::Infestation, Screen::Corpse(1), Screen::Memorials,
             Screen::CraftPermissions, Screen::MakeList(None), Screen::Recipe(RecipeRef::Request(1)), Screen::Seller { mob: 1 },
         ];
         assert!(sheets.iter().all(|&screen| ui::sheet::is_sheet(screen)));

@@ -404,3 +404,21 @@ fn a_running_promise_blocks_the_same_kind_from_asking_again() {
     let later = 5 * DAY;
     assert!(!run::eligible(&camp, &reg, later).iter().any(|d| d.id == "foundry_settlements:haul_hut"));
 }
+
+#[test]
+fn craft_questions_are_made_once_until_they_change() {
+    use std::sync::Arc;
+    let loaded = Arc::new(Registry::shipped());
+    let mut camp = camp();
+    assert!(Arc::ptr_eq(&run::keep_kinds(&mut camp, &loaded), &loaded), "nothing of its own");
+    let ask = |camp: &mut Camp, item: &str| run::raise_signal(camp, &super::def::craft_kind(item), None, "", 10);
+    ask(&mut camp, "minecraft:ladder");
+    let one = run::keep_kinds(&mut camp, &loaded);
+    assert!(one.get(&super::def::craft_kind("minecraft:ladder")).is_some());
+    assert!(Arc::ptr_eq(&one, &run::keep_kinds(&mut camp, &loaded)));
+    ask(&mut camp, "minecraft:torch");
+    let two = run::keep_kinds(&mut camp, &loaded);
+    assert!(two.get(&super::def::craft_kind("minecraft:torch")).is_some() && two.get(&super::def::craft_kind("minecraft:ladder")).is_some());
+    let reloaded = Arc::new(Registry::shipped());
+    assert!(!Arc::ptr_eq(&two, &run::keep_kinds(&mut camp, &reloaded)), "a reload is taken up");
+}

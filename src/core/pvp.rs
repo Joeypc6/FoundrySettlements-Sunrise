@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::pvp_battle::{self, Assault, Battle, Siege, SiegeRt};
-use super::{camp::Camp, caravan, line::Line, permissions::Rank, raid_run, raids, ransom, rules::Rules};
+use super::{camp::Camp, caravan, line::Line, raid_run, raids, ransom, rules::Rules};
 use super::silver::{self, SILVER};
 use super::downed_fate::{self, Kidnapped};
 use super::kidnap::{self, CaptiveState, DeathCause, KidnappedRecord};
@@ -329,8 +329,19 @@ pub(super) fn is_target(camp: &Camp, raid: &PvpRaid) -> bool {
 }
 
 fn allied(a: &Camp, b: &Camp) -> bool {
-    let friendly = |camp: &Camp, other: u128| matches!(camp.permissions.rank_of(other, camp.owner), Rank::Owner | Rank::Officer | Rank::Friend);
+    let friendly = |camp: &Camp, other: u128| camp.permissions.is_member(other, camp.owner);
     friendly(a, b.owner) || friendly(b, a.owner)
+}
+
+/// Whether a PvP party of one of the two is out against the other, and they are not allied.
+pub fn at_war(a: &Camp, b: &Camp) -> bool {
+    let out = |from: &Camp, to: &Camp| from.pvp.outgoing.as_ref().is_some_and(|r| r.phase != PvpPhase::Returning && is_target(to, r));
+    (out(a, b) || out(b, a)) && !allied(a, b)
+}
+
+/// Whether real players are raiding across `camps[i]`'s border, either way: its time runs on then.
+pub fn involved(camps: &[Camp], i: usize) -> bool {
+    camps[i].pvp.outgoing.is_some() || targeted(camps, i)
 }
 
 /// A party is on its way to `camps[i]` or standing there.

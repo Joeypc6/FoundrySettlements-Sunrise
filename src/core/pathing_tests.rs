@@ -447,6 +447,26 @@ fn the_walker_opens_a_gate_ahead_and_shuts_it_behind() {
     assert_eq!(doors.last(), Some(&([2, 1, 0], false)), "{doors:?}");
 }
 
+#[test]
+fn a_gate_stood_in_at_a_stop_is_shut_once_it_is_left() {
+    let mut land = Land::flat();
+    for z in -12..=12 {
+        land.set([2, 1, z], "minecraft:oak_fence", false, &[FENCE]);
+    }
+    land.set([2, 1, 0], "minecraft:oak_fence_gate", false, &[SHUT_GATE]);
+    let mut walker = Walker::default();
+    let (_, doors) = walker.drive(&land.read(), [0.5, 1.0, 0.5], [6, 1, 0], 0);
+    assert_eq!(doors, [([2, 1, 0], true)]);
+    // Stopped inside the gate: nothing to shut yet, and it is not forgotten.
+    assert!(walker.release([2.5, 1.0, 0.5]).is_empty());
+    assert!(walker.holds_doors());
+    let mut stops_again = walker.clone();
+    assert_eq!(stops_again.release([3.5, 1.0, 0.5]), [[2, 1, 0]]);
+    assert!(!stops_again.holds_doors());
+    let (_, doors) = walker.drive(&land.read(), [5.5, 1.0, 0.5], [9, 1, 0], 1);
+    assert_eq!(doors, [([2, 1, 0], false)]);
+}
+
 /// Five bottom slabs and blocks rising half a block each toward `d`, to a landing three up.
 fn slab_stairs(d: [i32; 2]) -> (Land, Vec<Pos>, Pos) {
     let mut land = Land::flat();

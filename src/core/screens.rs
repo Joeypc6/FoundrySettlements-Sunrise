@@ -3,6 +3,7 @@
 
 use super::camp::Camp;
 use super::permissions::{Action, Permissions, Rank};
+use super::schedule::HourKind;
 use super::{ColonistId, Counts, Line, Slot, Work};
 use crate::line;
 
@@ -41,6 +42,10 @@ pub enum Screen {
     OperationPart(ColonistId, super::surgery::PartRef),
     /// BN1: the fabrication bench's orders.
     Bench,
+    /// #849: the production bills, of one bench or all; what a bench can be told to make; one bill.
+    Bills(Option<super::bills::Bench>),
+    BillAdd(super::bills::Bench),
+    Bill(u32),
     /// The butcher table's bills.
     Butcher(super::Pos),
     // M1-work-orders: the work-order list, at a page.
@@ -68,8 +73,9 @@ pub enum Screen {
     Reactivate { pos: super::Pos },
     /// The work priority grid (`ui::work`).
     Work,
-    /// Day plans (`ui::schedule`): the picked colonist, and whether the next name pressed gets its plan.
-    Schedule { picked: Option<ColonistId>, copying: bool },
+    /// Day plans (`ui::schedule`): the picked colonist, whether the next name pressed gets its plan, and the
+    /// kind a press paints (`None` steps to the next).
+    Schedule { picked: Option<ColonistId>, copying: bool, brush: Option<HourKind> },
     /// Live activity list of all colonists.
     Activity,
     Build(u8),
@@ -89,6 +95,10 @@ pub enum Screen {
     BatteryBuffer { pos: super::Pos },
     /// A window tab addressed by its registered tab id.
     Tab { window: super::ui::registry::Window, target: u32, tab_id: super::ui::registry::TabId },
+}
+
+impl Screen {
+    pub const SCHEDULE: Screen = Screen::Schedule { picked: None, copying: false, brush: None };
 }
 
 /// What a press on a window's button does.
@@ -156,12 +166,13 @@ pub enum Click {
     Fire { id: ColonistId },
     /// H2-permissions: toggle an action (id) for a rank (id) of the colony.
     PermToggle { rank: u8, action: u8 },
-    /// H2-permissions: cycle a listed player's rank (Neutral -> Friend -> Officer -> Hostile).
+    /// H2-permissions: cycle a listed player's rank (`Permissions::cycle`).
     PermPlayer { player: u128 },
     /// BP2: order or cancel an operation.
     Op(super::operations::OpClick),
     /// BN1: order one more of a bench product (left click) or take one off (right click); `def` indexes `fabrication::products()`.
     Fabricate { def: u8 },
+    Bill(super::bills::BillClick),
     /// The butcher table: `limit` false toggles the bills on or off, true steps the meat limit (right click: down).
     ButcherBill { limit: bool },
     ButcherStockBill { bones: bool, limit: bool },
@@ -413,8 +424,8 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         Click::Schedule(change) => {
             camp.change_schedule(*change, right);
-            Some(match *change {
-                super::schedule::Change::Copy { from, .. } => Screen::Schedule { picked: Some(from), copying: false },
+            Some(match (*change, screen) {
+                (super::schedule::Change::Copy { .. }, Screen::Schedule { picked, brush, .. }) => Screen::Schedule { picked, copying: false, brush },
                 _ => screen,
             })
         }
@@ -560,6 +571,19 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
                 }
             }
             Some(screen)
+        }
+        Click::Bill(click) => {
+            use super::bills::BillClick;
+            let bench = match click {
+                BillClick::Add { bench, .. } => Some(*bench),
+                BillClick::Delete { id } => camp.bills.get(*id).map(|b| b.bench),
+                _ => None,
+            };
+            Some(match (camp.click_bill(click, right), bench) {
+                (Some(id), Some(_)) => Screen::Bill(id),
+                (None, bench @ Some(_)) => Screen::Bills(bench),
+                _ => screen,
+            })
         }
         // REPAIR-RP2
         Click::DamageClear { building } => {
@@ -787,10 +811,20 @@ pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
         Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
+        Click::Schedule(_) => Some(Action::ManageSchedules),
+        Click::CraftOrder { .. } | Click::CraftCancel { .. } | Click::CraftAnswer { .. } | Click::Sew { .. } | Click::Fabricate { .. } | Click::Bill(_) | Click::ButcherBill { .. } | Click::ButcherStockBill { .. } => Some(Action::ManageBills),
         Click::ResearchStart(_) | Click::ResearchCancel(_) | Click::ResearchQueue(_) | Click::ResearchUnqueue(_) => Some(super::research_tree::RIGHT),
         Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(Action::TossItem),
         _ => Some(Action::ManageHuts),
     }
+}
+
+/// Whether `player`'s rank in the colony is enough for `click`. The comms right is enough to trade with an
+/// airship over a powered radio.
+pub fn may_click(camp: &Camp, player: u128, click: &Click) -> bool {
+    use super::traders::Act;
+    let by_radio = matches!(click, Click::Trade(act) if !matches!(act, Act::Hire(_))) && camp.airship_overhead() && camp.airship_reachable();
+    click_needs(click).is_none_or(|need| camp.can(player, need)) || by_radio && camp.can(player, Action::UseComms)
 }
 
 pub fn set_revival_mark(camp: &mut Camp, player: u128, corpse: u32, pos: super::Pos, mark: bool, world: &dyn super::World) -> bool {

@@ -1237,6 +1237,7 @@ fn submit_with(
             Extent {
                 width,
                 height,
+                length: width,
                 middle: height / 2.0,
                 flank: width / 2.0,
             },
@@ -1245,6 +1246,7 @@ fn submit_with(
                 Extent {
                     width: s.width * grown,
                     height: s.height * grown,
+                    length: s.length * grown,
                     middle: s.middle * grown,
                     flank: s.flank * grown,
                 }
@@ -1254,7 +1256,8 @@ fn submit_with(
         if effects.bones {
             draw.push();
             apply(draw, to);
-            lying_client::draw_animal_skeleton(draw, size.width, size.height, rest.biped);
+            let length = rest.size.map(|_| size.length);
+            lying_client::draw_animal_skeleton(draw, size.width, size.height, length, rest.biped);
             draw.pop();
             return Ok(());
         }

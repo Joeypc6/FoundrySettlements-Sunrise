@@ -30,7 +30,7 @@ pub mod window;
 
 use crate::core::animals::data::AnimalDef;
 use crate::core::animals::mobrules::MobRule;
-use crate::core::animals::{self, AnimalData, Note};
+use crate::core::animals::{self, AnimalData, Note, Owner};
 use crate::core::events::{is_wild_animal_spawn, wildlife_roll, wildlife_spawn_kept};
 use crate::engine::state::State;
 use mod_api::*;
@@ -186,10 +186,17 @@ fn unlisted(host: &dyn Host, kind: &str) -> Option<AnimalDef> {
     if !data::is_mod_kind(kind) {
         return None;
     }
-    let health = host.entity_type_default_attribute(kind, "minecraft:max_health")?;
-    let category = category_of(host, kind)?;
-    let excluded = (category == MobCategory::Monster && health >= data::BOSS_HEALTH) || data::NOT_ANIMAL_TAGS.iter().any(|tag| host.entity_type_in_tag(kind, tag));
-    data::unlisted(kind, category == MobCategory::Monster, matches!(category, MobCategory::Creature | MobCategory::Axolotls), excluded)
+    let health = crate::engine::health::known_health(host, kind);
+    let excluded = data::NOT_ANIMAL_TAGS.iter().any(|tag| host.entity_type_in_tag(kind, tag));
+    unlisted_as(kind, health, category_of(host, kind)?, excluded)
+}
+
+/// [`unlisted`] for what is known of the kind; without its health it could be a boss.
+fn unlisted_as(kind: &str, health: Option<f32>, category: MobCategory, excluded: bool) -> Option<AnimalDef> {
+    use crate::core::animals::data;
+    let monster = category == MobCategory::Monster;
+    let boss = f64::from(health?) >= data::BOSS_HEALTH && monster;
+    data::unlisted(kind, monster, matches!(category, MobCategory::Creature | MobCategory::Axolotls), excluded || boss)
 }
 
 /// A kind's spawn group never changes, so a found one is kept.
@@ -214,18 +221,34 @@ pub fn food_value(host: &dyn Host, item: &str) -> Option<f32> {
     map_value(host, "minecraft:item", item, FOOD_MAP)
 }
 
-/// The animal's saved data. S0.
+/// The animal's saved data, its clocks past any time its settlement stood still (loaded or not). S0.
 pub fn read(host: &mut dyn ServerHost, animal: EntityRef) -> Option<AnimalData> {
     let saved = SAVED.get()?;
     let data = saved.get_existing(host, Holder::Entity(animal.id().get()), |v| v.cloned()).ok()??;
     let Some(Tag::ByteArray(bytes)) = data.get(&JavaString::from("json")) else { return None };
-    ::serde_json::from_slice(bytes).map_err(|e| log::error!("an animal's saved data can't be read: {e}")).ok()
+    let mut data: AnimalData = ::serde_json::from_slice(bytes).map_err(|e| log::error!("an animal's saved data can't be read: {e}")).ok()?;
+    if let Some(frozen) = frozen_for(&data) {
+        data.thaw(frozen);
+    }
+    Some(data)
 }
 
-/// S0.
+/// How long the animal's settlement has stood still; `None` for nobody's animal and while that is not known.
+fn frozen_for(data: &AnimalData) -> Option<u64> {
+    match data.owner {
+        Some(Owner::Colony(id)) => crate::engine::timing::frozen(id),
+        _ => None,
+    }
+}
+
+/// Saves the data as of now: with its settlement's time, whoever had the animal before. S0.
 pub fn write(host: &mut dyn ServerHost, animal: EntityRef, data: &AnimalData) -> bool {
     let Some(saved) = SAVED.get() else { return false };
-    let Ok(bytes) = ::serde_json::to_vec(data) else { return false };
+    let seen = match data.owner {
+        Some(Owner::Colony(_)) => frozen_for(data).unwrap_or(data.frozen_seen),
+        _ => 0,
+    };
+    let Ok(bytes) = ::serde_json::to_vec(&AnimalData { frozen_seen: seen, ..data.clone() }) else { return false };
     let mut out = Compound::new();
     out.insert(JavaString::from("json"), Tag::ByteArray(bytes));
     saved.set(host, Holder::Entity(animal.id().get()), out).is_ok()
@@ -307,6 +330,7 @@ pub fn apply(host: &mut dyn ServerHost, note: &Note) {
 // ---- hooks (`lib.rs`). None locks the state here.
 
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    crate::engine::health::meet(host, entity, kind);
     volatile_oil::joined(entity, kind);
     table::join(host, entity, kind);
     mobrules::joined(host, entity, kind);
@@ -487,5 +511,37 @@ mod tests {
             Conversion, Breeding, Triggered, Jockey, Dispenser, Bucket, Load, DimensionTravel,
         ];
         assert!(!others.into_iter().any(is_natural_spawn));
+    }
+
+    #[test]
+    fn an_unlisted_mob_without_an_attribute_row_waits_for_the_health_of_one_met() {
+        use crate::engine::health::{learnt_health, note_met};
+        let taken = |kind: &str, category| unlisted_as(kind, learnt_health(kind), category, false).is_some();
+        let (monster, animal) = (MobCategory::Monster, MobCategory::Creature);
+
+        let small = "testmod:learnt_small";
+        assert!(!taken(small, monster) && !taken(small, animal), "unknown");
+        // A named boss or a baby met first tells nothing of the kind; a named pet does.
+        let speaks = crate::engine::health::speaks_for_kind;
+        assert!(speaks(false, false, false) && speaks(false, true, true));
+        assert!(!speaks(false, true, false) && !speaks(true, false, false) && !speaks(true, true, true));
+        assert!(!note_met(small, 1, 300.0, false) && !note_met(small, 2, 3.0, false));
+        assert!(!taken(small, monster) && !taken(small, animal));
+        assert!(note_met(small, 3, 14.0, true), "what was read without it is read again");
+        assert!(taken(small, monster) && taken(small, animal));
+        assert!(!note_met(small, 4, 300.0, false) && taken(small, monster));
+
+        let boss = "testmod:learnt_boss";
+        assert!(note_met(boss, 1, 300.0, true));
+        assert!(!taken(boss, monster));
+        assert!(taken(boss, animal), "the limit is for monsters, as with a kind that has a row");
+        assert!(unlisted_as(boss, Some(14.0), animal, true).is_none(), "a tag keeps it out whatever its health");
+
+        // An odd one without a name is outvoted, and counts once however often it loads.
+        let odd = "testmod:learnt_odd";
+        assert!(note_met(odd, 1, 300.0, true) && !note_met(odd, 1, 300.0, true));
+        assert!(!taken(odd, monster));
+        assert!(note_met(odd, 2, 14.0, true) && !note_met(odd, 3, 14.0, true));
+        assert!(taken(odd, monster) && learnt_health(odd) == Some(14.0));
     }
 }

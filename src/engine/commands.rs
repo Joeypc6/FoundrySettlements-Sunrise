@@ -4,6 +4,7 @@
 use super::lang::{lit, text};
 use crate::{tr, trx};
 use super::state::{State, with_state};
+use super::bill_commands;
 use super::{COLONIST, DIMENSION, camp_of, named, world};
 use crate::core::blueprint::Blueprint;
 use crate::core::permissions::{Action, Rank};
@@ -141,6 +142,11 @@ pub(super) fn int(cmd: &CommandInvocation, name: &str) -> Option<i32> {
         CommandArgumentValue::Integer(i) => Some(*i),
         _ => None,
     }
+}
+
+/// A whole number the command's own bounds keep from being negative.
+fn number(cmd: &CommandInvocation, name: &str) -> u32 {
+    int(cmd, name).unwrap_or(0).max(0) as u32
 }
 
 fn parse_uuid(value: &str) -> Option<u128> {
@@ -692,16 +698,21 @@ fn raids_status(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     with_raid_view(host, source, false, |camp, w| {
         use crate::core::raids;
         let s = raids::status(camp, w);
-        let row = trx!(
-            "message.foundry_settlements.raids_status",
-            "Raid level %s (raids need %s), %s home beds, difficulty %s of 14, %s nights since the last raid, %s extra nights.",
-            lit(s.level.to_string()),
-            lit(raids::MIN_RAID_LEVEL.to_string()),
-            lit(s.beds.to_string()),
-            lit(s.difficulty.to_string()),
-            lit(s.nights_since.to_string()),
-            lit(s.extra_days.to_string())
-        );
+        let told = camp.rt.rules.storyteller;
+        let row = if told {
+            text(&camp.story_line(crate::core::World::time(w)))
+        } else {
+            trx!(
+                "message.foundry_settlements.raids_status",
+                "Raid level %s (raids need %s), %s home beds, difficulty %s of 14, %s nights since the last raid, %s extra nights.",
+                lit(s.level.to_string()),
+                lit(raids::MIN_RAID_LEVEL.to_string()),
+                lit(s.beds.to_string()),
+                lit(s.difficulty.to_string()),
+                lit(s.nights_since.to_string()),
+                lit(s.extra_days.to_string())
+            )
+        };
         let next = if s.active {
             tr!("message.foundry_settlements.raids_active", "A raid is under way.")
         } else if !camp.rt.raid_settings.enabled {
@@ -710,6 +721,8 @@ fn raids_status(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
             tr!("message.foundry_settlements.raids_camp_off", "Raids are off for this colony.")
         } else if s.waiting {
             tr!("message.foundry_settlements.raids_waiting", "A raid is waiting for the next nightfall.")
+        } else if told {
+            tr!("message.foundry_settlements.raids_told", "The storyteller decides when the next big threat comes.")
         } else {
             tr!("message.foundry_settlements.raids_chance", "Chance that the next nightfall sets a raid for the one after: %s", format!("{:.0}%", s.chance * 100.0))
         };
@@ -899,7 +912,7 @@ fn craft_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: Option<&st
 
 pub(super) fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: &str, count: u32) -> Text {
     use crate::core::recipes::jobs::{CraftError, Requester};
-    if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageHuts) {
+    if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageBills) {
         return tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.");
     }
     match camp.request_craft_job(&*w, item, count, Requester::Player(who)) {
@@ -923,7 +936,7 @@ fn smelt_cmd(host: &mut dyn ServerHost, source: &CommandSource, item: Option<&st
 fn smelt_lines(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: Option<&str>, count: Option<u32>) -> Vec<Text> {
     use crate::core::furnace_orders::Refusal;
     if let (Some(item), Some(count)) = (item, count) {
-        if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageHuts) {
+        if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageBills) {
             return vec![tr!("message.foundry_settlements.smelt_denied", "You cannot give furnace orders.")];
         }
         if !item.contains(':') {
@@ -1010,6 +1023,7 @@ fn debug_hitboxes(host: &mut dyn ServerHost, source: &CommandSource, on: Option<
 }
 
 /// `foundry debug ai [on|off]` (#680): the behaviour counters' table, or turns them on (from zero) or off.
+/// `foundry debug ai breaches` lists who broke a limit and what they were doing.
 fn debug_ai(host: &mut dyn ServerHost, source: &CommandSource, on: Option<bool>) -> Answer {
     with_view(host, source, move |camp, _| match on {
         Some(true) => {
@@ -1063,6 +1077,25 @@ fn debug_days(host: &mut dyn ServerHost, source: &CommandSource, days: i32) -> A
             crate::core::social_days::pass(camp, now + day * crate::core::thoughts::DAY);
         }
         vec![tr!("message.foundry_settlements.debug_days", "Ran %s social days.", days)]
+    })
+}
+
+/// `foundry debug event due` (test aid): the scheduled event is due at once, so its wait can be read after.
+fn event_due(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    let now = overworld_time(host);
+    let reg = super::events::get(&*host);
+    with_camp(host, source, |host, camp| {
+        if !camp.event_settings().enabled {
+            say(host, tr!("message.foundry_settlements.event_next_disabled", "Random events are disabled."));
+            return Ok(1);
+        }
+        camp.rt.trade.event_registry = Some(std::sync::Arc::clone(&reg));
+        camp.event_due_now(now);
+        match camp.next_planned_event(now) {
+            Some((id, cat, at)) => say(host, tr!("message.foundry_settlements.event_next", "Next planned event: %s [%s] in ~%sh.", id, cat.key(), at.saturating_sub(now).div_ceil(1_000))),
+            None => say(host, tr!("message.foundry_settlements.event_next_none", "No eligible random event is planned.")),
+        }
+        Ok(1)
     })
 }
 
@@ -1188,13 +1221,15 @@ pub(crate) const NAMES: [&str; 24] = [
 ];
 
 fn schedule_help() -> Text {
-    tr!("message.foundry_settlements.schedule_help", "Use day, night or clear, or: hour 0-23 with anything, work, sleep or leisure.")
+    tr!("message.foundry_settlements.schedule_help", "Use day, owl, guard, biphasic or clear, or: hour 0-23 with anything, work, sleep or recreation.")
 }
 
 fn schedule_command(host: &mut dyn ServerHost, source: &CommandSource, name: String, edit: impl FnOnce(&mut Camp, ColonistId, &str) -> Text) -> Answer {
     let who = player_of(source)?.uuid();
     with_camp(host, source, move |host, camp| {
-        check_manage_rights(camp, who)?;
+        if !camp.can(who, Action::ManageSchedules) {
+            return fail(tr!("message.foundry_settlements.no_manage_schedules", "Your rank may not change day plans."));
+        }
         let id = colonist(camp, &name)?;
         if camp.index(id).is_some_and(|i| camp.colonists[i].prisoner.is_some()) {
             return fail(tr!("message.foundry_settlements.schedule_prisoner", "%s is a prisoner and has no day plan.", name));
@@ -1237,6 +1272,7 @@ fn sheet(camp: &Camp, w: &world::SunriseWorld<'_, '_>, id: ColonistId) -> Vec<Te
     } else {
         trx!("message.foundry_settlements.sheet_skills", "Skills: %s", text(&Line::joined(skills, ", ")))
     });
+    lines.extend(c.backstory.line().iter().chain(&c.backstory.incapable_line()).map(text));
     if !c.perks.is_empty() {
         lines.push(trx!("message.foundry_settlements.sheet_perks", "Perks: %s", text(&Line::joined(c.perks.iter().map(|k| people::perk_line(k)).collect(), ", "))));
     }
@@ -1668,10 +1704,28 @@ fn blaze_ignite(host: &mut dyn ServerHost, source: &CommandSource, size: f32) ->
     }
 }
 
+fn cap_command(host: &mut dyn ServerHost, _source: &CommandSource, cmd: &CommandInvocation) -> Answer {
+    let change = word(cmd, "cap").zip(word(cmd, "value"));
+    match super::scheduler::cap_command(word(cmd, "settlement").unwrap_or_default(), change) {
+        Ok(lines) => {
+            lines.into_iter().for_each(|line| say(host, line));
+            Ok(1)
+        }
+        Err(why) => fail(why),
+    }
+}
+
 pub fn all() -> Vec<CommandRegistration> {
     vec![
         Command::new("foundry potion <actor_uuid:word> <target_uuid:word> <slot:integer(0,14)>")
             .executes(potion_command),
+        // SCALE2 (#865)
+        Command::op("foundry perf", 2).executes(|host, _source, _| {
+            super::scheduler::perf_lines().into_iter().for_each(|line| say(host, line));
+            Ok(1)
+        }),
+        Command::op("foundry cap <settlement:word>", 2).executes(cap_command),
+        Command::op("foundry cap <settlement:word> <cap:word> <value:word>", 2).executes(cap_command),
         // FACTIONS-EVO (begin): the factor and its breakdown; `set` is for tests and may lower it.
         Command::op("foundry evolution", 2).executes(|host, _source, _| {
             let (line, permille, today, clock) = with_state(|state| {
@@ -1978,7 +2032,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 "roster" | "camp" => Screen::Camp,
                 "citizens" => Screen::Citizens,
                 "work" | "priorities" => Screen::Work,
-                "schedule" => Screen::Schedule { picked: None, copying: false },
+                "schedule" => Screen::SCHEDULE,
                 "permissions" | "ranks" => Screen::Permissions(0),
                 "stock" => Screen::Stock,
                 "activity" => Screen::Activity,
@@ -2065,6 +2119,9 @@ pub fn all() -> Vec<CommandRegistration> {
             with_camp(host, source, |host, camp| {
                 let id = colonist(camp, &name)?;
                 let i = camp.index(id).expect("named colonist");
+                if let Some(why) = camp.colonists[i].refusal(work).filter(|_| level > 0) {
+                    return fail_s(why);
+                }
                 camp.colonists[i].priorities.set(work, level);
                 let now = camp.rt.last_tick.unwrap_or(0);
                 camp.note_order(id, now);
@@ -2085,7 +2142,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let kind = word(cmd, "kind").and_then(|w| HourKind::parse(&w.to_ascii_lowercase())).ok_or_else(|| Box::new(schedule_help()))?;
             let hour = int(cmd, "hour").unwrap_or(0) as u8;
             schedule_command(host, source, name, |camp, id, name| {
-                camp.change_schedule(Change::Set { id, hour, kind }, false);
+                camp.change_schedule(Change::Fill { id, from: hour, to: hour, kind }, false);
                 trx!("message.foundry_settlements.schedule_hour_set", "%s at %s: %s", lit(name), lit(format!("{hour:02}:00")), text(&kind.line()))
             })
         }),
@@ -3159,10 +3216,10 @@ pub fn all() -> Vec<CommandRegistration> {
                     return fail(tr!("message.foundry_settlements.invite_leader_only", "Only the camp's leader can invite."));
                 }
                 // MineColonies' invite level is Friend; /foundry rank raises them further.
-                if guest != me && camp.permissions.rank_of(guest, camp.owner) == Rank::Neutral {
+                if guest != me && matches!(camp.permissions.rank_of(guest, camp.owner), Rank::Neutral | Rank::Visitor) {
                     camp.permissions.set_rank(guest, Rank::Friend);
                 }
-                say(host, tr!("message.foundry_settlements.invited", "They are a Friend of %s now: they can see and command it. /foundry rank raises them.", camp.name));
+                say(host, tr!("message.foundry_settlements.invited", "They are an ally of %s now: they can see it. /foundry rank raises them.", camp.name));
                 Ok(1)
             })
         }),
@@ -3185,7 +3242,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let Some(CommandArgumentValue::Player(guest)) = cmd.argument("who") else { return fail(tr!("message.foundry_settlements.name_player", "Name a player.")) };
             let guest = guest.uuid();
             let Some(rank) = word(cmd, "rank").and_then(Rank::parse) else {
-                return fail(tr!("message.foundry_settlements.perm_bad_rank", "Ranks: officer, friend, neutral, hostile."));
+                return fail(tr!("message.foundry_settlements.perm_bad_rank", "Ranks: officer, member, ally, visitor, neutral, hostile."));
             };
             with_camp_claims(host, source, |host, camp| {
                 if !camp.can(me, Action::EditPermissions) {
@@ -3202,7 +3259,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry perm <rank:word> <action:word> <state:word>").executes(|host, source, cmd| {
             let me = player_of(source)?.uuid();
             let (Some(rank), Some(action)) = (word(cmd, "rank").and_then(Rank::parse), word(cmd, "action").and_then(Action::parse)) else {
-                return fail(tr!("message.foundry_settlements.perm_bad_args", "Use /foundry perm <owner|officer|friend|neutral|hostile> <action, e.g. place_blocks> <on|off>."));
+                return fail(tr!("message.foundry_settlements.perm_bad_args", "Use /foundry perm <owner|officer|member|ally|visitor|neutral|hostile> <action, e.g. place_blocks> <on|off>."));
             };
             let on = match word(cmd, "state").map(str::to_ascii_lowercase).as_deref() {
                 Some("on" | "true" | "yes" | "allow") => true,
@@ -3417,6 +3474,24 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        Command::op("foundry inspire <colonist:word> <kind:word>", 2).executes(|host, source, cmd| {
+            // Tests and admins: the colonist is inspired now; the kinds are in `inspirations::Kind::word`.
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let what = word(cmd, "kind").unwrap_or_default().to_owned();
+            let Some(kind) = crate::core::inspirations::Kind::parse(&what) else {
+                return fail(tr!("message.foundry_settlements.no_inspiration", "No inspiration %s (try creativity, trade, taming, recruitment, work, go, shoot).", what));
+            };
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let i = camp.index(id).expect("named colonist");
+                let now = camp.rt.last_tick.unwrap_or(0);
+                if !camp.inspire(i, kind, now) {
+                    return fail(tr!("message.foundry_settlements.inspiration_unfit", "%s can't make use of that inspiration.", name));
+                }
+                say(host, trx!("message.foundry_settlements.inspiration_set", "%s is inspired (%s).", Text::literal(name.clone()), text(&kind.line())));
+                Ok(1)
+            })
+        }),
         Command::op("foundry mind <threshold:integer(0,100)>", 2).executes(|host, source, cmd| {
             // The resentment above which a murderous rage goes for the leader (default 60).
             let n = int(cmd, "threshold").unwrap_or(60);
@@ -3512,6 +3587,20 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry craft <answer:word> <item:word>").executes(|host, source, cmd| craft_cmd(host, source, word(cmd, "answer"), word(cmd, "item"), None)),
         Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry craft make <item:id> <count:integer(1,64)>").executes(|host, source, cmd| craft_cmd(host, source, Some("make"), id(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::new("foundry bill").executes(|host, source, _| bill_commands::run(host, source, bill_commands::Order::List)),
+        Command::new("foundry bill add <bench:word> <item:id> <count:integer(1,9999)>").executes(|host, source, cmd| {
+            bill_commands::run(host, source, bill_commands::Order::Add { bench: word(cmd, "bench").unwrap_or_default(), item: id(cmd, "item").unwrap_or_default(), count: number(cmd, "count") })
+        }),
+        Command::new("foundry bill until <bill:integer(1,1000000)> <target:integer(1,9999)>").executes(|host, source, cmd| {
+            bill_commands::run(host, source, bill_commands::Order::Until { id: number(cmd, "bill"), target: number(cmd, "target"), resume: None })
+        }),
+        Command::new("foundry bill until <bill:integer(1,1000000)> <target:integer(1,9999)> <resume:integer(0,9998)>").executes(|host, source, cmd| {
+            bill_commands::run(host, source, bill_commands::Order::Until { id: number(cmd, "bill"), target: number(cmd, "target"), resume: Some(number(cmd, "resume")) })
+        }),
+        Command::new("foundry bill ingredient <bill:integer(1,1000000)> <rule:word> <what:id>").executes(|host, source, cmd| {
+            bill_commands::run(host, source, bill_commands::Order::Ingredient { id: number(cmd, "bill"), rule: word(cmd, "rule").unwrap_or_default(), what: id(cmd, "what").unwrap_or_default() })
+        }),
+        Command::new("foundry bill remove <bill:integer(1,1000000)>").executes(|host, source, cmd| bill_commands::run(host, source, bill_commands::Order::Remove { id: number(cmd, "bill") })),
         Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
         Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::op("foundry machine run <recipe:id> <runs:integer(1,64)>", 2).executes(|host, source, cmd| {
@@ -3548,8 +3637,10 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug ai", 2).executes(|host, source, _| debug_ai(host, source, None)),
         Command::op("foundry debug ai on", 2).executes(|host, source, _| debug_ai(host, source, Some(true))),
         Command::op("foundry debug ai off", 2).executes(|host, source, _| debug_ai(host, source, Some(false))),
+        Command::op("foundry debug ai breaches", 2).executes(|host, source, _| with_view(host, source, |camp, _| camp.ai_breaches().iter().map(text).collect())),
         Command::op("foundry debug power", 2).executes(|host, _source, _| debug_power(host)),
         Command::op("foundry debug light", 2).executes(|host, source, _| debug_light(host, source)),
+        Command::op("foundry debug event due", 2).executes(|host, source, _| event_due(host, source)),
         Command::op("foundry debug days <days:integer(1,80)>", 2).executes(|host, source, cmd| debug_days(host, source, int(cmd, "days").unwrap_or(1))),
         Command::op("foundry debug animal <tag:word>", 2).executes(|host, source, cmd| debug_animal(host, source, word(cmd, "tag").unwrap_or_default())),
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),

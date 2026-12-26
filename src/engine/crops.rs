@@ -8,12 +8,12 @@
 use crate::core::{Line, Pos};
 use crate::core::camp::Camp;
 use crate::core::crops as core;
-use crate::core::events::{growth_stopped, wildlife_percent_at, wildlife_snapshot};
+use crate::core::event_scope::{EventScope, Sky};
 use crate::core::rules::Rules;
 use crate::core::temperature::outdoor_c;
 use crate::core::weather_events;
 use mod_api::*;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CropCfg {
@@ -29,14 +29,10 @@ impl Default for CropCfg {
 }
 
 static CROP_CFG: Mutex<CropCfg> = Mutex::new(CropCfg { rebalance: true, growth_percent: 100, yield_percent: 100 });
-/// Cached `(camp_center, outdoor_temp_c)` refreshed from `level_tick`, since `LevelRandomHost`
-/// does not expose `biome_at`/`biome_properties`. Crops within 128 blocks of a camp use that
-/// camp's outdoor temperature; crops outside any camp fall back to a temperate 20 C.
-static CAMP_TEMPS: Mutex<Vec<(Pos, f32, i32)>> = Mutex::new(Vec::new());
-static CAMP_DROUGHTS: Mutex<Vec<Pos>> = Mutex::new(Vec::new());
-static GROWTH_STOPS: Mutex<Vec<(Pos, u32)>> = Mutex::new(Vec::new());
-static CAMP_COLD: Mutex<Vec<Pos>> = Mutex::new(Vec::new());
-static CAMP_WILDLIFE: Mutex<(u64, Vec<(Pos, u8)>)> = Mutex::new((0, Vec::new()));
+/// Each settlement's climate and event weather and the tick they were read at, refreshed from `level_tick`, since
+/// `LevelRandomHost` does not expose `biome_at`/`biome_properties`. Land no settlement's events reach falls back
+/// to a temperate 20 C.
+static SCOPE: Mutex<Option<(u64, Arc<EventScope>)>> = Mutex::new(None);
 /// Cached `ItemKey`s for survival crop seeds so `block_drops` can add wild grass seed drops
 /// without needing `&dyn Host`.
 static SEED_KEYS: Mutex<Vec<(&'static str, ItemKey)>> = Mutex::new(Vec::new());
@@ -51,20 +47,8 @@ pub fn publish(rules: &Rules) {
 
 /// Refreshes cached outdoor temperatures for active camps from `level_tick`.
 pub fn publish_climates(host: &dyn Host, level: LevelRef, camps: &[Camp], time: u64) {
-    let mut temps = Vec::with_capacity(camps.len());
-    for camp in camps {
-        if let Some(climate) = super::climate::read(host, level, camp.center) {
-            temps.push((camp.center, outdoor_c(&climate) + camp.event_temp_offset(time), camp.event_light_offset(time)));
-        }
-    }
-    *CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner()) = temps;
-    *CAMP_DROUGHTS.lock().unwrap_or_else(|e| e.into_inner()) = camps.iter().filter(|c| c.event_drought(time)).map(|c| c.center).collect();
-    *CAMP_WILDLIFE.lock().unwrap_or_else(|e| e.into_inner()) = (time, wildlife_snapshot(camps, time));
-    *CAMP_COLD.lock().unwrap_or_else(|e| e.into_inner()) = crate::core::events::cold_snap_centers(camps, time);
-    *GROWTH_STOPS.lock().unwrap_or_else(|e| e.into_inner()) = camps
-        .iter()
-        .flat_map(|c| c.trade.events.growth_stops.iter().filter(|g| g.until > time).map(|g| (g.center, g.radius)))
-        .collect();
+    let scope = EventScope::of(camps, time, |camp| super::climate::read(host, level, camp.center).map(|c| outdoor_c(&c)));
+    *SCOPE.lock().unwrap_or_else(|e| e.into_inner()) = Some((time, Arc::new(scope)));
     let mut keys = SEED_KEYS.lock().unwrap_or_else(|e| e.into_inner());
     if keys.is_empty() {
         for &seed_id in core::SURVIVAL_SEEDS {
@@ -80,35 +64,23 @@ pub fn publish_climates(host: &dyn Host, level: LevelRef, camps: &[Camp], time: 
 /// Resets the snapshots on server stop.
 pub fn reset() {
     *CROP_CFG.lock().unwrap_or_else(|e| e.into_inner()) = CropCfg::default();
-    CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    CAMP_DROUGHTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    GROWTH_STOPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    CAMP_COLD.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *SCOPE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     SEED_KEYS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    *CAMP_WILDLIFE.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
+}
+
+/// Reads the sky over `pos` and the tick it was published.
+fn sky_at<R>(pos: Pos, read: impl FnOnce(&Sky, u64) -> R) -> Option<R> {
+    let (time, scope) = SCOPE.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+    scope.sky_at(pos).map(|sky| read(sky, time))
 }
 
 /// The share near `pos` and the tick it was published.
 pub fn wildlife_percent_near(pos: Pos) -> Option<(u8, u64)> {
-    let snapshot = CAMP_WILDLIFE.lock().unwrap_or_else(|e| e.into_inner());
-    Some((wildlife_percent_at(&snapshot.1, pos)?, snapshot.0))
+    sky_at(pos, |sky, time| sky.wildlife_percent.map(|p| (p, time))).flatten()
 }
 
 pub(super) fn climate_near(pos: Pos) -> (f32, i32) {
-    let temps = CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner());
-    temps
-        .iter()
-        .filter_map(|&(center, t, l)| {
-            let dx = (pos[0] - center[0]).abs();
-            let dz = (pos[2] - center[2]).abs();
-            (dx <= 128 && dz <= 128).then_some((dx + dz, t, l))
-        })
-        .min_by_key(|&(d, _, _)| d)
-        .map_or((20.0, 0), |(_, t, l)| (t, l))
-}
-
-fn drought_near(pos: Pos) -> bool {
-    CAMP_DROUGHTS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|c| (pos[0] - c[0]).abs() <= 128 && (pos[2] - c[2]).abs() <= 128)
+    sky_at(pos, |sky, _| (sky.outdoor_c.unwrap_or(20.0), sky.light_offset)).unwrap_or((20.0, 0))
 }
 
 /// `crop_grow_pre` hook: gates retuned crop random-tick growth by local temperature, light,
@@ -116,11 +88,11 @@ fn drought_near(pos: Pos) -> bool {
 pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEvent<'_>) {
     let cfg = *CROP_CFG.lock().unwrap_or_else(|e| e.into_inner());
     let pos = [event.pos.x, event.pos.y, event.pos.z];
-    if matches!(event.dimension, LevelDimension::Overworld) && growth_stopped(&GROWTH_STOPS.lock().unwrap_or_else(|e| e.into_inner()), pos) {
+    let (stopped, cold, dry) = sky_at(pos, |sky, _| (sky.growth_stopped(pos), sky.cold_snap, sky.drought)).unwrap_or_default();
+    if matches!(event.dimension, LevelDimension::Overworld) && stopped {
         *event.result = TriState::False;
         return;
     }
-    let cold = CAMP_COLD.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|c| crate::core::events::in_event_box([pos[0], pos[2]], [c[0], c[2]]));
     if matches!(event.dimension, LevelDimension::Overworld) && cold && level.can_see_sky(pos) == Some(true) {
         *event.result = TriState::False;
         return;
@@ -130,7 +102,7 @@ pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEve
         let meta = level.block_states().metadata()?;
         st.property(&*meta, "moisture").ok().flatten()?.parse::<u8>().ok()
     });
-    let drought = weather_events::drought_growth_factor(drought_near(pos), moisture);
+    let drought = weather_events::drought_growth_factor(dry, moisture);
     let def = level.state_block(event.state).and_then(core::def);
     let Some(def) = def.filter(|d| cfg.rebalance || d.id == "foundry_settlements:healing_herb") else {
         if drought < 1.0 && core::roll_at(pos, level.game_time().unwrap_or(0).max(0) as u64) >= drought {

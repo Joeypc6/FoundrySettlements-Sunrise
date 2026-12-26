@@ -79,6 +79,7 @@ pub(crate) fn camp() -> (Camp, u32, ColonistId) {
     for k in 0..4u128 {
         camp.recruit(100 + k, &format!("C{k}"), 0).unwrap();
     }
+    camp.colonists.iter_mut().for_each(|c| c.plain_story());
     let order = camp.place_order(blueprint::hut(Work::Farm, 1), [0, 64, 0], 0, None, &[], None).unwrap();
     camp.finish_order(order, 1);
     let wp = camp.workplaces[0].id;

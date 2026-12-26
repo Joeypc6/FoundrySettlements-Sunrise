@@ -163,7 +163,7 @@ impl Camp {
         let doctor = self
             .colonists
             .iter()
-            .filter(|d| d.id != id && d.prisoner.is_none() && d.skill(Work::Doctor) >= need)
+            .filter(|d| d.id != id && d.prisoner.is_none() && !d.incapable(Work::Doctor) && d.skill(Work::Doctor) >= need)
             .max_by_key(|d| d.skill(Work::Doctor))?;
         let medicine = best_medicine_for(self.medicine_policy_of(c), &|m| stock.get(m).copied().unwrap_or(0)).map_or(Medicine::None, |m| m.1);
         let hospital = !self.hospital_beds().is_empty();

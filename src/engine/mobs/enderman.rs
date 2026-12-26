@@ -33,6 +33,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         return;
     }
     for camp in 0..state.camps.len() {
+        if state.camps[camp].clock.paused() {
+            continue;
+        }
         let claim = Claim::of(&state.camps[camp]);
         for entity in nearby(&*host, level, &claim, REACH, usize::MAX, |e| is_enderman(&*host, e)) {
             visit(host, level, state, camp, &claim, entity, day_time / DAY, now);

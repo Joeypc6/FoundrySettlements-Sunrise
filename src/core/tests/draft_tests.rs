@@ -190,6 +190,26 @@ fn drafting_follows_the_rank_rule() {
 }
 
 #[test]
+fn a_member_drafts_where_the_rule_trusts_members_or_anyone_less() {
+    let (mut camp, _) = camp(1);
+    let ranks = [Rank::Officer, Rank::Member, Rank::Friend, Rank::Visitor, Rank::Neutral, Rank::Hostile];
+    for (player, rank) in (30..).zip(ranks) {
+        camp.permissions.set_rank(player, rank);
+    }
+    for (rule, trusted) in [("owner", 0), ("officer", 1), ("member", 2), ("friend", 3), ("nonsense", 1)] {
+        camp.rt.rules.draft_permission_rank = rule.into();
+        assert!(camp.may_draft(OWNER, false), "{rule}");
+        for (i, rank) in ranks.into_iter().enumerate() {
+            assert_eq!(camp.may_draft(30 + i as u128, false), i < trusted, "{rank:?} under {rule}");
+        }
+    }
+    for rule in ["owner", "officer", "member", "friend"] {
+        assert!(camp.rt.rules.set("draft_permission_rank", rule).is_ok(), "{rule}");
+    }
+    assert!(camp.rt.rules.set("draft_permission_rank", "hostile").is_err());
+}
+
+#[test]
 fn going_down_ends_the_draft_and_the_downed_cannot_be_drafted() {
     let (mut camp, mut m) = camp(1);
     let id = camp.colonists[0].id;
@@ -965,7 +985,7 @@ fn a_shot_lost_to_accuracy_flies_over_the_target_and_more_are_lost_far_away() {
     let over = |distance: f64| {
         let (eye, chest) = ([0.0, 65.5, 0.0], [distance, 65.0, 0.0]);
         (0..400u64).filter(|&seed| {
-            let v = loose(eye, chest, ShotSpec::for_weapon(false).speed, 1.0, &curve, seed);
+            let v = loose(eye, chest, ShotSpec::for_weapon(false).speed, 1.0, &curve, 1.0, seed);
             let ticks = distance / v[0].hypot(v[2]);
             eye[1] + v[1] * ticks - 0.025 * ticks * ticks > chest[1] + 1.5
         }).count()

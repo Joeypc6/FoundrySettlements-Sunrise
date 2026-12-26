@@ -577,29 +577,25 @@ impl Grounds {
     pub fn scan(center: Pos, radius: i32, w: &dyn World) -> Grounds {
         let mut g = Grounds::default();
         let r = radius.min(16);
-        for y in center[1] - 4..=center[1] + 4 {
-            for x in center[0] - r..=center[0] + r {
-                for z in center[2] - r..=center[2] + r {
-                    let p = [x, y, z];
-                    let Some(id) = w.block_id(p) else { continue };
-                    if is_chair(&id) {
-                        let facing = w.property(p, "facing").and_then(|f| facing_step(&f));
-                        g.chairs.push((p, facing));
-                    } else if let Some(v) = Venue::of_block(&id) {
-                        g.venues.push((v, p));
-                    } else if id == "minecraft:snow" {
-                        if g.snow.len() < MAX_CELLS {
-                            g.snow.push(p);
-                        }
-                    } else if id == "minecraft:water" {
-                        let above = [x, y + 1, z];
-                        if g.water.len() < MAX_CELLS && w.block_id(above).is_none() {
-                            g.water.push((p, !w.open_sky(above)));
-                        }
-                    } else if SHELVES.contains(&id.as_str()) {
-                        g.shelves.push(p);
-                    }
+        let of_use = |id: &str| is_chair(id) || Venue::of_block(id).is_some() || matches!(id, "minecraft:snow" | "minecraft:water") || SHELVES.contains(&id);
+        for p in w.find_blocks([center[0] - r, center[1] - 4, center[2] - r], [center[0] + r, center[1] + 4, center[2] + r], &of_use) {
+            let Some(id) = w.block_id(p) else { continue };
+            if is_chair(&id) {
+                let facing = w.property(p, "facing").and_then(|f| facing_step(&f));
+                g.chairs.push((p, facing));
+            } else if let Some(v) = Venue::of_block(&id) {
+                g.venues.push((v, p));
+            } else if id == "minecraft:snow" {
+                if g.snow.len() < MAX_CELLS {
+                    g.snow.push(p);
                 }
+            } else if id == "minecraft:water" {
+                let above = [p[0], p[1] + 1, p[2]];
+                if g.water.len() < MAX_CELLS && w.block_id(above).is_none() {
+                    g.water.push((p, !w.open_sky(above)));
+                }
+            } else if SHELVES.contains(&id.as_str()) {
+                g.shelves.push(p);
             }
         }
         g
@@ -907,11 +903,9 @@ impl Camp {
         if self.colonists[i].sick {
             return None;
         }
-        // A work hour is left only in a breakdown; free time is spent playing.
+        // A work hour is left for play only in a breakdown, idle or not; free time is spent playing.
         let hour = self.hour_kind(i, w);
-        if hour == super::schedule::HourKind::Work && !idle && self.colonists[i].recreation.breakdown.is_none() {
-            return None;
-        }
+        let on_shift = hour == super::schedule::HourKind::Work && self.colonists[i].recreation.breakdown.is_none();
         let free_time = idle && hour == super::schedule::HourKind::Leisure;
         if idle && let Some(task) = self.plan_feast(i, w, now) {
             return Some(task);
@@ -919,7 +913,8 @@ impl Camp {
         // An idle friend takes a waiting meal round, whatever their own meter says.
         let meal_due = |camp: &Camp, p: ColonistId| camp.friend_meal_due(w, i, p, now);
         let round = idle && self.colonists.iter().any(|p| meal_due(self, p.id));
-        if !round && !free_time && !self.wants_play(i, idle) {
+        let plays = !on_shift && (free_time || self.wants_play(i, idle));
+        if !round && !plays {
             return None;
         }
         let options = self.play_options(i, w);
@@ -927,7 +922,7 @@ impl Camp {
             let pick = pick.clone();
             return self.start_clear_of_hives(i, pick, w, now);
         }
-        if !free_time && !self.wants_play(i, idle) {
+        if !plays {
             return None;
         }
         let total: u32 = options.iter().map(|o| o.weight).sum();

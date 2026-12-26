@@ -91,6 +91,9 @@ struct Mock {
     refuse_sculpture_place: bool,
     melee_recipes: Vec<Recipe>,
     making: Vec<craft_permission::Candidate>,
+    /// Items that leave something behind in crafting, and how often a container was read.
+    leaving: Vec<String>,
+    container_reads: std::cell::Cell<u32>,
     patterns: HashMap<String, Option<String>>,
     registered_recipes: HashMap<(String, String), Recipe>,
     /// Cells whose place sound the builder played.
@@ -794,6 +797,7 @@ impl World for Mock {
         matches!(self.blocks.get(&p), Some(BlockView::Block { id, .. }) if self.block_tags.contains(&(id.clone(), tag.to_owned())))
     }
     fn container(&self, p: Pos) -> Option<Counts> {
+        self.container_reads.set(self.container_reads.get() + 1);
         self.containers.get(&p).cloned()
     }
     fn container_quality(&self, p: Pos) -> Vec<(String, u8, u32)> {
@@ -1283,6 +1287,12 @@ impl World for Mock {
     fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {
         self.making.iter().filter(|c| c.recipe.output == output).cloned().collect()
     }
+    fn item_tag_exists(&self, tag: &str) -> bool {
+        self.tagged.iter().any(|(_, t)| t == tag)
+    }
+    fn leaves_container(&self, item: &str) -> bool {
+        self.leaving.iter().any(|i| i == item)
+    }
     fn registered_melee_rank(&self, item: &str) -> Option<u32> {
         self.melee_ranks.get(item).copied().or_else(|| (item == "test:bronze_blade").then_some(10))
     }
@@ -1432,6 +1442,14 @@ impl World for Mock {
         self.consume(c, input)?;
         add(self.cargo.entry(c).or_default(), output, 1);
         Ok(())
+    }
+    fn drop_cargo(&mut self, c: ColonistId, at: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let got = sub(self.cargo.entry(c).or_default(), item, n);
+        if got > 0 {
+            let handle = 700_000 + self.time;
+            self.loose.push(Loose { handle, item: item.to_owned(), count: got, pos: at.map(f64::from) });
+        }
+        Ok(got)
     }
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
@@ -1827,10 +1845,11 @@ fn camp_with(n: usize, m: &mut Mock) -> Camp {
         m.pos.insert(id, [k as f64, 64.0, 0.0]);
         m.uuid_ids.insert(100 + k as u128, id);
     }
-    // No random traits or passions in tests; tests set the ones they need.
+    // No random traits, passions or pasts in tests; tests set the ones they need.
     for c in &mut camp.colonists {
         c.traits.clear();
         c.passions = super::passions::Passions::interested_all();
+        c.plain_story();
     }
     camp.rt.rules.mood_passion_interested = 0;
     m.containers.insert(STOCK, Counts::new());
@@ -3515,7 +3534,7 @@ fn couriers_carry_surplus_to_a_sister_site() {
     other.plan(&m);
     assert_eq!(other.rt.needs.get("minecraft:oak_log"), Some(&20));
     for _ in 0..600 {
-        home.rt.sisters = other.export().into_iter().collect();
+        home.rt.sisters = other.export().into_iter().map(Into::into).collect();
         home.tick(&mut m);
         m.advance();
     }
@@ -3527,7 +3546,7 @@ fn couriers_carry_surplus_to_a_sister_site() {
         if t % 200 == 0 {
             other.plan(&m);
         }
-        home.rt.sisters = other.export().into_iter().collect();
+        home.rt.sisters = other.export().into_iter().map(Into::into).collect();
         home.tick(&mut m);
         m.advance();
     }
@@ -5164,7 +5183,7 @@ mod garment_wiring {
         assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::Sew { .. })).count(), 24, "every recipe");
         let row = targets.rows.iter().position(|c| *c == click).expect("a wool shirt button");
         assert!(matches!(tab.rows[row], Row::Button { enabled: true, marked: false, .. }));
-        assert_eq!(screens::click_needs(&click), Some(Action::ManageHuts));
+        assert_eq!(screens::click_needs(&click), Some(Action::ManageBills));
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
         screens::apply(&mut camp, Screen::HutTab(wp, 4), &click, false);
         assert_eq!(camp.sewing.ordered("foundry_settlements:wool_shirt"), 2);
@@ -5314,6 +5333,8 @@ mod work_spot_tests;
 mod relic_tests;
 mod bleeding_tests;
 mod raids_tests;
+#[path = "tests/storyteller_tests.rs"]
+mod storyteller_tests;
 #[path = "tests/faction_demand_tests.rs"]
 mod faction_demand_tests;
 mod defence_tests;
@@ -5351,6 +5372,7 @@ mod care_scenario_tests;
 mod friend_visit_tests;
 mod mob_parity_tests;
 mod tool_tests;
+mod bills_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {
@@ -5440,6 +5462,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
     }
 }
 mod task_queue_tests;
+mod inspiration_tests;
 mod caravan_field_tests;
 mod caravan_rescue_tests;
 mod caravan_tests;
@@ -5869,4 +5892,38 @@ fn a_skilled_colonists_blow_seeks_the_head_and_neck() {
     };
     let (low, high) = (share(100), share(101));
     assert!(low < 0.15 && high > 0.35, "skill 1: {low}, skill 10: {high}");
+}
+
+/// #867: the survey learns which blocks it has no use for; what it does use must still be found on every pass.
+#[test]
+fn the_survey_passes_over_plain_ground_and_finds_every_new_station() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let put = |m: &mut Mock, p: Pos, id: &str| {
+        m.blocks.insert(p, BlockView::Block { id: id.into(), mature: false });
+    };
+    let base = CENTER;
+    let at = |x: i32, y: i32, z: i32| [base[0] + x, base[1] + y, base[2] + z];
+    for x in 5..9 {
+        put(&mut m, at(x, 0, 5), "minecraft:stone_bricks");
+    }
+    camp.scan(&m);
+    assert!(camp.rt.dull.contains("minecraft:stone_bricks"));
+    let tables = camp.rt.tables.len();
+    put(&mut m, at(6, 0, 5), "minecraft:crafting_table");
+    put(&mut m, at(7, 1, 5), "minecraft:snow");
+    put(&mut m, at(8, 1, 5), "minecraft:cobweb");
+    camp.scan(&m);
+    assert_eq!(camp.rt.tables.len(), tables + 1);
+    assert!(camp.rt.litter.iter().any(|l| l.0 == at(7, 1, 5)), "snow on a built floor");
+    assert!(camp.rt.litter.iter().any(|l| l.0 == at(8, 1, 5)));
+    put(&mut m, at(7, 0, 5), "minecraft:grass_block");
+    camp.scan(&m);
+    assert!(!camp.rt.litter.iter().any(|l| l.0 == at(7, 1, 5)), "snow on grass is weather");
+    assert!(!camp.rt.dull.contains("minecraft:snow") && !camp.rt.dull.contains("minecraft:crafting_table"));
+    // What the events ask for is looked at anew when that changes.
+    camp.rt.dull_for = ["mymod:other".to_owned()].into();
+    camp.rt.dull = ["minecraft:crafting_table".to_owned()].into();
+    camp.scan(&m);
+    assert_eq!(camp.rt.tables.len(), tables + 1);
 }

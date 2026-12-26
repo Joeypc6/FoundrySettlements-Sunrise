@@ -1,0 +1,8 @@
+{
+  "stage": "adulthood",
+  "title": "Prospector",
+  "description": "Followed rumours of gold and mostly found gravel.",
+  "skills": {
+    "mine": 3
+  }
+}

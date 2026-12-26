@@ -234,6 +234,7 @@ impl Hooks for Mod {
         engine::armour_data::add_reload_listener(event.listeners);
         engine::data_tabs::add_reload_listener(event.listeners);
         engine::unarmed::add_reload_listener(event.listeners);
+        engine::backstories::add_reload_listener(event.listeners);
         engine::tutorial::add_reload_listener(event.listeners);
     }
 
@@ -262,6 +263,7 @@ impl Hooks for Mod {
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { world_running: true }) {
+            engine::place_event_structures(host);
             engine::power::sync_converter_recipe(host);
             engine::recipes::refresh(host);
             engine::shots::fire_queued(host);
@@ -422,6 +424,7 @@ impl Hooks for Mod {
     fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
         engine::weapon_profiles::begin_strike(&*level, event.entity, event.source);
         if engine::colonist_shielded(event.kind)
+            || engine::timing::shielded(event.entity)
             || engine::raider_body::handless_blow(event.source.damage_type, event.source.causing, event.source.direct)
         {
             return Flow::Cancel;
@@ -665,6 +668,10 @@ impl Hooks for Mod {
     /// The wheel scrolls a Foundry window's list or columns.
     fn screen_mouse_scrolled_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
         engine::window::wheel(event)
+    }
+
+    fn screen_mouse_button_released_pre(&self, host: &mut dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+        engine::window::released(host, event)
     }
 
     fn screen_mouse_dragged_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenMouseDraggedPreEvent<'_>) -> Flow {
@@ -992,7 +999,9 @@ impl Hooks for Mod {
         engine::faction_npcs::reset();
         // FACTIONS-EVO S4
         engine::colony_build::reset();
+        engine::event_structures::reset();
         engine::animals::reset();
+        engine::health::reset();
         engine::vehicle_nav::reset();
         engine::infest::reset();
         engine::mobs::reset();
@@ -1005,6 +1014,8 @@ impl Hooks for Mod {
         engine::lids::reset();
         engine::build_contribution::reset();
         engine::crops::reset();
+        engine::timing::reset();
+        engine::scheduler::reset();
     }
 
     fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {

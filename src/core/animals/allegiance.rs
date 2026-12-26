@@ -53,9 +53,9 @@ impl Relations {
             table.entries.insert((colony, player), Stance::Ally);
             for &(uuid, rank) in &camp.permissions.players {
                 let stance = match rank {
-                    Rank::Owner | Rank::Officer | Rank::Friend => Stance::Ally,
+                    Rank::Owner | Rank::Officer | Rank::Member | Rank::Friend => Stance::Ally,
                     Rank::Hostile => Stance::Hostile,
-                    Rank::Neutral => Stance::Neutral,
+                    Rank::Neutral | Rank::Visitor => Stance::Neutral,
                 };
                 table.entries.insert((colony, Side::Player(uuid)), stance);
                 if stance != Stance::Neutral {

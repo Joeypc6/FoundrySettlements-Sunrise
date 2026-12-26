@@ -78,7 +78,7 @@ pub fn staff_new_site(camp: &mut Camp, workplace: u32) -> StaffingEvent {
     let candidate = camp
         .colonists
         .iter()
-        .filter(|c| c.prisoner.is_none() && c.child_until.is_none() && c.hired.is_none() && !c.sick)
+        .filter(|c| c.prisoner.is_none() && c.child_until.is_none() && c.hired.is_none() && !c.sick && !c.incapable(Work::Mine))
         .max_by_key(|c| (c.skill(Work::Mine), std::cmp::Reverse(c.id.0)))
         .map(|c| (c.id, c.name.clone()));
     let event = match candidate {
@@ -305,6 +305,7 @@ mod tests {
         let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
         camp.recruit(101, "Avery", 0);
         camp.recruit(102, "Bram", 0);
+        camp.colonists.iter_mut().for_each(|c| c.plain_story());
         camp.colonists[0].set_skill(Work::Mine, 1);
         camp.colonists[1].set_skill(Work::Mine, 5);
         let bp = super::super::blueprint::hut(Work::Mine, 1);

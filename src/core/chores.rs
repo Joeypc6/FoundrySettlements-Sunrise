@@ -31,6 +31,11 @@ const CLOTHES: [(Slot, &str, [&str; 9]); 4] = [
     (Slot::Feet, "minecraft:leather_boots", ["L", "", "L", "L", "", "L", "", "", ""]),
 ];
 
+/// Whether what `id` lies on decides if it is litter.
+pub fn litters_by_floor(id: &str) -> bool {
+    id == "minecraft:snow"
+}
+
 /// Whether block `id` (on top of `below`) is litter a cleaner clears: cobwebs, and snow lying on a
 /// built floor (snow on grass and dirt is weather, not mess).
 pub fn is_litter(id: &str, below: Option<&str>) -> bool {
@@ -114,7 +119,7 @@ impl Camp {
     }
 
     /// The station of the first hut of `work`, else a crafting table, else a stockpile.
-    fn bench(&self, work: Work) -> Option<Pos> {
+    pub(crate) fn bench(&self, work: Work) -> Option<Pos> {
         self.workplaces
             .iter()
             .find(|p| p.work == work)
@@ -448,6 +453,9 @@ impl Camp {
             }
             (JobKey::Fabricate { bench }, Detail::Fabricate { bill, .. }) => {
                 self.stage_fabricate(i, *bill, *bench, w, cargo, stages, reserved)?;
+            }
+            (JobKey::Bill { bill, .. }, Detail::Bill { work }) => {
+                self.stage_bill(i, *bill, at, work, w, cargo, stages, reserved)?;
             }
             (JobKey::Sculpt { order }, Detail::Sculpt { table, .. }) => {
                 self.stage_sculpt(i, *order, *table, w, cargo, stages, reserved)?;

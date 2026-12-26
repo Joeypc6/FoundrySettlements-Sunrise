@@ -138,8 +138,8 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
     if screen == Screen::Work {
         return Some(super::work::view(camp, viewer, scroll));
     }
-    if let Screen::Schedule { picked, copying } = screen {
-        return Some(super::schedule::view(camp, viewer, picked, copying, scroll));
+    if matches!(screen, Screen::Schedule { .. }) {
+        return super::schedule::view(camp, viewer, screen, scroll);
     }
     let manage = camp.can(viewer, Action::ManageHuts);
     let edit_perms = camp.can(viewer, Action::EditPermissions);
@@ -218,7 +218,7 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
                 .into_iter()
                 .map(|a| PermRow { name: Txt::key(&format!("perm.action.{}", a.key())), on: camp.permissions.rank_can(shown, a), enforced: a.enforced() })
                 .collect();
-            (title, Body::Permissions(Permissions { rank: t.rank, ranks: Rank::ALL.into_iter().map(|r| Txt::from(r.title())).collect(), players, actions }))
+            (title, Body::Permissions(Permissions { rank: Rank::SHOWN.iter().position(|r| *r == shown).unwrap_or(0) as u8, ranks: Rank::SHOWN.into_iter().map(|r| Txt::from(r.title())).collect(), players, actions }))
         }
         Screen::Prison => {
             let now = camp.rt.last_tick.unwrap_or(0);
@@ -387,8 +387,8 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     if t.screen == Screen::Work {
         return super::work::resolve(t, id);
     }
-    if let Screen::Schedule { picked, copying } = t.screen {
-        return super::schedule::resolve(t, id, picked, copying);
+    if matches!(t.screen, Screen::Schedule { .. }) {
+        return super::schedule::resolve(t, id);
     }
     if let Some(click) = super::lane_c::resolve(t, id) {
         return click;
@@ -403,7 +403,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
         Act::SheetRow => t.rows.get(row).filter(|c| **c != Click::Nothing)?.clone(),
         Act::Back => Click::Open(if t.screen == Screen::Arrest { Screen::Prison } else { Screen::Camp }),
         Act::OpenCitizen => Click::Open(Screen::Colonist(*t.citizens.get(row)?)),
-        Act::PermRank => Click::Open(Screen::Permissions(Rank::from_id(row)?.id() as u8)),
+        Act::PermRank => Click::Open(Screen::Permissions(Rank::SHOWN.get(row)?.id() as u8)),
         Act::PermToggle => Click::PermToggle { rank: t.rank, action: Action::from_id(row)?.id() as u8 },
         Act::PermPlayer => Click::PermPlayer { player: *t.players.get(row)? },
         Act::Link => Click::Open(Link::from_row(id.row)?.screen()),

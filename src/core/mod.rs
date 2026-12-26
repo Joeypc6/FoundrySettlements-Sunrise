@@ -10,6 +10,7 @@ pub mod ai_counters;
 #[cfg(test)]
 mod abandon_tests;
 pub mod animals;
+pub mod backstories;
 pub mod battery;
 #[cfg(test)]
 mod battery_tests;
@@ -56,6 +57,7 @@ pub mod ground_stock;
 pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
+pub mod bills;
 pub mod captive_quests;
 pub mod captive_thoughts;
 pub mod captivity;
@@ -120,6 +122,7 @@ pub mod faction_demand;
 pub mod faction_politics;
 pub mod event_registry;
 pub mod narrator_styles;
+pub mod storyteller;
 pub mod event_structures;
 pub mod event_ground;
 pub mod seasons;
@@ -177,6 +180,7 @@ mod shield_camp;
 pub mod icebox;
 pub mod infection;
 pub mod infest;
+pub mod inspirations;
 pub mod jade_view;
 pub mod jail;
 pub mod journal;
@@ -205,6 +209,13 @@ pub mod pathing;
 pub mod people;
 pub mod perish;
 pub mod permissions;
+pub mod timing;
+pub mod scheduler;
+pub mod event_scope;
+#[cfg(test)]
+mod scale_tests;
+#[cfg(test)]
+mod pause_tests;
 pub mod poison;
 pub mod power;
 pub mod pvp;
@@ -1229,9 +1240,10 @@ pub trait World {
     fn lay_grave(&mut self, _pos: Pos, _facing: u8, _name: &str, _day: u64) -> Result<(), Reason> {
         Err(Reason::Refused("gravestones unsupported".into()))
     }
-    /// Positions where blocks changed since the last call (the game's break and place hooks), for
-    /// the rooms' lazy rescans. Empty where the world doesn't report.
-    fn block_changes(&self) -> Vec<Pos> {
+    /// Positions where blocks changed since the reader's last call (the game's break and place hooks),
+    /// for the rooms' lazy rescans. `read` is the reader's own place in the log: every settlement sees
+    /// every change. Empty where the world doesn't report.
+    fn block_changes(&self, _read: &mut u64) -> Vec<Pos> {
         Vec::new()
     }
     /// The counts in a container, `None` when there's no container there.
@@ -1665,6 +1677,20 @@ pub trait World {
     fn block_id(&self, p: Pos) -> Option<String> {
         self.block(p).id().map(str::to_owned)
     }
+    /// Where between `lo` and `hi` (both included) blocks stand whose [`World::block_id`] is `wanted`, by
+    /// height, then x, then z: for looking through much ground at once. `wanted` must depend on the id alone.
+    fn find_blocks(&self, lo: Pos, hi: Pos, wanted: &dyn Fn(&str) -> bool) -> Vec<Pos> {
+        let mut found = Vec::new();
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                found.extend((lo[2]..=hi[2]).map(|z| [x, y, z]).filter(|&p| self.block_id(p).is_some_and(|id| wanted(&id))));
+            }
+        }
+        found
+    }
+    /// Begins (`true`) and ends a pass that changes nothing in the world, so what stores hold may be
+    /// remembered meanwhile.
+    fn stand_still(&self, _on: bool) {}
     // REPAIR-RP1
     /// The block's id and every state property (world-oriented), replaceable blocks included; `None` for
     /// an unloaded chunk or where unknown.
@@ -2005,10 +2031,16 @@ pub trait World {
         let _ = (at, size);
         false
     }
-    /// Places structure template `id` at `at` (the caller has checked the volume); whether it was placed.
-    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
+    /// Places structure template `id` at `at` (the caller has checked the volume): whether it was placed, or
+    /// `None` when it was queued for the server tick and `event_structure_result` answers later.
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> Option<bool> {
         let _ = (id, at);
-        false
+        Some(false)
+    }
+    /// Once the queued placement at `at` has run, whether it was placed.
+    fn event_structure_result(&mut self, at: Pos) -> Option<bool> {
+        let _ = at;
+        Some(false)
     }
     /// Queues datapack function `id` to run once the colony state is free; whether it was queued.
     fn event_run_function(&mut self, id: &str) -> bool {
@@ -2345,10 +2377,22 @@ pub trait World {
         let _ = (item, tag);
         false
     }
+    /// Whether the game has an item tag of this name.
+    fn item_tag_exists(&self, _tag: &str) -> bool {
+        false
+    }
+    /// Whether crafting with `item` leaves something behind, as a bucket or a bottle.
+    fn leaves_container(&self, _item: &str) -> bool {
+        false
+    }
     /// Drops one `item` where the block at `p` was.
     fn drop_item(&mut self, p: Pos, item: &str) -> bool {
         let _ = (p, item);
         false
+    }
+    /// Lays up to `n` of `item` from a colonist's cargo on the ground at `at`, the stacks as they are; how many.
+    fn drop_cargo(&mut self, _c: ColonistId, _at: Pos, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Err(Reason::Refused("cannot drop items".into()))
     }
     // ---- end FIRE-F5
 
@@ -2417,8 +2461,8 @@ pub trait World {
     }
     /// The next blow on `handle` kills with no knock-out roll; `corpse` says whether a body stays.
     fn mark_kill(&mut self, _handle: u64, _corpse: bool) {}
-    /// One taming attempt with a carried `item`; whether it was won over.
-    fn tame_animal(&mut self, _c: ColonistId, _handle: u64, _item: &str) -> Result<bool, Reason> {
+    /// One taming attempt with a carried `item` (`sure`: it can't fail); whether it was won over.
+    fn tame_animal(&mut self, _c: ColonistId, _handle: u64, _item: &str, _sure: bool) -> Result<bool, Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }
     /// One training attempt with a carried `item`; whether the step was learnt.

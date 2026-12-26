@@ -1,6 +1,7 @@
 //! `core::World` on Sunrise's mod API: block reads, container transfers, cargo and the colonist's
 //! player-style actions through a scoped fake player.
 
+use super::seen::Seen;
 use super::state::Cargo;
 use super::stack_quality;
 use crate::core::garments::Quality;
@@ -459,6 +460,20 @@ mod replacement_tests {
         assert!(shapeless.slots[3..].iter().all(Option::is_none));
         let malformed = serde_json::json!(["AB", "C"]);
         assert!(table_recipe_execution("test:shaped", "minecraft:crafting_shaped", Some(&malformed), 3, &picked).is_none());
+    }
+
+    #[test]
+    fn a_chest_of_a_planks_tag_has_a_layout_for_every_wood() {
+        let planks: Vec<String> = ["acacia", "bamboo", "birch", "cherry", "crimson", "dark_oak", "jungle", "mangrove", "oak", "pale_oak", "spruce", "warped"].map(|w| format!("minecraft:{w}_planks")).to_vec();
+        let pattern = serde_json::json!(["###", "# #", "###"]);
+        let layouts: Vec<_> = crate::core::craft_permission::variants(&vec![planks.clone(); 8]).iter()
+            .map(|picked| table_recipe_execution("minecraft:chest", "minecraft:crafting_shaped", Some(&pattern), 8, picked).unwrap())
+            .collect();
+        assert_eq!(layouts.len(), 12);
+        for (layout, wood) in layouts.iter().zip(&planks) {
+            let recipe = Recipe { inputs: vec![(wood.clone(), 8)], output: "minecraft:chest".into(), count: 1, execution: None };
+            assert!(table_layout_is_valid(&recipe, layout) && layout.slots[4].is_none());
+        }
     }
 
     #[test]
@@ -1582,6 +1597,33 @@ impl SunriseWorld<'_, '_> {
     }
 
     fn contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
+        super::still::contents((p, plain, worn), || self.read_contents(p, plain, worn))
+    }
+
+    fn read_colony_storage(&self, p: Pos) -> bool {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(state) = self.level.block_state(host, p) else { return false };
+        let Some(id) = state.block().id(host) else { return false };
+        matches!(id, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:shulker_box")
+            || (id.starts_with("minecraft:") && id.ends_with("_shulker_box"))
+            || super::fire::block_in_tag(host, self.level, p, "foundry_settlements:colony_storage")
+    }
+
+    fn read_storage_members(&self, p: Pos) -> Vec<Pos> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return Vec::new() };
+        let mut members = vec![p];
+        for slot in 0..cap.size(host) {
+            if let Some(backing) = cap.backing(host, slot) {
+                if !members.contains(&backing.pos) { members.push(backing.pos); }
+            }
+        }
+        members
+    }
+
+    fn read_contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let cap = self.level.capability(host, &ITEMS, p, None)?;
@@ -1861,8 +1903,8 @@ impl World for SunriseWorld<'_, '_> {
         super::pathing::end(*self.entities.get(&c)?)
     }
 
-    fn block_changes(&self) -> Vec<Pos> {
-        super::rooms::drain()
+    fn block_changes(&self, read: &mut u64) -> Vec<Pos> {
+        super::rooms::since(read)
     }
 
     fn walk_cell(&self, p: Pos) -> Option<crate::core::pathing::Cell> {
@@ -1874,33 +1916,43 @@ impl World for SunriseWorld<'_, '_> {
     fn block(&self, p: Pos) -> BlockView {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
-        let Some(state) = self.level.block_state(host, p) else { return BlockView::Unloaded };
-        let states = host.block_states();
-        let Some(id) = state.block().id(host).map(str::to_owned) else { return BlockView::Unloaded };
-        // FILTH-FL1: the filth block reads as its kind's pseudo id, before the air test (it is replaceable).
-        // Old decals keep their own ids, so the scan can convert them.
-        let id = match (id == crate::core::filth::BLOCK).then(|| super::filth::read(host, state, &id)).flatten() {
-            Some((kind, _)) => kind.id().to_owned(),
-            None => id,
-        };
-        if crate::core::reads_as_air(&id, states.is_air(state) == Some(true), states.replaceable(state) == Some(true)) {
-            return BlockView::Air;
-        }
-        let mature = match states.metadata() {
-            Some(meta) => match state.property(&*meta, "age") {
-                Ok(Some(age)) => {
-                    let max = if id == "minecraft:beetroots" { "3" } else { "7" };
-                    age == max
+        self.level.block_state(host, p).and_then(|state| Seen::with(host, state, |seen| seen.view.clone())).unwrap_or(BlockView::Unloaded)
+    }
+
+    fn find_blocks(&self, lo: Pos, hi: Pos, wanted: &dyn Fn(&str) -> bool) -> Vec<Pos> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let (from, to) = ([lo[0] >> 4, lo[2] >> 4], [hi[0] >> 4, hi[2] >> 4]);
+        let width = to[0] - from[0] + 1;
+        // The chunks as they are now: many reads of one cost far less than as many of the level.
+        let chunks: Vec<Option<ChunkSnapshot>> = (from[1]..=to[1])
+            .flat_map(|z| (from[0]..=to[0]).map(move |x| [x, z]))
+            .map(|at| self.level.chunk_ref(host, at).and_then(|chunk| chunk.snapshot(host)))
+            .collect();
+        let mut found = Vec::new();
+        // Neighbours are mostly alike: the last answer usually serves again.
+        let mut last: Option<(BlockState, bool)> = None;
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                for z in lo[2]..=hi[2] {
+                    let chunk = &chunks[(((z >> 4) - from[1]) * width + (x >> 4) - from[0]) as usize];
+                    let Some(state) = chunk.as_ref().and_then(|c| c.block_state((x & 15) as u8, y, (z & 15) as u8)).or_else(|| self.level.block_state(host, [x, y, z])) else { continue };
+                    let is = match last {
+                        Some((known, is)) if known == state => is,
+                        _ => Seen::with(host, state, |seen| seen.id.as_deref().is_some_and(wanted)).unwrap_or(false),
+                    };
+                    last = Some((state, is));
+                    if is {
+                        found.push([x, y, z]);
+                    }
                 }
-                _ => false,
-            },
-            None => false,
-        };
-        // TS4: a rotten placed part reads as its own pseudo block in room scans (beauty, cleanliness).
-        if let Some(rotten) = super::part_block::scan_id(host, self.level, p, &id) {
-            return BlockView::Block { id: rotten, mature: false };
+            }
         }
-        BlockView::Block { id, mature }
+        found
+    }
+
+    fn stand_still(&self, on: bool) {
+        super::still::set(on);
     }
 
     fn block_state(&self, p: Pos) -> Option<String> {
@@ -2148,26 +2200,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn is_colony_storage(&self, p: Pos) -> bool {
-        let host = self.host.borrow();
-        let host: &dyn Host = &**host;
-        let Some(state) = self.level.block_state(host, p) else { return false };
-        let Some(id) = state.block().id(host) else { return false };
-        matches!(id, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:shulker_box")
-            || (id.starts_with("minecraft:") && id.ends_with("_shulker_box"))
-            || super::fire::block_in_tag(host, self.level, p, "foundry_settlements:colony_storage")
+        super::still::storage(p, || self.read_colony_storage(p))
     }
 
     fn storage_members(&self, p: Pos) -> Vec<Pos> {
-        let mut host = self.host.borrow_mut();
-        let host: &mut dyn ServerHost = &mut **host;
-        let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return Vec::new() };
-        let mut members = vec![p];
-        for slot in 0..cap.size(host) {
-            if let Some(backing) = cap.backing(host, slot) {
-                if !members.contains(&backing.pos) { members.push(backing.pos); }
-            }
-        }
-        members
+        super::still::members(p, || self.read_storage_members(p))
     }
     fn container(&self, p: Pos) -> Option<Counts> {
         self.contents(p, false, false)
@@ -2936,9 +2973,9 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
-    fn tame_animal(&mut self, c: ColonistId, handle: u64, item: &str) -> Result<bool, Reason> {
+    fn tame_animal(&mut self, c: ColonistId, handle: u64, item: &str, sure: bool) -> Result<bool, Reason> {
         let e = self.animal(handle)?;
-        super::animals::tame::attempt(self, c, e, item)
+        super::animals::tame::attempt(self, c, e, item, sure)
     }
 
     fn train_animal(&mut self, c: ColonistId, handle: u64, item: &str, trainable: crate::core::animals::Trainable) -> Result<bool, Reason> {
@@ -3619,18 +3656,12 @@ impl World for SunriseWorld<'_, '_> {
                 if station == Station::Table && ty != "minecraft:crafting_shaped" && ty != "minecraft:crafting_shapeless" {
                     continue;
                 }
-                let mut variants: Vec<Vec<String>> = vec![Vec::new()];
-                for ingredient in &recipe.ingredients {
+                let slots: Vec<Vec<String>> = recipe.ingredients.iter().map(|ingredient| {
                     let mut items: Vec<String> = ingredient.items.iter().cloned().collect();
                     items.sort();
-                    if variants.len().saturating_mul(items.len()) > 16 { variants.clear(); break; }
-                    variants = variants.iter().flat_map(|v| items.iter().map(move |item| {
-                        let mut v = v.clone();
-                        v.push(item.clone());
-                        v
-                    })).collect();
-                }
-                for picked in variants {
+                    items
+                }).collect();
+                for picked in crate::core::craft_permission::variants(&slots) {
                     let mut counts = BTreeMap::new();
                     for item in &picked { *counts.entry(item.clone()).or_default() += 1; }
                     let candidate_recipe = if station == Station::Table {
@@ -3657,7 +3688,7 @@ impl World for SunriseWorld<'_, '_> {
             if input.custom.is_some() || input.children.is_some() || input.rule.is_some() || input.items.is_empty() { continue; }
             let mut items: Vec<String> = input.items.iter().cloned().collect();
             items.sort();
-            if items.len() > 16 { continue; }
+            items.truncate(crate::core::craft_permission::MAX_VARIANTS);
             for item in items {
                 let execution = stonecutter_recipe_execution(&recipe.id, &item);
                 let Some(stack) = stonecutter_input_stack(&**host, &execution) else { continue };
@@ -3994,11 +4025,7 @@ impl World for SunriseWorld<'_, '_> {
     fn block_id(&self, p: Pos) -> Option<String> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
-        let state = self.level.block_state(host, p)?;
-        if host.block_states().is_air(state) == Some(true) {
-            return None;
-        }
-        state.block().id(host).map(str::to_owned)
+        Seen::with(host, self.level.block_state(host, p)?, |seen| seen.id.clone())?
     }
 
     fn property(&self, p: Pos, key: &str) -> Option<String> {
@@ -4111,11 +4138,36 @@ impl World for SunriseWorld<'_, '_> {
         host.tags().is_in_tag(stack.item(), key.typed::<ItemKey>()) == Some(true)
     }
 
+    fn item_tag_exists(&self, tag: &str) -> bool {
+        let Ok(tag) = Identifier::parse(tag) else { return false };
+        self.host.borrow().tags().item_tag_names().is_some_and(|names| names.contains(&tag))
+    }
+
+    fn leaves_container(&self, item: &str) -> bool {
+        self.stack_of(item, 1).is_some_and(|stack| self.host.borrow().item_crafting_remainder(&stack).is_some())
+    }
+
     fn drop_item(&mut self, p: Pos, item: &str) -> bool {
         let Some(stack) = self.stack_of(item, 1) else { return false };
         let level = self.level;
         let host = &mut **self.host.get_mut();
         level.spawn_item(host, f64::from(p[0]) + 0.5, f64::from(p[1]) + 0.25, f64::from(p[2]) + 0.5, stack, 10).is_ok()
+    }
+    fn drop_cargo(&mut self, c: ColonistId, at: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let level = self.level;
+        let mut left = n;
+        while left > 0 {
+            let host = &mut **self.host.get_mut();
+            let Some(stack) = self.cargo.get_mut(&uuid).and_then(|cargo| cargo.split_off(&*host, item, left)) else { break };
+            let count = stack.count();
+            if !matches!(level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.25, f64::from(at[2]) + 0.5, stack.clone(), 10), Ok(Some(_))) {
+                self.cargo.entry(uuid).or_default().stacks.push(stack);
+                return Err(Reason::NoStorageSpace);
+            }
+            left -= count.min(left);
+        }
+        Ok(n - left)
     }
     // ---- end FIRE-F5
 
@@ -4173,7 +4225,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(mut saved) = entity.nbt(host) else { return false };
         saved.remove_str("Passengers");
         saved.insert(JavaString::from("id"), Tag::String(JavaString::from(kind.as_str())));
-        super::pathing::stop(host, level, entity);
+        super::pathing::leave(host, level, entity);
         if kind.is_empty() || !entity.discard(host) {
             return false;
         }
@@ -4408,7 +4460,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(e) = self.entities.get(&c).copied() else { return };
         let level = self.level;
         let host = &mut **self.host.get_mut();
-        super::pathing::stop(host, level, e);
+        super::pathing::leave(host, level, e);
         let _ = e.discard(host);
     }
 
@@ -4560,7 +4612,7 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-            super::pathing::stop(host, level, e);
+            super::pathing::leave(host, level, e);
             let _ = e.discard(host);
         }
     }
@@ -5003,9 +5055,12 @@ impl World for SunriseWorld<'_, '_> {
         super::event_structures::volume_empty(&**self.host.borrow(), self.level, at, size)
     }
 
-    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
-        let level = self.level;
-        super::event_structures::place(&mut **self.host.get_mut(), level, id, at)
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> Option<bool> {
+        if super::event_structures::queue_place(id, at) { None } else { Some(false) }
+    }
+
+    fn event_structure_result(&mut self, at: Pos) -> Option<bool> {
+        super::event_structures::take_result(at)
     }
 
     fn event_run_function(&mut self, id: &str) -> bool {

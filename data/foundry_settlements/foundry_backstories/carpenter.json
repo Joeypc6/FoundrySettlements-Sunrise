@@ -1,0 +1,9 @@
+{
+  "stage": "adulthood",
+  "title": "Carpenter",
+  "description": "Measures twice, cuts once and complains about the plank.",
+  "skills": {
+    "build": 3,
+    "lumber": 1
+  }
+}
