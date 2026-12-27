@@ -890,6 +890,7 @@ impl World for Mock {
         matches!(self.blocks.get(&p), Some(BlockView::Block { id, .. }) if self.block_tags.contains(&(id.clone(), tag.to_owned())))
     }
     fn container(&self, p: Pos) -> Option<Counts> {
+        assert!(!self.searching.get(), "find_blocks' filter called back into the world");
         self.container_reads.set(self.container_reads.get() + 1);
         self.containers.get(&p).cloned()
     }
