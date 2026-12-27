@@ -349,7 +349,8 @@ Part 'barrel' {
     if (-not $hauler) { throw 'No recruit will haul' }
     Ctl options-set showSubtitles true | Out-Null
     Camera -7.5 101 5.5 0 25
-    Cmd 'summon minecraft:item -6.5 100.1 6.5 {Item:{id:"minecraft:diamond",count:3},Age:200}' | Out-Null
+    # Beyond the barrel, out of the watching player's own reach.
+    Cmd 'summon minecraft:item -7.5 100.1 11.5 {Item:{id:"minecraft:diamond",count:3},Age:200}' | Out-Null
     $open = Until 45 { Passes "execute if block $barrel minecraft:barrel[open=true]" }
     Evidence-Shot 'r8-barrel'
     $checks['8 the barrel opens as a colonist stores'] = $open
