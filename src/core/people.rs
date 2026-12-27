@@ -80,7 +80,7 @@ impl EventKind {
             EventKind::Built { what } => line!("event.foundry_settlements.built", "helped build the %s", what),
             EventKind::Treated { by } => line!("event.foundry_settlements.treated", "was treated by %s", by),
             EventKind::Welcomed => line!("event.foundry_settlements.welcomed", "came as a traveller and stayed"),
-            EventKind::Defended { against } => line!("event.foundry_settlements.defended", "fought off a %s", short(against)),
+            EventKind::Defended { against } => line!("event.foundry_settlements.defended", "fought off the %s", short(against)),
             EventKind::Suspended => line!("event.foundry_settlements.suspended", "waited while the site was unloaded"),
             EventKind::Resumed => line!("event.foundry_settlements.resumed", "picked up work again"),
             EventKind::OrganHarvest { who } => line!("event.foundry_settlements.organ_harvest", "an organ was harvested from %s", who),

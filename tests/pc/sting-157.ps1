@@ -1,5 +1,5 @@
-# #157, one real attack of a scorpion and of a vanilla spider on a held colonist: the body sheet must show the same kind
-# of wound for both. Dot-sourced by the maintainer's game driver in -Mode scenario with Scorpions installed. A mob that
+# #157, one real attack of a scorpion and of a vanilla spider on a held colonist: the body sheet must show a stab for the
+# sting and a bite for the spider. Dot-sourced by the maintainer's game driver in -Mode scenario with Scorpions installed. A mob that
 # does not start by itself is hit once by the colonist and then answers with its own attack.
 
 function Text([string] $c) { (Cmd $c).chat -join ' ' }
@@ -54,7 +54,7 @@ Note "kinds: spider '$spider', scorpion '$sting'"
 $checks = [ordered]@{
     'the spider lands a real attack' = $spider -ne ''
     'the scorpion lands a real attack' = $sting -ne ''
-    'the sting is recorded as the same kind as the bite' = $sting -ne '' -and $sting -eq $spider
+    'the spider bite is recorded as a bite and the sting as a stab' = $spider -eq 'bite' -and $sting -eq 'stab'
 }
 foreach ($k in $checks.Keys) { Note ("STING157 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = @($checks.Values | Where-Object { -not $_ }).Count -eq 0
