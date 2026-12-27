@@ -231,8 +231,10 @@ Part 'bow' {
     Ctl wait 200 | Out-Null
     $archer = Soldier -4.5 16.5 'bow'
     $a = Uuid $archer
-    $foe = Foe '4.5 100 16.5'
-    Camera 0.0 102 7.5 0 20
+    # A recruit may walk off before the draft key lands: the foe and the camera go by where it now stands.
+    $p = At $a
+    $foe = Foe "$($p[0] + 9) 100 $($p[2])"
+    Camera ($p[0] + 4.5) 102 ($p[2] - 9) 0 20
     Note "bow: before $(Say "foundry info $archer")"
     # A new recruit's aim is loose: give it a full store of arrows and the time to hit.
     $shot = Until 60 { (Health $foe) -lt 1000 }
@@ -255,10 +257,11 @@ Part 'switch' {
     Say "foundry zone stockpile $chest $chest" | Out-Null
     $script:fighter = Soldier 14.5 -18.5 'crossbow'
     $f = Uuid $fighter
-    $foe = Foe '23.5 100 -18.5'
-    Camera 14.0 101 -13.5 180 20
+    $p = At $f
+    $foe = Foe "$($p[0] + 9) 100 $($p[2])"
+    Camera ($p[0] + 4.5) 101 ($p[2] + 6) 180 20
     $shot = Until 45 { (Health $foe) -lt 1000 }
-    Note "crossbow: foe health $(Health $foe), holds $(Held $f)"
+    Note "crossbow: fighter at $((At $f) -join ' '), foe health $(Health $foe), holds $(Held $f)"
     # Sixty-three short of a full stack is one sword; the rest of the pack fills with cobblestone.
     Note (Say "foundry debug fillpack $fighter iron_sword 63")
     $p = At $f
