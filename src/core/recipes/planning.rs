@@ -16,7 +16,11 @@ use crate::core::{Counts, Work, World};
 
 /// The planner's work and time in one tick.
 const SLICE_STEPS: usize = 2_000;
-const SLICE_TIME: Duration = if cfg!(test) { Duration::from_secs(10) } else { Duration::from_millis(4) };
+const SLICE_TIME: Duration = if cfg!(test) {
+    Duration::from_secs(10)
+} else {
+    Duration::from_millis(4)
+};
 /// A player has an answer within this many ticks.
 pub(crate) const ANSWER_TICKS: u64 = 100;
 /// The time one search, and naming what an order lacks, may take over all their ticks.
@@ -114,7 +118,12 @@ fn search_for(
         Ingredient::Item { id, .. } => Some(id.as_str()),
         _ => None,
     });
-    let have = stored.chain(found.iter().filter(|(_, n)| **n > 0).map(|(id, _)| id.as_str()));
+    let have = stored.chain(
+        found
+            .iter()
+            .filter(|(_, n)| **n > 0)
+            .map(|(id, _)| id.as_str()),
+    );
     if !plan::reachable(registry, item, have, stations) {
         return None;
     }
@@ -189,7 +198,8 @@ impl Explain {
                         .iter()
                         .filter(|&id| {
                             id != item
-                                && (natural(id) || self.round == 1 && !self.made.contains(id) && !is_ore(id))
+                                && (natural(id)
+                                    || self.round == 1 && !self.made.contains(id) && !is_ore(id))
                         })
                         .cloned()
                         .collect(),
@@ -224,15 +234,16 @@ impl Explain {
                 Some(search) => search.run(registry, stations, producers, slice)?.ok(),
                 None => None,
             };
-            let lacking: Option<BTreeMap<String, u32>> = plan.and_then(counted_as_stock).map(|(_, wants)| {
-                wants
-                    .into_iter()
-                    .filter_map(|(id, n)| {
-                        let short = n.saturating_sub(found.get(&id).copied().unwrap_or(0));
-                        (short > 0).then_some((id, short))
-                    })
-                    .collect()
-            });
+            let lacking: Option<BTreeMap<String, u32>> =
+                plan.and_then(counted_as_stock).map(|(_, wants)| {
+                    wants
+                        .into_iter()
+                        .filter_map(|(id, n)| {
+                            let short = n.saturating_sub(found.get(&id).copied().unwrap_or(0));
+                            (short > 0).then_some((id, short))
+                        })
+                        .collect()
+                });
             let (set, _) = self.trying.take()?;
             match lacking {
                 Some(lacking) => {
@@ -307,7 +318,8 @@ impl Planner {
         loop {
             if let Stage::Explain(explain) = &mut self.stage {
                 let from = (&self.stock[..], &self.found, &self.stations[..]);
-                let missing = explain.step(&registry, (&self.item, self.count), from, producers, slice)?;
+                let missing =
+                    explain.step(&registry, (&self.item, self.count), from, producers, slice)?;
                 let missing = missing.map(|m| m.into_iter().collect());
                 return Some(Err(Camp::missing_error(missing)));
             }
@@ -322,7 +334,9 @@ impl Planner {
                 );
             }
             let plan = match &mut self.search {
-                Some(search) => search.run(&registry, &self.stations, producers, slice)?.ok(),
+                Some(search) => search
+                    .run(&registry, &self.stations, producers, slice)?
+                    .ok(),
                 None => None,
             };
             self.search = None;
@@ -382,7 +396,12 @@ impl Camp {
     }
 
     /// Plans `count` of `item` from stock in one go, for the colony's own requests.
-    pub(crate) fn plan_order(&mut self, w: &dyn World, item: &str, count: u32) -> Result<Planned, CraftError> {
+    pub(crate) fn plan_order(
+        &mut self,
+        w: &dyn World,
+        item: &str,
+        count: u32,
+    ) -> Result<Planned, CraftError> {
         let mut planner = Planner::new(self, w, item, count, false, false)?;
         self.run_planner(w, &mut planner, &mut Slice::UNLIMITED)
             .unwrap_or(Err(CraftError::NoPlan))
@@ -410,7 +429,9 @@ impl Camp {
     /// What a waiting order's plan depends on; while it is the same, planning again changes nothing.
     pub(crate) fn craft_signature(&self, w: &dyn World) -> u64 {
         let mut hash = DefaultHasher::new();
-        w.recipe_registry().map(|r| r.graph().generation).hash(&mut hash);
+        w.recipe_registry()
+            .map(|r| r.graph().generation)
+            .hash(&mut hash);
         self.craft_stock(w).hash(&mut hash);
         self.gather_signature().hash(&mut hash);
         for &p in &self.rt.smelters {
@@ -430,7 +451,13 @@ impl Camp {
         for wp in &self.workplaces {
             (wp.id, wp.building_id()).hash(&mut hash);
         }
-        for work in [Work::Mine, Work::Lumber, Work::Farm, Work::Cook, Work::Smith] {
+        for work in [
+            Work::Mine,
+            Work::Lumber,
+            Work::Farm,
+            Work::Cook,
+            Work::Smith,
+        ] {
             self.someone_does(work).hash(&mut hash);
         }
         self.mining.skip_ores.hash(&mut hash);
@@ -450,10 +477,17 @@ impl Camp {
             .iter()
             .filter(|j| j.waiting())
             .map(|j| j.id)
-            .filter(|&id| self.rt.craft_retry.get(&wait_key(id)).is_none_or(|&t| t <= now))
+            .filter(|&id| {
+                self.rt
+                    .craft_retry
+                    .get(&wait_key(id))
+                    .is_none_or(|&t| t <= now)
+            })
             .collect();
         for id in due {
-            self.rt.craft_retry.insert(wait_key(id), now + RECHECK_TICKS);
+            self.rt
+                .craft_retry
+                .insert(wait_key(id), now + RECHECK_TICKS);
             self.rt.craft_acting = Some(id);
             let signature = self.craft_signature(w);
             self.rt.craft_acting = None;
@@ -478,7 +512,9 @@ impl Camp {
         let signature = self.craft_signature(w);
         self.rt.craft_acting = None;
         self.rt.craft_plans.seen.insert(id, (signature, now));
-        self.rt.craft_retry.insert(wait_key(id), now + RECHECK_TICKS);
+        self.rt
+            .craft_retry
+            .insert(wait_key(id), now + RECHECK_TICKS);
     }
 
     /// One slice of planning a tick: first the orders a player waits for, then the waiting orders.
@@ -489,7 +525,10 @@ impl Camp {
         }
         let ids: BTreeSet<u32> = self.craft_jobs.iter().map(|j| j.id).collect();
         self.rt.craft_plans.open.retain(|id, _| ids.contains(id));
-        self.rt.craft_plans.deadlines.retain(|id, _| ids.contains(id));
+        self.rt
+            .craft_plans
+            .deadlines
+            .retain(|id, _| ids.contains(id));
         self.rt.craft_plans.seen.retain(|id, _| ids.contains(id));
         let now = w.time();
         let started = Instant::now();
@@ -505,7 +544,12 @@ impl Camp {
         };
         let (item, count, working) = (job.item.clone(), job.count, job.working);
         if working {
-            let until = *self.rt.craft_plans.deadlines.entry(id).or_insert(now + ANSWER_TICKS);
+            let until = *self
+                .rt
+                .craft_plans
+                .deadlines
+                .entry(id)
+                .or_insert(now + ANSWER_TICKS);
             if now >= until {
                 self.rt.craft_plans.open.remove(&id);
                 self.refuse_craft(w, id, None);
@@ -517,7 +561,9 @@ impl Camp {
             Some(planner) => Ok(planner),
             None => {
                 self.rt.craft_plans.started += 1;
-                let cached = (!working).then(|| self.recently_found(now).cloned()).flatten();
+                let cached = (!working)
+                    .then(|| self.recently_found(now).cloned())
+                    .flatten();
                 Planner::new(self, w, &item, count, true, working).map(|mut planner| {
                     planner.cached = cached;
                     planner
@@ -533,7 +579,9 @@ impl Camp {
             }
         };
         // Recipes that reloaded since the search began make it start over.
-        if w.recipe_registry().is_some_and(|r| r.graph().generation != planner.generation) {
+        if w.recipe_registry()
+            .is_some_and(|r| r.graph().generation != planner.generation)
+        {
             self.rt.craft_acting = None;
             return;
         }
@@ -555,7 +603,8 @@ impl Camp {
             }
             Some(result) => {
                 if !planner.found.is_empty() && planner.cached.is_none() {
-                    self.rt.craft_plans.found = Some((now, self.gather_signature(), planner.found.clone()));
+                    self.rt.craft_plans.found =
+                        Some((now, self.gather_signature(), planner.found.clone()));
                 }
                 self.apply_craft_plan(w, id, result);
             }
@@ -578,9 +627,20 @@ impl Camp {
                 }
                 if let (true, Requester::Player(who)) = (answer, job.requester) {
                     let line = if job.wants.is_empty() {
-                        crate::line!("message.foundry_settlements.craft_job_started", "The colony will craft %s %s.", job.count.to_string(), job.item.clone())
+                        crate::line!(
+                            "message.foundry_settlements.craft_job_started",
+                            "The colony will craft %s %s.",
+                            job.count.to_string(),
+                            job.item.clone()
+                        )
                     } else {
-                        crate::line!("message.foundry_settlements.craft_job_gathering", "The colony will craft %s %s. First it gathers: %s.", job.count.to_string(), job.item.clone(), amounts_line(&job.wants))
+                        crate::line!(
+                            "message.foundry_settlements.craft_job_gathering",
+                            "The colony will craft %s %s. First it gathers: %s.",
+                            job.count.to_string(),
+                            job.item.clone(),
+                            amounts_line(&job.wants)
+                        )
                     };
                     self.rt.craft_answers.push((who, line));
                 }
@@ -603,20 +663,41 @@ impl Camp {
         self.rt.craft_plans.deadlines.remove(&id);
         if requester == SUPPLY {
             self.craft_jobs.remove(k);
-            self.rt.brew_short.push((item, why.unwrap_or(CraftError::NoPlan)));
-            self.rt.craft_retry.insert(SUPPLY_RETRY.to_owned(), w.time() + 1200);
+            self.rt
+                .brew_short
+                .push((item, why.unwrap_or(CraftError::NoPlan)));
+            self.rt
+                .craft_retry
+                .insert(SUPPLY_RETRY.to_owned(), w.time() + 1200);
             self.rt.craft_plans.brew_seen = Some(self.craft_signature(w));
             return;
         }
         let line: Line = match &why {
-            Some(CraftError::Missing(list)) => crate::line!("message.foundry_settlements.craft_job_missing", "The colony cannot craft that: it lacks %s, and nobody can get it.", amounts_line(list.iter().map(|(item, n)| (item, n)))),
-            Some(_) => crate::line!("message.foundry_settlements.craft_job_impossible", "The colony cannot craft that from its stores and stations."),
-            None => crate::line!("message.foundry_settlements.craft_job_timeout", "The colony could not work out how to make %s in time: there are too many ways to try.", item.clone()),
+            Some(CraftError::Missing(list)) => crate::line!(
+                "message.foundry_settlements.craft_job_missing",
+                "The colony cannot craft that: it lacks %s, and nobody can get it.",
+                amounts_line(list.iter().map(|(item, n)| (item, n)))
+            ),
+            Some(_) => crate::line!(
+                "message.foundry_settlements.craft_job_impossible",
+                "The colony cannot craft that from its stores and stations."
+            ),
+            None => crate::line!(
+                "message.foundry_settlements.craft_job_timeout",
+                "The colony could not work out how to make %s in time: there are too many ways to try.",
+                item.clone()
+            ),
         };
         let Requester::Player(who) = requester else {
             return;
         };
-        if self.rt.craft_plans.online.as_ref().is_some_and(|on| !on.contains(&who)) {
+        if self
+            .rt
+            .craft_plans
+            .online
+            .as_ref()
+            .is_some_and(|on| !on.contains(&who))
+        {
             // Nobody to tell: the order stays and shows what it lacks.
             let job = &mut self.craft_jobs[k];
             job.working = false;

@@ -30,27 +30,34 @@ impl Camp {
         self.machine_runs.iter().any(|r| {
             r.batch.machine == CAMPFIRE
                 && r.laid > 0
-                && r.at.is_some_and(|p| (0..3).all(|i| (p[i] - at[i]).abs() <= REACH))
+                && r.at
+                    .is_some_and(|p| (0..3).all(|i| (p[i] - at[i]).abs() <= REACH))
                 && r.batch.outputs.iter().any(|(out, _)| out == item)
         })
     }
 
     /// Whether `run` is a batch on a campfire.
     pub(crate) fn campfire_run(&self, run: u32) -> bool {
-        self.machine_runs.iter().any(|r| r.id == run && r.batch.machine == CAMPFIRE)
+        self.machine_runs
+            .iter()
+            .any(|r| r.id == run && r.batch.machine == CAMPFIRE)
     }
 
     /// Sends the cook to food that popped out of reach: its own cell, or beside the fire nearest it.
     fn walk_to_food(&mut self, w: &dyn World, i: usize, at: Pos, food: Vec3, now: u64) {
         let cell = block_of(food);
-        let target = Some(cell).filter(|&c| c != at && standable(w, c)).or_else(|| {
-            [[1, 0], [-1, 0], [0, 1], [0, -1]]
-                .map(|[x, z]| [at[0] + x, at[1], at[2] + z])
-                .into_iter()
-                .filter(|&p| standable(w, p))
-                .min_by(|&a, &b| dist2(food, a).total_cmp(&dist2(food, b)))
-        });
-        let Some(task) = self.colonists[i].task.as_mut() else { return };
+        let target = Some(cell)
+            .filter(|&c| c != at && standable(w, c))
+            .or_else(|| {
+                [[1, 0], [-1, 0], [0, 1], [0, -1]]
+                    .map(|[x, z]| [at[0] + x, at[1], at[2] + z])
+                    .into_iter()
+                    .filter(|&p| standable(w, p))
+                    .min_by(|&a, &b| dist2(food, a).total_cmp(&dist2(food, b)))
+            });
+        let Some(task) = self.colonists[i].task.as_mut() else {
+            return;
+        };
         if let (Some(target), Some(stage)) = (target, task.stages.front_mut()) {
             if stage.at != target {
                 stage.at = target;
@@ -62,9 +69,15 @@ impl Camp {
 
     /// Cancels the order whose cooked food disappeared and tells its player.
     fn craft_food_lost(&mut self, run: u32, item: &str) {
-        let owner = self.craft_job_of_run(run).and_then(|id| self.craft_jobs.iter().find(|j| j.id == id));
+        let owner = self
+            .craft_job_of_run(run)
+            .and_then(|id| self.craft_jobs.iter().find(|j| j.id == id));
         if let Some(Requester::Player(who)) = owner.map(|j| j.requester) {
-            let line = crate::line!("message.foundry_settlements.craft_job_lost", "The cooked %s disappeared from the campfire, so the order is cancelled.", item.to_owned());
+            let line = crate::line!(
+                "message.foundry_settlements.craft_job_lost",
+                "The cooked %s disappeared from the campfire, so the order is cancelled.",
+                item.to_owned()
+            );
             self.rt.craft_answers.push((who, line));
         }
         self.craft_run_cancelled(run);

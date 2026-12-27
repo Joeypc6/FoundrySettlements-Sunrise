@@ -208,7 +208,14 @@ fn a_players_own_fuel_in_a_furnace_keeps_it_taken() {
     add(m.containers.get_mut(&AT).unwrap(), "test:coke", 1);
     // It lies in the fuel slot, so the colony's own furnace tending does not take it out as an output.
     let fuel = Some(("test:coke".to_owned(), 1));
-    m.furnace_slots.insert(AT, furnace_orders::FurnaceSlots { input: None, fuel, output: None });
+    m.furnace_slots.insert(
+        AT,
+        furnace_orders::FurnaceSlots {
+            input: None,
+            fuel,
+            output: None,
+        },
+    );
     order(&mut camp, &m, 1).unwrap();
     assert!(!loaded(&mut camp, &mut m, 1));
     assert_eq!(inside(&m, "test:coke"), 1);

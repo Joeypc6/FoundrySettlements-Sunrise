@@ -4,11 +4,11 @@ use super::*;
 use crate::core::arcana_orders::{BOTTLE, POWDER, SUPPLY};
 use crate::core::jobs::Action;
 use crate::core::recipes::jobs::{CraftError, Requester};
-use crate::core::{RecipeExecution, SmithRecipe};
 use crate::core::recipes::{
     BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
     RecipeRegistry, TagSnapshot,
 };
+use crate::core::{RecipeExecution, SmithRecipe};
 
 const AT: Pos = [-5, 64, -5];
 const BEEF: &str = "minecraft:beef";
@@ -149,9 +149,13 @@ fn a_netherite_upgrade_uses_up_the_template_at_the_smithing_table() {
     // The game's own upgrade keeps enchantments and wear, so the stage must ask for it.
     let upgraded = std::cell::Cell::new(false);
     assert!(run(&mut camp, &mut m, 6000, |c, m| {
-        let kept = Some(RecipeExecution::Smithing(SmithRecipe { upgrade: true, station: Some(AT) }));
+        let kept = Some(RecipeExecution::Smithing(SmithRecipe {
+            upgrade: true,
+            station: Some(AT),
+        }));
         let mut stages = c.colonists[0].task.iter().flat_map(|t| &t.stages);
-        if stages.any(|s| matches!(&s.action, Action::Craft { recipe } if recipe.execution == kept)) {
+        if stages.any(|s| matches!(&s.action, Action::Craft { recipe } if recipe.execution == kept))
+        {
             upgraded.set(true);
         }
         c.craft_jobs.is_empty() && in_stock(m, UPGRADED) == 1
@@ -233,7 +237,10 @@ fn a_full_campfire_takes_nothing_and_counts_nothing_as_laid() {
     let (mut m, mut camp) = setup("minecraft:campfire", vec![steak()], &[(BEEF, 2)]);
     order(&mut camp, &m, STEAK, 2).unwrap();
     m.campfires.insert(AT, vec![BEEF.to_owned(); 4]);
-    assert!(!run(&mut camp, &mut m, 600, |c, _| c.machine_runs.iter().any(|r| r.laid > 0)));
+    assert!(!run(&mut camp, &mut m, 600, |c, _| c
+        .machine_runs
+        .iter()
+        .any(|r| r.laid > 0)));
     assert_eq!(total(&m, BEEF), 2);
     assert_eq!(camp.craft_jobs.len(), 1);
 }
@@ -256,7 +263,12 @@ fn cooked_food_that_never_shows_up_cancels_the_order_and_says_so() {
     m.campfires.remove(&AT);
     assert!(run(&mut camp, &mut m, 6000, |c, _| c.craft_jobs.is_empty()));
     assert!(camp.machine_runs.is_empty());
-    let told: Vec<_> = camp.rt.craft_answers.iter().map(|(who, line)| (*who, line.key)).collect();
+    let told: Vec<_> = camp
+        .rt
+        .craft_answers
+        .iter()
+        .map(|(who, line)| (*who, line.key))
+        .collect();
     assert_eq!(told, [(1, "message.foundry_settlements.craft_job_lost")]);
 }
 
@@ -315,5 +327,6 @@ fn the_cook_walks_to_food_that_popped_out_of_reach() {
         pos: [f64::from(AT[0]) - 1.5, 64.5, f64::from(AT[2]) + 0.5],
     });
     // Sooner than the fire gives up on the food.
-    assert!(run(&mut camp, &mut m, 1200, |c, m| c.craft_jobs.is_empty() && total(m, STEAK) == 1));
+    assert!(run(&mut camp, &mut m, 1200, |c, m| c.craft_jobs.is_empty()
+        && total(m, STEAK) == 1));
 }

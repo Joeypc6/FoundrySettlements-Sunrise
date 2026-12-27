@@ -210,7 +210,10 @@ impl Camp {
 
     /// What a fired furnace holds comes out once someone unloads it: finished items, and what an input turns into.
     fn count_furnaces(&self, w: &dyn World, out: &mut BTreeMap<String, u32>) {
-        let (cooks, smiths) = (self.someone_does(Work::Cook), self.someone_does(Work::Smith));
+        let (cooks, smiths) = (
+            self.someone_does(Work::Cook),
+            self.someone_does(Work::Smith),
+        );
         let ordered = |p: Pos| {
             self.machine_runs
                 .iter()
@@ -229,7 +232,11 @@ impl Camp {
                     // A fuel lying there burns away.
                     None => (item.clone(), w.burn_ticks(&item).is_none()),
                 };
-                let unloader = if crate::core::nutrition(&out_item).is_some() { cooks } else { smiths };
+                let unloader = if crate::core::nutrition(&out_item).is_some() {
+                    cooks
+                } else {
+                    smiths
+                };
                 if ready && unloader {
                     count(out, &out_item, n);
                 }
@@ -241,14 +248,19 @@ impl Camp {
         let skip_ores = self.mining.skip_ores;
         // A block no pickaxe of the colony's takes is not to be had; wood-tier ones it can always tool up for.
         let takes = |id: &str| {
-            crate::core::dig_time::break_rule(w, id).drop_tier.is_none_or(|t| t <= ToolTier::Wood)
+            crate::core::dig_time::break_rule(w, id)
+                .drop_tier
+                .is_none_or(|t| t <= ToolTier::Wood)
                 || mine_shaft::pick_for(self, w, id)
         };
         let known = std::cell::RefCell::new(BTreeMap::<String, bool>::new());
         let wanted = |id: &str| {
             block_drop(id).is_some_and(|drop| {
                 !(skip_ores && (is_ore(id) || crate::core::ores::is_ore_block(id) || is_ore(&drop)))
-                    && *known.borrow_mut().entry(id.to_owned()).or_insert_with(|| takes(id))
+                    && *known
+                        .borrow_mut()
+                        .entry(id.to_owned())
+                        .or_insert_with(|| takes(id))
             })
         };
         let dug = |p: Pos, out: &mut BTreeMap<String, u32>| {
@@ -310,7 +322,8 @@ impl Camp {
             };
             for &col in pit.dist.keys().filter(|&&col| col != pit.ladder) {
                 let p = [col[0], y, col[1]];
-                let Some(drop) = w.block(p).id().filter(|id| wanted(id)).and_then(block_drop) else {
+                let Some(drop) = w.block(p).id().filter(|id| wanted(id)).and_then(block_drop)
+                else {
                     continue;
                 };
                 if mine_site::fluid_hazard(w, p).is_none()
@@ -394,5 +407,7 @@ impl Camp {
 
 /// Things an order may name as lacking even where a recipe could also make them.
 pub(super) fn natural(id: &str) -> bool {
-    NATURAL.contains(&id) || is_log(id) || CROPS.iter().any(|(_, crop)| harvest_of(crop) == Some(id))
+    NATURAL.contains(&id)
+        || is_log(id)
+        || CROPS.iter().any(|(_, crop)| harvest_of(crop) == Some(id))
 }
