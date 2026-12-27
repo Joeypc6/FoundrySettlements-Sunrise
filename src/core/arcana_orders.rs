@@ -223,7 +223,14 @@ impl Camp {
     pub(crate) fn request_brew_supplies(&mut self, w: &dyn World) {
         let brews: u32 = self.arcana.brews.iter().map(|o| o.left).sum();
         let now = w.time();
-        if brews == 0 || self.rt.craft_retry.get(SUPPLY_RETRY).is_some_and(|&t| t > now) {
+        if brews == 0 {
+            let supplies: Vec<u32> = self.craft_jobs.iter().filter(|j| j.requester == SUPPLY).map(|j| j.id).collect();
+            for id in supplies {
+                self.cancel_player_craft(id);
+            }
+            return;
+        }
+        if self.rt.craft_retry.get(SUPPLY_RETRY).is_some_and(|&t| t > now) {
             return;
         }
         let mut stand = None;
@@ -234,6 +241,9 @@ impl Camp {
             return;
         }
         self.rt.craft_retry.insert(SUPPLY_RETRY.to_owned(), now + SUPPLY_TICKS);
+        if !self.rt.brew_short.is_empty() && self.rt.craft_plans.brew_seen == Some(self.craft_signature(w)) {
+            return;
+        }
         self.rt.brew_short.clear();
         let stock = self.craft_stock(w);
         let powder = brews.saturating_sub(self.arcana.fuel).div_ceil(BREWS_PER_POWDER);
@@ -248,6 +258,7 @@ impl Camp {
                 self.rt.brew_short.push((item.to_owned(), why));
                 // Finding out what is missing is costly; ask again in a minute.
                 self.rt.craft_retry.insert(SUPPLY_RETRY.to_owned(), now + 1200);
+                self.rt.craft_plans.brew_seen = Some(self.craft_signature(w));
             }
         }
     }

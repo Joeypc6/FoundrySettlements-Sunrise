@@ -186,7 +186,7 @@ fn the_tree_offers_to_order_or_to_stop_a_players_order() {
 #[test]
 fn the_list_shows_open_orders_and_only_a_players_can_be_stopped() {
     let mut camp = Camp::new(7, "Test", [0, 64, 0]);
-    let job = |id: u32, requester: Requester| CraftJob { id, item: PROCESSOR.into(), count: 2, requester, steps: Vec::new(), held: Default::default(), wants: Default::default(), stuck: false };
+    let job = |id: u32, requester: Requester| CraftJob { id, item: PROCESSOR.into(), count: 2, requester, steps: Vec::new(), held: Default::default(), wants: Default::default(), stuck: false, working: false };
     camp.craft_jobs = vec![job(1, Requester::Player(7)), job(2, Requester::Build)];
     let (_, list) = build::view(&camp, Screen::MakeList(None), camp.owner, &Live::default(), 0).unwrap();
     assert!(list.offers(&Click::CraftCancel { id: 1 }), "{:?}", list.rows);

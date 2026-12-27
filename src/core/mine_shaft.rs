@@ -534,7 +534,7 @@ fn plan_site(
 }
 
 /// Whether some colonist can get a pickaxe that takes `id`.
-fn pick_for(camp: &Camp, w: &dyn World, id: &str) -> bool {
+pub(crate) fn pick_for(camp: &Camp, w: &dyn World, id: &str) -> bool {
     let tier = super::dig_time::break_rule(w, id).drop_tier;
     let good = |item: &str| {
         ToolKind::Pickaxe.matches(item)

@@ -1116,10 +1116,9 @@ impl World for Mock {
         }
         if self.block(pos).id() == Some("minecraft:campfire") {
             let food = self.campfires.entry(pos).or_default();
-            if food.len() >= 4 || sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
-                return Err(Reason::Refused("the campfire takes no more".into()));
+            if food.len() < 4 && sub(self.cargo.entry(c).or_default(), item, 1) > 0 {
+                food.push(item.to_owned());
             }
-            food.push(item.to_owned());
             return Ok(());
         }
         if heating::fuel_ticks(item).is_some() && self.block(pos).id().is_some_and(|id| id.ends_with(":fireplace")) {

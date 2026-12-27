@@ -951,7 +951,8 @@ pub(super) fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u
         return tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.");
     }
     match camp.request_craft_job(&*w, item, count, Requester::Player(who)) {
-        Ok(id) => match camp.craft_jobs.iter().find(|j| j.id == id && j.waiting()) {
+        Ok(id) => match camp.craft_jobs.iter().find(|j| j.id == id && (j.waiting() || j.working)) {
+            Some(job) if job.working => crate::trx!("message.foundry_settlements.craft_job_working", "The colony is working out how to make %s.", Text::literal(item)),
             Some(job) => crate::trx!("message.foundry_settlements.craft_job_gathering", "The colony will craft %s %s. First it gathers: %s.", Text::literal(count.to_string()), Text::literal(item), super::lang::text(&amounts_line(&job.wants))),
             None => tr!("message.foundry_settlements.craft_job_started", "The colony will craft %s %s.", count, item),
         },

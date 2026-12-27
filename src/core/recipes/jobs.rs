@@ -2,13 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Range;
-use std::time::Duration;
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
 use super::fuel;
-use super::gather::gatherables;
-use super::plan::{self, Allocation, Gatherable, Machine, Preview, Source, Stack, stations_wanted};
+use super::plan::{self, Allocation, Machine, Source};
+use super::planning::Planner;
 use super::campfire::{self, CAMPFIRE};
 use super::run::{MachineBatch, SLOT_MACHINES};
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe as GraphRecipe, RecipeRegistry};
@@ -25,7 +25,6 @@ use crate::core::{
     short,
 };
 
-const PLAN_BUDGET: Duration = Duration::from_millis(25);
 const RETRY_TICKS: u64 = 200;
 const MAX_JOBS: usize = 8;
 /// The most runs one hand step or machine batch takes; a bigger plan step is split.
@@ -103,9 +102,13 @@ pub struct CraftJob {
     /// Nothing the colony does would bring them any more.
     #[serde(default)]
     pub stuck: bool,
+    /// The plan is still being searched for; nothing is held yet (#706).
+    #[serde(default)]
+    pub working: bool,
 }
 
 /// A planned order: its steps, the materials it holds, and those still to gather.
+#[derive(Default)]
 pub(crate) struct Planned {
     pub steps: Vec<CraftStep>,
     pub held: BTreeMap<String, u32>,
@@ -124,7 +127,7 @@ impl StepKind {
 
 impl CraftJob {
     pub(crate) fn makes(&self, item: &str) -> bool {
-        self.waiting() && self.item == item || self.steps.iter().any(|s| s.kind.makes(item))
+        (self.waiting() || self.working) && self.item == item || self.steps.iter().any(|s| s.kind.makes(item))
     }
 
     /// Whether the order still waits for raw materials to be gathered.
@@ -371,6 +374,42 @@ fn machine_parts(
         .collect()
 }
 
+/// The plan with what is gathered counted as stock, and how many of each that is.
+pub(super) fn counted_as_stock(mut plan: plan::Plan) -> Option<(plan::Plan, BTreeMap<String, u32>)> {
+    let mut wants = BTreeMap::<String, u32>::new();
+    let mut tools = BTreeSet::new();
+    for a in plan.steps.iter_mut().flat_map(|s| s.allocations.iter_mut()) {
+        if !matches!(a.source, Source::Gather(_)) {
+            continue;
+        }
+        a.source = Source::Stock(0);
+        if a.reusable && !tools.insert(a.id) {
+            continue;
+        }
+        let n = if a.reusable { a.reserved_amount } else { a.stack.amount };
+        let want = wants.entry(item_id(&a.stack.ingredient)?.to_owned()).or_default();
+        *want = want.saturating_add(u32::try_from(n).ok()?);
+    }
+    Some((plan, wants))
+}
+
+/// The order's steps and holds from a found plan, its furnace fuel included.
+pub(super) fn job_steps(
+    w: &dyn World,
+    registry: &RecipeRegistry,
+    plan: &plan::Plan,
+    mut wants: BTreeMap<String, u32>,
+    stock: &Counts,
+    found: &BTreeMap<String, u32>,
+) -> Result<Planned, CraftError> {
+    let (mut steps, mut held) = steps_of(plan, registry)?;
+    if steps.is_empty() {
+        return Err(CraftError::NoPlan);
+    }
+    fuel::plan_fuel(w, &mut steps, &mut held, &mut wants, stock, found)?;
+    Ok(Planned { steps, held, wants })
+}
+
 /// The plan's steps as job steps, and the stock they start from.
 fn steps_of(
     plan: &plan::Plan,
@@ -489,7 +528,7 @@ fn tool_items(kind: ToolKind) -> Vec<String> {
 
 impl Camp {
     /// The station kinds of `wanted` the camp has.
-    fn craft_stations(&self, w: &dyn World, wanted: BTreeSet<String>) -> Vec<Machine> {
+    pub(super) fn craft_stations(&self, w: &dyn World, wanted: BTreeSet<String>) -> Vec<Machine> {
         wanted
             .into_iter()
             .filter(|kind| match kind.as_str() {
@@ -530,8 +569,23 @@ impl Camp {
             return Err(CraftError::TooMany);
         }
         // Only a player's order sends the colony gathering; its own wants wait for what is stored.
-        let gather = matches!(requester, Requester::Player(_));
-        let Planned { mut steps, held, wants } = self.plan_order(w, item, count, gather, true)?;
+        let mut later = None;
+        let Planned { mut steps, held, wants } = if matches!(requester, Requester::Player(_)) {
+            let started = Instant::now();
+            let mut planner = Planner::new(self, w, item, count, true, true)?;
+            let mut slice = self.craft_slice();
+            let done = self.run_planner(w, &mut planner, &mut slice);
+            self.planned_for(started, item);
+            match done {
+                Some(planned) => planned?,
+                None => {
+                    later = Some(planner);
+                    Planned::default()
+                }
+            }
+        } else {
+            self.plan_order(w, item, count)?
+        };
         if !wants.is_empty() {
             steps.clear();
         }
@@ -544,6 +598,7 @@ impl Camp {
             held,
             wants,
             stuck: false,
+            working: later.is_some(),
         };
         if !matches!(requester, Requester::Player(_)) {
             let outputs: Vec<String> = job
@@ -571,110 +626,16 @@ impl Camp {
         }
         job.id = self.next();
         let id = job.id;
+        let waits = job.waiting();
         self.craft_jobs.push(job);
         self.hold_craft_stock(w);
+        if let Some(planner) = later {
+            self.work_out_later(id, planner, w.time());
+        } else if waits {
+            self.note_planned(w, id);
+        }
         self.rt.last_plan = None;
         Ok(id)
-    }
-
-    /// Plans `count` of `item` from stock; with `gather`, what is not stored may be fetched from the world.
-    pub(crate) fn plan_order(
-        &self,
-        w: &dyn World,
-        item: &str,
-        count: u32,
-        gather: bool,
-        explain: bool,
-    ) -> Result<Planned, CraftError> {
-        let registry = w.recipe_registry().ok_or(CraftError::NoRecipes)?;
-        let wanted = stations_wanted(&registry, item);
-        if wanted.is_empty() {
-            return Err(CraftError::NoPlan);
-        }
-        let exact = Metadata::Exact {
-            components: None,
-            damage: None,
-        };
-        let mut counts = self.craft_stock(w);
-        counts.remove(item);
-        let stock: Vec<Stack> = counts
-            .iter()
-            .map(|(id, &n)| Stack {
-                ingredient: Ingredient::Item {
-                    id: id.clone(),
-                    metadata: exact.clone(),
-                },
-                amount: u64::from(n),
-            })
-            .collect();
-        let stations = self.craft_stations(w, wanted);
-        let attempt = |found: &BTreeMap<String, u32>| {
-            let (plan, mut wants) =
-                Self::preview_order(&registry, item, count, &stock, &gatherables(found), &stations)?;
-            Some(steps_of(&plan, &registry).and_then(|(mut steps, mut held)| {
-                if steps.is_empty() {
-                    return Err(CraftError::NoPlan);
-                }
-                fuel::plan_fuel(w, &mut steps, &mut held, &mut wants, &counts, found)?;
-                Ok(Planned { steps, held, wants })
-            }))
-        };
-        let mut found = BTreeMap::new();
-        let mut planned = attempt(&found);
-        if !matches!(planned, Some(Ok(_))) && gather {
-            found = self.can_gather(w);
-            found.remove(item);
-            planned = attempt(&found).or(planned);
-        }
-        planned.unwrap_or_else(|| {
-            let missing = (gather && explain)
-                .then(|| Self::missing_raw(&registry, item, count, &stock, &found, &stations))
-                .flatten();
-            Err(Self::missing_error(missing))
-        })
-    }
-
-    /// The planner's tree with what is gathered counted as stock, and how many of each that is.
-    pub(crate) fn preview_order(
-        registry: &RecipeRegistry,
-        item: &str,
-        count: u32,
-        stock: &[Stack],
-        gatherables: &[Gatherable],
-        stations: &[Machine],
-    ) -> Option<(plan::Plan, BTreeMap<String, u32>)> {
-        let target = Ingredient::Item {
-            id: item.to_owned(),
-            metadata: Metadata::IdOnly,
-        };
-        let generation = registry.graph().generation;
-        let Preview::Executable(mut plan) = plan::preview(
-            Some(registry),
-            generation,
-            target,
-            u64::from(count),
-            stock,
-            gatherables,
-            stations,
-            PLAN_BUDGET,
-        ) else {
-            return None;
-        };
-        let mut wants = BTreeMap::<String, u32>::new();
-        let mut tools = BTreeSet::new();
-        for a in plan.steps.iter_mut().flat_map(|s| s.allocations.iter_mut()) {
-            if !matches!(a.source, Source::Gather(_)) {
-                continue;
-            }
-            a.source = Source::Stock(0);
-            if a.reusable && !tools.insert(a.id) {
-                continue;
-            }
-            let n = if a.reusable { a.reserved_amount } else { a.stack.amount };
-            let want = wants.entry(item_id(&a.stack.ingredient)?.to_owned()).or_default();
-            *want = want.saturating_add(u32::try_from(n).ok()?);
-        }
-        Some((plan, wants))
     }
 
     /// Drops the job; its holds end and loaded machines are brought back.
@@ -833,6 +794,7 @@ impl Camp {
             held,
             wants: BTreeMap::new(),
             stuck: false,
+            working: false,
         });
         self.hold_craft_stock(w);
         true
@@ -1204,7 +1166,6 @@ impl Camp {
 
     pub(crate) fn plan_craft_jobs(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         self.request_needed_crafts(w, board);
-        self.plan_waiting_crafts(w);
         for j in 0..self.craft_jobs.len() {
             for k in 0..self.craft_jobs[j].steps.len() {
                 if !self.craft_jobs[j].ready(k) {
@@ -1265,7 +1226,7 @@ impl Camp {
                 }
             }
         }
-        self.craft_jobs.retain(|j| j.waiting() || j.steps.iter().any(|s| !s.done));
+        self.craft_jobs.retain(|j| j.working || j.waiting() || j.steps.iter().any(|s| !s.done));
         self.hold_craft_stock(w);
     }
 

@@ -1,22 +1,21 @@
 //! #706: what the colony can fetch from the world for a craft order, and the orders that wait for it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use super::jobs::{CraftError, Planned};
-use super::plan::{self, Gatherable, Machine, Stack};
-use super::{Ingredient, Metadata, RecipeRegistry};
+use super::jobs::CraftError;
+use super::plan::{Gatherable, Stack};
+use super::{Ingredient, Metadata};
 use crate::core::camp::{Camp, ZoneKind};
 use crate::core::line::{Arg, Line};
+use crate::core::ores::ToolTier;
 use crate::core::wood_permission::{Answer as Wood, Scope, is_wild_tree};
 use crate::core::work::{is_log, is_ore};
 use crate::core::{CROPS, Pos, Work, World, mine_shaft, mine_site, quarry};
 
-/// The most of one item a source is counted for.
-const GATHER_CAP: u32 = 256;
-/// How often a waiting order is planned again.
-const RECHECK_TICKS: u64 = 100;
-/// The most plans spent on finding which raw material an order lacks.
-const MISSING_PLANS: usize = 32;
+/// The most of one item a source is counted for: more than the largest order can take.
+pub(super) const GATHER_CAP: u32 = 16_384;
+/// What a mine shaft's tunnels are trusted to give; they are dug as far as they go, not counted ahead.
+const SHAFT_STONE: u32 = 2_048;
 
 /// Things the world gives, which an order may name as lacking even where a recipe could also make them.
 const NATURAL: [&str; 30] = [
@@ -104,6 +103,7 @@ pub(crate) fn block_drop(id: &str) -> Option<String> {
 fn harvest_of(id: &str) -> Option<&'static str> {
     let (seed, crop) = CROPS.iter().find(|(_, crop)| *crop == id)?;
     Some(match *crop {
+        "minecraft:beetroots" => "minecraft:beetroot",
         "minecraft:potatoes" | "minecraft:carrots" => *seed,
         other => other,
     })
@@ -155,7 +155,7 @@ pub(crate) fn gatherables(found: &BTreeMap<String, u32>) -> Vec<Gatherable> {
 }
 
 impl Camp {
-    fn someone_does(&self, work: Work) -> bool {
+    pub(super) fn someone_does(&self, work: Work) -> bool {
         self.colonists.iter().any(|c| {
             c.prisoner.is_none()
                 && c.child_until.is_none()
@@ -208,20 +208,30 @@ impl Camp {
         out
     }
 
-    /// What the furnaces hold comes out on its own: finished items, and what an input turns into.
+    /// What a fired furnace holds comes out once someone unloads it: finished items, and what an input turns into.
     fn count_furnaces(&self, w: &dyn World, out: &mut BTreeMap<String, u32>) {
+        let (cooks, smiths) = (self.someone_does(Work::Cook), self.someone_does(Work::Smith));
         let ordered = |p: Pos| {
             self.machine_runs
                 .iter()
                 .any(|r| r.occupies() && r.at == Some(p))
         };
         for &p in self.rt.smelters.iter().filter(|&&p| !ordered(p)) {
-            for (item, n) in w.container(p).unwrap_or_default() {
-                match crate::core::power_machines::smelt_recipe(&item) {
-                    Some(cooked) => count(out, cooked, n),
+            let inside = w.container(p).unwrap_or_default();
+            let fired = w.property(p, "lit").as_deref() == Some("true")
+                || match w.furnace_slots(p) {
+                    Some(slots) => slots.fuel.is_some(),
+                    None => inside.keys().any(|item| w.burn_ticks(item).is_some()),
+                };
+            for (item, n) in inside {
+                let (out_item, ready) = match crate::core::power_machines::smelt_recipe(&item) {
+                    Some(cooked) => (cooked.to_owned(), fired),
                     // A fuel lying there burns away.
-                    None if w.burn_ticks(&item).is_none() => count(out, &item, n),
-                    None => {}
+                    None => (item.clone(), w.burn_ticks(&item).is_none()),
+                };
+                let unloader = if crate::core::nutrition(&out_item).is_some() { cooks } else { smiths };
+                if ready && unloader {
+                    count(out, &out_item, n);
                 }
             }
         }
@@ -229,9 +239,16 @@ impl Camp {
 
     fn count_mines(&self, w: &dyn World, out: &mut BTreeMap<String, u32>) {
         let skip_ores = self.mining.skip_ores;
+        // A block no pickaxe of the colony's takes is not to be had; wood-tier ones it can always tool up for.
+        let takes = |id: &str| {
+            crate::core::dig_time::break_rule(w, id).drop_tier.is_none_or(|t| t <= ToolTier::Wood)
+                || mine_shaft::pick_for(self, w, id)
+        };
+        let known = std::cell::RefCell::new(BTreeMap::<String, bool>::new());
         let wanted = |id: &str| {
             block_drop(id).is_some_and(|drop| {
                 !(skip_ores && (is_ore(id) || crate::core::ores::is_ore_block(id) || is_ore(&drop)))
+                    && *known.borrow_mut().entry(id.to_owned()).or_insert_with(|| takes(id))
             })
         };
         let dug = |p: Pos, out: &mut BTreeMap<String, u32>| {
@@ -251,15 +268,55 @@ impl Camp {
             staffed(wp.id) && !mine_site::site(self, wp.id).is_some_and(|s| s.closed || s.paused)
         }) {
             // A shaft's tunnels are sure to give stone; what else they cross is not known ahead.
-            if mine_shaft::geometry(self, wp).is_some() {
-                count(out, "minecraft:cobblestone", GATHER_CAP);
+            if let Some(shaft) = mine_shaft::geometry(self, wp) {
+                let site = mine_site::load(self, wp.id);
+                let open = |level: u8| site.resting & (1 << (level - 1)) == 0;
+                let digging = match (1..=shaft.levels).contains(&site.chosen) {
+                    true => open(site.chosen),
+                    false => (1..=shaft.levels).any(open),
+                };
+                if digging {
+                    let stone = out.entry("minecraft:cobblestone".to_owned()).or_default();
+                    *stone = stone.saturating_add(SHAFT_STONE).min(GATHER_CAP);
+                }
             }
             if let Some(pit) = quarry::geometry(self, wp) {
-                let site = mine_site::load(self, wp.id);
-                for layer in site.layer..quarry::depth_of(&pit, &site) {
-                    for &col in pit.dist.keys().filter(|&&col| col != pit.ladder) {
-                        dug([col[0], pit.top - i32::from(layer), col[1]], out);
-                    }
+                self.count_quarry(w, wp, &pit, &wanted, out);
+            }
+        }
+    }
+
+    /// The quarry cells its miners may still dig, by the rule they plan each layer with.
+    fn count_quarry(
+        &self,
+        w: &dyn World,
+        wp: &crate::core::camp::Workplace,
+        pit: &quarry::Pit,
+        wanted: &dyn Fn(&str) -> bool,
+        out: &mut BTreeMap<String, u32>,
+    ) {
+        let site = mine_site::load(self, wp.id);
+        let own = self
+            .orders
+            .iter()
+            .rev()
+            .find(|o| o.done && o.origin == wp.origin)
+            .map(|o| o.bounds());
+        for layer in site.layer..quarry::depth_of(pit, &site) {
+            let y = pit.top - i32::from(layer);
+            let ours = |q: Pos| {
+                q[1] >= y && pit.dist.contains_key(&[q[0], q[2]])
+                    || own.is_some_and(|(lo, hi)| (0..3).all(|i| q[i] >= lo[i] && q[i] <= hi[i]))
+            };
+            for &col in pit.dist.keys().filter(|&&col| col != pit.ladder) {
+                let p = [col[0], y, col[1]];
+                let Some(drop) = w.block(p).id().filter(|id| wanted(id)).and_then(block_drop) else {
+                    continue;
+                };
+                if mine_site::fluid_hazard(w, p).is_none()
+                    && mine_site::blocked(self, w, p, wp.origin, pit.top + 1, &ours).is_none()
+                {
+                    count(out, &drop, 1);
                 }
             }
         }
@@ -312,10 +369,11 @@ impl Camp {
         }
     }
 
-    /// Whether a waiting order still lacks an item that `wanted` picks.
+    /// Whether a waiting order still lacks an item that `wanted` picks; a stuck order asks for nothing.
     pub(crate) fn order_wants(&self, wanted: impl Fn(&str) -> bool) -> bool {
         self.craft_jobs
             .iter()
+            .filter(|j| !j.stuck)
             .any(|j| j.wants.keys().any(|item| wanted(item)))
     }
 
@@ -326,131 +384,6 @@ impl Camp {
             && !self.order_wants(|item| STONES.contains(&item))
     }
 
-    /// Plans waiting orders again; one that has all it needs in stock gets its steps.
-    pub(crate) fn plan_waiting_crafts(&mut self, w: &dyn World) {
-        let now = self.rt.last_tick.unwrap_or(0);
-        // One order a pass keeps the search inside its budget.
-        let Some((id, item, count)) = self
-            .craft_jobs
-            .iter()
-            .find(|j| {
-                j.waiting()
-                    && self
-                        .rt
-                        .craft_retry
-                        .get(&wait_key(j.id))
-                        .is_none_or(|&t| t <= now)
-            })
-            .map(|j| (j.id, j.item.clone(), j.count))
-        else {
-            return;
-        };
-        self.rt
-            .craft_retry
-            .insert(wait_key(id), now + RECHECK_TICKS);
-        self.rt.craft_acting = Some(id);
-        let planned = self.plan_order(w, &item, count, true, false);
-        self.rt.craft_acting = None;
-        let Some(job) = self.craft_jobs.iter_mut().find(|j| j.id == id) else {
-            return;
-        };
-        match planned {
-            Ok(Planned { steps, held, wants }) => {
-                job.stuck = false;
-                job.held = held;
-                job.wants = wants;
-                if job.wants.is_empty() {
-                    job.steps = steps;
-                    self.rt.last_plan = None;
-                }
-            }
-            Err(_) => job.stuck = true,
-        }
-        self.hold_craft_stock(w);
-    }
-
-    /// The raw materials, and how many, that would have to turn up for `item` to be planned.
-    pub(crate) fn missing_raw(
-        registry: &RecipeRegistry,
-        item: &str,
-        count: u32,
-        stock: &[Stack],
-        found: &BTreeMap<String, u32>,
-        stations: &[Machine],
-    ) -> Option<Vec<(String, u32)>> {
-        let ids = plan::ids_wanted(registry, item);
-        let unmade = |id: &str| {
-            !registry.graph().recipes.iter().any(|r| {
-                r.outputs.iter().flatten().any(
-                    |o| matches!(&o.ingredient, Ingredient::Item { id: made, .. } if made == id),
-                )
-            })
-        };
-        let natural = |id: &str| {
-            NATURAL.contains(&id)
-                || is_log(id)
-                || CROPS.iter().any(|(_, crop)| harvest_of(crop) == Some(id))
-        };
-        // Natural things first, so a modded dead end or an ore block is only named when nothing else explains it.
-        for any_unmade in [false, true] {
-            let mut what_if: BTreeSet<&str> = ids
-                .iter()
-                .map(String::as_str)
-                .filter(|&id| {
-                    id != item && (natural(id) || any_unmade && unmade(id) && !is_ore(id))
-                })
-                .collect();
-            let lacking = |what_if: &BTreeSet<&str>| -> Option<BTreeMap<String, u32>> {
-                let mut with = found.clone();
-                for &id in what_if {
-                    let have = with.entry(id.to_owned()).or_default();
-                    *have = have.saturating_add(GATHER_CAP);
-                }
-                let gathered = Camp::preview_order(
-                    registry,
-                    item,
-                    count,
-                    stock,
-                    &gatherables(&with),
-                    stations,
-                )?
-                .1;
-                Some(
-                    gathered
-                        .into_iter()
-                        .filter_map(|(id, n)| {
-                            let short = n.saturating_sub(found.get(&id).copied().unwrap_or(0));
-                            (short > 0).then_some((id, short))
-                        })
-                        .collect(),
-                )
-            };
-            let Some(mut missing) = lacking(&what_if) else {
-                continue;
-            };
-            let mut plans = 0;
-            // Drop every stand-in the order can do without, so only what it truly lacks is named.
-            let mut tried = BTreeSet::new();
-            while plans < MISSING_PLANS {
-                let Some(next) = missing.keys().find(|id| !tried.contains(*id)).cloned() else {
-                    break;
-                };
-                tried.insert(next.clone());
-                let mut fewer = what_if.clone();
-                if !fewer.remove(next.as_str()) {
-                    continue;
-                }
-                plans += 1;
-                if let Some(other) = lacking(&fewer) {
-                    what_if = fewer;
-                    missing = other;
-                }
-            }
-            return Some(missing.into_iter().collect());
-        }
-        None
-    }
-
     pub(crate) fn missing_error(missing: Option<Vec<(String, u32)>>) -> CraftError {
         match missing {
             Some(list) if !list.is_empty() => CraftError::Missing(list),
@@ -459,6 +392,7 @@ impl Camp {
     }
 }
 
-fn wait_key(id: u32) -> String {
-    format!("wait:{id}")
+/// Things an order may name as lacking even where a recipe could also make them.
+pub(super) fn natural(id: &str) -> bool {
+    NATURAL.contains(&id) || is_log(id) || CROPS.iter().any(|(_, crop)| harvest_of(crop) == Some(id))
 }

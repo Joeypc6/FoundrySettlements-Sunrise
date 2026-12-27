@@ -94,7 +94,7 @@ pub fn gather(camp: &Camp, w: &dyn World, registry: Option<&RecipeRegistry>, tar
     let (mut rows, mut works) = tree_rows(camp, registry, &item, amount, &stock, &machines);
     // What is not stored may be there to fetch: the same second look the order takes.
     if !works && job.is_none() {
-        let mut found = camp.can_gather(w);
+        let mut found = camp.recently_found(w.time()).cloned().unwrap_or_else(|| camp.can_gather(w));
         found.remove(&item);
         let (with, plans) = tree_with(camp, registry, &item, amount, &stock, &gatherables(&found), &machines);
         if plans {
@@ -299,7 +299,9 @@ fn show_row(b: &mut Rows, item: &str, qty: u32, target: RecipeRef) {
 
 /// One open crafting job: who is on it, and a button to stop a player's order.
 fn job_row(b: &mut Rows, job: &CraftJob) {
-    let (sub, tone) = if job.waiting() {
+    let (sub, tone) = if job.working {
+        (k("make_working_out"), Tone::Muted)
+    } else if job.waiting() {
         let list = Txt::from(amounts_line(&job.wants));
         if job.stuck { (fill("make_nobody_gets", vec![list]), Tone::Bad) } else { (fill("make_waiting_for", vec![list]), Tone::Muted) }
     } else if b.camp.craft_job_unpowered(job) {

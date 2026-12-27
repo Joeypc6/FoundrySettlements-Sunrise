@@ -10,7 +10,7 @@ use super::campfire::{self, CAMPFIRE};
 use super::fuel::{self, EMPTY_BUCKET, LAVA_BUCKET};
 use crate::core::camp::{Camp, TaskKind};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{ColonistId, Counts, Face, Pos, Reason, World, manhattan};
+use crate::core::{ColonistId, Counts, FUELS, Face, Pos, Reason, World, manhattan};
 
 const POLL_TICKS: u32 = 20;
 const SLOT_MAX: u64 = 64;
@@ -393,7 +393,10 @@ impl Camp {
         let own = self.machine_runs.iter().find(|r| r.id == run);
         w.container(at).is_some_and(|c| {
             c.keys().all(|i| {
-                batch.burns_fuel() && (fuel::burns(w, i).is_some() || i == EMPTY_BUCKET)
+                batch.burns_fuel()
+                    && (FUELS.contains(&i.as_str())
+                        || batch.fuel.as_ref().is_some_and(|(own, _)| own == i)
+                        || i == EMPTY_BUCKET)
                     || own.is_some_and(|r| r.holds(i) > 0)
             })
         }) && !self

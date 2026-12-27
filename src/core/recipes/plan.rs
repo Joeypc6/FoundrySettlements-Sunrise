@@ -2,7 +2,7 @@
 
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe, RecipeRegistry, TagMembership};
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -272,13 +272,13 @@ fn reusable_use(reservations: &[Allocation], mut amount: u64) -> Vec<Allocation>
     uses
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Lot {
     stack: Stack,
     source: Source,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct State {
     lots: Vec<Lot>,
     steps: Vec<Step>,
@@ -289,6 +289,7 @@ struct State {
     used_gather: bool,
 }
 
+#[derive(Clone, Debug)]
 struct Search {
     path: Vec<usize>,
     widths: Vec<usize>,
@@ -299,8 +300,47 @@ struct Search {
     work: usize,
     deadline: Option<Instant>,
     exhausted: bool,
-    /// The recipes that make each requirement, found once: every retry asks again.
-    producers: Vec<(Ingredient, Rc<[usize]>)>,
+    producers: Producers,
+}
+
+/// The recipes that make each requirement, found once and kept until the recipes reload.
+#[derive(Clone, Debug, Default)]
+pub struct Producers {
+    generation: u64,
+    found: Vec<(Ingredient, Arc<[usize]>)>,
+}
+
+/// What a search may still do before it hands the tick back.
+pub struct Slice {
+    pub steps: usize,
+    pub until: Option<Instant>,
+}
+
+impl Slice {
+    pub const UNLIMITED: Slice = Slice { steps: usize::MAX, until: None };
+
+    pub fn over(&self) -> bool {
+        self.steps == 0 || self.until.is_some_and(|t| Instant::now() >= t)
+    }
+}
+
+/// A search that stops at the end of a slice and goes on later.
+#[derive(Clone, Debug)]
+pub struct Searching {
+    initial: State,
+    search: Search,
+    generation: u64,
+    target: Ingredient,
+    amount: u64,
+    best: Option<(Plan, bool, BTreeMap<String, u64>, u64)>,
+    failure: Blocker,
+    inconclusive: bool,
+    passes: usize,
+    /// The time all slices may take together.
+    budget: Option<Duration>,
+    spent: Duration,
+    /// Ends at the first plan found, where only whether one exists matters.
+    pub first_only: bool,
 }
 
 // Windows test threads have a small native stack; count dependencies and split
@@ -309,11 +349,11 @@ const MAX_SEARCH_FRAMES: usize = 24;
 const MAX_SEARCH_WORK: usize = 16_384;
 
 impl Search {
-    fn producers(&mut self, registry: &RecipeRegistry, requirement: &Ingredient) -> Rc<[usize]> {
-        if let Some((_, found)) = self.producers.iter().find(|(wanted, _)| wanted == requirement) {
+    fn producers(&mut self, registry: &RecipeRegistry, requirement: &Ingredient) -> Arc<[usize]> {
+        if let Some((_, found)) = self.producers.found.iter().find(|(wanted, _)| wanted == requirement) {
             return found.clone();
         }
-        let found: Rc<[usize]> = registry
+        let found: Arc<[usize]> = registry
             .graph()
             .recipes
             .iter()
@@ -329,7 +369,7 @@ impl Search {
             })
             .map(|(i, _)| i)
             .collect();
-        self.producers.push((requirement.clone(), found.clone()));
+        self.producers.found.push((requirement.clone(), found.clone()));
         found
     }
 
@@ -548,6 +588,64 @@ pub fn plan_with_gatherables(
     )
 }
 
+/// Whether `item` could be made at all from `have` at `stations`, amounts aside: `false` means no search succeeds.
+pub fn reachable<'a>(
+    registry: &'a RecipeRegistry,
+    item: &str,
+    have: impl Iterator<Item = &'a str>,
+    stations: &[Machine],
+) -> bool {
+    let mut have: BTreeSet<&str> = have.collect();
+    let mut waiting: Vec<&Recipe> = registry
+        .graph()
+        .recipes
+        .iter()
+        .filter(|r| {
+            r.station.as_ref().is_some_and(|station| {
+                operation_kind(&r.kind, station, 0).is_some() && stations.iter().any(|m| &m.kind == station)
+            })
+        })
+        .collect();
+    loop {
+        if have.contains(item) {
+            return true;
+        }
+        let before = waiting.len();
+        waiting.retain(|r| {
+            let fed = r.inputs.iter().flatten().all(|input| may_be_had(registry, &input.ingredient, &have));
+            if fed {
+                for output in r.outputs.iter().flatten() {
+                    if let Ingredient::Item { id, .. } = &output.ingredient {
+                        have.insert(id.as_str());
+                    }
+                }
+            }
+            !fed
+        });
+        if waiting.len() == before {
+            return have.contains(item);
+        }
+    }
+}
+
+/// Errs towards `true`: what cannot be judged here is left to the search.
+fn may_be_had(registry: &RecipeRegistry, ingredient: &Ingredient, have: &BTreeSet<&str>) -> bool {
+    let generation = registry.graph().generation;
+    let members = match ingredient {
+        Ingredient::Item { id, .. } | Ingredient::Fluid { id, .. } => return have.contains(id.as_str()),
+        Ingredient::ItemTag(tag) => registry.resolve_item_tag(generation, tag),
+        Ingredient::FluidTag(tag) => registry.resolve_fluid_tag(generation, tag),
+        Ingredient::AnyOf(parts) => return parts.iter().any(|p| may_be_had(registry, p, have)),
+        Ingredient::AllOf(parts) => return parts.iter().all(|p| may_be_had(registry, p, have)),
+        Ingredient::Difference { base, .. } => return may_be_had(registry, base, have),
+        Ingredient::Unknown => return true,
+    };
+    match members {
+        Ok(TagMembership::Members(members)) => members.iter().any(|id| have.contains(id.as_str())),
+        _ => true,
+    }
+}
+
 /// Preview only. A server handling a later click must revalidate the graph
 /// generation, each source and the player's permissions against current state.
 pub fn preview(
@@ -571,7 +669,7 @@ pub fn preview(
         stations,
         &mut partial,
         true,
-        Instant::now().checked_add(budget),
+        Some(budget),
     ) {
         Ok(plan) => Preview::Executable(plan),
         Err(error) => {
@@ -600,152 +698,217 @@ fn plan_internal(
     stations: &[Machine],
     partial: &mut Option<PartialNode>,
     capture_partial: bool,
-    deadline: Option<Instant>,
+    budget: Option<Duration>,
 ) -> Result<Plan, Blocker> {
     let registry = registry.ok_or(Blocker::PendingGeneration)?;
-    if registry.graph().generation != generation {
-        return Err(Blocker::StaleGeneration {
-            expected: generation,
-            actual: registry.graph().generation,
-        });
-    }
-    if amount == 0
-        || stock
-            .iter()
-            .any(|s| s.amount == 0 || !concrete(&s.ingredient))
-        || stations.iter().any(|s| s.id.is_empty())
-        || gatherables.iter().any(|g| {
-            g.id.is_empty()
-                || g.stack.amount == 0
-                || !concrete(&g.stack.ingredient)
-                || g.eligible.is_none()
-        })
-    {
-        return Err(Blocker::UnknownSemantics);
-    }
-    if gatherables
-        .iter()
-        .enumerate()
-        .any(|(i, g)| gatherables[..i].iter().any(|other| other.id == g.id))
-    {
-        return Err(Blocker::UnknownSemantics);
-    }
-    let mut gather_lots = gatherables
-        .iter()
-        .filter(|g| g.eligible == Some(true))
-        .collect::<Vec<_>>();
-    gather_lots.sort_by(|a, b| a.id.cmp(&b.id));
-    if stations
-        .iter()
-        .enumerate()
-        .any(|(i, s)| stations[..i].iter().any(|other| other.id == s.id))
-    {
-        return Err(Blocker::UnknownSemantics);
-    }
-    let initial = State {
-        lots: stock
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(i, stack)| Lot {
-                stack,
-                source: Source::Stock(i),
+    let mut searching = Searching::new(registry, generation, target, amount, stock, gatherables, stations, budget)?;
+    searching.search.capture_partial = capture_partial;
+    let done = searching.run(registry, stations, &mut Producers::default(), &mut Slice::UNLIMITED);
+    *partial = searching.search.partial.take();
+    done.unwrap_or(Err(Blocker::SearchLimit))
+}
+
+impl Searching {
+    pub fn new(
+        registry: &RecipeRegistry,
+        generation: u64,
+        target: Ingredient,
+        amount: u64,
+        stock: &[Stack],
+        gatherables: &[Gatherable],
+        stations: &[Machine],
+        budget: Option<Duration>,
+    ) -> Result<Self, Blocker> {
+        if registry.graph().generation != generation {
+            return Err(Blocker::StaleGeneration {
+                expected: generation,
+                actual: registry.graph().generation,
+            });
+        }
+        if amount == 0
+            || stock
+                .iter()
+                .any(|s| s.amount == 0 || !concrete(&s.ingredient))
+            || stations.iter().any(|s| s.id.is_empty())
+            || gatherables.iter().any(|g| {
+                g.id.is_empty()
+                    || g.stack.amount == 0
+                    || !concrete(&g.stack.ingredient)
+                    || g.eligible.is_none()
             })
-            .chain(gather_lots.into_iter().map(|g| Lot {
-                stack: g.stack.clone(),
-                source: Source::Gather(g.id.clone()),
-            }))
-            .collect(),
-        steps: Vec::new(),
-        reusable: Vec::new(),
-        known_ticks: 0,
-        untimed_runs: BTreeMap::new(),
-        next_allocation: 0,
-        used_gather: false,
-    };
-    let mut search = Search {
-        path: Vec::new(),
-        widths: Vec::new(),
-        trace: Vec::new(),
-        partial: None,
-        capture_partial,
-        frames: 0,
-        work: 0,
-        deadline,
-        exhausted: false,
-        producers: Vec::new(),
-    };
-    let mut best: Option<(Plan, bool, BTreeMap<String, u64>, u64)> = None;
-    let mut failure = Blocker::NoKnownProducer(target.clone());
-    let mut inconclusive = false;
-    for _ in 0..4096 {
-        let mut state = initial.clone();
-        match satisfy(
-            registry,
-            &mut state,
-            stations,
-            &target,
+        {
+            return Err(Blocker::UnknownSemantics);
+        }
+        if gatherables
+            .iter()
+            .enumerate()
+            .any(|(i, g)| gatherables[..i].iter().any(|other| other.id == g.id))
+        {
+            return Err(Blocker::UnknownSemantics);
+        }
+        let mut gather_lots = gatherables
+            .iter()
+            .filter(|g| g.eligible == Some(true))
+            .collect::<Vec<_>>();
+        gather_lots.sort_by(|a, b| a.id.cmp(&b.id));
+        if stations
+            .iter()
+            .enumerate()
+            .any(|(i, s)| stations[..i].iter().any(|other| other.id == s.id))
+        {
+            return Err(Blocker::UnknownSemantics);
+        }
+        let initial = State {
+            lots: stock
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, stack)| Lot {
+                    stack,
+                    source: Source::Stock(i),
+                })
+                .chain(gather_lots.into_iter().map(|g| Lot {
+                    stack: g.stack.clone(),
+                    source: Source::Gather(g.id.clone()),
+                }))
+                .collect(),
+            steps: Vec::new(),
+            reusable: Vec::new(),
+            known_ticks: 0,
+            untimed_runs: BTreeMap::new(),
+            next_allocation: 0,
+            used_gather: false,
+        };
+        Ok(Self {
+            initial,
+            search: Search {
+                path: Vec::new(),
+                widths: Vec::new(),
+                trace: Vec::new(),
+                partial: None,
+                capture_partial: false,
+                frames: 0,
+                work: 0,
+                deadline: None,
+                exhausted: false,
+                producers: Producers::default(),
+            },
+            generation,
+            failure: Blocker::NoKnownProducer(target.clone()),
+            target,
             amount,
-            &mut Vec::new(),
-            &mut search,
-        ) {
-            Ok(tree) => {
-                if state.steps.is_empty() && !state.used_gather {
-                    return Ok(Plan {
-                        generation,
-                        steps: state.steps,
-                        tree,
-                        search_complete: true,
-                    });
-                }
-                if best.as_ref().is_none_or(|(old, gathered, untimed, ticks)| {
-                    let rank = (
-                        state.used_gather,
-                        state.steps.len(),
-                        !state.untimed_runs.is_empty(),
-                    );
-                    let old_rank = (*gathered, old.steps.len(), !untimed.is_empty());
-                    rank < old_rank
-                        || (rank == old_rank
-                            && state.untimed_runs == *untimed
-                            && state.known_ticks < *ticks)
-                }) {
-                    best = Some((
-                        Plan {
-                            generation,
+            best: None,
+            inconclusive: false,
+            passes: 0,
+            budget,
+            spent: Duration::ZERO,
+            first_only: false,
+        })
+    }
+
+    /// Goes on until the search ends (`Some`) or the slice does; a plan already found ends it with the slice.
+    pub fn run(
+        &mut self,
+        registry: &RecipeRegistry,
+        stations: &[Machine],
+        producers: &mut Producers,
+        slice: &mut Slice,
+    ) -> Option<Result<Plan, Blocker>> {
+        if producers.generation != registry.graph().generation {
+            *producers = Producers { generation: registry.graph().generation, found: Vec::new() };
+        }
+        std::mem::swap(&mut self.search.producers, producers);
+        let started = Instant::now();
+        self.search.deadline = self.budget.and_then(|b| started.checked_add(b.saturating_sub(self.spent)));
+        let done = self.passes_in(registry, stations, slice);
+        self.spent += started.elapsed();
+        std::mem::swap(&mut self.search.producers, producers);
+        done
+    }
+
+    fn passes_in(
+        &mut self,
+        registry: &RecipeRegistry,
+        stations: &[Machine],
+        slice: &mut Slice,
+    ) -> Option<Result<Plan, Blocker>> {
+        while self.passes < 4096 {
+            if slice.over() {
+                return self.best.take().map(|(mut plan, ..)| {
+                    plan.search_complete = false;
+                    Ok(plan)
+                });
+            }
+            self.passes += 1;
+            let before = self.search.work;
+            let mut state = self.initial.clone();
+            let tried = satisfy(
+                registry,
+                &mut state,
+                stations,
+                &self.target,
+                self.amount,
+                &mut Vec::new(),
+                &mut self.search,
+            );
+            slice.steps = slice.steps.saturating_sub(self.search.work - before);
+            match tried {
+                Ok(tree) => {
+                    if state.steps.is_empty() && !state.used_gather {
+                        return Some(Ok(Plan {
+                            generation: self.generation,
                             steps: state.steps,
                             tree,
                             search_complete: true,
-                        },
-                        state.used_gather,
-                        state.untimed_runs,
-                        state.known_ticks,
-                    ));
+                        }));
+                    }
+                    if self.best.as_ref().is_none_or(|(old, gathered, untimed, ticks)| {
+                        let rank = (
+                            state.used_gather,
+                            state.steps.len(),
+                            !state.untimed_runs.is_empty(),
+                        );
+                        let old_rank = (*gathered, old.steps.len(), !untimed.is_empty());
+                        rank < old_rank
+                            || (rank == old_rank
+                                && state.untimed_runs == *untimed
+                                && state.known_ticks < *ticks)
+                    }) {
+                        self.best = Some((
+                            Plan {
+                                generation: self.generation,
+                                steps: state.steps,
+                                tree,
+                                search_complete: true,
+                            },
+                            state.used_gather,
+                            state.untimed_runs,
+                            state.known_ticks,
+                        ));
+                    }
+                }
+                Err(error) => {
+                    self.inconclusive |= error == Blocker::SearchLimit;
+                    self.failure = error;
                 }
             }
-            Err(error) => {
-                inconclusive |= error == Blocker::SearchLimit;
-                failure = error;
+            if self.search.exhausted || self.first_only && self.best.is_some() {
+                break;
+            }
+            if !self.search.advance() {
+                if !self.inconclusive {
+                    return Some(self.best.take().map(|(plan, ..)| plan).ok_or(self.failure.clone()));
+                }
+                break;
             }
         }
-        if search.exhausted {
-            break;
-        }
-        if !search.advance() {
-            if !inconclusive {
-                *partial = search.partial;
-                return best.map(|(plan, ..)| plan).ok_or(failure);
+        Some(match self.best.take() {
+            Some((mut plan, ..)) => {
+                plan.search_complete = false;
+                Ok(plan)
             }
-            break;
-        }
-    }
-    *partial = search.partial;
-    match best {
-        Some((mut plan, ..)) => {
-            plan.search_complete = false;
-            Ok(plan)
-        }
-        None => Err(Blocker::SearchLimit),
+            None => Err(Blocker::SearchLimit),
+        })
     }
 }
 

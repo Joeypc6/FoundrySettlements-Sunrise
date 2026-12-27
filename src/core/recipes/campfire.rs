@@ -1,5 +1,6 @@
 //! #706: campfire cooking. A campfire has no container: food is laid on it by use and pops off cooked.
 
+use super::jobs::Requester;
 use super::run::MachineRun;
 use crate::core::camp::Camp;
 use crate::core::jobs::{Action, Stage};
@@ -24,6 +25,26 @@ impl MachineRun {
 }
 
 impl Camp {
+    /// Whether a campfire batch near `at` is waiting for `item` to pop off.
+    pub(crate) fn cooking_for_order(&self, at: Pos, item: &str) -> bool {
+        self.machine_runs.iter().any(|r| {
+            r.batch.machine == CAMPFIRE
+                && r.laid > 0
+                && r.at.is_some_and(|p| (0..3).all(|i| (p[i] - at[i]).abs() <= REACH))
+                && r.batch.outputs.iter().any(|(out, _)| out == item)
+        })
+    }
+
+    /// Cancels the order whose cooked food disappeared and tells its player.
+    fn craft_food_lost(&mut self, run: u32, item: &str) {
+        let owner = self.craft_job_of_run(run).and_then(|id| self.craft_jobs.iter().find(|j| j.id == id));
+        if let Some(Requester::Player(who)) = owner.map(|j| j.requester) {
+            let line = crate::line!("message.foundry_settlements.craft_job_lost", "The cooked %s disappeared from the campfire, so the order is cancelled.", item.to_owned());
+            self.rt.craft_answers.push((who, line));
+        }
+        self.craft_run_cancelled(run);
+    }
+
     pub(super) fn stage_campfire(
         &mut self,
         w: &dyn World,
@@ -95,9 +116,11 @@ impl Camp {
                 }
             }
         }
-        // Long past its time with nothing to show: someone else picked the food up.
-        if taken == 0 && now.saturating_sub(run.since) >= run.batch.patience() {
-            taken = run.laid;
+        // Long past its time with nothing to show: the food is gone, so the order was not filled.
+        if taken == 0 && run.laid > 0 && now.saturating_sub(run.since) >= run.batch.patience() {
+            self.craft_food_lost(run.id, &cooked);
+            self.machine_runs.retain(|r| r.id != run.id);
+            return Ok(true);
         }
         let done = taken.min(run.laid);
         if done > 0 {
@@ -119,8 +142,18 @@ impl Camp {
         let to_cook = run.batch.inputs.first().map_or(0, |(_, n)| *n);
         let mut refused = None;
         while run.laid < to_cook && w.cargo(who).get(&raw).is_some_and(|&n| n > 0) {
+            if !lit(w, at) {
+                refused = Some(Reason::Refused("the campfire is out".into()));
+                break;
+            }
+            let held = w.cargo(who).get(&raw).copied().unwrap_or(0);
             if let Err(reason) = w.use_on(who, at, &raw) {
                 refused = Some(reason);
+                break;
+            }
+            // A full campfire takes the click and leaves the food in the hand.
+            if w.cargo(who).get(&raw).copied().unwrap_or(0) >= held {
+                refused = Some(Reason::Refused("the campfire takes no more".into()));
                 break;
             }
             run.laid += 1;
