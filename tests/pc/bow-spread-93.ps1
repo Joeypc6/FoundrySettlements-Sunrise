@@ -45,8 +45,19 @@ $greatbow = 'minecraft:bow[minecraft:item_model="foundry_settlements:greatbow",m
 
 # A new camp watches 24 blocks each way round its hall (at x 0, z 20), so both husks stand inside that square.
 $lanes = @(
-    @{ name = 'near'; x = 0; z = 4; range = 8; tag = 't_near'; hits = 0; misses = 0; last = 1024.0; who = ''; hands = @{}; moved = 0.0 },
-    @{ name = 'far'; x = -15; z = 36; range = 29; tag = 't_far'; hits = 0; misses = 0; last = 1024.0; who = ''; hands = @{}; moved = 0.0 })
+    @{ name = 'near'; x = 0; z = 4; range = 8; tag = 't_near'; hits = 0; misses = 0; who = ''; hands = @{}; moved = 0.0 },
+    @{ name = 'far'; x = -15; z = 36; range = 29; tag = 't_far'; hits = 0; misses = 0; who = ''; hands = @{}; moved = 0.0 })
+
+function Summon-Husk($lane) {
+    Cmd "summon minecraft:husk $($lane.x + $lane.range + 0.5) 100 $($lane.z + 0.5) {Tags:[`"$($lane.tag)`"],NoAI:1b,PersistenceRequired:1b,attributes:[{id:`"minecraft:max_health`",base:1024}],Health:1024f}" | Out-Null
+}
+# The mod gives a mob a body of its own: a few arrows kill it by bleeding or a vital part, whatever its health (run
+# x-bow93-6). So each hit is followed by a fresh husk; the old one goes to the void.
+function Fresh-Husk($lane) {
+    Try-Cmd "tp @e[tag=$($lane.tag)] 0 -500 0"
+    Try-Cmd "tag @e[tag=$($lane.tag)] remove $($lane.tag)"
+    Summon-Husk $lane
+}
 
 # A backstory can rule Guard out (run x-bow93-2 drew a Temple Novice): such a recruit is shut in a glass pen.
 Cmd 'fill -8 99 12 -4 102 16 minecraft:glass hollow' | Out-Null
@@ -88,7 +99,7 @@ foreach ($lane in $lanes) {
     # A wall close behind the husk catches what misses it.
     $wall = $lane.x + $lane.range + 4
     Cmd "fill $wall 100 $($z - 8) $wall 114 $($z + 8) minecraft:oak_planks" | Out-Null
-    Cmd "summon minecraft:husk $($lane.x + $lane.range + 0.5) 100 $($z + 0.5) {Tags:[`"$($lane.tag)`"],NoAI:1b,PersistenceRequired:1b,attributes:[{id:`"minecraft:max_health`",base:1024}],Health:1024f}" | Out-Null
+    Summon-Husk $lane
     Say "foundry priority $($lane.who) guard 1" | Out-Null
 }
 $pictured = $false
@@ -107,9 +118,13 @@ while ((Seconds-Left) -gt 45 -and @($lanes | Where-Object { $_.hits + $_.misses 
             if (-not $lane.hands.ContainsKey($now.hand)) { Note "$($lane.name) archer holds '$($now.hand)', $off blocks from the mark, $(Game-Time)" }
             $lane.hands[$now.hand] = 1 + $lane.hands[$now.hand]
         }
-        $health = Health-Of $lane.tag
-        if ($health -lt $lane.last) { $lane.hits++; Note "$($lane.name) hit $($lane.hits): health $($lane.last) -> $health, $(Game-Time)" }
-        $lane.last = $health
+        # A husk that is gone was killed outright by the arrow.
+        $health = try { Health-Of $lane.tag } catch { if ("$_" -notmatch 'No entity was found') { throw }; 0.0 }
+        if ($health -lt 1024) {
+            $lane.hits++
+            Note "$($lane.name) hit $($lane.hits): health 1024 -> $health, $(Game-Time)"
+            Fresh-Husk $lane
+        }
         $box = "x=-20,y=99,z=$($lane.z - 10),dx=60,dy=30,dz=20"
         $stuck = Count-Of "@e[type=minecraft:arrow,$box,nbt={inGround:1b}]"
         if ($stuck) {
