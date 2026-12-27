@@ -126,6 +126,9 @@ fn fresh_corpse_revives_with_skills_traits_and_bonds_intact() {
     assert_eq!(ada.traits, vec![Trait::Tough, Trait::Optimist]);
     assert_eq!(ada.bonds.colonists.get(&bram_id.0), Some(&55));
     assert!(ada.thoughts.list.iter().any(|t| t.key == BACK_FROM_THE_DEAD.key));
+    // Their memory says what happened, not that a traveller was welcomed in.
+    let newest = ada.memory.recent.back().map(|e| e.kind.describe().to_english());
+    assert_eq!(newest.as_deref(), Some("was brought back from the dead"));
 
     let bram = camp.colonists.iter().find(|c| c.id == bram_id).expect("Bram present");
     assert_eq!(bram.bonds.colonists.get(&ada_id.0), Some(&60));
@@ -187,11 +190,17 @@ fn no_path_gives_a_newcomer_the_name_of_someone_who_can_be_revived() {
         assert_eq!(camp.free_name(&["Aldric", "Bram"], 0), Some("Bram"), "traveller, {holder}");
         // A villager who settles, named before the colony was known.
         camp.trade.guests.clear();
-        let mut strays = vec![crate::core::strays::Stray { uuid: 77, name: "Aldric".into(), what: crate::core::strays::StrayKind::Settler { skill: Work::Farm, level: 2 }, dimension: crate::core::strays::OVERWORLD.into() }];
+        let mut strays = vec![crate::core::strays::Stray { uuid: 77, name: "Aldric".into(), what: crate::core::strays::StrayKind::Settler { skill: Work::Farm, level: 2 }, dimension: crate::core::strays::OVERWORLD.into(), named: false }];
         let at = camp.center.map(f64::from);
         m.guests.insert(77, at);
         assert_eq!(crate::core::strays::adopt(&mut strays, std::slice::from_mut(&mut camp), &mut m, 2_000), 1, "settler, {holder}");
         assert_ne!(camp.trade.guests[0].name, "Aldric", "settler, {holder}");
+        // The same villager with a name a player gave it keeps that name, taken or not.
+        camp.trade.guests.clear();
+        let mut strays = vec![crate::core::strays::Stray { uuid: 78, name: "Aldric".into(), what: crate::core::strays::StrayKind::Settler { skill: Work::Farm, level: 2 }, dimension: crate::core::strays::OVERWORLD.into(), named: true }];
+        m.guests.insert(78, at);
+        assert_eq!(crate::core::strays::adopt(&mut strays, std::slice::from_mut(&mut camp), &mut m, 2_100), 1, "named settler, {holder}");
+        assert_eq!(camp.trade.guests[0].name, "Aldric", "named settler, {holder}");
     }
 }
 

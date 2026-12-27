@@ -558,7 +558,7 @@ impl Camp {
         // Mood thought on the revived colonist.
         let traits = colonist.traits.clone();
         colonist.thoughts.add_def(&BACK_FROM_THE_DEAD, BACK_FROM_THE_DEAD.raw, now, &traits, None);
-        colonist.memory.record(now, EventKind::Welcomed);
+        colonist.memory.record(now, EventKind::Revived);
 
         // Restore peer bonds and cheer friends, and the lover whatever their score.
         let mut cheered: BTreeSet<u32> = snap.lover.into_iter().collect();

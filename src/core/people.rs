@@ -37,6 +37,10 @@ pub enum EventKind {
     Resumed,
     /// Came as a traveller and was welcomed in.
     Welcomed,
+    /// Brought back with a revival serum.
+    Revived,
+    /// Was turned, cured and taken back in.
+    Cured,
     /// Had a mental break (the break's word, `mind::BreakKind::word`).
     Broke { what: String },
     /// BP2: an organ was cut out of a living prisoner (`who`), or out of a dead colonist's body.
@@ -61,6 +65,8 @@ impl EventKind {
             EventKind::Suspended => "suspensions",
             EventKind::Resumed => "resumptions",
             EventKind::Welcomed => "welcomes",
+            EventKind::Revived => "revivals",
+            EventKind::Cured => "cures",
             EventKind::Broke { .. } => "mental breaks",
             EventKind::OrganHarvest { .. } => "organ harvests",
         }
@@ -80,6 +86,8 @@ impl EventKind {
             EventKind::Built { what } => line!("event.foundry_settlements.built", "helped build the %s", what),
             EventKind::Treated { by } => line!("event.foundry_settlements.treated", "was treated by %s", by),
             EventKind::Welcomed => line!("event.foundry_settlements.welcomed", "came as a traveller and stayed"),
+            EventKind::Revived => line!("event.foundry_settlements.revived", "was brought back from the dead"),
+            EventKind::Cured => line!("event.foundry_settlements.cured", "was cured and came back"),
             EventKind::Defended { against } => line!("event.foundry_settlements.defended", "fought off the %s", short(against)),
             EventKind::Suspended => line!("event.foundry_settlements.suspended", "waited while the site was unloaded"),
             EventKind::Resumed => line!("event.foundry_settlements.resumed", "picked up work again"),
