@@ -16,6 +16,12 @@ function Text([string] $c) { (Cmd $c).chat -join ' ' }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Screen-Name { "$((Ctl screen | ConvertFrom-Json).screen)" }
 function Close-Screen { Ctl close | Out-Null; Ctl wait 10 | Out-Null }
+# A body window can open later than a fixed wait, and a click before it is lost.
+function Open-Body($at) {
+    Ctl interact $at[0] $at[1] $at[2] | Out-Null
+    if (-not (Wait-Until { (Screen-Name) -eq 'container' } 400 5)) { throw 'The body window did not open' }
+    Ctl wait 20 | Out-Null
+}
 function Pixel([string] $label, [int] $gx, [int] $gy) {
     $image = [System.Drawing.Bitmap]::new("$log.$label.png")
     try { $c = $image.GetPixel(2 * $gx, 2 * $gy); , @([int] $c.R, [int] $c.G, [int] $c.B) } finally { $image.Dispose() }
@@ -395,8 +401,7 @@ if ($part -eq '3') {
         Say "foundry priority $hauler haul 0" | Out-Null
         Cmd "tp $(Selector $hauler) -10 100 -10" | Out-Null
         Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
-        Ctl interact $body[0] $body[1] $body[2] | Out-Null
-        Ctl wait 20 | Out-Null
+        Open-Body $body
         Evidence-Shot '51-body-window-marked'
         Ctl click-at 475 155 | Out-Null
         Ctl wait 20 | Out-Null
@@ -429,8 +434,7 @@ if ($part -eq '3') {
         Say "foundry priority $hauler haul 0" | Out-Null
         Cmd "tp $(Selector $hauler) -10 100 -10" | Out-Null
         Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
-        Ctl interact $body[0] $body[1] $body[2] | Out-Null
-        Ctl wait 20 | Out-Null
+        Open-Body $body
         Evidence-Shot '54-body-window-after'
         Close-Screen
         Say "foundry priority $hauler haul 0" | Out-Null
