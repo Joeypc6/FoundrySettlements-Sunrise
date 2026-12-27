@@ -44,8 +44,10 @@ function Colonists {
     [int] $Matches[1]
 }
 function Body-Of([string] $n) {
-    if ((Say 'foundry corpses') -match "$n \((\w+)(, carried)?\) at (-?\d+) (-?\d+) (-?\d+)") {
-        [pscustomobject]@{ stage = $Matches[1]; carried = [bool] $Matches[2]; at = @([int] $Matches[3], [int] $Matches[4], [int] $Matches[5]) }
+    # The newest body of that name: the list is in the order they fell.
+    $m = [regex]::Matches((Say 'foundry corpses'), "$n \((\w+)(, carried)?\) at (-?\d+) (-?\d+) (-?\d+)") | Select-Object -Last 1
+    if ($m) {
+        [pscustomobject]@{ stage = $m.Groups[1].Value; carried = $m.Groups[2].Success; at = @([int] $m.Groups[3].Value, [int] $m.Groups[4].Value, [int] $m.Groups[5].Value) }
     }
 }
 function Items-Of([string] $at, [string] $item) {
@@ -124,12 +126,12 @@ if ($part -eq '1') {
         $checks['not buried again on its own'] = $dug -and $null -ne (Body-Of $dead) -and ([regex]::Matches((Chat), "$dead was laid to rest")).Count -eq 1
 
         $body = Body-Of $dead
-        Cmd 'clear @s' | Out-Null
+        Try-Cmd 'clear @s'
         Cmd "item replace entity @s weapon.mainhand with $serum" | Out-Null
         Go ($body.at[0] + 0.5) 100 ($body.at[2] - 1.5) 0 35
         Evidence-Shot '12-before-serum'
         $count = Colonists
-        Ctl interact $body.at[0] $body.at[1] $body.at[2] up | Out-Null
+        Ctl interact $body.at[0] $body.at[1] $body.at[2] | Out-Null
         Ctl wait 2 | Out-Null
         Evidence-Shot '13-revival-burst'
         Ctl wait 40 | Out-Null
@@ -157,7 +159,8 @@ if ($part -eq '1') {
         Say 'foundry memorials' | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '20-memorials-revive-button'
-        Say 'foundry debug press RevivalMark' | Out-Null
+        # One button for each body that can be revived, in the order they fell: the patient's is the last.
+        Say "foundry debug press RevivalMark $([int] ($null -ne (Body-Of $dead)))" | Out-Null
         Ctl wait 10 | Out-Null
         Evidence-Shot '21-marked'
         Ctl close | Out-Null
@@ -190,7 +193,7 @@ if ($part -eq '1') {
         Cmd "item replace entity @s weapon.mainhand with $serum" | Out-Null
         Go ($body.at[0] + 0.5) 100 ($body.at[2] - 1.5) 0 35
         $count = Colonists
-        Ctl interact $body.at[0] $body.at[1] $body.at[2] up | Out-Null
+        Ctl interact $body.at[0] $body.at[1] $body.at[2] | Out-Null
         Ctl wait 40 | Out-Null
         Evidence-Shot '23-dessicated-refused'
         $checks['a dessicated body is refused'] = (Colonists) -eq $count -and $null -ne (Body-Of $old) -and (Chat) -match 'too dessicated'
@@ -201,7 +204,7 @@ if ($part -eq '1') {
         Try-Cmd 'clear @s'
         Go 8.5 100 -1.5 0 40
         function Chest-Medicine([string] $table) {
-            Cmd 'setblock 8 100 0 minecraft:air' | Out-Null
+            Try-Cmd 'setblock 8 100 0 minecraft:air'
             Cmd "setblock 8 100 0 minecraft:chest{LootTable:`"minecraft:chests/$table`"}" | Out-Null
             Ctl wait 3 | Out-Null
             Ctl interact 8 100 0 north | Out-Null
@@ -226,7 +229,7 @@ if ($part -eq '1') {
     try {
         Cmd 'setblock 8 100 0 minecraft:crafting_table' | Out-Null
         Try-Cmd 'kill @e[type=minecraft:item]'
-        Cmd 'clear @s' | Out-Null
+        Try-Cmd 'clear @s'
         Cmd 'item replace entity @s hotbar.0 with minecraft:oak_log' | Out-Null
         Go 8.5 100 -1.5 0 40
         Ctl select 9 | Out-Null
@@ -240,7 +243,7 @@ if ($part -eq '1') {
         Ctl close | Out-Null
         Ctl wait 10 | Out-Null
         $checks['the crafting table shows planks (control)'] = (Held-By-Player 'minecraft:oak_planks') -eq 4
-        Cmd 'clear @s' | Out-Null
+        Try-Cmd 'clear @s'
         $parts = "$ns`:herbal_medicine", "$ns`:cloth_bolt", 'minecraft:glowstone_dust'
         for ($i = 0; $i -lt 3; $i++) { Cmd "item replace entity @s hotbar.$i with $($parts[$i])" | Out-Null }
         Ctl wait 10 | Out-Null
