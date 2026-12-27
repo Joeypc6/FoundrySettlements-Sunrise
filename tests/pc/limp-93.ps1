@@ -44,14 +44,21 @@ if (-not $planned.Count) { throw 'No planned colony site' }
 $s = $planned[0]; $key = Key-Of $s; $x = [int] $s.pos[0]; $z = [int] $s.pos[1]
 Note "site: $($s.name), $($s.style), at $x $z, population $($s.population)"
 Say "forceload add $($x - 56) $($z - 56) $($x + 56) $($z + 56)" | Out-Null
-Camera ($x - 24) -40 ($z - 24) -45 25
+# The builder places no piece with a player within 48 blocks of it (core/colony_build.rs): stand well off.
+Camera ($x - 90) -40 ($z - 90) -45 25
+Ctl wait 100 | Out-Null
 Say 'foundry config factions_enabled true' | Out-Null
 $selector = '@e[tag=foundry_faction_npc,type=foundry_settlements:colonist]'
-$there = Wait-Until { (Count-Entity $selector) -ge 1 } 1500 40
+$up = Wait-Until { $now = Site-Named $key; $now -and $now.built -ge 1 -and $now.state -eq 'Inhabited' } 1500 40
+Note "the town hall is up and the site inhabited: $up"
+$there = $up -and (Wait-Until { (Count-Entity $selector) -ge 1 } 600 20)
 $checks = [ordered]@{ 'a resident stands in the built colony' = $there; 'a blow lands on a resident''s leg' = $false; 'the hurt resident lives' = $false; 'the hurt resident lies down after more blows' = $false }
 if ($there) {
     Cmd "tag @e[tag=foundry_faction_npc,type=foundry_settlements:colonist,limit=1,sort=nearest] add fs_res" | Out-Null
     Try-Cmd 'kill @e[tag=foundry_faction_npc,tag=!fs_res]'
+    # Out of the town hall onto open grass north of it, where nothing stands between the player and its legs.
+    Cmd "tp $res $x -60 $($z - 30) 180 0" | Out-Null
+    Ctl wait 20 | Out-Null
     Say 'foundry debug hitboxes' | Out-Null
     Cmd 'item replace entity @s weapon.mainhand with minecraft:stick' | Out-Null
     Note "resident at $(Entity-Pos $res)"
