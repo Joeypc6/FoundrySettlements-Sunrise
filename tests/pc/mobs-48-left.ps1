@@ -42,7 +42,7 @@ function Recruit-Worker {
 }
 # Whether a saved data file of the world holds text matching the pattern (the camps are JSON inside gzip NBT).
 function Saved-Match([string] $pattern) {
-    Cmd 'save-all flush' | Out-Null
+    Ctl save-all | Out-Null
     Ctl wait 40 | Out-Null
     foreach ($file in Get-ChildItem "$instance\saves\$world" -Recurse -Filter *.dat) {
         try {
@@ -308,6 +308,22 @@ if ($part -eq '3') {
     Note "mobs: $mobs | nobody: $nobody"
     $checks['48 foundry mobs answers and an unknown colonist is refused'] = $mobs -match 'mob event' -and $nobody -match 'No colonist named Nobody'
 
+    Run-Group '48 a Piglin in the overworld (control)' {
+        Easy
+        Say 'foundry goodwill Piglins 60' | Out-Null
+        Cmd 'summon minecraft:piglin 0 -60 -6 {NoAI:1b,CannotHunt:1b,PersistenceRequired:1b,IsImmuneToZombification:1b}' | Out-Null
+        Cmd 'tp @s 0.5 -60 -8.5 0 10' | Out-Null
+        Ctl wait 60 | Out-Null
+        $near = @((Ctl entities 6 minecraft:piglin | ConvertFrom-Json).entities | Sort-Object distance) | Select-Object -First 1
+        if (-not $near) { throw 'No piglin in reach' }
+        Ctl look-at entity $near.id | Out-Null
+        Ctl interact-entity $near.id | Out-Null
+        Ctl wait 30 | Out-Null
+        Note "control: overworld piglin, screen $(Screen-Name)"
+        Close-Screen
+        Try-Cmd 'kill @e[type=minecraft:piglin]'
+    }
+
     Run-Group '48 a Piglin in the Nether' {
         Cmd 'execute in minecraft:the_nether run tp @s 0 101 0' | Out-Null
         Ctl wait 120 | Out-Null
@@ -318,7 +334,10 @@ if ($part -eq '3') {
         Say 'foundry goodwill Piglins 60' | Out-Null
         Cmd 'tp @s 0.5 100 0.5 0 10' | Out-Null
         Ctl wait 60 | Out-Null
-        Note "factions: $(Say 'foundry factions')"
+        Say 'foundry factions' | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '29-factions'
+        Close-Screen
         $open = $false
         foreach ($try in 1..3) {
             $near = @((Ctl entities 6 minecraft:piglin | ConvertFrom-Json).entities | Sort-Object distance) | Select-Object -First 1
