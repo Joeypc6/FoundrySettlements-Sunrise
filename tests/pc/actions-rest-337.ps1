@@ -206,6 +206,8 @@ Part 'bow' {
     Cmd "setblock $chest minecraft:chest" | Out-Null
     Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
     Say "foundry zone stockpile $chest $chest" | Out-Null
+    # The camp must have scanned the new store before anyone is sent for its arrows.
+    Ctl wait 200 | Out-Null
     $archer = Fighter -4.5 16.5
     $a = Uuid $archer
     Cmd "item replace entity $a weapon.mainhand with minecraft:bow" | Out-Null
@@ -216,6 +218,7 @@ Part 'bow' {
     Evidence-Shot 'r5-bow'
     $left = Arrows
     Note "bow: foe health $(Health $foe), holds $(Held $a), arrows left in stock $left"
+    Note "bow: archer at $((At (Sel $archer)) -join ' '), foe at $((At $foe) -join ' '); $(Say "foundry debug pack $archer")"
     $checks['5 shoots a bow with arrows from stock'] = $shot -and (Held $a) -match 'minecraft:bow' -and $left -lt 16
     Try-Cmd "kill $foe"
     Try-Cmd "kill $(Sel $archer)"
@@ -271,10 +274,14 @@ function Open-Bag([string] $n) {
 Part 'drop' {
     if (-not $fighter) { throw 'No packed colonist' }
     $f = Uuid $fighter
+    # A drop is refused beyond six blocks, so first the colonist has to be back at its post.
+    $spot = @{ last = At $f }
+    $still = Until 40 { Ctl wait 30 | Out-Null; $now = At $f; $same = [math]::Abs($now[0] - $spot.last[0]) + [math]::Abs($now[2] - $spot.last[2]) -lt 0.1; $spot.last = $now; $same }
     Try-Cmd 'kill @e[type=minecraft:item]'
     $p = At $f
-    Camera $p[0] 101 ($p[2] + 3.5) 180 20
+    Camera $p[0] 101 ($p[2] + 2.5) 180 20
     Open-Bag $fighter
+    Note "drop: the colonist stood still $still, at $((At $f) -join ' ')"
     $before = Say "foundry debug pack $fighter"
     $said = Text 'foundry debug press CargoDrop 0'
     Ctl wait 20 | Out-Null
@@ -284,6 +291,8 @@ Part 'drop' {
     $checks['7 Drop puts a pack stack on the ground'] = $said -match 'Pressed' -and $dropped -and $after -ne $before
     Try-Cmd 'kill @e[type=minecraft:item]'
     Try-Cmd 'clear @s'
+    $p = At $f
+    Camera $p[0] 101 ($p[2] + 2.5) 180 20
     Open-Bag $fighter
     Evidence-Shot 'r7-inventory'
     $before = Say "foundry debug pack $fighter"
