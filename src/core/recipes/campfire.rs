@@ -2,9 +2,9 @@
 
 use super::jobs::Requester;
 use super::run::MachineRun;
-use crate::core::camp::Camp;
+use crate::core::camp::{Camp, block_of, standable};
 use crate::core::jobs::{Action, Stage};
-use crate::core::{Counts, Face, Pos, Reason, World};
+use crate::core::{Counts, Face, Pos, Reason, Vec3, World, dist2};
 
 pub(crate) const CAMPFIRE: &str = "minecraft:campfire";
 /// Food slots of one campfire.
@@ -33,6 +33,31 @@ impl Camp {
                 && r.at.is_some_and(|p| (0..3).all(|i| (p[i] - at[i]).abs() <= REACH))
                 && r.batch.outputs.iter().any(|(out, _)| out == item)
         })
+    }
+
+    /// Whether `run` is a batch on a campfire.
+    pub(crate) fn campfire_run(&self, run: u32) -> bool {
+        self.machine_runs.iter().any(|r| r.id == run && r.batch.machine == CAMPFIRE)
+    }
+
+    /// Sends the cook to food that popped out of reach: its own cell, or beside the fire nearest it.
+    fn walk_to_food(&mut self, w: &dyn World, i: usize, at: Pos, food: Vec3, now: u64) {
+        let cell = block_of(food);
+        let target = Some(cell).filter(|&c| c != at && standable(w, c)).or_else(|| {
+            [[1, 0], [-1, 0], [0, 1], [0, -1]]
+                .map(|[x, z]| [at[0] + x, at[1], at[2] + z])
+                .into_iter()
+                .filter(|&p| standable(w, p))
+                .min_by(|&a, &b| dist2(food, a).total_cmp(&dist2(food, b)))
+        });
+        let Some(task) = self.colonists[i].task.as_mut() else { return };
+        if let (Some(target), Some(stage)) = (target, task.stages.front_mut()) {
+            if stage.at != target {
+                stage.at = target;
+                task.best = f64::INFINITY;
+                task.since = now;
+            }
+        }
     }
 
     /// Cancels the order whose cooked food disappeared and tells its player.
@@ -106,15 +131,20 @@ impl Camp {
         }
         let at = run.at.ok_or(Reason::NoStation)?;
         let mut taken = 0;
+        let mut out_of_reach = None;
         for loose in w.items(at, REACH) {
             if loose.item == cooked && taken < run.laid {
                 match w.pick_up(who, loose.handle) {
                     Ok(got) => taken += got,
-                    // Out of reach or gone: a collector gets it.
-                    Err(Reason::NoPath | Reason::Refused(_)) => {}
+                    Err(Reason::NoPath) => out_of_reach = Some(loose.pos),
+                    // Gone: a collector took it.
+                    Err(Reason::Refused(_)) => {}
                     Err(reason) => return Err(reason),
                 }
             }
+        }
+        if let Some(food) = out_of_reach {
+            self.walk_to_food(w, i, at, food, now);
         }
         // Long past its time with nothing to show: the food is gone, so the order was not filled.
         if taken == 0 && run.laid > 0 && now.saturating_sub(run.since) >= run.batch.patience() {

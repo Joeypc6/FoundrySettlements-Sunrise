@@ -301,3 +301,19 @@ fn a_potion_shortage_is_not_worked_out_again_while_nothing_changes() {
     camp.request_brew_supplies(&m);
     assert_eq!(supplies(&camp), [(BOTTLE, 3)]);
 }
+
+#[test]
+fn the_cook_walks_to_food_that_popped_out_of_reach() {
+    let (mut m, mut camp) = setup("minecraft:campfire", vec![steak()], &[(BEEF, 1)]);
+    order(&mut camp, &m, STEAK, 1).unwrap();
+    assert!(run(&mut camp, &mut m, 6000, |_, m| on_fire(m) == 1));
+    m.campfires.remove(&AT);
+    m.loose.push(Loose {
+        handle: 900,
+        item: STEAK.into(),
+        count: 1,
+        pos: [f64::from(AT[0]) - 1.5, 64.5, f64::from(AT[2]) + 0.5],
+    });
+    // Sooner than the fire gives up on the food.
+    assert!(run(&mut camp, &mut m, 1200, |c, m| c.craft_jobs.is_empty() && total(m, STEAK) == 1));
+}

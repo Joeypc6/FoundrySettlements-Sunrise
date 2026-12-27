@@ -4969,6 +4969,7 @@ impl Camp {
             Some(Action::PickUp { handle }) => self.edge_reach(i, &*w, *handle).is_some(),
             _ => false,
         };
+        let cooking = matches!(self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| &s.action), Some(Action::MachineRun { run }) if self.campfire_run(*run));
         let Some(task) = self.colonists[i].task.as_mut() else { return };
         let Some(mut stage) = task.stages.front().cloned() else {
             self.finish(i, now);
@@ -5017,6 +5018,8 @@ impl Camp {
             Action::Unleash { .. } => super::animals::leading::LET_GO_REACH2,
             Action::Hold | Action::Watch | Action::Recreate { .. } | Action::Beat { .. } | Action::Splash { .. } => 2.0,
             Action::Attack { .. } | Action::Interact { .. } | Action::BeatOut { .. } | Action::Trade { .. } => MELEE2,
+            // #706: close enough that the food popping off a campfire is within pick-up reach.
+            Action::MachineRun { .. } if cooking => 1.5 * 1.5,
             _ if super::animals::action_target(&stage.action).is_some() || super::mobs::action_target(&stage.action).is_some() => MELEE2,
             _ => REACH2,
         };

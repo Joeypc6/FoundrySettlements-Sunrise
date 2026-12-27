@@ -8,8 +8,13 @@ the mod recipes by hand.
 
 - A player's order gathers what it lacks: it waits while miners, lumberjacks, farmers and collectors bring the
   raw materials, then makes the item. The colony's own wants (builds, tools, food) only use what is stored.
-  Ores are mined only while "skip ores" is off, a mine shaft counts for cobblestone only, and nothing is
-  gathered from animals. An order whose raw material cannot be had says which one.
+  Ores are mined only while "skip ores" is off and only if a colony pickaxe takes them, a mine shaft counts
+  for cobblestone only, a furnace's contents count only while it has fuel and someone unloads it, and nothing
+  is gathered from animals. An order whose raw material cannot be had says which one.
+- Planning takes a few milliseconds of a tick at most. An order it cannot finish at once shows "Working out"
+  in the order list (Stop cancels it) and its player has the answer in chat within five seconds. A waiting
+  order is planned again when stock, zones, workplaces, priorities, furnaces or recipes change, else once a
+  minute.
 - Fuel is chosen and held with the order's other materials: coal, charcoal, logs, planks, volatile oil, blaze
   rods, dried kelp blocks, coal blocks, lava buckets (the bucket comes back) and mod fuels that burn at least as
   long as coal.
