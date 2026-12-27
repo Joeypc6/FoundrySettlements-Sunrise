@@ -1624,6 +1624,8 @@ pub trait World {
     }
     /// Whether a lying item may be taken by a colonist (old enough, no pickup delay, no target or owner).
     fn ground_pickable(&self, _handle: u64) -> bool { true }
+    /// [`World::pick_up`] with the reach measured from `from`: the middle of the cell the colonist stands in.
+    fn pick_up_from(&mut self, c: ColonistId, handle: u64, _from: Vec3) -> Result<u32, Reason> { self.pick_up(c, handle) }
     /// The current position of an explicitly assigned loose stack.
     fn loose_position(&self, handle: u64, near: Pos) -> Option<Vec3> {
         self.items(near, 3).into_iter().find(|l| l.handle == handle).map(|l| l.pos)
