@@ -70,6 +70,9 @@ function Open-Tab([string] $open, [int] $g, [int] $count, [string[]] $names, [in
         Ctl click-at (Chip-X $names $i 0) 77 | Out-Null
         Ctl wait 20 | Out-Null
     }
+    # The pointer goes off the window, or the rail's tooltip lies over the first chip.
+    Ctl click-at 600 30 | Out-Null
+    Ctl wait 10 | Out-Null
 }
 function Recruit([int] $count) {
     $names = @()
