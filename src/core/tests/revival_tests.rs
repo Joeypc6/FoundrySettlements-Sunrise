@@ -127,7 +127,7 @@ fn fresh_corpse_revives_with_skills_traits_and_bonds_intact() {
     assert_eq!(ada.bonds.colonists.get(&bram_id.0), Some(&55));
     assert!(ada.thoughts.list.iter().any(|t| t.key == BACK_FROM_THE_DEAD.key));
     // Their memory says what happened, not that a traveller was welcomed in.
-    let newest = ada.memory.recent.last().map(|e| e.kind.describe().to_english());
+    let newest = ada.memory.recent.back().map(|e| e.kind.describe().to_english());
     assert_eq!(newest.as_deref(), Some("was brought back from the dead"));
 
     let bram = camp.colonists.iter().find(|c| c.id == bram_id).expect("Bram present");
