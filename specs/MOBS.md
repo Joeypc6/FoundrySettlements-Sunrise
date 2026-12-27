@@ -587,8 +587,9 @@ opens. `/foundry debug raider illager`: a pillager with raid stats. `/place stru
 ## 12. Bosses
 
 Ender dragon, wither and warden **die as vanilla**: behaviour, death, drops and XP. They are on the hard list of 0.5, so
-ANIMALS never cancels their death, never knocks them out and never makes them a butcherable corpse. What is left is a
-record and a monument:
+ANIMALS never cancels their death, never knocks them out and never makes them a butcherable corpse. #262 (every mob
+stays as a corpse) does not cover them, nor a kind tagged `c:bosses`: they die as vanilla, with their drops. What is left
+is a record and a monument:
 
 - On death, if the killer is a member or the death is within 128 of a claim: chronicle `What::Boss`, message "%s slew the
   %s.", thought `great_beast_slain` (+8, 10 days [F]) for the colony, and place `foundry_settlements:boss_remains`
