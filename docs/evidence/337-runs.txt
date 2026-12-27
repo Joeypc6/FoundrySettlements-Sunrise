@@ -87,3 +87,19 @@ STATIONS337 brewing_stand has a colonist at it PASS
 STATIONS337 enchanting_table makes its item PASS
 STATIONS337 enchanting_table has a colonist at it PASS
 RUN PASS
+== s-legs-1 (patched engine)
+world Fs2281804 (flat) ready after 38 s; tree f4b533a0; tests/pc/legs-hands-583.ps1
+LIMBS full pack: bow and shield lie on the ground once PASS
+LIMBS full pack: none of them left on the colonist PASS
+LIMBS room in the pack: bow and shield go into it once PASS
+LIMBS room in the pack: nothing on the ground PASS
+LIMBS one hand keeps the sword PASS
+LIMBS a hurt leg does not sprint PASS
+LIMBS a healed leg sprints again PASS
+LIMBS a hurt leg does not sprint when fleeing PASS
+LIMBS a crawl is much slower than a walk PASS
+LIMBS a healthy colonist crosses a moat 1 deep PASS
+LIMBS a healthy colonist crosses a moat 2 deep PASS
+LIMBS a hurt colonist that fell in gets back to a bank PASS
+LIMBS a colonist under water comes up before it drowns PASS
+RUN PASS
