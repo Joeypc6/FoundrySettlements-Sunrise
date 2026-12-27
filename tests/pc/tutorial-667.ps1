@@ -26,11 +26,21 @@ function Pick([int] $page, [string] $entry) {
     Ctl wait 10 | Out-Null
     Close-Screen
 }
+# Stands, aims at a top face and returns only with the crosshair on it: a click places where the crosshair points.
+# The server's teleport in Go carries a view of its own. On a busy PC it can reach the client after the aim and turn
+# the view back, so the aim waits for the teleport's message first.
+function Stand-Aim([double] $x, [double] $py, [double] $z, [int] $pitch, [int] $bx, [int] $bz) {
+    Go $x $py $z 0 $pitch
+    $said = 'Teleported Tester to ' + [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:F6}, {1:F6}, {2:F6}', $x, $py, $z)
+    if (-not (Wait-Until { @(Chat-Lines | Select-Object -First 3) -contains $said })) { throw "The teleport to $x $z never arrived" }
+    Aim-Top $bx 99 $bz
+    $at = (Ctl looking-at | ConvertFrom-Json).block.pos -join ' '
+    if ($at -ne "$bx 99 $bz") { throw "The crosshair is on $at, not $bx 99 $bz" }
+}
 # Picks and places one order by the left click, then puts the ghost away.
 function Order-At([int] $page, [string] $entry, [int] $x, [int] $z, [int] $py = 100) {
     Pick $page $entry
-    Go ($x + 0.5) $py ($z - 2.5) 0 45
-    Aim-Top $x 99 $z
+    Stand-Aim ($x + 0.5) $py ($z - 2.5) 45 $x $z
     Click left
     Click right
 }
@@ -117,11 +127,9 @@ function Found-Stock {
 function Draw-Zone([string] $slug, [int] $x0, [int] $z0, [int] $x1, [int] $z1) {
     Pick 3 "zone__$slug"
     # Each corner from close by: the tool takes the block in reach under the crosshair.
-    Go ($x0 + 0.5) 100 ($z0 - 2.5) 0 40
-    Aim-Top $x0 99 $z0
+    Stand-Aim ($x0 + 0.5) 100 ($z0 - 2.5) 40 $x0 $z0
     Click left
-    Go ($x1 + 0.5) 100 ($z1 - 2.5) 0 40
-    Aim-Top $x1 99 $z1
+    Stand-Aim ($x1 + 0.5) 100 ($z1 - 2.5) 40 $x1 $z1
     Click left
     Click right
 }
@@ -189,8 +197,7 @@ if ($part -eq '1') {
     # The bed orders already are building orders: the tutorial ticks the first building step by itself.
     Check "a building order holds at once, then: $(Shown-Title)" ((Shown-Title) -eq (Title 'building.rotate'))
     Pick 4 "block__$ns`__timber_barricade"
-    Go -11.5 100 -14.5 0 45
-    Aim-Top -12 99 -12
+    Stand-Aim -11.5 100 -14.5 45 -12 -12
     # R turns the ghost while it is being placed: after the click there is none.
     Step 'building.rotate' {
         Ctl key r tap | Out-Null
