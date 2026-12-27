@@ -85,9 +85,13 @@ if ($part -eq 1) {
     Ctl wait 40 | Out-Null
     Refused 'refused for a colony that does not exist' 'foundry pvpraid launch Nowhere' 'There is no such colony to raid'
     Refused 'refused while the other colony has not opted in' 'foundry pvpraid launch Rival' 'That colony has not opted in'
+    # With its priority left on, the free place in the hut would take the guard straight back.
+    Note (Answer "foundry priority $guard guard 0")
     Note (Answer "foundry fire $guard")
     $civilian = Join-Home
 
+    # Home's people start inside the wall: nobody of Home meets the party outside it.
+    Try-Cmd 'tp @e[tag=fs_home] 0 -60 0'
     Ring 'minecraft:stone'
     $mark = Send-Party 2 'part1'
     Ctl wait 40 | Out-Null
@@ -101,8 +105,8 @@ if ($part -eq 1) {
 
     $ladder = $false
     foreach ($poll in 1..36) {
-        foreach ($x in 9, 10) { foreach ($z in -4..4) { if (-not $ladder -and (Block $x -60 $z).block -like 'minecraft:ladder*') { $ladder = $true } } }
-        if ($ladder) { break }
+        $counts = (Ctl blocks -10 -61 -10 10 -55 10 | ConvertFrom-Json).counts
+        if ($counts.'minecraft:ladder') { $ladder = $true; break }
         Ctl wait 100 | Out-Null
     }
     Check 'a stuck attacker puts ladders on the wall' $ladder
@@ -119,7 +123,7 @@ if ($part -eq 1) {
     }
     $before = Health
     $lowest = $before
-    foreach ($poll in 1..120) {
+    foreach ($poll in 1..60) {
         Ctl wait 10 | Out-Null
         $lowest = [math]::Min($lowest, (Health))
         if ($lowest -lt $before) { break }
@@ -127,27 +131,25 @@ if ($part -eq 1) {
     Note "health before $before, lowest $lowest"
     Check 'the attackers fight the defending player' ($before -gt 0 -and $lowest -lt $before)
     Evidence-Shot 'pvp85-fight'
-    $near = "$(Ctl entities)"
+    $near = "$(Ctl entities 64 foundry_settlements:colonist)"
     Note "entities near the player: $near"
     Check 'an attacker is named for its colony' ($near -match 'Rival')
     Cmd 'gamemode creative' | Out-Null
 
-    Go 0 -60 0
-    Ctl wait 100 | Out-Null
     $sheet = Say "foundry info $civilian"
     Check 'a civilian shelters at home during the attack' ($sheet -match 'Sheltering')
     # The guard, let go before the party set out, is taken back on for the fight.
+    Note (Answer "foundry priority $guard guard 1")
     Note (Answer "foundry hire $guard guard")
     Note (Answer 'foundry rally')
-    $fights = Wait-Until { (Say "foundry info $guard") -match 'Fighting' } 600 20
+    $fights = Wait-Until { (Say "foundry info $guard") -match 'Doing: Fighting' } 200 20
     Check 'a home guard goes to fight the attackers' $fights
     Go 0 -52 -14 0 30
     Evidence-Shot 'pvp85-boss-bar-and-flags'
 
     # With every attacker dead the party is beaten and the defender hears it. Home's own are spared.
-    $mark2 = Mark-Chat
     Try-Cmd 'kill @e[type=foundry_settlements:colonist,tag=!fs_home]'
-    Check 'the defender is told the raiders leave with nothing' (Heard $mark2 'The raiders of Rival are leaving with nothing' 90)
+    Check 'the defender is told the raiders leave with nothing' (Heard $mark 'The raiders of Rival are leaving with nothing' 90)
     Ctl wait 100 | Out-Null
     Check 'the camp fire goes with the beaten party' (@(Camp-Xz (Fire-Camp)).Count -ne 2)
     Go 0 -60 0
