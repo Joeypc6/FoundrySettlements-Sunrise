@@ -163,5 +163,40 @@ try {
     Evidence-Shot '40-cancelled'
 } catch { Note "part 4 stopped: $_" }
 
+# Part 5 (#706): an order for raw materials that are not stored (iron ore in a mine zone, a tree, no coal), and a
+# netherite upgrade at a smithing table.
+Expect 'pickaxe order waits for the miners', 'one iron pickaxe from mined ore and a felled tree', 'no coal anywhere in storage', 'upgrade order accepted', 'netherite sword keeps its enchantment', 'template used up'
+try {
+    Cmd "data remove block $chest Items" | Out-Null
+    Cmd 'setblock -2 100 0 minecraft:air' | Out-Null
+    Cmd 'setblock -2 100 0 minecraft:furnace' | Out-Null
+    Try-Cmd 'kill @e[type=minecraft:item]'
+    Cmd 'setblock 4 100 -3 minecraft:smithing_table' | Out-Null
+    Cmd 'fill 8 100 8 10 100 8 minecraft:iron_ore' | Out-Null
+    Cmd 'fill 7 102 -10 9 104 -8 minecraft:oak_leaves' | Out-Null
+    Cmd 'fill 8 100 -9 8 103 -9 minecraft:oak_log' | Out-Null
+    $stock = 'minecraft:stone_pickaxe', 'minecraft:wooden_axe', 'minecraft:netherite_upgrade_smithing_template', 'minecraft:diamond_sword[minecraft:enchantments={"minecraft:sharpness":3}]', 'minecraft:netherite_ingot'
+    for ($slot = 0; $slot -lt $stock.Count; $slot++) { Cmd "item replace block $chest container.$slot with $($stock[$slot])" | Out-Null }
+    Say 'foundry zone mine 8 100 8 10 100 8' | Out-Null
+    Say 'foundry zone forest 6 100 -11 10 100 -7' | Out-Null
+    foreach ($n in $names) { foreach ($work in 'mine', 'lumber', 'smith') { Say "foundry priority $n $work 1" | Out-Null } }
+    Ctl wait 120 | Out-Null
+    $answer = Say 'foundry craft make minecraft:iron_pickaxe 1'
+    $checks['pickaxe order waits for the miners'] = $answer -match 'will craft' -and $answer -match 'raw.iron'
+    $answer = Say 'foundry craft make minecraft:netherite_sword 1'
+    $checks['upgrade order accepted'] = $answer -match 'will craft'
+    $deadline = [int] ((Get-Date) - $started).TotalSeconds + 200
+    Await $deadline { (Stored 'minecraft:iron_pickaxe') -and (Stored 'minecraft:netherite_sword') }
+    $data = Block-Data $chest
+    Note $data
+    $checks['one iron pickaxe from mined ore and a felled tree'] = (Count-Item $data 'minecraft:iron_pickaxe') -eq 1
+    $checks['no coal anywhere in storage'] = (Count-Item $data 'minecraft:coal') -eq 0
+    $checks['netherite sword keeps its enchantment'] = (Count-Item $data 'minecraft:netherite_sword') -eq 1 -and $data -match 'sharpness"?: 3'
+    $checks['template used up'] = $checks['netherite sword keeps its enchantment'] -and (Count-Item $data 'minecraft:netherite_upgrade_smithing_template') -eq 0
+    Say 'foundry roster' | Out-Null
+    Say 'foundry zones' | Out-Null
+    Evidence-Shot '50-raw-and-smithing'
+} catch { Note "part 5 stopped: $_" }
+
 foreach ($k in $checks.Keys) { Note ("CRAFT $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = -not ($checks.Values -contains $false)
