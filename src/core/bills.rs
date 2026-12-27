@@ -768,7 +768,7 @@ impl Camp {
     }
 
     /// The nearest stockpile to `at` that takes another `item`.
-    fn bill_stockpile(&self, w: &dyn World, item: &str, at: Pos) -> Option<Pos> {
+    pub(crate) fn bill_stockpile(&self, w: &dyn World, item: &str, at: Pos) -> Option<Pos> {
         let mut all = self.rt.stockpiles.clone();
         all.retain(|p| self.accepts(*p, item) && self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)) && !self.rt.no_room.contains_key(&(*p, item.to_owned())));
         all.sort_by_key(|p| manhattan(*p, at));
