@@ -184,16 +184,16 @@ fn an_ore_counts_only_while_the_miners_take_ores() {
 #[test]
 fn a_pickaxe_a_miner_is_walking_to_fetch_still_counts() {
     let (mut m, mut camp) = setup(vec![recipe(
-        "test:ingot",
-        &[("minecraft:raw_iron", 1)],
-        "test:ingot",
+        "test:gem",
+        &[("minecraft:diamond", 1)],
+        "test:gem",
     )]);
-    quarried(&mut m, &mut camp, 2, "minecraft:iron_ore");
-    stock(&mut m, "minecraft:stone_pickaxe", 1);
-    assert!(run(&mut camp, &mut m, 200, |c, m| in_stock(m, "minecraft:stone_pickaxe") == 1
-        && c.available(m, STOCK, "minecraft:stone_pickaxe") == 0));
-    order(&mut camp, &m, "test:ingot", 1).unwrap();
-    assert_eq!(wants(&camp), [("minecraft:raw_iron", 1)]);
+    quarried(&mut m, &mut camp, 2, "minecraft:diamond_ore");
+    stock(&mut m, "minecraft:iron_pickaxe", 1);
+    assert!(run(&mut camp, &mut m, 200, |c, m| in_stock(m, "minecraft:iron_pickaxe") == 1
+        && c.available(m, STOCK, "minecraft:iron_pickaxe") == 0));
+    order(&mut camp, &m, "test:gem", 1).unwrap();
+    assert_eq!(wants(&camp), [("minecraft:diamond", 1)]);
 }
 
 #[test]
