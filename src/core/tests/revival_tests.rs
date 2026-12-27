@@ -156,6 +156,45 @@ fn a_newcomer_does_not_take_the_name_of_someone_who_can_be_revived() {
     assert_eq!(traders::pick_name(&camp, 0), "Aldric");
 }
 
+/// One line per path that names a newcomer, against one line per place a revivable body can be.
+#[test]
+fn no_path_gives_a_newcomer_the_name_of_someone_who_can_be_revived() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].name = "Aldric".into();
+    let id = camp.colonists[0].id;
+    camp.died(id, "stab", [2, 64, 2], 1_000).expect("corpse recorded");
+    let body = camp.corpses.remove(0);
+
+    type Put = fn(&mut Camp, corpses::Corpse);
+    let holders: [(&str, Put); 4] = [
+        ("lying", |camp, body| camp.corpses.push(body)),
+        ("buried", |camp, body| camp.burials.push(corpses::Burial { name: "Aldric".into(), grave: [2, 64, 2], died: 1_000, buried: 1_100, hut: None, body: Some(Box::new(body)) })),
+        ("bagged", |camp, corpse| camp.bagged.push(crate::core::net_cells::Bagged { token: 1, corpse, seen: 0 })),
+        ("risen", |camp, corpse| camp.risen.push(crate::core::mobs::risen::RisenRecord { camp_owner: camp.owner, entity: 9, corpse, phase: Default::default() })),
+    ];
+    for (holder, put) in holders {
+        camp.corpses.clear();
+        camp.burials.clear();
+        camp.bagged.clear();
+        camp.risen.clear();
+        put(&mut camp, body.clone());
+        // Births, quests, rumours, the crypt, events, traders and their escorts.
+        assert_eq!(traders::pick_name(&camp, 0), "Brenna", "pick_name, {holder}");
+        // `/foundry recruit`.
+        assert_eq!(crate::core::captivity::pick_recruit_name(&camp, &["Aldric", "Bram"]), "Bram", "recruit, {holder}");
+        // The traveller.
+        assert_eq!(camp.free_name(&["Aldric", "Bram"], 0), Some("Bram"), "traveller, {holder}");
+        // A villager who settles, named before the colony was known.
+        camp.trade.guests.clear();
+        let mut strays = vec![crate::core::strays::Stray { uuid: 77, name: "Aldric".into(), what: crate::core::strays::StrayKind::Settler { skill: Work::Farm, level: 2 }, dimension: crate::core::strays::OVERWORLD.into() }];
+        let at = camp.center.map(f64::from);
+        m.guests.insert(77, at);
+        assert_eq!(crate::core::strays::adopt(&mut strays, std::slice::from_mut(&mut camp), &mut m, 2_000), 1, "settler, {holder}");
+        assert_ne!(camp.trade.guests[0].name, "Aldric", "settler, {holder}");
+    }
+}
+
 #[test]
 fn a_revived_colonist_can_die_again() {
     let mut m = Mock::default();

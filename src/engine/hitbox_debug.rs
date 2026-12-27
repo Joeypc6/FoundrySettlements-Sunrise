@@ -193,17 +193,23 @@ fn worn(host: &dyn ServerHost, entity: EntityRef) -> Vec<ArmourEntry> {
         .collect()
 }
 
-/// The parts a colonist or raid unit has lost; none while the state is held.
+/// The parts a colonist, faction resident or raid unit has lost; a camp's colonist shows none while the
+/// state is held.
 fn lost_parts(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) -> Vec<(Kind, Side)> {
     if kind != crate::engine::COLONIST {
         return crate::engine::raider_body::lost(entity.id().get());
     }
     let Some(uuid) = entity.uuid(host) else { return Vec::new() };
-    crate::engine::state::try_with_state(|s| {
+    let colonist = crate::engine::state::try_with_state(|s| {
         s.camps.iter().find_map(|c| c.by_uuid(uuid).and_then(|id| c.index(id)).map(|i| hitboxes::lost_parts(&c.colonists[i].body)))
     })
-    .flatten()
-    .unwrap_or_default()
+    .flatten();
+    // A faction resident is of the colonist's kind, but its body is a unit's (`raider_body`).
+    of_colonist_kind(colonist, || crate::engine::raider_body::lost(entity.id().get()))
+}
+
+fn of_colonist_kind(colonist: Option<Vec<(Kind, Side)>>, unit: impl FnOnce() -> Vec<(Kind, Side)>) -> Vec<(Kind, Side)> {
+    colonist.unwrap_or_else(unit)
 }
 
 /// The boxes of the bodies nearest `at`: colonists, raiders and animals.
@@ -355,6 +361,13 @@ mod tests {
     use super::*;
     use crate::core::body::{Kind, Side};
     use crate::core::hitboxes::Pose;
+
+    #[test]
+    fn a_resident_no_camp_knows_loses_the_boxes_its_unit_body_lost() {
+        let arm = vec![(Kind::Arm, Side::Left)];
+        assert_eq!(of_colonist_kind(None, || arm.clone()), arm);
+        assert_eq!(of_colonist_kind(Some(Vec::new()), || arm.clone()), Vec::new(), "a colonist's own body decides");
+    }
 
     #[test]
     fn the_overlay_switch_sets_or_flips_one_op() {

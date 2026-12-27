@@ -719,15 +719,8 @@ const NAMES: [&str; 24] = [
 
 /// A name for a newcomer, not one a colonist or guest already has when one is free.
 pub fn pick_name(camp: &Camp, r: u64) -> String {
-    let used = |n: &str| {
-        camp.colonists.iter().any(|c| c.name == n)
-            || camp.kidnapped.iter().any(|k| k.info.name == n)
-            || camp.name_held_by_the_dead(n)
-            || camp.trade.guests.iter().any(|g| g.name == n)
-            || camp.trade.caravan.as_ref().is_some_and(|c| c.name == n)
-    };
     let start = (r % NAMES.len() as u64) as usize;
-    (0..NAMES.len()).map(|k| NAMES[(start + k) % NAMES.len()]).find(|n| !used(n)).unwrap_or(NAMES[start]).to_owned()
+    camp.free_name(&NAMES, start).unwrap_or(NAMES[start]).to_owned()
 }
 
 /// A standing spot (feet) on the ground of column (`x`, `z`) within a dozen blocks of `y0`.

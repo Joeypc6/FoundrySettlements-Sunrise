@@ -232,10 +232,30 @@ impl RevivalSideEffect {
 }
 
 impl Camp {
-    /// A body or grave that can still be revived keeps its name: no newcomer gets it.
-    pub(crate) fn name_held_by_the_dead(&self, n: &str) -> bool {
-        self.corpses.iter().any(|c| c.name == n && c.snapshot.is_some())
+    /// Whether a newcomer may not be called `n`: somebody here has the name (living, captive, guest,
+    /// visitor or caravan), or a body that can still be revived does. Every path that names a newcomer
+    /// asks this (`revival_tests::no_path_gives_a_newcomer_the_name_of_someone_who_can_be_revived`).
+    pub(crate) fn name_taken(&self, n: &str) -> bool {
+        self.colonists.iter().any(|c| c.name == n)
+            || self.kidnapped.iter().any(|k| k.info.name == n)
+            || self.trade.guests.iter().any(|g| g.name == n)
+            || self.trade.caravan.as_ref().is_some_and(|c| c.name == n)
+            || self.visitor.as_ref().is_some_and(|v| v.name == n)
+            || self.name_held_by_the_dead(n)
+    }
+
+    /// The first of `names`, from `start` round, that a newcomer may have.
+    pub(crate) fn free_name<'a>(&self, names: &[&'a str], start: usize) -> Option<&'a str> {
+        (0..names.len()).map(|k| names[(start + k) % names.len()]).find(|n| !self.name_taken(n))
+    }
+
+    /// A body that can still be revived keeps its name, wherever it is: lying, buried, bagged or walking.
+    fn name_held_by_the_dead(&self, n: &str) -> bool {
+        let held = |c: &super::corpses::Corpse| c.name == n && c.snapshot.is_some();
+        self.corpses.iter().any(held)
             || self.burials.iter().any(|b| b.name == n && b.body.as_ref().is_some_and(|c| c.snapshot.is_some()))
+            || self.bagged.iter().any(|b| held(&b.corpse))
+            || self.risen.iter().any(|r| held(&r.corpse))
     }
 }
 
