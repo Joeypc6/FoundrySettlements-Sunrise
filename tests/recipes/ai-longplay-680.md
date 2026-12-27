@@ -51,10 +51,17 @@ A colonist without a bed is not counted as tired: check the roster for "No Bed" 
 | wave23-lane-q `1b820c98`, 26140 ticks | 0.8 / 1.0 (first day 0.9 / 1.3) | 28.7 | 0 | 1 | 0 | 0.0 / 1 | 228 | 54 | 0 | all limits met (stricter counters) |
 | generated land `f4960ca2`, 26177 ticks | 0.1 / 0.2 (first day 0.1 / 0.3) | 0.0 | 0 | 0 | 0 | 0.0 / 3 | 81 | 75 | 1 | all limits met |
 | flat `f4960ca2`, parts 1 and 2 only, 22041 ticks | 1.4 / 2.4 (first day 1.8 / 2.7) | 1.8 | 0 | 1 | 0 | 0.0 / 1 | 0 | 61 | 0 | all limits met (two parts) |
+| flat `61684638`, 26225 ticks | 0.4 / 0.8 (first day 0.7 / 1.2) | 5.7 | 0 | 0 | 1 | 0.0 / 3 | 75 | 57 | 0 | stuck over limit |
+| flat `8d1413c3`, 26100 ticks | 0.6 / 1.6 (first day 0.9 / 2.4) | 3.5 | 0 | 0 | 0 | 0.0 / 4 | 79 | 71 | 0 | all limits met |
 
 The rows are not fully comparable. The older table counted held up work as idle, and that run's colony had
 vanilla beds, which are never homes inside the claim, so nobody's bedtime was measured. One run of each: results
 differ between runs (with the same mod code, an earlier try of the first two parts had a longest pause of 1 tick).
+
+The `61684638` run broke the stuck limit: a colonist on the way to a store moved less than a block for 400 ticks
+while the walker reported progress, so the 160-tick give-up never fired. From `8d1413c3` the give-up also looks at the
+cells the colonist walks. Both runs are on a patched engine, one run each, with a zombie fought and killed at the end.
+In the `8d1413c3` run one colonist ate in passing (two breads, from food 47).
 
 Breaches of the wave26 run:
 
