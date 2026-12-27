@@ -82,7 +82,8 @@ if ($part -eq '1') {
         Try-Cmd 'kill @e[type=minecraft:wither]'
         Try-Cmd 'kill @e[type=minecraft:item]'
         $mobs = Say 'foundry mobs'
-        $nobody = "$((Ctl command 'foundry colonist awake Nobody 3' | ConvertFrom-Json).chat -join ' ')"
+        # A world under 3 days old refuses the days before it looks for the name, so ask for none.
+        $nobody = Ask 'foundry colonist awake Nobody 0'
         Note "mobs: $mobs | nobody: $nobody"
         $checks['48 foundry mobs answers and an unknown colonist is refused'] = $mobs -match 'mob event' -and $nobody -match 'No colonist named Nobody'
         # Guano to bone meal through a crafter, read as the item it throws out.
@@ -282,6 +283,10 @@ if ($part -eq '3') {
     $checks['49 setup: a town hall stands'] = (Ask 'execute if block 6 -60 5 foundry_settlements:town_hall') -match 'Test passed'
     Close-Screen
     Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+    $mobs = Say 'foundry mobs'
+    $nobody = Ask 'foundry colonist awake Nobody 0'
+    Note "mobs: $mobs | nobody: $nobody"
+    $checks['48 foundry mobs answers and an unknown colonist is refused'] = $mobs -match 'mob event' -and $nobody -match 'No colonist named Nobody'
 
     Run-Group '48 a Piglin in the Nether' {
         Cmd 'execute in minecraft:the_nether run tp @s 0 101 0' | Out-Null
