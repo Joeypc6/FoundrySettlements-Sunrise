@@ -159,6 +159,8 @@ if ($part -eq '1') {
         Say 'foundry memorials' | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '20-memorials-revive-button'
+        # Counted before the order: the doctor may be done before the shots are.
+        $count = Colonists
         # One button for each body that can be revived, in the order they fell: the patient's is the last.
         Say "foundry debug press RevivalMark $([int] ($null -ne (Body-Of $dead)))" | Out-Null
         Ctl wait 10 | Out-Null
@@ -170,10 +172,9 @@ if ($part -eq '1') {
         Note (Say 'foundry jobs')
         Note "stockpile: $((Cmd "data get block $store").chat -join ' ')"
         Note (Say 'foundry stock')
-        $lies = (Body-Of $patient).at
-        Note "block under the body: $((Block $lies[0] $lies[1] $lies[2]).block)"
+        $body = Body-Of $patient
+        if ($body) { Note "block under the body: $((Block $body.at[0] $body.at[1] $body.at[2]).block)" }
         Note (Say 'foundry roster')
-        $count = Colonists
         $back = $false
         foreach ($i in 1..60) {
             if ($null -eq (Body-Of $patient) -and (Colonists) -eq $count + 1) { $back = $true; break }
