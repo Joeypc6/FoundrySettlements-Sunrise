@@ -7,7 +7,7 @@ Code audit of 2026-12-24. "Done" means a colonist task covers the behaviour in c
 | Hold the item being used | Done | `engine/world.rs::keep_hands`; `engine/citizens.rs::animate` raises the holding arm |
 | Swing while mining, chopping and fighting; use pose while eating and drawing a bow | Done | `engine/citizens.rs` swings on a running break or attack task; `engine/world.rs` sends the eat cue; `engine/action_poses.rs::bow_draw_cue` |
 | Show worn armour and receive its protection | Done | `engine/citizens.rs` draws it; `core/body_armour.rs::armour_roll` |
-| Sneak, sprint, swim | Done | `engine/pathing.rs::walk_with_caution` (crouches and goes slower beside a drop past the safe fall, or lava, fire or deep water below; not when fleeing, fighting, drafted, swimming, climbing or riding); sprint and swimming there too; `core/pathing.rs::Grid::step` leaves water onto a bank |
+| Sneak, sprint, swim | Done | `engine/pathing.rs::walk_with_caution` (crouches and goes slower beside a drop past the safe fall, or lava, fire or deep water below; not when fleeing, fighting, drafted, swimming, climbing or riding, nor builders at their building, escaping prisoners or downed colonists); sprint and swimming there too; `core/pathing.rs::Grid::step` leaves water onto a bank |
 | Climb ladders and vines | Done | `core/pathing.rs::Grid::climbable` |
 | Break and place any block with the right tool and speed | Done (#522) | `/foundry order break` and `place`; `core/work.rs::add_block_order`, `core/dig_time.rs` |
 | Craft at a crafting table and stonecutter | Done | `core/craft_orders.rs`, `core/craft_permission.rs::Station` |
@@ -29,4 +29,4 @@ Code audit of 2026-12-24. "Done" means a colonist task covers the behaviour in c
 | Throw potions, use totems | Done, but see the splash gap | `/foundry potion`; `core/camp.rs::protect_with_totem`. A splash potion affects no colonist on Sunrise 206002f7 (its splash passes over every mod mob); a lingering one does |
 | Use ender pearls (the issue says maybe) | Not built | no pearl task |
 
-Game proofs: `tests/pc/actions-337.ps1` (lids, villager trade, modded food; `FOUNDRY_PART=moves`: crouching on a bridge, ladder, doors, button, lever, gate, horse, boat; `FOUNDRY_PART=deeds`: shield, crossbow, eating, potions, totem, breeding; sheets `docs/evidence/337-*.jpg`, result lines `docs/evidence/337-runs.txt`), `tests/pc/tools-522.ps1` (block orders) and `tests/pc/legs-hands-583.ps1` (legs and swimming).
+Game proofs: `tests/pc/actions-337.ps1` (lids, villager trade; modded food: not run yet; `FOUNDRY_PART=moves`: crouching on a bridge, ladder, doors, button, lever, gate, horse, boat; `FOUNDRY_PART=deeds`: shield, crossbow, eating, potions, totem, breeding; sheets `docs/evidence/337-*.jpg`, result lines `docs/evidence/337-runs.txt`), `tests/pc/tools-522.ps1` (block orders) and `tests/pc/legs-hands-583.ps1` (legs and swimming: not run yet).
