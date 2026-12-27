@@ -241,7 +241,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     let menu = window::open(host, player, &view, replace).map_err(failed)?;
     // A veto by another mod leaves the old window as it was.
     let Some(menu) = menu else { return Ok(()) };
-    let window = menu.container_id(&*host);
+    let window = window_of(&*host, player, menu);
     with_state(|s| {
         let shown = match (seller, offer_base) {
             (Some(session), _) => Shown::Seller(targets, session),
@@ -1275,13 +1275,19 @@ pub fn flush(host: &mut dyn ServerHost, time: u64) {
         });
         if changed {
             if let Ok(Some(menu)) = window::open(host, player, &view, MenuReplace::InPlace) {
-                let window = menu.container_id(&*host);
+                let window = window_of(&*host, player, menu);
                 with_state(|s| {
                     s.screens.insert(uuid, Open { camp: camp_id, screen: Screen::Activity, shown: Shown::Window(targets), window });
                 });
             }
         }
     }
+}
+
+/// The window id of the menu just opened. The handle of one that replaced a window in place names none, and a
+/// screen recorded without its window is never forgotten when closed: then the one the player has open.
+fn window_of(host: &dyn Host, player: PlayerRef, menu: MenuRef) -> Option<i32> {
+    menu.container_id(host).or_else(|| player.container_menu(host)?.container_id(host))
 }
 
 /// A player's menu closed: forget their screen (unless it was replaced by a newer one).
