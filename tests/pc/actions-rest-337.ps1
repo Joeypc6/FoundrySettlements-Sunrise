@@ -206,12 +206,12 @@ Part 'bow' {
     Cmd "setblock $chest minecraft:chest" | Out-Null
     Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
     Say "foundry zone stockpile $chest $chest" | Out-Null
-    $archer = Fighter 30.5 10.5
+    $archer = Fighter -4.5 16.5
     $a = Uuid $archer
     Cmd "item replace entity $a weapon.mainhand with minecraft:bow" | Out-Null
     Draft $archer
-    $foe = Foe '38.5 100 10.5'
-    Camera 34.0 102 4.5 0 20
+    $foe = Foe '4.5 100 16.5'
+    Camera 0.0 102 10.5 0 20
     $shot = Until 45 { (Health $foe) -lt 1000 }
     Evidence-Shot 'r5-bow'
     $left = Arrows
@@ -224,12 +224,12 @@ Part 'bow' {
 $fighter = $null
 Part 'switch' {
     Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
-    $script:fighter = Fighter 30.5 -18.5
+    $script:fighter = Fighter 14.5 -18.5
     $f = Uuid $fighter
     Cmd "item replace entity $f weapon.mainhand with minecraft:crossbow" | Out-Null
     Draft $fighter
-    $foe = Foe '42.5 100 -18.5'
-    Camera 30.0 101 -13.5 180 20
+    $foe = Foe '23.5 100 -18.5'
+    Camera 14.0 101 -13.5 180 20
     $shot = Until 45 { (Health $foe) -lt 1000 }
     Note "crossbow: foe health $(Health $foe), holds $(Held $f)"
     # Sixty-three short of a full stack is one sword; the rest of the pack fills with cobblestone.
@@ -253,7 +253,7 @@ Part 'switch' {
     $sorted = @($drops | Sort-Object)
     Note "crits: highest y $hop, blows took $($drops -join ', ')"
     $checks['6 hops and lands a harder falling blow'] = $hop -gt 100.35 -and $sorted.Count -ge 2 -and $sorted[-1] -ge 1.3 * $sorted[0]
-    Cmd "tp $foe 42.5 100 -18.5 90 0" | Out-Null
+    Cmd "tp $foe 23.5 100 -18.5 90 0" | Out-Null
     $back = $sword -and (Until 30 { (Held $f) -match 'crossbow' })
     $checks['5 takes the crossbow back when the foe is away'] = $back
     Try-Cmd "kill $foe"
@@ -288,7 +288,7 @@ Part 'drop' {
     Evidence-Shot 'r7-inventory'
     $before = Say "foundry debug pack $fighter"
     # Hand over is the right-hand button of the last bag row.
-    Ctl click-at 462 222 | Out-Null
+    Ctl click-at 390 230 | Out-Null
     Ctl wait 20 | Out-Null
     Evidence-Shot 'r7-handed'
     $after = Say "foundry debug pack $fighter"
