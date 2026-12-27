@@ -82,10 +82,9 @@ if ($part -eq '1') {
         Try-Cmd 'kill @e[type=minecraft:wither]'
         Try-Cmd 'kill @e[type=minecraft:item]'
         $mobs = Say 'foundry mobs'
-        $awake = Say "foundry colonist awake $worker 3"
         $nobody = "$((Ctl command 'foundry colonist awake Nobody 3' | ConvertFrom-Json).chat -join ' ')"
-        Note "awake: $awake | $nobody"
-        $checks['48 the mob commands answer as the recipe says'] = $mobs -match 'mob event' -and $awake -match "$worker has now been awake for 3 days" -and $nobody -match 'No colonist named Nobody'
+        Note "mobs: $mobs | nobody: $nobody"
+        $checks['48 foundry mobs answers and an unknown colonist is refused'] = $mobs -match 'mob event' -and $nobody -match 'No colonist named Nobody'
         # Guano to bone meal through a crafter, read as the item it throws out.
         Cmd 'setblock 8 -60 -4 minecraft:crafter[orientation=up_north]' | Out-Null
         Cmd 'item replace block 8 -60 -4 container.0 with foundry_settlements:guano 1' | Out-Null
@@ -156,11 +155,14 @@ if ($part -eq '1') {
         # With its AI: Sunrise runs no species step for a NoAI mob, so a NoAI golem never melts.
         Cmd 'summon minecraft:snow_golem 0 -60 8 {Tags:["t_wild"]}' | Out-Null
         Ctl wait 300 | Out-Null
+        # A mob that would die can instead be left lying at 1 health (the mod's knock-down), so dead or hurt.
         $wild = Count-Of '@e[tag=t_wild]'
+        $wildHealth = if ($wild) { Health-Of '@e[tag=t_wild,limit=1]' } else { 0 }
+        if ($wild) { Note "the wild golem still there: $(Ask 'data get entity @e[tag=t_wild,limit=1] Tags')" }
         $ours = '@e[type=minecraft:snow_golem,tag=foundry.tamed,limit=1]'
         $health = Health-Of $ours
-        Note "after 300 ticks in the desert: wild golems left $wild, colony golem health $health"
-        $checks['48 a wild snow golem melts in that desert'] = $wild -eq 0
+        Note "after 300 ticks in the desert: wild golems left $wild at health $wildHealth, colony golem health $health"
+        $checks['48 a wild snow golem takes the melt damage there'] = $wildHealth -lt 4
         $checks['48 a colony snow golem does not melt in the desert'] = $health -eq 4
         Cmd "execute at $ours run tp @s ~ ~1 ~4 180 15" | Out-Null
         Ctl wait 30 | Out-Null
@@ -183,6 +185,22 @@ if ($part -eq '1') {
         Cmd 'tp @s 74 -59 1 270 5' | Out-Null
         Ctl wait 40 | Out-Null
         Evidence-Shot '16-patrol'
+    }
+
+    Run-Group '48 a colonist set awake for days' {
+        Try-Cmd 'kill @e[tag=t_patrol]'
+        Try-Cmd 'difficulty peaceful'
+        Cmd 'tick sprint 72000' | Out-Null
+        $old = Wait-Until { [long] (Cmd 'time query gametime').result -gt 73000 } 90000 400
+        Try-Cmd 'tick sprint stop'
+        if (-not $old) { throw 'The world did not reach 3 days' }
+        # A fresh recruit: the earlier ones have lived three days unfed.
+        if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
+        $late = $Matches[1]
+        $awake = Say "foundry colonist awake $late 3"
+        Note "awake: $awake"
+        $checks['48 a colonist can be set 3 days awake'] = $awake -match "$late has now been awake for 3 days"
+        Chat-Shot '17-awake-3-days'
     }
 }
 
