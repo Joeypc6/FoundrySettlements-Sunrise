@@ -644,3 +644,14 @@ fn stone_in_the_miners_packs_counts_toward_the_target() {
     add(m.cargo.entry(id).or_default(), "minecraft:cobblestone", 16);
     assert!(digs(&board(&mut camp, &m)).is_empty());
 }
+
+#[test]
+fn an_order_does_not_wait_for_cells_nobody_may_dig() {
+    let (mut camp, mut m, pit) = setup(1);
+    camp.colonists[0].priorities.set(Work::Mine, 1);
+    camp.colonists[0].workplace = Some(camp.workplaces[0].id);
+    let dirt = |camp: &Camp, m: &Mock| camp.can_gather(m).get("minecraft:dirt").copied().unwrap_or(0);
+    let all = dirt(&camp, &m);
+    m.foreign_storage.push([2, pit.top, 14]);
+    assert_eq!(dirt(&camp, &m), all - 1);
+}

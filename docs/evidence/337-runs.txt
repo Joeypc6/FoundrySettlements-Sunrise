@@ -49,3 +49,57 @@ MOVES337 4 gets down at the goal PASS
 MOVES337 5 crosses the water by boat PASS
 MOVES337 5 lands dry on the far shore PASS
 RUN PASS
+== s-rest-15 (patched engine)
+world Fs2310359 (flat) ready after 51 s; tree 50952c61; tests/pc/actions-rest-337.ps1
+REST337 1 opens the trapdoor over a ladder and goes up PASS
+REST337 1 shuts the trapdoor behind PASS
+REST337 2 climbs vines PASS
+REST337 5 shoots a bow with arrows from stock PASS
+REST337 3 rides the minecart PASS
+REST337 3 is at the goal after the ride PASS
+REST337 4 wears the armour it was given PASS
+REST337 4 armour takes wear and health lost is less PASS
+REST337 5 shoots with the crossbow and takes the sword up close PASS
+REST337 5 takes the crossbow back when the foe is away PASS
+REST337 6 hops and lands a harder falling blow PASS
+REST337 7 Drop puts a pack stack on the ground PASS
+REST337 7 Hand over gives a pack stack to the player PASS
+REST337 8 the barrel opens as a colonist stores PASS
+RUN PASS
+== s-stations-4 (patched engine)
+world Fs2312125 (flat) ready after 57 s; tree cf217a75; tests/pc/actions-stations-337.ps1
+STATIONS337 crafting_table makes its item PASS
+STATIONS337 crafting_table has a colonist at it PASS
+STATIONS337 stonecutter makes its item PASS
+STATIONS337 stonecutter has a colonist at it PASS
+STATIONS337 furnace makes its item PASS
+STATIONS337 furnace has a colonist at it PASS
+STATIONS337 blast_furnace makes its item PASS
+STATIONS337 blast_furnace has a colonist at it PASS
+STATIONS337 loom makes its item PASS
+STATIONS337 loom has a colonist at it PASS
+STATIONS337 anvil makes its item PASS
+STATIONS337 anvil has a colonist at it PASS
+STATIONS337 smithing_table makes its item PASS
+STATIONS337 smithing_table has a colonist at it PASS
+STATIONS337 brewing_stand makes its item PASS
+STATIONS337 brewing_stand has a colonist at it PASS
+STATIONS337 enchanting_table makes its item PASS
+STATIONS337 enchanting_table has a colonist at it PASS
+RUN PASS
+== s-legs-1 (patched engine)
+world Fs2281804 (flat) ready after 38 s; tree f4b533a0; tests/pc/legs-hands-583.ps1
+LIMBS full pack: bow and shield lie on the ground once PASS
+LIMBS full pack: none of them left on the colonist PASS
+LIMBS room in the pack: bow and shield go into it once PASS
+LIMBS room in the pack: nothing on the ground PASS
+LIMBS one hand keeps the sword PASS
+LIMBS a hurt leg does not sprint PASS
+LIMBS a healed leg sprints again PASS
+LIMBS a hurt leg does not sprint when fleeing PASS
+LIMBS a crawl is much slower than a walk PASS
+LIMBS a healthy colonist crosses a moat 1 deep PASS
+LIMBS a healthy colonist crosses a moat 2 deep PASS
+LIMBS a hurt colonist that fell in gets back to a bank PASS
+LIMBS a colonist under water comes up before it drowns PASS
+RUN PASS

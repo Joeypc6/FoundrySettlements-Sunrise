@@ -1219,6 +1219,11 @@ pub(crate) fn take_redraws(s: &mut State) -> Vec<(u128, CampKey, Screen, u16)> {
 
 /// Draws the screens clicks asked for (called each server tick, outside any click).
 pub fn flush(host: &mut dyn ServerHost, time: u64) {
+    // A redraw's window has its number only once the engine has put it in place, a tick later.
+    let unnumbered: Vec<u128> = with_state(|s| s.screens.iter().filter(|(_, open)| open.window.is_none()).map(|(uuid, _)| *uuid).collect());
+    for uuid in unnumbered {
+        closed_unnamed(&*host, uuid);
+    }
     let mut queued = with_state(take_redraws);
     if time % 40 == 0 {
         queued.extend(with_state(|s| s.screens.iter().filter_map(|(&uuid, open)| {
@@ -1298,17 +1303,25 @@ pub fn closed(host: &dyn Host, player: PlayerRef, menu: Option<MenuRef>) {
 /// The state half of [`closed`]. The close hook is fired synchronously by `close_container` and by an
 /// opening that replaces a menu; where the state is held, forgetting waits for the next tick (`false`).
 pub(crate) fn closed_core(uuid: u128, window: Option<i32>) -> bool {
-    let done = try_with_state(|s| {
-        // Only the menu the screen is in: a redraw closes the old window after the new one is
-        // recorded, and that close must not forget the new screen.
-        if s.screens.get(&uuid).is_some_and(|open| open.window == window) {
-            forget(s, uuid);
-        }
-    });
-    if done.is_none() {
-        super::state::defer(Deferred::ScreenClosed { player: uuid, window });
+    let done = try_with_state(|s| named_close(s, uuid, window));
+    match done {
+        Some(true) => {}
+        // The screen's own window number isn't known yet: what is open a tick later says.
+        Some(false) => super::state::defer(Deferred::ScreenClosed { player: uuid, window: None }),
+        None => super::state::defer(Deferred::ScreenClosed { player: uuid, window }),
     }
-    done.is_some()
+    done == Some(true)
+}
+
+/// Forgets the screen if the closed window is the one it is in: a redraw closes the old window after the new one
+/// is recorded, and that close must not forget the new screen. False when the screen's window isn't known.
+fn named_close(s: &mut State, uuid: u128, window: Option<i32>) -> bool {
+    match s.screens.get(&uuid).map(|open| open.window) {
+        Some(None) => return false,
+        Some(shown) if shown == window => forget(s, uuid),
+        _ => {}
+    }
+    true
 }
 
 /// A close that named no window, a tick after it.
@@ -1317,10 +1330,14 @@ pub(crate) fn closed_unnamed(host: &dyn ServerHost, uuid: u128) {
     with_state(|s| unnamed_close(s, uuid, open_now));
 }
 
-/// The screen goes unless its window is still the open one (it was a redraw's old window that closed).
+/// The screen goes unless its window is still the open one (it was a redraw's old window that closed). One whose
+/// window isn't known yet takes the open one.
 fn unnamed_close(s: &mut State, uuid: u128, open_now: Option<i32>) {
-    if s.screens.get(&uuid).is_some_and(|open| open_now.is_none() || open.window != open_now) {
-        forget(s, uuid);
+    let Some(open) = s.screens.get_mut(&uuid) else { return };
+    match (open_now, open.window) {
+        (Some(now), None) => open.window = Some(now),
+        (Some(now), Some(shown)) if now == shown => {}
+        _ => forget(s, uuid),
     }
 }
 
@@ -1469,6 +1486,30 @@ mod window_tests {
         assert!(!s.screens.contains_key(&owner));
         assert!(!s.camps[0].caravan_report.contains_key(&owner));
         assert!(s.screens.contains_key(&FRIEND), "only their own screen");
+    }
+
+    #[test]
+    fn a_redrawn_window_takes_its_number_a_tick_later_and_still_closes() {
+        let (mut s, _, owner) = state();
+        s.screens.get_mut(&owner).unwrap().window = None;
+        // The replaced window's close may name any number: not forgotten on it, decided by what is open.
+        assert!(!named_close(&mut s, owner, Some(3)));
+        assert!(s.screens.contains_key(&owner));
+        unnamed_close(&mut s, owner, Some(4));
+        assert_eq!(s.screens[&owner].window, Some(4), "the window the redraw opened");
+        assert!(named_close(&mut s, owner, Some(3)), "the old window");
+        assert!(s.screens.contains_key(&owner));
+        assert!(named_close(&mut s, owner, Some(4)));
+        assert!(!s.screens.contains_key(&owner));
+    }
+
+    #[test]
+    fn a_redrawn_window_closed_before_its_number_is_known_stays_closed() {
+        let (mut s, _, owner) = state();
+        s.screens.get_mut(&owner).unwrap().window = None;
+        assert!(!named_close(&mut s, owner, Some(4)));
+        unnamed_close(&mut s, owner, None);
+        assert!(!s.screens.contains_key(&owner));
     }
 
     #[test]

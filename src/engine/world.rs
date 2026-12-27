@@ -2343,6 +2343,13 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn burn_ticks(&self, item: &str) -> Option<u32> {
+        let host = self.host.borrow();
+        let id = Identifier::parse(super::weapon_profiles::native_id(&**host, item)).ok()?;
+        let ticks = host.item_burn_time(host.item_key(&id)?)?;
+        u32::try_from(ticks).ok().filter(|&ticks| ticks > 0)
+    }
+
     fn cargo_free_slots(&self, c: ColonistId) -> usize {
         let used = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)).map_or(0, |cargo| cargo.stacks.len());
         Cargo::SLOTS.saturating_sub(used)
@@ -3074,6 +3081,10 @@ impl World for SunriseWorld<'_, '_> {
 
     fn shut_way(&mut self, p: Pos) -> bool {
         super::pathing::shut(&mut **self.host.get_mut(), self.level, p)
+    }
+
+    fn shut_by_colonist(&self, p: Pos) -> bool {
+        super::pathing::shut_lately(&**self.host.borrow(), self.level, p)
     }
 
     fn open_way(&mut self, p: Pos) -> bool {

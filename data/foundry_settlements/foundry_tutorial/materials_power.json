@@ -48,8 +48,8 @@
       "text_key": "tutorial.foundry_settlements.materials_power.machine.text",
       "guide": "power",
       "done_when": {
-        "type": "power_demand",
-        "eu": 1
+        "type": "powered_machines",
+        "n": 1
       }
     }
   ]

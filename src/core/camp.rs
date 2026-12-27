@@ -799,6 +799,11 @@ pub struct Runtime {
     pub craft_holds: HashMap<(Pos, String), Vec<(u32, u32)>>,
     pub craft_acting: Option<u32>,
     pub craft_retry: HashMap<String, u64>,
+    pub craft_plans: super::recipes::planning::CraftPlans,
+    /// Late answers to craft orders, one player each.
+    pub craft_answers: Vec<(u128, Line)>,
+    /// #706: bottles or powder of potion orders that could not be ordered, and why.
+    pub brew_short: Vec<(String, super::recipes::jobs::CraftError)>,
     pub asks: super::colonist_requests::RequestRt,
     /// #683: when the colony next looks at its meals.
     pub diet_next: u64,
@@ -2871,6 +2876,7 @@ impl Camp {
             self.plan(w);
             w.stand_still(false);
         }
+        self.step_craft_planning(w);
         self.lap(Part::Plan);
         self.step_iceboxes(w);
         self.pay_refunds(w);
@@ -3946,7 +3952,7 @@ impl Camp {
             for (i, part) in order.blueprint.parts.iter().enumerate() {
                 match w.block(order.part_pos(i)) {
                     BlockView::Unloaded => unloaded = true,
-                    BlockView::Block { id, .. } if blueprint::same_block(&id, &part.block) || self.cable_here(order.part_pos(i), &id) => {
+                    BlockView::Block { id, .. } if blueprint::stands(w, order.part_pos(i), &id, &part.block) || self.cable_here(order.part_pos(i), &id) => {
                         if order.ghosts && self.still_turned(w, order.part_pos(i)) {
                             turned.push(i);
                         }
@@ -4721,12 +4727,12 @@ impl Camp {
 
     /// Eats from a store it passes within reach of on its way somewhere else (#676): no detour, and only what a
     /// normal meal may be. None while the larder is short, so what there is goes to the hungry.
-    fn eat_in_passing(&mut self, i: usize, w: &mut dyn World, pos: Vec3, now: u64) {
+    pub(crate) fn eat_in_passing(&mut self, i: usize, w: &mut dyn World, pos: Vec3, now: u64) {
         let c = &self.colonists[i];
         let id = c.id;
         // A look every few ticks: a walker covers about a block in that.
         if c.hunger >= SNACK || c.prisoner.is_some() || (now + u64::from(id.0)) % 5 != 0
-            || c.task.as_ref().is_none_or(|t| t.kind == TaskKind::Eat) || self.food_short_now(w) {
+            || c.task.as_ref().is_none_or(|t| t.kind == TaskKind::Eat) || !self.store_near(pos) || self.food_short_now(w) {
             return;
         }
         let Some((from, item)) = self.passing_food(i, w, pos) else { return };
@@ -4738,6 +4744,14 @@ impl Camp {
         if self.act(i, w, &Action::Eat { item: item.clone() }, now).is_ok() {
             log::info!("foundry: {}: colonist c{} eats {item} in passing at food {hunger:.0}", self.name, id.0);
         }
+    }
+
+    /// Whether a place a meal may come from is within reach of `pos`. Positions only: no block, chest or
+    /// permission is read, so a walker far from every store costs nothing.
+    fn store_near(&self, pos: Vec3) -> bool {
+        let staging = self.orders.iter().filter(|o| !o.done).filter_map(|o| o.staging);
+        (self.rt.stockpiles.iter().chain(&self.colony_chests.known).chain(&self.rt.net.ready).copied().chain(staging))
+            .any(|p| dist2(pos, p) <= REACH2)
     }
 
     /// The food points one `item` gives.
@@ -4964,6 +4978,7 @@ impl Camp {
             Some(Action::PickUp { handle }) => self.edge_reach(i, &*w, *handle).is_some(),
             _ => false,
         };
+        let cooking = matches!(self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| &s.action), Some(Action::MachineRun { run }) if self.campfire_run(*run));
         let Some(task) = self.colonists[i].task.as_mut() else { return };
         let Some(mut stage) = task.stages.front().cloned() else {
             self.finish(i, now);
@@ -5012,6 +5027,8 @@ impl Camp {
             Action::Unleash { .. } => super::animals::leading::LET_GO_REACH2,
             Action::Hold | Action::Watch | Action::Recreate { .. } | Action::Beat { .. } | Action::Splash { .. } => 2.0,
             Action::Attack { .. } | Action::Interact { .. } | Action::BeatOut { .. } | Action::Trade { .. } => MELEE2,
+            // #706: close enough that the food popping off a campfire is within pick-up reach.
+            Action::MachineRun { .. } if cooking => 1.5 * 1.5,
             _ if super::animals::action_target(&stage.action).is_some() || super::mobs::action_target(&stage.action).is_some() => MELEE2,
             _ => REACH2,
         };
@@ -5665,7 +5682,7 @@ impl Camp {
                 let building = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
                 let block = if block.is_empty() { item } else { block };
                 let already_placed = self.rt.rules.task_queue && building
-                    && w.block(*pos).id().is_some_and(|id| blueprint::same_block(id, block));
+                    && w.block(*pos).id().is_some_and(|id| blueprint::stands(w, *pos, id, block));
                 super::construction::put_block(w, id, building, &super::construction::Placing { pos: *pos, item, block, yaw: *yaw, props })?;
                 if already_placed {
                     // The last survey may already have accounted for a player placement.
@@ -7922,7 +7939,7 @@ impl Camp {
     pub fn order_report(&self, id: u32, w: &dyn World) -> Vec<Line> {
         let Some(order) = self.orders.iter().find(|o| o.id == id) else { return vec![] };
         let total = order.blueprint.parts.len();
-        let done = (0..total).filter(|&i| w.block(order.part_pos(i)).id().is_some_and(|id| blueprint::same_block(id, &order.blueprint.parts[i].block) || self.cable_here(order.part_pos(i), id))).count();
+        let done = (0..total).filter(|&i| w.block(order.part_pos(i)).id().is_some_and(|id| blueprint::stands(w, order.part_pos(i), id, &order.blueprint.parts[i].block) || self.cable_here(order.part_pos(i), id))).count();
         let head = line!("job.foundry_settlements.order_head", "%s #%s: %s/%s placed%s", &order.blueprint.name, order.id, done, total, if order.done { line!("job.foundry_settlements.order_done", " (done)") } else { Line::lit("") });
         let mut lines = vec![head];
         if order.done {
@@ -8124,7 +8141,7 @@ fn keepable(cargo: &Counts, hired: Option<Work>, guard: bool) -> Counts {
 /// Whether the world still needs `job` (the board is up to [`PLAN_EVERY`] ticks old).
 pub fn still_open(job: &Job, w: &dyn World) -> bool {
     match &job.detail {
-        Detail::Place { pos, block, .. } => !w.block(*pos).id().is_some_and(|id| blueprint::same_block(id, block)),
+        Detail::Place { pos, block, .. } => !w.block(*pos).id().is_some_and(|id| blueprint::stands(w, *pos, id, block)),
         Detail::Cable { block, .. } => !w.block(job.at).id().is_some_and(|id| blueprint::same_block(id, block)),
         Detail::Plant { seed } if super::mobs::guano::is_fertiliser(seed) => super::mobs::guano::growing(w, job.at),
         Detail::Plant { .. } | Detail::Replant { .. } => w.block([job.at[0], job.at[1] + 1, job.at[2]]) == BlockView::Air,
