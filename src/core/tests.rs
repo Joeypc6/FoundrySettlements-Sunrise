@@ -5423,6 +5423,7 @@ mod hit_height_tests;
 mod raider_body_tests;
 mod medical_tests;
 mod disease_camp_tests;
+mod passing_meal_tests;
 mod medicine_policy_tests;
 mod loadout_tests;
 mod medicine_pack_tests;
