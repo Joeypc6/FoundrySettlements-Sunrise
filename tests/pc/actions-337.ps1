@@ -91,6 +91,8 @@ Ctl wait 40 | Out-Null
 Evidence-Shot '04-closed-after'
 
 Say 'foundry config villages.vanilla true' | Out-Null
+# The mod takes the setting over at the end of a tick: a villager summoned in the same one is still converted.
+Ctl wait 10 | Out-Null
 $farmer = "{NoAI:1b,PersistenceRequired:1b,VillagerData:{profession:`"minecraft:farmer`",level:2,type:`"minecraft:plains`"},Offers:{Recipes:[$(Offer emerald 1 bread 6),$(Offer wheat 20 emerald 1)]}}"
 Cmd "summon minecraft:villager 9 100 0 $farmer" | Out-Null
 Cmd "summon minecraft:wandering_trader -9 100 0 {NoAI:1b,Offers:{Recipes:[$(Offer emerald 1 glass 3)]}}" | Out-Null
