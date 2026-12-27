@@ -3083,6 +3083,10 @@ impl World for SunriseWorld<'_, '_> {
         super::pathing::shut(&mut **self.host.get_mut(), self.level, p)
     }
 
+    fn shut_by_colonist(&self, p: Pos) -> bool {
+        super::pathing::shut_lately(&**self.host.borrow(), self.level, p)
+    }
+
     fn open_way(&mut self, p: Pos) -> bool {
         super::pathing::open(&mut **self.host.get_mut(), self.level, p)
     }

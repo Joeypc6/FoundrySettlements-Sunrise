@@ -1355,6 +1355,7 @@ fn raider_armour_hooks_never_reenter_state() {
 /// GEAR (#853): the frenzied check and the rocket queue keep their own locks; a rocket's `explosion_detonate` only tries for the state.
 #[test]
 fn gear_hooks_never_reenter_state() {
+    let _q = queues();
     with_state(|_| super::gear::held_probe(0x0008_5300));
 }
 

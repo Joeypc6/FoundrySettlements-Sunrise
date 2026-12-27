@@ -1,7 +1,8 @@
 # The paper windows' tabs (#183) and the colonist's pack (#338), run by pc-driver.ps1 on a fresh flat world.
-# Three runs, one per part, each within 10 minutes: $env:TABS_PART = 1 (every tab of the hut, colonist and town hall
+# Four runs, one per part, each within 10 minutes: $env:TABS_PART = 1 (every tab of the hut, colonist and town hall
 # windows clicked, plus one tab per window added by a data pack; the default), 2 (pack: loadout rule, window, eating,
-# restock, self-tending, one haul filling several slots), 3 (stripping a body, tainted gear on a player and a colonist).
+# restock, self-tending, one haul filling several slots), 3 (stripping a body, tainted gear on a player and a colonist),
+# 4 (the body window's Take and Take all, by real clicks).
 # Every screenshot must be looked at: which page a tab opened is read from the picture.
 
 $part = if ($env:TABS_PART) { $env:TABS_PART } else { '1' }
@@ -16,31 +17,69 @@ function Text([string] $c) { (Cmd $c).chat -join ' ' }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Screen-Name { "$((Ctl screen | ConvertFrom-Json).screen)" }
 function Close-Screen { Ctl close | Out-Null; Ctl wait 10 | Out-Null }
+# A body window can open later than a fixed wait, and a click before it is lost.
+function Open-Body($at) {
+    Ctl interact $at[0] $at[1] $at[2] | Out-Null
+    if (-not (Wait-Until { (Screen-Name) -eq 'container' } 400 5)) { throw 'The body window did not open' }
+    Ctl wait 20 | Out-Null
+}
 function Pixel([string] $label, [int] $gx, [int] $gy) {
     $image = [System.Drawing.Bitmap]::new("$log.$label.png")
     try { $c = $image.GetPixel(2 * $gx, 2 * $gy); , @([int] $c.R, [int] $c.G, [int] $c.B) } finally { $image.Dispose() }
 }
 function Colour-Gap($a, $b) { [math]::Max([math]::Max([math]::Abs($a[0] - $b[0]), [math]::Abs($a[1] - $b[1])), [math]::Abs($a[2] - $b[2])) }
-# The paper's own area of the 640x360 GUI, sampled: two pages with the same words and rows give the same string.
+# The page below the header, sampled: two pages with the same words and rows give the same string.
 function Page-Print([string] $label) {
     $image = [System.Drawing.Bitmap]::new("$log.$label.png")
     try {
         $sum = [System.Text.StringBuilder]::new()
-        for ($y = 70; $y -lt 270; $y += 3) { for ($x = 156; $x -lt 500; $x += 3) { [void] $sum.Append([int] ($image.GetPixel(2 * $x, 2 * $y).GetBrightness() -lt 0.35)) } }
+        for ($y = 100; $y -lt 268; $y += 3) { for ($x = 156; $x -lt 500; $x += 3) { [void] $sum.Append([int] ($image.GetPixel(2 * $x, 2 * $y).GetBrightness() -lt 0.35)) } }
         $sum.ToString()
     } finally { $image.Dispose() }
 }
-# compose/paper.rs: a 420x244 window centred on 640x360, tabs from y 10, at most 28 apart and 26 high.
-function Tab-Y([int] $i, [int] $n) {
-    $step = [math]::Min(28, [math]::Floor(208 / ($n - 1)))
+# The open rail entry and the open chip carry a gold edge (compose/nav.rs).
+function Gold([string] $label, [int] $gx, [int] $gy) { (Colour-Gap (Pixel $label $gx $gy) @(184, 134, 11)) -lt 30 }
+# compose/nav.rs: the rail, one entry per group of tabs, in a 420x244 window centred on 640x360.
+function Rail-Y([int] $i, [int] $n) {
+    $step = [math]::Min(28, [math]::Floor(208 / [math]::Max($n - 1, 1)))
     [int] [math]::Floor(58 + 10 + $step * $i + [math]::Min($step, 26) / 2)
 }
-# Clicks tab $i of the $n a window shows. The window is reopened first, because some tabs open a page without a strip.
-function Click-Tab([string] $open, [int] $i, [int] $n) {
+# The default font's advance widths of the characters tab names use.
+function Text-Width([string] $text) {
+    $width = 0
+    foreach ($c in $text.ToCharArray()) {
+        $width += if ('i!.,:;|'.IndexOf($c) -ge 0) { 2 } elseif ("l'".IndexOf($c) -ge 0) { 3 } elseif (' It[]()'.IndexOf($c) -ge 0) { 4 } elseif ('fk<>'.IndexOf($c) -ge 0) { 5 } else { 6 }
+    }
+    $width
+}
+# compose/nav.rs chips: the header's chips of one group, with chip $open open; the middle of chip $i.
+function Chip-X([string[]] $names, [int] $i, [int] $open) {
+    $n = $names.Count
+    $widths = @($names | ForEach-Object { Text-Width $_ })
+    $bare = ($widths | Measure-Object -Sum).Sum + $n * 10 + ($n - 1) * 2
+    $look = if ($bare + $n * 15 -le 348) { 'both' } elseif ($bare -le 348) { 'name' } else { 'open' }
+    $x = 156
+    foreach ($j in 0..($n - 1)) {
+        $label = $look -ne 'open' -or $j -eq $open
+        $before = if ($look -ne 'name' -and $label) { 20 } else { 5 }
+        $w = if ($label) { $before + $widths[$j] + 5 } else { 18 }
+        if ($j -eq $i) { return [int] [math]::Floor($x + $w / 2) }
+        $x += $w + 2
+    }
+}
+# Opens the window, presses rail entry $g of $count and then, in a group of several tabs, its chip $i.
+function Open-Tab([string] $open, [int] $g, [int] $count, [string[]] $names, [int] $i) {
     Say $open | Out-Null
     Ctl wait 15 | Out-Null
-    Ctl click-at 119 (Tab-Y $i $n) | Out-Null
+    Ctl click-at 119 (Rail-Y $g $count) | Out-Null
     Ctl wait 20 | Out-Null
+    if ($i -gt 0) {
+        Ctl click-at (Chip-X $names $i 0) 77 | Out-Null
+        Ctl wait 20 | Out-Null
+    }
+    # The pointer goes off the window, or the rail's tooltip lies over the first chip.
+    Ctl click-at 600 30 | Out-Null
+    Ctl wait 10 | Out-Null
 }
 function Recruit([int] $count) {
     $names = @()
@@ -111,39 +150,57 @@ if ($part -eq '1') {
     $warned | ForEach-Object { Note "log: $_" }
     $checks['183 the loader names the bad tab file and only it'] = $warned.Count -eq 1 -and $warned[0] -match 't183:broken'
 
+    # Each window: its rail, top to bottom; each entry the chips of its group, as "file name" = "label shown".
     $windows = @(
-        @{ id = 'hut'; open = "foundry menu hut_$hut"; tabs = 'home', 'workers', 'build', 'settings', 'pack-tab', 'requests' },
-        @{ id = 'colonist'; open = "foundry menu $name"; tabs = 'overview', 'body', 'issues', 'operations', 'mood', 'skills', 'gear', 'inventory', 'pack-tab', 'social' },
-        @{ id = 'town'; open = 'foundry menu roster'; tabs = 'roster', 'citizens', 'orders', 'stock', 'requests', 'research', 'rooms', 'permissions', 'work', 'pack-tab', 'activity', 'animals', 'events', 'tutorial' }
+        @{ id = 'hut'; open = "foundry menu hut_$hut"; rail = @(
+            [ordered]@{ home = 'Hut' }, [ordered]@{ workers = 'Workers' }, [ordered]@{ build = 'Build and repair' }, [ordered]@{ settings = 'Settings' },
+            [ordered]@{ requests = 'Orders and requests' }, [ordered]@{ 'pack-tab' = 'Pack hut tab' }) },
+        @{ id = 'colonist'; open = "foundry menu $name"; rail = @(
+            [ordered]@{ overview = 'Overview' }, [ordered]@{ body = 'Health'; issues = 'Issues'; operations = 'Operations' },
+            [ordered]@{ mood = 'Mood'; social = 'Social' }, [ordered]@{ skills = 'Skills' }, [ordered]@{ gear = 'Gear and rooms'; inventory = 'Inventory' },
+            [ordered]@{ 'pack-tab' = 'Pack colonist tab' }) },
+        @{ id = 'town'; open = 'foundry menu roster'; rail = @(
+            [ordered]@{ roster = 'Overview'; permissions = 'Permissions'; activity = 'Activity'; events = 'Events'; tutorial = 'Tutorial' },
+            [ordered]@{ citizens = 'Citizens'; work = 'Work'; schedule = 'Day plans'; asks = 'Wishes'; prison = 'Prison' },
+            [ordered]@{ orders = 'Orders and zones'; work_orders = 'Work orders'; requests = 'Requests'; rooms = 'Rooms'; areas = 'Areas' },
+            [ordered]@{ stock = 'Stock'; trade = 'Trade'; bills = 'Production'; tonics = 'Tonics'; animals = 'Animals' },
+            [ordered]@{ research = 'Research' }, [ordered]@{ factions = 'Factions'; caravans = 'Caravans'; quests = 'Quests' },
+            [ordered]@{ 'pack-tab' = 'Pack town tab' }) }
     )
+    $only = $env:TABS_WINDOW
     foreach ($window in $windows) {
+        if ($only -and $window.id -ne $only) { continue }
         Run-Group "183 $($window.id)" {
-            $tabs = @($window.tabs)
-            $n = $tabs.Count
+            $rail = @($window.rail)
             $labels = @()
-            $opened = @()
-            foreach ($i in 0..($n - 1)) {
-                $label = '{0}-{1:00}-{2}' -f $window.id, $i, $tabs[$i]
-                Click-Tab $window.open $i $n
-                if ((Screen-Name) -eq 'container') { $opened += $i } else { Note "$label screen: $(Screen-Name)" }
-                Evidence-Shot $label
-                $labels += $label
-                Close-Screen
+            $tabs = @()
+            $closed = @()
+            $unmarked = @()
+            foreach ($g in 0..($rail.Count - 1)) {
+                $files = @($rail[$g].Keys)
+                $names = [string[]] @($rail[$g].Values)
+                foreach ($i in 0..($files.Count - 1)) {
+                    $tab = $files[$i]
+                    $label = '{0}-{1}{2}-{3}' -f $window.id, $g, $i, $tab
+                    Open-Tab $window.open $g $rail.Count $names $i
+                    if ((Screen-Name) -ne 'container') { $closed += $tab; Note "$label screen: $(Screen-Name)" }
+                    Evidence-Shot $label
+                    $labels += $label
+                    $tabs += $tab
+                    # The research tree is a full-screen page without the rail.
+                    if ($tab -ne 'research') {
+                        if (-not (Gold $label 116 (Rail-Y $g $rail.Count))) { $unmarked += "$tab (rail)" }
+                        if ($files.Count -gt 1 -and -not (Gold $label (Chip-X $names $i $i) 84)) { $unmarked += "$tab (chip)" }
+                    }
+                    Close-Screen
+                }
             }
-            $checks["183 $($window.id): a window stays open after each of the $n tab clicks"] = $opened.Count -eq $n
-            # The open tab is drawn pushed in, so 3 GUI pixels from the window's left edge it is missing.
-            $pushed = @()
-            foreach ($i in 0..($n - 1)) {
-                $y = Tab-Y $i $n
-                $other = if ($i -eq 0) { 1 } else { 0 }
-                $gap = Colour-Gap (Pixel $labels[$i] 113 $y) (Pixel $labels[$other] 113 $y)
-                Note "$($labels[$i]): edge colour differs by $gap"
-                if ($gap -gt 24) { $pushed += $i }
-            }
-            $checks["183 $($window.id): every clicked tab becomes the pushed-in one"] = $pushed.Count -eq $n
+            $checks["183 $($window.id): a window stays open after each of the $($tabs.Count) tabs is pressed"] = $closed.Count -eq 0
+            if ($unmarked) { Note "$($window.id) not marked open: $($unmarked -join ', ')" }
+            $checks["183 $($window.id): every pressed tab is the one marked open"] = $unmarked.Count -eq 0
             $prints = @($labels | ForEach-Object { Page-Print $_ })
             $same = @()
-            foreach ($i in 0..($n - 1)) { for ($j = $i + 1; $j -lt $n; $j++) { if ($prints[$i] -ceq $prints[$j]) { $same += "$($tabs[$i])=$($tabs[$j])" } } }
+            foreach ($i in 0..($prints.Count - 1)) { for ($j = $i + 1; $j -lt $prints.Count; $j++) { if ($prints[$i] -ceq $prints[$j]) { $same += "$($tabs[$i])=$($tabs[$j])" } } }
             if ($same) { Note "$($window.id) pages that look alike: $($same -join ', ')" }
             $checks["183 $($window.id): every tab shows its own page"] = $same.Count -eq 0
         }
@@ -151,7 +208,23 @@ if ($part -eq '1') {
 }
 
 if ($part -eq '2') {
-    $names = @(Recruit 3)
+    # A recruit's past can rule a job out, so recruit until three can both haul and doctor.
+    $names = @()
+    foreach ($i in 1..12) {
+        $name = @(Recruit 1)[0]
+        try {
+            Say "foundry priority $name haul 1" | Out-Null
+            Say "foundry priority $name doctor 1" | Out-Null
+            $names += $name
+        } catch {
+            Note "setup: $_"
+            Cmd "tp @e[type=foundry_settlements:colonist,name=$name,limit=1] -20 100 -20" | Out-Null
+        }
+        Say "foundry priority $name haul 0" | Out-Null
+        Say "foundry priority $name doctor 0" | Out-Null
+        if ($names.Count -eq 3) { break }
+    }
+    if ($names.Count -ne 3) { throw 'No three recruits can haul and doctor' }
     $keeper, $doctor, $hand = $names
     Cmd "setblock $chest minecraft:chest" | Out-Null
     Cmd "item replace block $chest container.1 with foundry_settlements:herbal_medicine 16" | Out-Null
@@ -178,7 +251,10 @@ if ($part -eq '2') {
     }
 
     Run-Group '338 window' {
-        Click-Tab "foundry menu $keeper" 7 9
+        Say "foundry menu $keeper gear" | Out-Null
+        Ctl wait 15 | Out-Null
+        Ctl click-at (Chip-X @('Gear and rooms', 'Inventory') 1 0) 77 | Out-Null
+        Ctl wait 20 | Out-Null
         Note "window shows: $(Pack-Line $keeper)"
         Evidence-Shot '20-pack-window'
         Scroll-Shot -7 '21-pack-window-slots'
@@ -284,16 +360,47 @@ if ($part -eq '2') {
             Say "foundry menu $n body" | Out-Null
             Ctl wait 20 | Out-Null
             Evidence-Shot "40-self-tend-$kind"
-            Scroll-Shot -9 "41-self-tend-$kind-wounds"
+            Scroll-Shot -3 "41-self-tend-$kind-wounds"
             Close-Screen
             Say "foundry body heal $n" | Out-Null
         }
     }
+
+    # The packs are saved with the world.
+    Run-Group '338 pack saved' {
+        foreach ($n in $names) { Say "foundry priority $n haul 0" | Out-Null }
+        function Packs { @($names | ForEach-Object { if ((Pack-Line $_) -notmatch 'pack \[(.*)\]') { throw "No pack of $_" }; "$_ $($Matches[1])" }) -join '; ' }
+        $before = Packs
+        Ctl pause | Out-Null
+        Ctl click-button 'Save and Quit' | Out-Null
+        Ctl wait-for screen title --timeout 120 | Out-Null
+        Ctl open $world | Out-Null
+        Ctl wait-for screen playing --timeout 120 | Out-Null
+        Ctl wait-ready | Out-Null
+        Ctl wait 100 | Out-Null
+        $after = Packs
+        Note "packs before: $before"
+        Note "packs after: $after"
+        $checks['338 the packs are the same after save and quit'] = $before -ceq $after -and $before -match 'minecraft:bread='
+        Say "foundry menu $keeper gear" | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '50-pack-after-reload'
+        Close-Screen
+    }
 }
 
 if ($part -eq '3') {
-    $names = @(Recruit 2)
-    $hauler, $victim = $names
+    $victim = @(Recruit 1)[0]
+    # A recruit's past can rule hauling out, so recruit until one can haul.
+    $hauler = $null
+    foreach ($i in 1..8) {
+        $name = @(Recruit 1)[0]
+        try { Say "foundry priority $name haul 1" | Out-Null; $hauler = $name } catch { Note "setup: $_" }
+        Say "foundry priority $name haul 0" | Out-Null
+        if ($hauler) { break }
+        Cmd "tp @e[type=foundry_settlements:colonist,name=$name,limit=1] -20 100 -20" | Out-Null
+    }
+    if (-not $hauler) { throw 'No recruit can haul' }
     Cmd "setblock $chest minecraft:chest" | Out-Null
     Say "foundry zone stockpile $chest $chest" | Out-Null
     Say 'foundry corpse stripping off' | Out-Null
@@ -317,8 +424,14 @@ if ($part -eq '3') {
         -1
     }
 
+    # A colonist keeps armour and swords it picks up and stores other tools, so stripped gear can be in four places.
+    function Worn([string] $name) { try { Text "data get entity $(Selector $name) equipment" } catch { '' } }
+    function Gear-Taken {
+        "$(Worn $hauler) $(Pack-Line $hauler) $(Text "data get block $chest Items") $((Ctl entities 32 minecraft:item) -join ' ')" -match 'iron_chestplate|iron_pickaxe'
+    }
+
     Run-Group '338 strip' {
-        Cmd "item replace entity $(Selector $victim) weapon.mainhand with minecraft:iron_sword" | Out-Null
+        Cmd "item replace entity $(Selector $victim) weapon.mainhand with minecraft:iron_pickaxe" | Out-Null
         Cmd "item replace entity $(Selector $victim) armor.chest with minecraft:iron_chestplate" | Out-Null
         Cmd "tp $(Selector $victim) 9 100 9" | Out-Null
         Ctl wait 20 | Out-Null
@@ -330,25 +443,30 @@ if ($part -eq '3') {
         Evidence-Shot '50-body-dressed'
         Say "foundry priority $hauler haul 1" | Out-Null
         Ctl wait 200 | Out-Null
-        $checks['338 with stripping off nothing is taken'] = (Slot-Of 'minecraft:iron_chestplate') -lt 0
+        $checks['338 with stripping off nothing is taken'] = -not (Gear-Taken)
         Say 'foundry corpse stripping on' | Out-Null
         Ctl wait 400 | Out-Null
-        $checks['338 a colonist body is left dressed while marked Don''t strip'] = (Slot-Of 'minecraft:iron_chestplate') -lt 0
-        # A colonist's own body starts marked "Don't strip"; the player unticks it in the body's window.
+        $checks['338 a colonist body is left dressed while marked Don''t strip'] = -not (Gear-Taken)
+        # A colonist's own body starts marked to keep its clothes; the player switches "Keep this one dressed" off in its window.
         if ((Say 'foundry corpses') -notmatch "$victim \([^)]*\) at (-?\d+) (-?\d+) (-?\d+)") { throw "No body for $victim" }
         $body = @([int] $Matches[1], [int] $Matches[2], [int] $Matches[3])
         try { Cmd 'clear @s' | Out-Null } catch { }
+        # The hauler waits elsewhere, or the use lands on it instead of the body.
+        Say "foundry priority $hauler haul 0" | Out-Null
+        Cmd "tp $(Selector $hauler) -10 100 -10" | Out-Null
         Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
-        Ctl interact $body[0] $body[1] $body[2] | Out-Null
-        Ctl wait 20 | Out-Null
+        Open-Body $body
         Evidence-Shot '51-body-window-marked'
-        Ctl click-at 240 153 | Out-Null
+        Ctl click-at 475 155 | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '52-body-window-unticked'
         Ctl scroll-at 320 200 -5 | Out-Null
         Ctl wait 10 | Out-Null
         Evidence-Shot '53-body-window-armour'
         Close-Screen
+        # The player steps away, or it picks up what comes off the body.
+        Go 0.5 101 -6 0 20
+        Say "foundry priority $hauler haul 1" | Out-Null
         # Where the gear goes, second by second.
         $last = ''
         foreach ($i in 1..30) {
@@ -359,8 +477,11 @@ if ($part -eq '3') {
         Say 'foundry stock' | Out-Null
         Say 'foundry jobs' | Out-Null
         try { Note "player: $(Text 'data get entity @s Inventory')" } catch { Note "player: $_" }
-        $done = Wait-Until { (Slot-Of 'minecraft:iron_chestplate') -ge 0 -and (Slot-Of 'minecraft:iron_sword') -ge 0 } 2400 40
-        $checks['338 a colonist strips the body and stores the gear'] = $done
+        Wait-Until { (Slot-Of 'minecraft:iron_pickaxe') -ge 0 -and (Worn $hauler) -match 'iron_chestplate' } 2400 40 | Out-Null
+        $mark = '"foundry_settlements:tainted": \{[^}]*from: "' + $victim + '"'
+        $checks['338 a colonist strips the body and stores the tool, marked tainted'] = (Slot-Of 'minecraft:iron_pickaxe') -ge 0 -and (Text "data get block $chest Items") -match $mark
+        $worn = Worn $hauler
+        $checks['338 and wears the stripped armour, marked tainted'] = $worn -match 'iron_chestplate' -and $worn -match $mark
         # Where the gear is now, whatever the answer above.
         Note "chest: $(Text "data get block $chest Items")"
         Note "ground: $((Ctl entities 32 minecraft:item) -join ' ')"
@@ -369,27 +490,26 @@ if ($part -eq '3') {
         Say 'foundry jobs' | Out-Null
         Say 'foundry roster' | Out-Null
         Say 'foundry corpses' | Out-Null
-        Ctl interact $body[0] $body[1] $body[2] | Out-Null
-        Ctl wait 20 | Out-Null
+        Say "foundry priority $hauler haul 0" | Out-Null
+        Cmd "tp $(Selector $hauler) -10 100 -10" | Out-Null
+        Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
+        Open-Body $body
         Evidence-Shot '54-body-window-after'
         Close-Screen
         Say "foundry priority $hauler haul 0" | Out-Null
     }
 
     Run-Group '338 taint' {
-        $slot = Slot-Of 'minecraft:iron_chestplate'
-        if ($slot -lt 0) { throw 'No stripped chestplate in stock' }
-        Say "foundry menu $hauler mood" | Out-Null
-        Ctl wait 20 | Out-Null
-        Evidence-Shot '60-mood-before'
-        Close-Screen
+        if ((Worn $hauler) -notmatch 'iron_chestplate') { throw 'The hauler wears no stripped chestplate' }
         Cmd 'gamemode survival' | Out-Null
         try {
             try { Cmd 'clear @s' | Out-Null } catch { }
             Cmd 'item replace entity @s armor.chest with minecraft:iron_chestplate' | Out-Null
             Ctl wait 20 | Out-Null
             $clean = Armor
-            Cmd "item replace entity @s armor.chest from block $chest container.$slot" | Out-Null
+            # The stripped piece moves from the colonist to the player and back.
+            Cmd "item replace entity @s armor.chest from entity $(Selector $hauler) armor.chest" | Out-Null
+            Cmd "item replace entity $(Selector $hauler) armor.chest with minecraft:air" | Out-Null
             Ctl wait 20 | Out-Null
             $tainted = Armor
             $worn = Text 'data get entity @s equipment'
@@ -404,6 +524,11 @@ if ($part -eq '3') {
             Ctl click-at 248 131 | Out-Null
             Ctl wait 20 | Out-Null
             Evidence-Shot '61-tainted-tooltip'
+            Close-Screen
+            Ctl wait 300 | Out-Null
+            Say "foundry menu $hauler mood" | Out-Null
+            Ctl wait 20 | Out-Null
+            Evidence-Shot '60-mood-without-the-armour'
             Close-Screen
             Cmd "item replace entity $(Selector $hauler) armor.chest from entity @s armor.chest" | Out-Null
             Cmd 'clear @s' | Out-Null
@@ -420,6 +545,38 @@ if ($part -eq '3') {
         Cmd "tp $(Selector $hauler) 8 100 9" | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '63-colonist-in-tainted-armour'
+    }
+}
+
+if ($part -eq '4') {
+    Run-Group '338 loot' {
+        $dead = @(Recruit 1)[0]
+        $who = "@e[type=foundry_settlements:colonist,name=$dead,limit=1]"
+        foreach ($gear in 'weapon.mainhand with minecraft:iron_sword', 'weapon.offhand with minecraft:shield', 'armor.chest with minecraft:iron_chestplate') {
+            Cmd "item replace entity $who $gear" | Out-Null
+        }
+        Cmd "tp $who 9 100 9" | Out-Null
+        Ctl wait 20 | Out-Null
+        Cmd "kill $who" | Out-Null
+        Ctl wait 100 | Out-Null
+        if ((Say 'foundry corpses') -notmatch "$dead \([^)]*\) at (-?\d+) (-?\d+) (-?\d+)") { throw "No body for $dead" }
+        $body = @([int] $Matches[1], [int] $Matches[2], [int] $Matches[3])
+        try { Cmd 'clear @s' | Out-Null } catch { }
+        function Held { $data = try { Text 'data get entity @s Inventory' } catch { '' }; @([regex]::Matches($data, 'id: "minecraft:(iron_sword|shield|iron_chestplate)"')).Count }
+        Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
+        Open-Body $body
+        Evidence-Shot '70-loot-window'
+        $checks['338 the player holds nothing before looting'] = (Held) -eq 0
+        # The first row's Take, then Take all above the rows (graveyard.rs).
+        Ctl click-at 469 208 | Out-Null
+        Ctl wait 40 | Out-Null
+        Evidence-Shot '71-after-take-one'
+        $checks['338 Take moves one stack to the player'] = (Held) -eq 1
+        Ctl click-at 461 173 | Out-Null
+        Ctl wait 40 | Out-Null
+        Evidence-Shot '72-after-take-all'
+        $checks['338 Take all moves the rest'] = (Held) -eq 3
+        Close-Screen
     }
 }
 

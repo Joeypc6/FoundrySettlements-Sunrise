@@ -70,6 +70,8 @@ struct Mock {
     registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
+    /// A `find_blocks` filter runs: it may not ask the world for more.
+    searching: std::cell::Cell<bool>,
     /// #706: fuels a mod adds, with their burn times.
     burns: HashMap<String, u32>,
     /// #706: the food lying on each campfire.
@@ -332,6 +334,8 @@ struct Mock {
     /// FILTH-FL1: the thickness of filth cells (1 when unset) and the plants or water that read as air.
     thickness: HashMap<Pos, u8>,
     soft: std::collections::HashSet<Pos>,
+    /// Water as the game shows it: a block with an id that reads as air.
+    wet: std::collections::HashSet<Pos>,
 }
 
 fn add(c: &mut Counts, item: &str, n: u32) {
@@ -772,7 +776,16 @@ impl World for Mock {
     fn sky_over(&self, p: Pos) -> Option<bool> {
         self.roofed.contains(&p).then_some(false)
     }
+    fn block_id(&self, p: Pos) -> Option<String> {
+        if self.wet.contains(&p) {
+            return Some("minecraft:water".into());
+        }
+        self.block(p).id().map(str::to_owned)
+    }
     fn block(&self, p: Pos) -> BlockView {
+        if self.wet.contains(&p) {
+            return BlockView::Air;
+        }
         self.block_reads.set(self.block_reads.get() + 1);
         self.blocks.get(&p).cloned().unwrap_or(if p[1] < 64 {
             BlockView::Block { id: "minecraft:dirt".into(), mature: false }
@@ -865,7 +878,20 @@ impl World for Mock {
         self.blocks.insert(pos, BlockView::Air);
         Ok(())
     }
-    fn storage_members(&self, p: Pos) -> Vec<Pos> { self.storage_pairs.get(&p).cloned().unwrap_or_else(|| vec![p]) }
+    fn storage_members(&self, p: Pos) -> Vec<Pos> {
+        assert!(!self.searching.get(), "find_blocks' filter called back into the world");
+        self.storage_pairs.get(&p).cloned().unwrap_or_else(|| vec![p])
+    }
+    // The engine holds the world while it filters, so the filter may not ask it for more.
+    fn find_blocks(&self, lo: Pos, hi: Pos, wanted: &dyn Fn(&str) -> bool) -> Vec<Pos> {
+        self.searching.set(true);
+        let found = (lo[1]..=hi[1])
+            .flat_map(|y| (lo[0]..=hi[0]).flat_map(move |x| (lo[2]..=hi[2]).map(move |z| [x, y, z])))
+            .filter(|&p| self.block_id(p).is_some_and(|id| wanted(&id)))
+            .collect();
+        self.searching.set(false);
+        found
+    }
     fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign_storage.contains(&p) }
     fn is_colony_storage(&self, p: Pos) -> bool {
         matches!(self.block(p).id(), Some("minecraft:chest" | "minecraft:barrel"))
@@ -874,6 +900,7 @@ impl World for Mock {
         matches!(self.blocks.get(&p), Some(BlockView::Block { id, .. }) if self.block_tags.contains(&(id.clone(), tag.to_owned())))
     }
     fn container(&self, p: Pos) -> Option<Counts> {
+        assert!(!self.searching.get(), "find_blocks' filter called back into the world");
         self.container_reads.set(self.container_reads.get() + 1);
         self.containers.get(&p).cloned()
     }
@@ -4133,10 +4160,39 @@ fn imported_buildings_keep_block_states_turned_with_the_building() {
 }
 
 #[test]
+fn grass_gone_to_dirt_under_a_log_is_not_owed_again() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([0, 64, 0], BlockView::Block { id: "minecraft:dirt".into(), mature: false });
+    m.blocks.insert([0, 65, 0], BlockView::Block { id: "minecraft:oak_log".into(), mature: false });
+    m.walk_shapes.insert([0, 65, 0], super::pathing::Cell::of("minecraft:oak_log", false, &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]));
+    let part = |at: Pos, id: &str| blueprint::Part { at, block: id.into(), item: id.into(), facing: None, props: Vec::new() };
+    let parts = vec![part([0, 0, 0], "minecraft:grass_block"), part([0, 1, 0], "minecraft:oak_log")];
+    let bp = Blueprint { name: "path".into(), parts, style: None, graves: Vec::new(), volume: None };
+    // No grass block in stock: the order finishes on what stands there.
+    let order = camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+    assert!(run(&mut camp, &mut m, 400, |c, _| c.orders.iter().any(|o| o.id == order && o.done)));
+}
+
+#[test]
+fn a_lawn_over_dirt_still_gets_its_grass() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:grass_block", 4);
+    m.blocks.insert([0, 64, 0], BlockView::Block { id: "minecraft:dirt".into(), mature: false });
+    let parts = vec![blueprint::Part { at: [0, 0, 0], block: "minecraft:grass_block".into(), item: "minecraft:grass_block".into(), facing: None, props: Vec::new() }];
+    let bp = Blueprint { name: "path".into(), parts, style: None, graves: Vec::new(), volume: None };
+    camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+    let grass = BlockView::Block { id: "minecraft:grass_block".into(), mature: false };
+    assert!(run(&mut camp, &mut m, 3000, |_, m| m.blocks.get(&[0, 64, 0]) == Some(&grass)), "open dirt is left bare");
+}
+
+#[test]
 fn imported_buildings_clear_the_ground_they_replace() {
     use super::blueprint::same_block;
     assert!(same_block("minecraft:wall_torch", "minecraft:torch") && same_block("minecraft:oak_wall_sign", "minecraft:oak_sign"));
     assert!(same_block("minecraft:grass_block", "minecraft:dirt") && !same_block("minecraft:grass_block", "minecraft:coarse_dirt"));
+    assert!(!same_block("minecraft:dirt", "minecraft:grass_block"), "bare dirt is not the grass wanted");
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:coarse_dirt", 4);

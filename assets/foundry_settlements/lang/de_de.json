@@ -5249,7 +5249,7 @@
   "tutorial.foundry_settlements.building.repair.title": "Repariere eine Hütte",
   "tutorial.foundry_settlements.building.repair.text": "Drücke im selben Reiter Reparieren. Die Baumeister setzen abweichende Blöcke zurück. Das geht nur, wenn kein Auftrag an der Hütte offen ist.",
   "tutorial.foundry_settlements.building.deconstruct.title": "Baue etwas ab",
-  "tutorial.foundry_settlements.building.deconstruct.text": "Bestelle einen Eichenholzzaun (B, Verteidigung). Wenn er steht, drücke B, wähle Abbauen und klicke ihn an.",
+  "tutorial.foundry_settlements.building.deconstruct.text": "Bestelle eine Holzbarrikade (B, Verteidigung). Wenn sie steht, drücke B, wähle Abbauen und klicke sie an.",
   "tutorial.foundry_settlements.research.title": "Forschung",
   "tutorial.foundry_settlements.research.desk.title": "Richte einen Lernplatz ein",
   "tutorial.foundry_settlements.research.desk.text": "Stelle ein Lesepult nahe beim Rathaus auf und lege 8 Papier ins Lager. Dort forschen die Kolonisten, solange ein Thema läuft.",

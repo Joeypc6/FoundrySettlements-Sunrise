@@ -36,6 +36,8 @@ struct Field {
     second: Option<Second>,
     has_gate: bool,
     gate_open: bool,
+    /// The last shut of the gate was a colonist's, not a player's.
+    colonist_shut: bool,
     /// Where the cow was each time the gate swung shut.
     shut_at: Vec<Vec3>,
     walker: Walker,
@@ -163,6 +165,7 @@ impl Field {
             second: None,
             has_gate: true,
             gate_open: false,
+            colonist_shut: false,
             shut_at: Vec::new(),
             walker: Walker::default(),
             handler: [-6.5, 64.0, 1.5],
@@ -368,6 +371,10 @@ impl World for Field {
         ways.append(&mut self.handed);
         ways
     }
+    fn shut_by_colonist(&self, p: Pos) -> bool {
+        p == GATE && !self.gate_open && self.colonist_shut
+    }
+
     fn shut_way(&mut self, p: Pos) -> bool {
         if p == GATE {
             self.set_gate(false);
@@ -968,6 +975,7 @@ fn held_gates_are_saved_shut_after_a_reload_and_old_saves_load() {
         entered: false,
         beside: None,
         keep: false,
+        colonist_shut: false,
     };
     camp.leads.push(Lead {
         colonist: id,
@@ -1163,6 +1171,44 @@ fn a_gate_found_open_then_opened_again_by_the_handler_is_shut_after_it() {
         wait_out_the_doorway(&mut camp, &mut w);
         assert!(!w.gate_open && w.open_extra.is_empty(), "ended {ended}: {} {:?}", w.gate_open, w.open_extra);
         assert!(camp.leads.is_empty(), "ended {ended}: {:?}", camp.leads);
+    }
+}
+
+#[test]
+fn a_gate_shut_between_the_handler_and_the_animal_is_opened_again() {
+    // Someone else stopped in the gate and left it open. Their delayed shut falls behind the handler.
+    let mut w = Field::new(5);
+    (w.gate_open, w.colonist_shut) = (true, true);
+    let mut camp = roping(&w);
+    while !(w.handler[0] > 0.5 && w.cow[0] < -1.5) {
+        assert!(w.time < 900, "never between them: {:?} {:?}", w.handler, w.cow);
+        tick(&mut camp, &mut w);
+    }
+    w.set_gate(false);
+    until_done(&mut camp, &mut w, 900);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert!(w.in_pen(w.cow) && camp.leads.is_empty(), "{:?} {:?}", w.cow, camp.leads);
+    assert!(camp.rt.backoff.is_empty(), "{:?}", camp.rt.backoff);
+    assert!(!w.gate_open, "the handler shuts what it had to open again");
+}
+
+#[test]
+fn a_gate_a_player_shut_or_far_from_the_doorway_stays_shut() {
+    // A player's shut, then a colonist's with both of them well to the side of the gate.
+    for (colonist, aside) in [(false, 0.0), (true, 8.0)] {
+        let mut w = Field::new(5);
+        w.gate_open = true;
+        let mut camp = roping(&w);
+        while !(w.handler[0] > 0.5 && w.cow[0] < -1.5) {
+            assert!(w.time < 900, "never between them: {:?} {:?}", w.handler, w.cow);
+            tick(&mut camp, &mut w);
+        }
+        w.colonist_shut = colonist;
+        w.set_gate(false);
+        w.handler[2] += aside;
+        w.cow[2] += aside;
+        tick(&mut camp, &mut w);
+        assert!(!w.gate_open, "colonist {colonist}, {aside} to the side: opened again");
     }
 }
 

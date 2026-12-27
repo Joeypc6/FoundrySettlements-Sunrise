@@ -719,6 +719,9 @@ pub struct PowerSummary {
     pub freezer_shed: bool,
     pub burnt_cables: u32,
     pub broken_machines: u32,
+    /// Machines and lamps that run now.
+    #[serde(default)]
+    pub powered: u32,
     /// EU/t made and used, indexed by [`VoltageTier`].
     #[serde(default)]
     pub tiers: [[u32; 2]; 4],
@@ -730,6 +733,15 @@ struct BatteryShipment {
     battery: super::battery::BatteryItem,
     #[serde(default)]
     returning: bool,
+}
+
+/// The consumers the packets of one converter get to, and what that rests on besides the blocks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct RfReach {
+    pub(super) consumers: BTreeSet<Pos>,
+    cable_loss: bool,
+    /// Each transformer and battery buffer a packet got to, with its [`PowerGrid::relay_state`] then.
+    relays: BTreeMap<Pos, bool>,
 }
 
 /// World-wide power grid state. Saved in `world.json`; networks are recomputed lazily when chunks
@@ -764,6 +776,15 @@ pub struct PowerGrid {
     /// The packet on its way is one that no running machine wanted: shed machines of this priority may charge from it.
     #[serde(skip)]
     spare_for: Option<u8>,
+    /// What [`Self::rf_search`] found for each converter that was asked about, until the grid changes.
+    #[serde(skip)]
+    rf_cache: BTreeMap<Pos, RfReach>,
+    /// Converters that found nowhere to send their packet this tick.
+    #[serde(skip)]
+    idle_converters: BTreeSet<Pos>,
+    #[cfg(test)]
+    #[serde(skip)]
+    pub(super) rf_searches: u32,
     #[serde(skip)]
     scattered_batteries: Vec<(Pos, Vec<super::battery::BatteryItem>)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -946,6 +967,7 @@ impl PowerGrid {
             return;
         }
         self.dirty = false;
+        self.rf_cache.clear();
         self.networks.clear();
         self.pos_to_net.clear();
 
@@ -1190,6 +1212,10 @@ impl PowerGrid {
                 break;
             };
             let (path, sink_pos, sink_face) = path_target;
+            // A spare packet is a favour: where the cable already carries all it can, it stays home instead of burning it.
+            if self.spare_for.is_some() && !self.has_room_for_an_amp(&path) {
+                break;
+            }
 
             // Traverse cable path: check overvoltage, over-amps, and accumulate loss.
             let mut total_loss = 0u32;
@@ -1241,6 +1267,14 @@ impl PowerGrid {
         sent
     }
 
+    /// Whether every cable of `path` can carry one more amp this tick.
+    fn has_room_for_an_amp(&self, path: &[Pos]) -> bool {
+        path.iter().all(|pos| match self.nodes.get(pos) {
+            Some(PowerNode::Cable { spec, .. }) => self.tick_amps.get(pos).copied().unwrap_or(0) < spec.max_amps(),
+            _ => false,
+        })
+    }
+
     /// Steps all loaded transformers: emits stepped-down (4A low) or stepped-up (1A high) packets.
     pub fn step_transformers(&mut self, rules: &Rules, events: &mut Vec<PowerEvent>) {
         if !rules.power_enabled {
@@ -1253,11 +1287,15 @@ impl PowerGrid {
             .filter_map(|(&pos, node)| matches!(node, PowerNode::Transformer(_)).then_some(pos))
             .filter(|&pos| self.is_pos_loaded(pos))
             .collect();
+        let any_shed = self.nodes.values().any(|n| matches!(n, PowerNode::Consumer(c) if c.shed));
 
         for pos in transformers {
             let Some(PowerNode::Transformer(t)) = self.nodes.get(&pos).cloned() else {
                 continue;
             };
+            // A full one hands a packet on to a shed machine as well, but only while a converter that feeds it has
+            // nowhere left to send its own: a machine before the transformer comes first.
+            let spare = any_shed && t.stored_eu >= t.capacity_eu() && self.converter_idles(pos);
             match t.mode {
                 TransformerMode::StepDown => {
                     let low_v = t.pair.low_tier().voltage();
@@ -1277,6 +1315,10 @@ impl PowerGrid {
                         budget_amps = budget_amps.saturating_sub(used);
                         emitted += used;
                     }
+                    if spare && budget_amps > 0 {
+                        let faces = Face::ALL.into_iter().filter(|&f| t.emits_on_face(f));
+                        emitted += self.inject_spare(pos, faces, low_v, rules, events);
+                    }
                     if emitted > 0 {
                         if let Some(PowerNode::Transformer(t_mut)) = self.nodes.get_mut(&pos) {
                             t_mut.stored_eu = t_mut.stored_eu.saturating_sub(emitted * low_v);
@@ -1290,7 +1332,10 @@ impl PowerGrid {
                     if t.stored_eu < high_v {
                         continue;
                     }
-                    let used = self.inject_packet(pos, t.hv_face, Packet::new(high_v, 1), rules, events);
+                    let mut used = self.inject_packet(pos, t.hv_face, Packet::new(high_v, 1), rules, events);
+                    if spare && used == 0 {
+                        used = self.inject_spare(pos, [t.hv_face], high_v, rules, events);
+                    }
                     if used > 0 {
                         if let Some(PowerNode::Transformer(t_mut)) = self.nodes.get_mut(&pos) {
                             t_mut.stored_eu = t_mut.stored_eu.saturating_sub(high_v);
@@ -1301,6 +1346,28 @@ impl PowerGrid {
                 }
             }
         }
+    }
+
+    /// Whether a converter whose packets get to the relay at `pos` found nowhere to send one this tick.
+    fn converter_idles(&self, pos: Pos) -> bool {
+        self.rf_cache.iter().any(|(converter, reach)| reach.relays.contains_key(&pos) && self.idle_converters.contains(converter))
+    }
+
+    /// One packet for a shed machine, out of the first of `faces` that reaches one. The most important machine
+    /// first, or a nearer one would take every spare packet.
+    fn inject_spare(&mut self, from: Pos, faces: impl IntoIterator<Item = Face> + Clone, voltage: u32, rules: &Rules, events: &mut Vec<PowerEvent>) -> u32 {
+        let mut used = 0;
+        'sent: for priority in (1..=ConsumerKind::HIGHEST_PRIORITY).rev() {
+            self.spare_for = Some(priority);
+            for face in faces.clone() {
+                used = self.inject_packet(from, face, Packet::new(voltage, 1), rules, events);
+                if used > 0 {
+                    break 'sent;
+                }
+            }
+        }
+        self.spare_for = None;
+        used
     }
 
     /// Steps all loaded RF->LV converters: emits at most 1A of LV (32 V) out of `out_face`.
@@ -1317,6 +1384,7 @@ impl PowerGrid {
             .collect();
 
         let lv = VoltageTier::Lv.voltage();
+        self.idle_converters.clear();
         for pos in converters {
             let Some(PowerNode::RfConverter(c)) = self.nodes.get(&pos).cloned() else {
                 continue;
@@ -1327,15 +1395,10 @@ impl PowerGrid {
             let packet = Packet::new(lv, rf_converter::OUTPUT_AMPS);
             let mut used = self.inject_packet(pos, c.out_face, packet, rules, events);
             if used == 0 && c.stored_eu >= rf_converter::BUFFER_CAPACITY_EU {
-                // The most important machine first, or a nearer one would take every spare packet.
-                for priority in (1..=ConsumerKind::HIGHEST_PRIORITY).rev() {
-                    self.spare_for = Some(priority);
-                    used = self.inject_packet(pos, c.out_face, packet, rules, events);
-                    if used > 0 {
-                        break;
-                    }
+                used = self.inject_spare(pos, [c.out_face], lv, rules, events);
+                if used == 0 {
+                    self.idle_converters.insert(pos);
                 }
-                self.spare_for = None;
             }
             if used > 0 {
                 if let Some(PowerNode::RfConverter(c_mut)) = self.nodes.get_mut(&pos) {
@@ -1567,7 +1630,114 @@ impl PowerGrid {
         }
     }
 
-    fn compute_brownout_shed(&self, rules: &Rules) -> BTreeSet<Pos> {
+    /// The sinks a `voltage` packet out of `face` of `from` gets to, each with the face it comes in by: the one
+    /// touching it, or those on the cables there before their voltage limit or loss ends the packet.
+    fn sinks_of(&self, from: Pos, face: Face, voltage: u32, rules: &Rules) -> Vec<(Pos, Face)> {
+        let start = face.step(from);
+        if !self.is_pos_loaded(start) {
+            return Vec::new();
+        }
+        // The loss a cable adds, if the packet may enter it at all.
+        let cable = |p: Pos| match self.nodes.get(&p) {
+            Some(PowerNode::Cable { spec, .. }) => Some((voltage <= spec.max_voltage()).then(|| if rules.power_cable_loss { spec.loss_per_block() } else { 0 })),
+            _ => None,
+        };
+        let first = match cable(start) {
+            None => return vec![(start, face.opposite())],
+            Some(None) => return Vec::new(),
+            Some(Some(loss)) => loss,
+        };
+        let mut sinks = Vec::new();
+        let mut seen = BTreeSet::from([start]);
+        let mut queue = VecDeque::from([(start, first)]);
+        while let Some((cur, lost)) = queue.pop_front() {
+            if lost >= voltage {
+                continue;
+            }
+            for face in Face::ALL {
+                let nb = face.step(cur);
+                if nb == from || !self.is_pos_loaded(nb) {
+                    continue;
+                }
+                match cable(nb) {
+                    Some(Some(more)) => {
+                        if seen.insert(nb) {
+                            queue.push_back((nb, lost.saturating_add(more)));
+                        }
+                    }
+                    Some(None) => {}
+                    None => sinks.push((nb, face.opposite())),
+                }
+            }
+        }
+        sinks
+    }
+
+    /// What of a relay's own state says whether and how it passes power on.
+    fn relay_state(&self, pos: Pos) -> bool {
+        match self.nodes.get(&pos) {
+            Some(PowerNode::Transformer(t)) => t.mode == TransformerMode::StepUp,
+            Some(PowerNode::BatteryBuffer(b)) => b.slots.iter().flatten().any(|bat| bat.tier == b.tier && bat.is_rechargeable()),
+            _ => false,
+        }
+    }
+
+    /// Follows the LV packets of the converter at `pos` to the consumers, on through every transformer and
+    /// battery buffer that takes them in and sends its own on.
+    pub(super) fn rf_search(&self, pos: Pos, rules: &Rules) -> RfReach {
+        let mut found = RfReach { cable_loss: rules.power_cable_loss, ..RfReach::default() };
+        let Some(PowerNode::RfConverter(c)) = self.nodes.get(&pos) else { return found };
+        let mut sent = vec![(pos, c.out_face, VoltageTier::Lv.voltage())];
+        let mut passed = BTreeSet::new();
+        while let Some((from, face, voltage)) = sent.pop() {
+            for (sink, side) in self.sinks_of(from, face, voltage, rules) {
+                match self.nodes.get(&sink) {
+                    Some(PowerNode::Consumer(_)) => {
+                        found.consumers.insert(sink);
+                    }
+                    Some(PowerNode::Transformer(t)) => {
+                        found.relays.insert(sink, self.relay_state(sink));
+                        if t.accepts_on_face(side) && voltage <= t.max_voltage_on_face(side) && passed.insert(sink) {
+                            let out = match t.mode {
+                                TransformerMode::StepDown => t.pair.low_tier(),
+                                TransformerMode::StepUp => t.pair.high_tier(),
+                            };
+                            sent.extend(Face::ALL.into_iter().filter(|&f| t.emits_on_face(f)).map(|f| (sink, f, out.voltage())));
+                        }
+                    }
+                    Some(PowerNode::BatteryBuffer(b)) => {
+                        let charges = self.relay_state(sink);
+                        found.relays.insert(sink, charges);
+                        if charges && b.accepts_on_face(side) && voltage == b.max_voltage() && passed.insert(sink) {
+                            sent.push((sink, b.out_face, b.max_voltage()));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        found
+    }
+
+    /// The consumers a packet of the converter at `pos` gets to, searched again only when the grid has changed.
+    fn rf_reach(&mut self, pos: Pos, rules: &Rules) -> &BTreeSet<Pos> {
+        let fresh = self
+            .rf_cache
+            .get(&pos)
+            .is_some_and(|r| r.cable_loss == rules.power_cable_loss && r.relays.iter().all(|(&p, &state)| self.relay_state(p) == state));
+        if !fresh {
+            #[cfg(test)]
+            {
+                self.rf_searches += 1;
+            }
+            let found = self.rf_search(pos, rules);
+            self.rf_cache.insert(pos, found);
+        }
+        &self.rf_cache[&pos].consumers
+    }
+
+    fn compute_brownout_shed(&mut self, rules: &Rules) -> BTreeSet<Pos> {
+        self.recompute_if_dirty();
         let mut shed = BTreeSet::new();
         let mut visited = BTreeSet::new();
         let loaded_nodes: Vec<Pos> = self
@@ -1587,9 +1757,7 @@ impl PowerGrid {
             let mut converted: u64 = 0;
             let mut ready_eu: u32 = 0;
             let mut fed_by_rf = false;
-            let mut one_is_low = false;
-            let mut still_shed: Vec<Pos> = Vec::new();
-            let mut held_priority = 0;
+            let mut converters: Vec<Pos> = Vec::new();
             let mut consumers: Vec<(Pos, ConsumerKind, u32)> = Vec::new();
 
             while let Some(cur) = queue.pop_front() {
@@ -1602,6 +1770,7 @@ impl PowerGrid {
                         has_source = true;
                         if c.is_active(rules) {
                             fed_by_rf = true;
+                            converters.push(cur);
                             converted += c.supply_scaled(rules);
                             let lv = VoltageTier::Lv.voltage();
                             ready_eu = ready_eu.saturating_add(c.last_eu_out.max(if c.stored_eu >= lv { lv } else { 0 }));
@@ -1611,15 +1780,7 @@ impl PowerGrid {
                         has_source = true;
                         supply_eu = supply_eu.saturating_add((b.max_amps_out() + b.output_amps_this_tick()).saturating_mul(b.max_voltage()));
                     }
-                    Some(PowerNode::Consumer(c)) => {
-                        if c.shed && c.stored_eu < c.capacity_eu() / 4 * 3 {
-                            still_shed.push(cur);
-                            held_priority = held_priority.max(c.kind.keep_priority());
-                        } else {
-                            one_is_low |= c.stored_eu < c.draw_eu() * rf_converter::LOW_CHARGE_TICKS;
-                        }
-                        consumers.push((cur, c.kind, c.draw_eu()));
-                    }
+                    Some(PowerNode::Consumer(c)) => consumers.push((cur, c.kind, c.draw_eu())),
                     _ => {}
                 }
                 for face in Face::ALL {
@@ -1635,7 +1796,29 @@ impl PowerGrid {
 
             let only_rf = supply_eu == 0;
             supply_eu = supply_eu.saturating_add(if only_rf { (converted / u64::from(SCALED_DENOM)) as u32 } else { ready_eu });
-            let demand_eu: u32 = consumers.iter().map(|(_, _, d)| *d).sum();
+            let mut demand_eu: u32 = consumers.iter().map(|(_, _, d)| *d).sum();
+            // A machine that no packet of a converter gets to cannot be fed: it neither waits for power nor keeps
+            // others off. Only a shortage makes that matter.
+            if fed_by_rf && only_rf && demand_eu > supply_eu {
+                let mut reach = BTreeSet::new();
+                for &converter in &converters {
+                    reach.extend(self.rf_reach(converter, rules).iter().copied());
+                }
+                consumers.retain(|(pos, ..)| reach.contains(pos));
+                demand_eu = consumers.iter().map(|(_, _, d)| *d).sum();
+            }
+            let mut one_is_low = false;
+            let mut still_shed: Vec<Pos> = Vec::new();
+            let mut held_priority = 0;
+            for &(pos, ..) in &consumers {
+                let Some(PowerNode::Consumer(c)) = self.nodes.get(&pos) else { continue };
+                if c.shed && c.stored_eu < c.capacity_eu() / 4 * 3 {
+                    still_shed.push(pos);
+                    held_priority = held_priority.max(c.kind.keep_priority());
+                } else {
+                    one_is_low |= c.stored_eu < c.draw_eu() * rf_converter::LOW_CHARGE_TICKS;
+                }
+            }
             if !has_source || demand_eu <= supply_eu {
                 continue;
             }
@@ -1707,6 +1890,7 @@ impl PowerGrid {
                 PowerNode::Consumer(c) => {
                     if self.is_pos_loaded(pos) {
                         s.demand_eu = s.demand_eu.saturating_add(c.draw_eu());
+                        s.powered += u32::from(c.powered);
                         let used = &mut s.tiers[c.kind.max_tier() as usize][1];
                         *used = used.saturating_add(c.draw_eu());
                         if c.shed {
