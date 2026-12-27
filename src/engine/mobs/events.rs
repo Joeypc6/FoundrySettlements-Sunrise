@@ -485,6 +485,20 @@ pub fn status_cmd(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     Ok(lines.len() as i32)
 }
 
+/// Makes the colony's next scheduled pick happen now, whatever the day.
+pub fn debug_due(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    let ok = with_state(|state| {
+        let ci = find_camp_index(&*host, source, state)?;
+        state.camps[ci].mob_events.due = true;
+        Some(())
+    });
+    if ok.is_none() {
+        return Err(Box::new(tr!("message.foundry_settlements.mobs_event_no_camp", "No colony found.")));
+    }
+    let _ = host.commands().feedback(crate::engine::lang::lit("The next mob event pick is due."), false);
+    Ok(1)
+}
+
 pub fn debug_tick(host: &mut dyn ServerHost, source: &CommandSource, ticks: u64) -> Answer {
     let ok = with_state(|state| {
         let ci = find_camp_index(&*host, source, state)?;

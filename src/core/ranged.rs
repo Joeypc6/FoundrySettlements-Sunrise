@@ -139,9 +139,12 @@ pub fn aim_at(from: Vec3, to: Vec3, speed: f64, spread: f64, seed: u64) -> Vec3 
     let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
     let flat = dx.hypot(dz);
     let ticks = flat / speed;
-    let roll = |salt: u64| (seed.wrapping_add(salt).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f64 / f64::from(1u32 << 24) * 2.0 - 1.0;
-    let yaw = dz.atan2(dx) + (roll(1) * spread).to_radians();
-    let pitch = (dy + 0.025 * ticks * ticks).atan2(flat) + (roll(2) * spread).to_radians();
+    // Two draws of their own. Taken one salt apart from one multiplication, the pitch error always sat 0.62 of the
+    // range above the yaw error: a shot true to the side was never true in height, and a low skill never hit far off.
+    let mut rng = Rng::new(seed);
+    let mut roll = || f64::from(rng.f32()) * 2.0 - 1.0;
+    let yaw = dz.atan2(dx) + (roll() * spread).to_radians();
+    let pitch = (dy + 0.025 * ticks * ticks).atan2(flat) + (roll() * spread).to_radians();
     [speed * pitch.cos() * yaw.cos(), speed * pitch.sin(), speed * pitch.cos() * yaw.sin()]
 }
 
@@ -461,6 +464,19 @@ mod tests {
         let (from, to) = ([0.0, 65.5, 0.0], [10.0, 65.0, 0.0]);
         assert!(!clear_line(from, to, [[5.0, 64.0, 0.3]]));
         assert!(clear_line(from, to, [[5.0, 64.0, 2.0], [-3.0, 64.0, 0.0], [12.0, 64.0, 0.0], [5.0, 70.0, 0.0]]));
+    }
+
+    #[test]
+    fn the_sideways_and_height_errors_of_a_shot_do_not_go_together() {
+        let angles = |v: Vec3| (v[2].atan2(v[0]).to_degrees(), v[1].atan2(v[0].hypot(v[2])).to_degrees());
+        let (from, to) = ([0.0, 65.0, 0.0], [29.0, 65.0, 0.0]);
+        let (_, level) = angles(aim_at(from, to, BOW_SPEED, 0.0, 0));
+        // Within a fifth of the spread both ways: one shot in 25.
+        let true_both = (0..4_000u64)
+            .map(|seed| angles(aim_at(from, to, BOW_SPEED, 5.0, seed)))
+            .filter(|(yaw, pitch)| yaw.abs() < 1.0 && (pitch - level).abs() < 1.0)
+            .count();
+        assert!((110..=210).contains(&true_both), "{true_both} of 4000");
     }
 
     #[test]

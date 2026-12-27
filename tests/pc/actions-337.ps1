@@ -64,8 +64,14 @@ Go 1.0 100 1.0 -45 22
 Say 'foundry found Lids' | Out-Null
 Cmd 'setblock 3 100 3 minecraft:chest' | Out-Null
 Say 'foundry zone stockpile 3 100 3 3 100 3' | Out-Null
-if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
-$name = $Matches[1]
+# Some colonists are born unable to do plain labor, hauling among it: recruit until one can.
+$name = $null
+foreach ($i in 1..6) {
+    if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
+    $who = $Matches[1]
+    if ((Say "foundry info $who") -notmatch 'Incapable of:[^|]*plain labor') { $name = $who; break }
+}
+if (-not $name) { throw 'No recruit can haul' }
 Say "foundry needs $name 100 100" | Out-Null
 
 Cmd 'summon minecraft:item -8 100 8 {Item:{id:"minecraft:cobblestone",count:16}}' | Out-Null
@@ -85,6 +91,8 @@ Ctl wait 40 | Out-Null
 Evidence-Shot '04-closed-after'
 
 Say 'foundry config villages.vanilla true' | Out-Null
+# The mod takes the setting over at the end of a tick: a villager summoned in the same one is still converted.
+Ctl wait 10 | Out-Null
 $farmer = "{NoAI:1b,PersistenceRequired:1b,VillagerData:{profession:`"minecraft:farmer`",level:2,type:`"minecraft:plains`"},Offers:{Recipes:[$(Offer emerald 1 bread 6),$(Offer wheat 20 emerald 1)]}}"
 Cmd "summon minecraft:villager 9 100 0 $farmer" | Out-Null
 Cmd "summon minecraft:wandering_trader -9 100 0 {NoAI:1b,Offers:{Recipes:[$(Offer emerald 1 glass 3)]}}" | Out-Null
@@ -118,7 +126,7 @@ Evidence-Shot '06-barrel-closed'
 $food = $env:FOUNDRY_MODDED_FOOD
 if ($food) {
     # Only the modded food in the stockpile, or the colonist may eat the bread bought above instead.
-    Cmd 'data merge block 3 100 3 {Items:[]}' | Out-Null
+    Try-Cmd 'data merge block 3 100 3 {Items:[]}'
     Cmd "item replace block 3 100 3 container.13 with $food 1" | Out-Null
     Say "foundry needs $name 5 100" | Out-Null
     $gone = Wait-Haul '06-modded-food' { ((Cmd 'data get block 3 100 3 Items').chat -join ' ') -notmatch [regex]::Escape($food) } 900

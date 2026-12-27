@@ -210,6 +210,9 @@ pub struct MobEventClock {
     pub count: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub forced: Option<MobEventKind>,
+    /// A debug command asks for one pick now.
+    #[serde(skip)]
+    pub due: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending: Option<MobEventKind>,
     #[serde(skip_serializing_if = "Option::is_none")]
