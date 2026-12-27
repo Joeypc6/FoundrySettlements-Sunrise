@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+pub mod fuel;
 pub mod gather;
 pub mod jobs;
 pub mod mod_decode;

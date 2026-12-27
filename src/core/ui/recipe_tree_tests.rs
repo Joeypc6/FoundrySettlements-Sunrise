@@ -212,6 +212,7 @@ fn a_silent_machine_shows_no_power_on_its_step() {
         ticks: 200,
         powered: true,
         reusable: Vec::new(),
+        fuel: None,
     });
     camp.machine_runs.iter_mut().find(|r| r.id == run).unwrap().no_power = true;
     assert_eq!(powerless(&camp, ""), 2, "both inscriber steps");
@@ -228,6 +229,7 @@ fn three_steps_the_mold_swap_the_missing_input_and_the_silent_machine_are_painte
         ticks: 200,
         powered: true,
         reusable: Vec::new(),
+        fuel: None,
     });
     camp.machine_runs.iter_mut().find(|r| r.id == run).unwrap().no_power = true;
     let screens = [[1920.0, 1080.0], [960.0, 540.0], [640.0, 360.0], [480.0, 270.0], [427.0, 240.0], [320.0, 240.0]];

@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use super::plan::{Source, Step};
 use super::{Consumption, Ingredient, Metadata, Recipe, RecipeRegistry, TagMembership};
+use super::fuel::{self, EMPTY_BUCKET, LAVA_BUCKET};
 use crate::core::camp::{Camp, TaskKind};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{ColonistId, Counts, FUELS, Face, Pos, Reason, World, manhattan};
+use crate::core::{ColonistId, Counts, Face, Pos, Reason, World, manhattan};
 
 const POLL_TICKS: u32 = 20;
 const SLOT_MAX: u64 = 64;
@@ -52,6 +53,9 @@ pub struct MachineBatch {
     /// Molds, dies and tools: in with the inputs, out again afterwards.
     #[serde(default)]
     pub reusable: Vec<(String, u32)>,
+    /// The fuel a craft order holds for this batch.
+    #[serde(default)]
+    pub fuel: Option<(String, u32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +111,7 @@ impl MachineBatch {
             reusable: slots(reusable)?,
             outputs,
             ticks: recipe.time_ticks.unwrap_or(200).saturating_mul(step.runs),
+            fuel: None,
         })
     }
 
@@ -182,32 +187,26 @@ impl MachineBatch {
             outputs,
             ticks: recipe.time_ticks.unwrap_or(200).saturating_mul(runs),
             powered: needs_power(machine, recipe),
+            fuel: None,
         })
     }
 
-    fn burns_fuel(&self) -> bool {
+    pub(crate) fn burns_fuel(&self) -> bool {
         matches!(
             self.machine.as_str(),
             "minecraft:furnace" | "minecraft:blast_furnace" | "minecraft:smoker"
         )
     }
 
-    /// How many of `fuel` burn long enough for the batch.
-    fn fuel_needed(&self, fuel: &str) -> u32 {
-        let per_item: u64 = match fuel {
-            "minecraft:coal" | "minecraft:charcoal" => 1600,
-            "minecraft:oak_log" | "minecraft:oak_planks" => 300,
-            _ => 200,
-        };
-        // Blast furnaces and smokers burn twice as fast as they are timed.
-        let speed = if self.machine == "minecraft:furnace" {
-            1
-        } else {
-            2
-        };
-        u32::try_from((self.ticks * speed).div_ceil(per_item))
-            .unwrap_or(u32::MAX)
-            .clamp(1, 64)
+    /// The fuel burn time the whole batch takes; blast furnaces and smokers burn twice as fast as timed.
+    fn burn_needed(&self) -> u64 {
+        let speed = if self.machine == "minecraft:furnace" { 1 } else { 2 };
+        self.ticks.saturating_mul(speed)
+    }
+
+    /// How many of a fuel that burns `burn` ticks fire the batch.
+    pub(crate) fn fuel_needed(&self, burn: u32) -> u64 {
+        self.burn_needed().div_ceil(u64::from(burn.max(1))).max(1)
     }
 
     /// How long a loaded machine may stay silent before the colonist gives up for now.
@@ -369,7 +368,7 @@ impl Camp {
         let own = self.machine_runs.iter().find(|r| r.id == run);
         w.container(at).is_some_and(|c| {
             c.keys().all(|i| {
-                batch.burns_fuel() && FUELS.contains(&i.as_str())
+                batch.burns_fuel() && (fuel::burns(w, i).is_some() || i == EMPTY_BUCKET)
                     || own.is_some_and(|r| r.holds(i) > 0)
             })
         }) && !self
@@ -453,32 +452,49 @@ impl Camp {
             .filter(|p| !self.hive_hides(*p))
             .min_by_key(|p| manhattan(*p, at))
             .ok_or(Reason::NoStorageSpace)?;
+        let lying = if batch.burns_fuel() { Camp::fuel_inside(w, at, batch) } else { None };
         if !entry.cancelled {
+            // Summed by item: the fuel can be an input too.
+            let mut needed = BTreeMap::<String, u32>::new();
             if !entry.loaded {
                 let (tools, used): (Vec<_>, Vec<_>) = entry
                     .to_load()
                     .into_iter()
                     .partition(|(item, _)| batch.reusable.iter().any(|(tool, _)| tool == item));
-                for (item, n) in used {
-                    self.fetch(w, &item, n, at, cargo, stages, reserved)?;
-                }
+                needed.extend(used);
                 self.fetch_tools(w, &tools, at, cargo, stages, reserved)?;
                 entry.fuel = None;
             }
             let waiting = batch.inputs.iter().any(|(i, _)| inside.contains_key(i));
-            if batch.burns_fuel()
-                && (!entry.loaded || waiting)
-                && !inside.keys().any(|i| FUELS.contains(&i.as_str()))
-            {
-                let fuel = FUELS
-                    .iter()
-                    .find(|f| self.stock(w, f) >= batch.fuel_needed(f))
-                    .ok_or_else(|| Reason::WaitingFor(FUELS[0].to_owned()))?;
-                let n = batch.fuel_needed(fuel);
-                self.fetch(w, fuel, n, at, cargo, stages, reserved)?;
-                entry.fuel = Some(((*fuel).to_owned(), n));
+            if batch.burns_fuel() && (!entry.loaded || waiting) {
+                let fuelled = lying.as_ref().is_some_and(|(item, n)| {
+                    fuel::burns(w, item).is_some_and(|burn| {
+                        entry.loaded || u64::from(burn) * u64::from(*n) >= batch.burn_needed()
+                    })
+                });
+                if !fuelled {
+                    let (item, n) = self
+                        .fuel_for(w, batch)
+                        .ok_or_else(|| Reason::WaitingFor("minecraft:coal".to_owned()))?;
+                    let n = match &lying {
+                        Some((old, have)) if *old == item => n.saturating_sub(*have).max(1),
+                        _ => n,
+                    };
+                    *needed.entry(item.clone()).or_default() += n;
+                    entry.fuel = Some((item, n));
+                }
+            }
+            for (item, n) in needed {
+                self.fetch(w, &item, n, at, cargo, stages, reserved)?;
             }
         }
+        // An old fuel taken out to make room, and the bucket a lava bucket leaves.
+        let swapped = lying.filter(|l| entry.fuel.as_ref().is_some_and(|f| f.0 != l.0));
+        let bucket = entry
+            .fuel
+            .as_ref()
+            .filter(|f| f.0 == LAVA_BUCKET)
+            .map(|f| (EMPTY_BUCKET.to_owned(), f.1));
         let load = self.workstation_ticks(at, POLL_TICKS);
         stages.push(Stage::timed(at, Action::MachineRun { run }, load));
         // Stores whatever ends up carried: the products, or everything taken back after a cancel.
@@ -489,6 +505,8 @@ impl Camp {
             .chain(entry.batch.inputs.iter())
             .chain(entry.batch.reusable.iter())
             .chain(entry.fuel.iter())
+            .chain(swapped.iter())
+            .chain(bucket.iter())
         {
             stages.push(Stage::new(
                 dest,
@@ -559,6 +577,23 @@ impl Camp {
         for (item, n) in inside {
             self.machine_take(w, who, at, item, *n, now)?;
         }
+        self.take_bucket(w, who, at, &run.batch, now)
+    }
+
+    fn take_bucket(
+        &mut self,
+        w: &mut dyn World,
+        who: ColonistId,
+        at: Pos,
+        batch: &MachineBatch,
+        now: u64,
+    ) -> Result<(), Reason> {
+        if batch.burns_fuel()
+            && let Some((item, n)) = Camp::fuel_inside(w, at, batch)
+            && item == EMPTY_BUCKET
+        {
+            self.machine_take(w, who, at, &item, n, now)?;
+        }
         Ok(())
     }
 
@@ -623,6 +658,11 @@ impl Camp {
             }
             let mut fed = Ok(());
             if let Some((fuel, n)) = &run.fuel {
+                if let Some((old, m)) = Camp::fuel_inside(w, at, &run.batch)
+                    && old != *fuel
+                {
+                    self.machine_take(w, who, at, &old, m, now)?;
+                }
                 fed = self.feed_machine(w, who, at, (fuel, *n, Face::Side), now, false);
             }
             for (item, n) in &run.to_load() {
@@ -647,10 +687,14 @@ impl Camp {
         }
         let inside = w.container(at).ok_or(Reason::NoStation)?;
         // A refuel fetched on a return visit.
+        let lying = if run.batch.burns_fuel() { Camp::fuel_inside(w, at, &run.batch) } else { None };
         if let Some((fuel, n)) = &run.fuel
-            && !inside.contains_key(fuel)
+            && !lying.as_ref().is_some_and(|l| l.0 == *fuel)
             && w.cargo(who).get(fuel).copied().unwrap_or(0) >= *n
         {
+            if let Some((old, m)) = lying {
+                self.machine_take(w, who, at, &old, m, now)?;
+            }
             self.feed_machine(w, who, at, (fuel, *n, Face::Side), now, false)?;
             run.since = now;
             self.machine_runs[k] = run;
@@ -682,6 +726,7 @@ impl Camp {
             for (item, n) in self.hand_over_tools(k, &run.batch, at) {
                 self.machine_take(w, who, at, &item, n, now)?;
             }
+            self.take_bucket(w, who, at, &run.batch, now)?;
             self.machine_runs.remove(k);
             return Ok(true);
         }

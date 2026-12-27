@@ -70,6 +70,8 @@ struct Mock {
     registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
+    /// #706: fuels a mod adds, with their burn times.
+    burns: HashMap<String, u32>,
     traversal: HashMap<ColonistId, pathing::Traversal>,
     totem_events: Vec<ColonistId>,
     /// What a test fixes for a colonist, whatever its body says.
@@ -1375,6 +1377,9 @@ impl World for Mock {
     }
     fn furnace_slots(&self, p: Pos) -> Option<furnace_orders::FurnaceSlots> {
         self.furnace_slots.get(&p).cloned()
+    }
+    fn burn_ticks(&self, item: &str) -> Option<u32> {
+        self.burns.get(item).copied().or_else(|| recipes::fuel::vanilla_burn_ticks(item))
     }
     fn material_data(&self) -> std::sync::Arc<materials::MaterialData> {
         self.material_rows.clone()
@@ -5477,6 +5482,7 @@ mod build_supply_tests;
 mod cable_order_tests;
 mod store_route_tests;
 mod benefit_tests;
+mod craft_fuel_tests;
 mod craft_gather_tests;
 mod craft_job_tests;
 mod craft_machine_tests;

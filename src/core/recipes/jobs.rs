@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::fuel;
 use super::gather::gatherables;
 use super::plan::{self, Allocation, Gatherable, Machine, Preview, Source, Stack, stations_wanted};
 use super::run::{MachineBatch, SLOT_MACHINES};
@@ -579,37 +580,43 @@ impl Camp {
             components: None,
             damage: None,
         };
-        let stock: Vec<Stack> = self
-            .craft_stock(w)
-            .into_iter()
-            .filter(|(i, _)| i != item)
-            .map(|(id, n)| Stack {
+        let mut counts = self.craft_stock(w);
+        counts.remove(item);
+        let stock: Vec<Stack> = counts
+            .iter()
+            .map(|(id, &n)| Stack {
                 ingredient: Ingredient::Item {
-                    id,
+                    id: id.clone(),
                     metadata: exact.clone(),
                 },
                 amount: u64::from(n),
             })
             .collect();
         let stations = self.craft_stations(w, wanted);
+        let attempt = |found: &BTreeMap<String, u32>| {
+            let (plan, mut wants) =
+                Self::preview_order(&registry, item, count, &stock, &gatherables(found), &stations)?;
+            Some(steps_of(&plan, &registry).and_then(|(mut steps, mut held)| {
+                if steps.is_empty() {
+                    return Err(CraftError::NoPlan);
+                }
+                fuel::plan_fuel(w, &mut steps, &mut held, &mut wants, &counts, found)?;
+                Ok(Planned { steps, held, wants })
+            }))
+        };
         let mut found = BTreeMap::new();
-        let mut planned = Self::preview_order(&registry, item, count, &stock, &[], &stations);
-        if planned.is_none() && gather {
+        let mut planned = attempt(&found);
+        if !matches!(planned, Some(Ok(_))) && gather {
             found = self.can_gather(w);
             found.remove(item);
-            planned = Self::preview_order(&registry, item, count, &stock, &gatherables(&found), &stations);
+            planned = attempt(&found).or(planned);
         }
-        let Some((plan, wants)) = planned else {
+        planned.unwrap_or_else(|| {
             let missing = (gather && explain)
                 .then(|| Self::missing_raw(&registry, item, count, &stock, &found, &stations))
                 .flatten();
-            return Err(Self::missing_error(missing));
-        };
-        let (steps, held) = steps_of(&plan, &registry)?;
-        if steps.is_empty() {
-            return Err(CraftError::NoPlan);
-        }
-        Ok(Planned { steps, held, wants })
+            Err(Self::missing_error(missing))
+        })
     }
 
     /// The planner's tree with what is gathered counted as stock, and how many of each that is.
