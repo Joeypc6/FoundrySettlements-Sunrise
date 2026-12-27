@@ -220,6 +220,24 @@ if ($part -eq '2') {
     Say 'foundry config undead_rise_percent 100' | Out-Null
     Say 'foundry config undead_rise_after_hours 0' | Out-Null
     $risen = '@e[tag=foundry.risen]'
+    # The corpse list does not say who has already risen, so this reads the saved body.
+    function Marked-Risen([string] $name) {
+        Ctl save-all | Out-Null
+        Ctl wait 40 | Out-Null
+        $pattern = '"name":"{0}"(?:(?!"name":").)*?"risen":true' -f $name
+        foreach ($file in Get-ChildItem "$instance\saves\$world" -Recurse -Filter *.dat) {
+            try {
+                $in = [IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite')
+                try {
+                    $out = New-Object IO.MemoryStream
+                    (New-Object IO.Compression.GZipStream($in, [IO.Compression.CompressionMode]::Decompress)).CopyTo($out)
+                } finally { $in.Dispose() }
+                $bytes = $out.ToArray()
+            } catch { continue }
+            if ([Text.Encoding]::UTF8.GetString($bytes) -match $pattern) { return $true }
+        }
+        $false
+    }
     function Fall([string] $name) {
         Try-Cmd "effect clear $(Selector $name)"
         Cmd "item replace entity $(Selector $name) weapon.mainhand with minecraft:iron_sword" | Out-Null
@@ -250,8 +268,10 @@ if ($part -eq '2') {
         $list = Say 'foundry corpses'
         $swords = Count-Of '@e[type=minecraft:item,nbt={Item:{id:"minecraft:iron_sword"}}]'
         $plates = Count-Of '@e[type=minecraft:item,nbt={Item:{id:"minecraft:iron_chestplate"}}]'
-        Note "after the kill: $swords sword, $plates chestplate on the ground"
-        $checks['47 killing the risen gives the body back, marked as risen'] = (Count-Of $risen) -eq 0 -and $list -match "$dead[^|]*risen"
+        $zombies = Count-Of '@e[type=minecraft:zombie]'
+        $marked = Marked-Risen $dead
+        Note "after the kill: $swords sword, $plates chestplate on the ground, $zombies zombie bodies, marked $marked; $list"
+        $checks['47 killing the risen gives the body back, marked as risen'] = (Count-Of $risen) -eq 0 -and $zombies -eq 0 -and $list -match $dead -and $marked
         $checks['47 the risen dead drop their gear once'] = $swords -eq 1 -and $plates -eq 1
         Evidence-Shot '31-risen-killed'
         Cmd 'time add 24000' | Out-Null
@@ -280,7 +300,7 @@ if ($part -eq '2') {
         $list = Say 'foundry corpses'
         Go -9.5 100 7.5 0 40
         Evidence-Shot '32-peaceful-body-back'
-        $checks['47 on Peaceful a risen one is its body again'] = $gone -and $list -match "$dead[^|]*risen"
+        $checks['47 on Peaceful a risen one is its body again'] = $gone -and $list -match $dead -and (Marked-Risen $dead)
         # Stripping the returned body shows its gear came back with it.
         Say 'foundry corpse stripping on' | Out-Null
         $third = @(Recruit 1)[0]
