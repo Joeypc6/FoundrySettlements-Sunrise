@@ -6444,5 +6444,16 @@
   "guide.foundry_settlements.devices.0": "Bir yerleşimci zırhının yanında bir savaş aygıtı taşır. Onu Teçhizat sekmesinden veya /foundry gear ile seç; yayı olmayan muhafızlar kendiliğinden Koruma Kemeri takar.",
   "guide.foundry_settlements.devices.1": "Koruma Kemeri enerjisi bitene kadar okları ve patlamaları durdurur ama darbeleri geçirir. Akım dalgası veya yıldırım onu hemen kırar. Son isabetten 5 saniye sonra dolar; açıkken taşıyan ateş edemez.",
   "guide.foundry_settlements.devices.2": "Duman Çantası, taşıyana bir atış isabet edince bir kez patlar. 30 saniye boyunca dumandan geçen atışların çoğu ıskalar ve taretler içine nişan alamaz.",
-  "guide.foundry_settlements.devices.3": "Bir yerleşimciyi göreve çağır, saldırı emri ver, sonra aygıtı kullan: Sersemletici Ark Asası bir baskıncıyı yere serer, Çılgınlık Asası onu diğerlerine saldırtır, Üçlü Patlama ve Kuşatma Fırlatıcıları 6 ila 32 bloğa bir kez ateş eder. Tüccarlar bunları ara sıra satar."
+  "guide.foundry_settlements.devices.3": "Bir yerleşimciyi göreve çağır, saldırı emri ver, sonra aygıtı kullan: Sersemletici Ark Asası bir baskıncıyı yere serer, Çılgınlık Asası onu diğerlerine saldırtır, Üçlü Patlama ve Kuşatma Fırlatıcıları 6 ila 32 bloğa bir kez ateş eder. Tüccarlar bunları ara sıra satar.",
+  "message.foundry_settlements.craft_job_gathering": "Koloni %s %s üretecek. Önce şunları toplayacak: %s.",
+  "message.foundry_settlements.craft_job_missing": "Koloni bunu üretemez: %s eksik ve kimse getiremiyor.",
+  "ui.foundry_settlements.make_waiting_for": "%s bekleniyor",
+  "ui.foundry_settlements.make_nobody_gets": "Kimse %s getiremiyor",
+  "message.foundry_settlements.brew_waits_craft": "Koloni önce %s üretiyor.",
+  "message.foundry_settlements.brew_lacks": "%s üretilemiyor: kimse %s getiremiyor.",
+  "message.foundry_settlements.brew_cannot": "%s burada üretilemiyor: bir tarif ve çalışma yeri gerekiyor.",
+  "message.foundry_settlements.craft_job_working": "Koloni %s yapmanın yolunu arıyor.",
+  "message.foundry_settlements.craft_job_timeout": "Koloni %s yapmanın yolunu zamanında bulamadı: denenecek çok fazla yol var.",
+  "message.foundry_settlements.craft_job_lost": "Pişen %s kamp ateşinden kayboldu, bu yüzden sipariş iptal edildi.",
+  "ui.foundry_settlements.make_working_out": "Planlanıyor"
 }
