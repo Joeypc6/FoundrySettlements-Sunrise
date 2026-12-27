@@ -169,6 +169,9 @@ if ($part -eq '1') {
         # What the doctor has to go on: the job list, the stock and its own line.
         Note (Say 'foundry jobs')
         Note "stockpile: $((Cmd "data get block $store").chat -join ' ')"
+        Note (Say 'foundry stock')
+        $lies = (Body-Of $patient).at
+        Note "block under the body: $((Block $lies[0] $lies[1] $lies[2]).block)"
         Note (Say 'foundry roster')
         $count = Colonists
         $back = $false
