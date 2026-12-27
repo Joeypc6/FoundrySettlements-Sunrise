@@ -856,6 +856,27 @@ fn a_shortage_behind_a_transformer_keeps_the_more_important_machine_running() {
 }
 
 #[test]
+fn a_spare_packet_never_burns_a_thin_cable_behind_the_transformer() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let conv = [0, 64, 0];
+    let (shop, freezer) = ([3, 64, 1], [5, 64, 0]);
+    let step_down = transformer(TransformerPair::LvMv, TransformerMode::StepDown, Face::West);
+    let mut grid = behind_a_relay(step_down, CableMaterial::Tin, &[(shop, ConsumerKind::ElectricWorkshop), (freezer, ConsumerKind::ElectricFreezer)]);
+    for x in [3, 4] {
+        grid.set_node([x, 64, 0], PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X1, true)));
+    }
+    let (mut events, mut spared) = (Vec::new(), 0);
+    let fed = |grid: &PowerGrid, p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if c.shed && c.stored_eu > 0);
+    for _ in 0..8000 {
+        feed_tick(&mut grid, &[conv], &[70], &rules);
+        grid.step_transformers(&rules, &mut events);
+        spared += u32::from(fed(&grid, shop) || fed(&grid, freezer));
+        assert!(!events.iter().any(|e| matches!(e, PowerEvent::CableBurned { .. })), "a cable burned");
+    }
+    assert!(spared > 0, "no spare packet went out");
+}
+
+#[test]
 fn a_full_transformer_spares_a_packet_only_when_its_converter_has_nowhere_for_one() {
     let rules = Rules { power_cable_loss: false, ..Rules::default() };
     let (conv, relay, shop, freezer) = ([0, 64, 0], [2, 64, 0], [3, 64, 1], [1, 64, 2]);
