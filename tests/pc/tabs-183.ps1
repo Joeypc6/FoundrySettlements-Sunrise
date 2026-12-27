@@ -351,8 +351,17 @@ if ($part -eq '2') {
 }
 
 if ($part -eq '3') {
-    $names = @(Recruit 2)
-    $hauler, $victim = $names
+    $victim = @(Recruit 1)[0]
+    # A recruit's past can rule hauling out, so recruit until one can haul.
+    $hauler = $null
+    foreach ($i in 1..8) {
+        $name = @(Recruit 1)[0]
+        try { Say "foundry priority $name haul 1" | Out-Null; $hauler = $name } catch { Note "setup: $_" }
+        Say "foundry priority $name haul 0" | Out-Null
+        if ($hauler) { break }
+        Cmd "tp @e[type=foundry_settlements:colonist,name=$name,limit=1] -20 100 -20" | Out-Null
+    }
+    if (-not $hauler) { throw 'No recruit can haul' }
     Cmd "setblock $chest minecraft:chest" | Out-Null
     Say "foundry zone stockpile $chest $chest" | Out-Null
     Say 'foundry corpse stripping off' | Out-Null
