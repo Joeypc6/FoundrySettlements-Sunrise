@@ -194,7 +194,7 @@ fn worn(host: &dyn ServerHost, entity: EntityRef) -> Vec<ArmourEntry> {
 }
 
 /// The parts a colonist or raid unit has lost; none while the state is held.
-fn lost_parts(host: &dyn ServerHost, entity: EntityRef, kind: &str) -> Vec<(Kind, Side)> {
+fn lost_parts(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) -> Vec<(Kind, Side)> {
     if kind != crate::engine::COLONIST {
         return crate::engine::raider_body::lost(entity.id().get());
     }
@@ -207,7 +207,7 @@ fn lost_parts(host: &dyn ServerHost, entity: EntityRef, kind: &str) -> Vec<(Kind
 }
 
 /// The boxes of the bodies nearest `at`: colonists, raiders and animals.
-fn nearby(host: &dyn ServerHost, level: LevelRef, at: [f64; 3]) -> Vec<BoxOutline> {
+fn nearby(host: &mut dyn ServerHost, level: LevelRef, at: [f64; 3]) -> Vec<BoxOutline> {
     let (min, max) = (std::array::from_fn(|i| at[i] - NEAR), std::array::from_fn(|i| at[i] + NEAR));
     let mut found: Vec<(f64, EntityRef, String, [f64; 3])> = Vec::new();
     let _ = level.visit_entities_in(host, min, max, &mut |e| {
@@ -225,7 +225,8 @@ fn nearby(host: &dyn ServerHost, level: LevelRef, at: [f64; 3]) -> Vec<BoxOutlin
             break;
         }
         let drawn = if kind == crate::engine::COLONIST || crate::engine::raid_damage::is_raider(&kind) {
-            humanoid_outlines(super::target_transform(host, entity, pos), &worn(host, entity), &lost_parts(host, entity, &kind))
+            let lost = lost_parts(host, entity, &kind);
+            humanoid_outlines(super::target_transform(host, entity, pos), &worn(host, entity), &lost)
         } else if let Some((target, shape, size)) = crate::engine::animals::downed::animal_target(host, entity.id().get(), &kind, pos) {
             animal_snapshot(target, shape, size, "").boxes
         } else {
@@ -258,7 +259,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
             continue;
         }
         let Some(at) = player.body(&*host).and_then(|b| b.entity().position(&*host)) else { continue };
-        let packet = Packet { near: nearby(&*host, level, at), hit: hit.clone() };
+        let packet = Packet { near: nearby(host, level, at), hit: hit.clone() };
         let Ok(json) = ::serde_json::to_string(&packet) else { continue };
         if let Err(e) = token.send(host, player, &super::super::chunks(&json, 4000)) {
             log::warn!("foundry: hitbox debug sync wasn't sent: {e:?}");
