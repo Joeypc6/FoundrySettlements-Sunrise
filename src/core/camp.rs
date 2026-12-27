@@ -46,6 +46,19 @@ pub const SOCIAL_EVERY: u64 = 200;
 const BODY_HOUR: f32 = 1000.0;
 /// Most assignments one dispatch pass makes (keeps path requests per tick bounded).
 pub const ASSIGN_PER_PASS: usize = 3;
+
+/// Not while fleeing, fighting, drafted, escaping or fighting a fire, nor a builder at its building.
+pub(crate) fn may_crouch(c: &Colonist) -> bool {
+    if c.leaving.as_ref().is_some_and(|l| l.escape) {
+        return false;
+    }
+    let Some(task) = &c.task else { return true };
+    match &task.kind {
+        TaskKind::Draft | TaskKind::Flee => false,
+        TaskKind::Job(k) if k.work() == Work::Build || super::fire_fighting::is_fire_work(k) => false,
+        _ => !task.stages.front().is_some_and(|s| matches!(s.action, Action::Attack { .. })),
+    }
+}
 /// The starting cap (MineColonies' `CITIZEN_LIMIT_DEFAULT`); research raises it up to [`MAX_CAP`] (`CITIZEN_LIMIT_MAX`).
 pub const MAX_COLONISTS: usize = 25;
 pub const MAX_CAP: usize = 500;
@@ -1985,6 +1998,15 @@ impl Camp {
         id
     }
 
+    fn body_lives(&self, c: &Colonist) -> bool {
+        !self.rt.body_dead.contains(&c.id) && !c.body.slain && !c.body.is_dead()
+    }
+
+    /// Whether the colonist entity `uuid` is one whose death its body decides.
+    pub(crate) fn protects(&self, uuid: u128) -> bool {
+        self.colonists.iter().any(|c| c.uuid == uuid && self.body_lives(c))
+    }
+
     /// Removes a colonist (dismissal), releasing everything it held.
     pub fn remove(&mut self, id: ColonistId) {
         if let Some(i) = self.index(id) {
@@ -2845,6 +2867,12 @@ impl Camp {
         self.fade_pass(dt as u64, fade, now);
         for colonist in &self.colonists {
             w.set_traversal(colonist.id, colonist.body.traversal());
+            // A downed crawler is in a hurry too.
+            w.set_careful(colonist.id, may_crouch(colonist) && !self.rt.downed.contains(&colonist.id));
+            // From its first tick: only the body ends a colonist, so no blow may before it is asked.
+            if self.body_lives(colonist) {
+                w.protect_from_death(colonist.id, true);
+            }
             w.set_bounds(colonist.id, super::areas::of(self, colonist).map(|a| a.cells.0.clone()));
         }
         self.lap(Part::Upkeep);
