@@ -269,7 +269,7 @@ fn handler(camp: &Camp, lead: &Lead) -> Option<usize> {
 /// Whether another lead under way holds the gate too: that one shuts it.
 fn held_elsewhere(camp: &Camp, k: usize, at: Pos) -> bool {
     camp.leads.iter().enumerate().any(|(j, l)| {
-        j != k && !l.loose && l.gates.iter().any(|g| g.at == at) && handler(camp, l).is_some()
+        j != k && !l.loose && l.gates.iter().any(|g| g.at == at && !g.keep) && handler(camp, l).is_some()
     })
 }
 
@@ -540,10 +540,10 @@ fn hold(
             .flat_map(|l| l.gates.iter().filter(|g| !g.keep).map(|g| g.at))
             .filter(|&at| in_cell(pos, at, 0.0)),
     );
-    // A wide animal's handler also holds a gate found open underfoot, to widen it; it stays open.
+    // A gate found open underfoot is held too, and stays open: a wide animal needs it widened, and another
+    // colonist's delayed shut may fall on it behind the handler.
     let here = block_of(pos);
     let left = (!opened.contains(&here)
-        && width(w, animal) > 1.0
         && w.property(here, "in_wall").is_some()
         && w.property(here, "open").as_deref() == Some("true"))
     .then_some(here);
@@ -713,6 +713,13 @@ fn follow(camp: &mut Camp, i: usize, w: &mut dyn World, k: usize, now: u64) -> R
     let passing = camp.leads[k].via.is_some();
     let mut gates = std::mem::take(&mut camp.leads[k].gates);
     for g in &mut gates {
+        // Shut between the two by somebody else: opened again, and then this lead's to shut.
+        if w.property(g.at, "open").as_deref() == Some("false")
+            && side(offsets(g, at).0, 0.5) * side(offsets(g, beast).0, 0.5) < 0
+            && w.open_way(g.at)
+        {
+            g.keep = false;
+        }
         let (along, across) = offsets(g, beast);
         // Half the animal's width to the side still passes this gate of a row.
         g.entered |= along.abs() < margin && across.abs() < (margin - 0.2).max(0.75);

@@ -1167,6 +1167,24 @@ fn a_gate_found_open_then_opened_again_by_the_handler_is_shut_after_it() {
 }
 
 #[test]
+fn a_gate_shut_between_the_handler_and_the_animal_is_opened_again() {
+    // Someone else stopped in the gate and left it open. Their delayed shut falls behind the handler.
+    let mut w = Field::new(5);
+    w.gate_open = true;
+    let mut camp = roping(&w);
+    while !(w.handler[0] > 0.5 && w.cow[0] < -1.5) {
+        assert!(w.time < 900, "never between them: {:?} {:?}", w.handler, w.cow);
+        tick(&mut camp, &mut w);
+    }
+    w.set_gate(false);
+    until_done(&mut camp, &mut w, 900);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert!(w.in_pen(w.cow) && camp.leads.is_empty(), "{:?} {:?}", w.cow, camp.leads);
+    assert!(camp.rt.backoff.is_empty(), "{:?}", camp.rt.backoff);
+    assert!(!w.gate_open, "the handler shuts what it had to open again");
+}
+
+#[test]
 fn a_gate_that_stood_open_beside_the_way_is_left_open() {
     let mut w = Field::new(5);
     (w.width, w.wide) = (1.4, 2);
