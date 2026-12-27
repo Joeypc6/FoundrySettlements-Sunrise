@@ -81,6 +81,18 @@ function Fighter([double] $x, [double] $z) {
     }
     throw 'No recruit can fight'
 }
+# Armed and drafted. The info line does not list every reason to refuse the draft, so the next recruit is tried.
+function Soldier([double] $x, [double] $z, [string] $weapon) {
+    foreach ($try in 1..6) {
+        $n = Fighter $x $z
+        $u = Uuid $n
+        Cmd "item replace entity $u weapon.mainhand with minecraft:$weapon" | Out-Null
+        try { Draft $n; return $n } catch { Note "$n : $_" }
+        Try-Cmd "item replace entity $u weapon.mainhand with minecraft:air"
+        Cmd "tp $(Sel $n) $(22 - 2 * $try).5 100 22.5" | Out-Null
+    }
+    throw 'No recruit could be drafted'
+}
 # A barbarian that stands and takes it. An earlier one may outlive its kill command, so each new one gets its own tag.
 $script:foes = 0
 function Foe([string] $at) {
@@ -217,10 +229,8 @@ Part 'bow' {
     Say "foundry zone stockpile $near $near" | Out-Null
     # The camp must have scanned the new store before anyone is sent for its arrows.
     Ctl wait 200 | Out-Null
-    $archer = Fighter -4.5 16.5
+    $archer = Soldier -4.5 16.5 'bow'
     $a = Uuid $archer
-    Cmd "item replace entity $a weapon.mainhand with minecraft:bow" | Out-Null
-    Draft $archer
     $foe = Foe '4.5 100 16.5'
     Camera 0.0 102 7.5 0 20
     Note "bow: before $(Say "foundry info $archer")"
@@ -243,10 +253,8 @@ Part 'switch' {
     Cmd "setblock $chest minecraft:chest" | Out-Null
     Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
     Say "foundry zone stockpile $chest $chest" | Out-Null
-    $script:fighter = Fighter 14.5 -18.5
+    $script:fighter = Soldier 14.5 -18.5 'crossbow'
     $f = Uuid $fighter
-    Cmd "item replace entity $f weapon.mainhand with minecraft:crossbow" | Out-Null
-    Draft $fighter
     $foe = Foe '23.5 100 -18.5'
     Camera 14.0 101 -13.5 180 20
     $shot = Until 45 { (Health $foe) -lt 1000 }
@@ -272,8 +280,9 @@ Part 'switch' {
         $last = $h
     }
     $sorted = @($drops | Sort-Object)
+    # An iron sword's plain blow is 6 at most: more than that only falls with a crit.
     Note "crits: highest y $hop, blows took $($drops -join ', ')"
-    $checks['6 hops and lands a harder falling blow'] = $hop -gt 100.35 -and $sorted.Count -ge 2 -and $sorted[-1] -ge 1.3 * $sorted[0]
+    $checks['6 hops and lands a harder falling blow'] = $hop -gt 100.35 -and $sorted.Count -ge 1 -and $sorted[-1] -gt 6.5
     # Ten blocks off the fighter, wherever it has come to.
     $p = At $f
     Cmd "tp $foe $($p[0] + 10) 100 $($p[2]) 90 0" | Out-Null
