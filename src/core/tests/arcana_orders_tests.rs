@@ -79,6 +79,16 @@ fn brewing_needs_a_real_stand_and_water() {
 }
 
 #[test]
+fn brewing_sees_water_that_reads_as_air() {
+    let (mut m, mut camp) = world();
+    stock_up(&mut m, &[(BOTTLE, 3), (WART, 1), (MELON, 1), (POWDER, 1)]);
+    camp.order_brew("healing", 1);
+    block(&mut m, STAND, "minecraft:brewing_stand");
+    m.wet.insert([8, 63, 9]);
+    assert_eq!(plan(&mut camp, &m).len(), 1);
+}
+
+#[test]
 fn enchanting_higher_tiers_need_bookshelves() {
     let (mut m, mut camp) = world();
     stock_up(&mut m, &[(SWORD, 1), (LAPIS, 3)]);

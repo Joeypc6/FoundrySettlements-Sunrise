@@ -1,0 +1,45 @@
+# tests/pc/tabs-183.ps1, patched engine, lane s. Pictures: 183-tabs-town.jpg, 183-tabs-hut-colonist.jpg, 338-pack.jpg, 338-bodies.jpg
+
+## part 1: run s-tabs-p1b, tree 21381515
+TABS 183 the loader names the bad tab file and only it PASS
+TABS 183 hut: a window stays open after each of the 6 tabs is pressed PASS
+TABS 183 hut: every pressed tab is the one marked open PASS
+TABS 183 hut: every tab shows its own page PASS
+TABS 183 colonist: a window stays open after each of the 10 tabs is pressed PASS
+TABS 183 colonist: every pressed tab is the one marked open PASS
+TABS 183 colonist: every tab shows its own page PASS
+TABS 183 town: a window stays open after each of the 25 tabs is pressed PASS
+TABS 183 town: every pressed tab is the one marked open PASS
+TABS 183 town: every tab shows its own page PASS
+RUN PASS: s-tabs-p1b
+
+## part 2: run s-tabs-p2e, tree 96526793
+TABS 338 the loadout rule fills the pack: 4 meals where set, 3 by default PASS
+TABS 338 the pack window opens over a pack that holds 4 bread (read 20-pack-window) PASS
+TABS 338 a hungry colonist eats from its pack PASS
+TABS 338 the pack refills from stock once it runs low PASS
+TABS 338 one haul fills several pack slots PASS
+TABS 338 and the load is put into stock PASS
+TABS 338 Bram carries medicine after an errand PASS
+TABS 338 Cora carries medicine after an errand PASS
+TABS 338 a skilled doctor tends all its own wounds with medicine from the pack PASS
+TABS 338 an unskilled colonist only bandages the bleeding and uses no medicine PASS
+TABS 338 the packs are the same after save and quit PASS
+RUN PASS: s-tabs-p2e
+
+## part 3: run s-tabs-p3g, tree a66f65cb
+TABS 338 the dead colonist leaves a dressed body PASS
+TABS 338 with stripping off nothing is taken PASS
+TABS 338 a colonist body is left dressed while marked Don't strip PASS
+TABS 338 a colonist strips the body and stores the tool, marked tainted PASS
+TABS 338 and wears the stripped armour, marked tainted PASS
+TABS 338 tainted armour protects a player a quarter less PASS
+TABS 338 the tainted stack records whose body it came from PASS
+TABS 338 a colonist wears the tainted piece (mood: compare 60 and 62) PASS
+RUN PASS: s-tabs-p3g
+
+## part 4: run s-tabs-p4, tree 1968eea1
+TABS 338 the player holds nothing before looting PASS
+TABS 338 Take moves one stack to the player PASS
+TABS 338 Take all moves the rest PASS
+RUN PASS: s-tabs-p4

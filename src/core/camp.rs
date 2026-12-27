@@ -799,6 +799,11 @@ pub struct Runtime {
     pub craft_holds: HashMap<(Pos, String), Vec<(u32, u32)>>,
     pub craft_acting: Option<u32>,
     pub craft_retry: HashMap<String, u64>,
+    pub craft_plans: super::recipes::planning::CraftPlans,
+    /// Late answers to craft orders, one player each.
+    pub craft_answers: Vec<(u128, Line)>,
+    /// #706: bottles or powder of potion orders that could not be ordered, and why.
+    pub brew_short: Vec<(String, super::recipes::jobs::CraftError)>,
     pub asks: super::colonist_requests::RequestRt,
     /// #683: when the colony next looks at its meals.
     pub diet_next: u64,
@@ -2871,6 +2876,7 @@ impl Camp {
             self.plan(w);
             w.stand_still(false);
         }
+        self.step_craft_planning(w);
         self.lap(Part::Plan);
         self.step_iceboxes(w);
         self.pay_refunds(w);
@@ -4972,6 +4978,7 @@ impl Camp {
             Some(Action::PickUp { handle }) => self.edge_reach(i, &*w, *handle).is_some(),
             _ => false,
         };
+        let cooking = matches!(self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| &s.action), Some(Action::MachineRun { run }) if self.campfire_run(*run));
         let Some(task) = self.colonists[i].task.as_mut() else { return };
         let Some(mut stage) = task.stages.front().cloned() else {
             self.finish(i, now);
@@ -5020,6 +5027,8 @@ impl Camp {
             Action::Unleash { .. } => super::animals::leading::LET_GO_REACH2,
             Action::Hold | Action::Watch | Action::Recreate { .. } | Action::Beat { .. } | Action::Splash { .. } => 2.0,
             Action::Attack { .. } | Action::Interact { .. } | Action::BeatOut { .. } | Action::Trade { .. } => MELEE2,
+            // #706: close enough that the food popping off a campfire is within pick-up reach.
+            Action::MachineRun { .. } if cooking => 1.5 * 1.5,
             _ if super::animals::action_target(&stage.action).is_some() || super::mobs::action_target(&stage.action).is_some() => MELEE2,
             _ => REACH2,
         };

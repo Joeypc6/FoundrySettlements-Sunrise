@@ -1212,6 +1212,10 @@ impl PowerGrid {
                 break;
             };
             let (path, sink_pos, sink_face) = path_target;
+            // A spare packet is a favour: where the cable already carries all it can, it stays home instead of burning it.
+            if self.spare_for.is_some() && !self.has_room_for_an_amp(&path) {
+                break;
+            }
 
             // Traverse cable path: check overvoltage, over-amps, and accumulate loss.
             let mut total_loss = 0u32;
@@ -1261,6 +1265,14 @@ impl PowerGrid {
             }
         }
         sent
+    }
+
+    /// Whether every cable of `path` can carry one more amp this tick.
+    fn has_room_for_an_amp(&self, path: &[Pos]) -> bool {
+        path.iter().all(|pos| match self.nodes.get(pos) {
+            Some(PowerNode::Cable { spec, .. }) => self.tick_amps.get(pos).copied().unwrap_or(0) < spec.max_amps(),
+            _ => false,
+        })
     }
 
     /// Steps all loaded transformers: emits stepped-down (4A low) or stepped-up (1A high) packets.
