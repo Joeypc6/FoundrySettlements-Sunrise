@@ -24,9 +24,13 @@ function Health-Of([string] $tag) {
 foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'weather clear', 'difficulty easy', 'effect give @s minecraft:resistance 600 4', 'gamemode creative') { Try-Cmd $c }
 Cmd 'tp @s 0 101 20' | Out-Null
 Ctl wait 40 | Out-Null
-Try-Cmd 'fill -6 100 -8 40 114 48 minecraft:air'
+Try-Cmd 'fill -6 100 -8 40 107 48 minecraft:air'
+Try-Cmd 'fill -6 108 -8 40 114 48 minecraft:air'
 Cmd 'fill -6 99 -8 40 99 48 minecraft:grass_block' | Out-Null
 Try-Cmd 'kill @e[type=minecraft:arrow]'
+
+# The greatbow is the vanilla bow carrying the Foundry profile, as the recipe makes it.
+$greatbow = 'minecraft:bow[minecraft:item_model="foundry_settlements:greatbow",minecraft:custom_data={foundry_settlements:{weapon_profile:"foundry_settlements:greatbow"}}]'
 
 $lanes = @(
     @{ name = 'near'; z = 0; range = 8; tag = 't_near'; hits = 0; misses = 0; last = 1024.0; who = '' },
@@ -49,7 +53,7 @@ foreach ($lane in $lanes) {
     Cmd "tp @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] 0.5 100 $z.5" | Out-Null
     # Arrows in the off hand, so the archer never walks to a store and the distance stays.
     Cmd "item replace entity @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] weapon.offhand with minecraft:arrow 64" | Out-Null
-    Cmd "item replace entity @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] weapon.mainhand with foundry_settlements:greatbow" | Out-Null
+    Cmd "item replace entity @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] weapon.mainhand with $greatbow" | Out-Null
     # A wall close behind the husk catches what misses it.
     $wall = $lane.range + 4
     Cmd "fill $wall 100 $($z - 8) $wall 114 $($z + 8) minecraft:oak_planks" | Out-Null
