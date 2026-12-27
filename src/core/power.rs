@@ -719,6 +719,9 @@ pub struct PowerSummary {
     pub freezer_shed: bool,
     pub burnt_cables: u32,
     pub broken_machines: u32,
+    /// Machines and lamps that run now.
+    #[serde(default)]
+    pub powered: u32,
     /// EU/t made and used, indexed by [`VoltageTier`].
     #[serde(default)]
     pub tiers: [[u32; 2]; 4],
@@ -1707,6 +1710,7 @@ impl PowerGrid {
                 PowerNode::Consumer(c) => {
                     if self.is_pos_loaded(pos) {
                         s.demand_eu = s.demand_eu.saturating_add(c.draw_eu());
+                        s.powered += u32::from(c.powered);
                         let used = &mut s.tiers[c.kind.max_tier() as usize][1];
                         *used = used.saturating_add(c.draw_eu());
                         if c.shed {

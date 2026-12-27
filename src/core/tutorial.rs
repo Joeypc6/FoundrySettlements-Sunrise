@@ -129,6 +129,14 @@ pub enum Condition {
     Venues {
         n: u32,
     },
+    /// Lecterns the colony studies at.
+    Desks {
+        n: u32,
+    },
+    /// Machines that have power now: a placed one with no cable to it does not count.
+    PoweredMachines {
+        n: u32,
+    },
     /// The colonists' average mood.
     Mood {
         at_least: i32,
@@ -588,6 +596,8 @@ impl Facts<'_> {
             Condition::Animals { n } => enough(camp.herd.len(), *n),
             Condition::HospitalBeds { n } => enough(camp.hospital_beds().len(), *n),
             Condition::Venues { n } => enough(camp.rt.grounds.venues.len(), *n),
+            Condition::Desks { n } => enough(camp.rt.desks.len(), *n),
+            Condition::PoweredMachines { n } => camp.rt.power.powered >= *n,
             Condition::Mood { at_least } => {
                 let (sum, count) = free().fold((0i64, 0i64), |(sum, count), c| {
                     (sum + i64::from(c.mood), count + 1)
