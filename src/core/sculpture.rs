@@ -370,6 +370,7 @@ fn depicts(kind: &EventKind) -> Option<u32> {
         EventKind::LevelUp { .. } => 4,
         EventKind::Treated { .. } => 4,
         EventKind::Welcomed => 3,
+        EventKind::Revived => 3,
         EventKind::Gift { .. } => 3,
         EventKind::Attacked { .. } => 3,
         EventKind::Perk { .. } => 2,

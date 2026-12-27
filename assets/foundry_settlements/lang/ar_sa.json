@@ -309,6 +309,7 @@
   "event.foundry_settlements.built": "ساعد في بناء %s",
   "event.foundry_settlements.treated": "عالجه %s",
   "event.foundry_settlements.welcomed": "جاء مسافرًا وبقي",
+  "event.foundry_settlements.revived": "أُعيد من بين الأموات",
   "event.foundry_settlements.defended": "صدّ %s",
   "event.foundry_settlements.suspended": "انتظر أثناء عدم تحميل الموقع",
   "event.foundry_settlements.resumed": "استأنف العمل",

@@ -309,6 +309,7 @@
   "event.foundry_settlements.built": "inşaata yardım etti: %s",
   "event.foundry_settlements.treated": "%s tarafından tedavi edildi",
   "event.foundry_settlements.welcomed": "yolcu olarak gelip kaldı",
+  "event.foundry_settlements.revived": "ölümden geri döndürüldü",
   "event.foundry_settlements.defended": "saldırıyı püskürttü: %s",
   "event.foundry_settlements.suspended": "yerleşke yüklü değilken bekledi",
   "event.foundry_settlements.resumed": "işe geri döndü",
