@@ -61,14 +61,19 @@ if ($there) {
     Ctl wait 20 | Out-Null
     Say 'foundry debug hitboxes' | Out-Null
     Cmd 'item replace entity @s weapon.mainhand with minecraft:stick' | Out-Null
+    Cmd 'attribute @s minecraft:attack_damage base set 4' | Out-Null
     Note "resident at $(Entity-Pos $res)"
-    foreach ($west in 0.11, -0.11, 0.11) { Strike-Legs $west; if ((Leg-Hits) -ge 2) { break } }
+    foreach ($west in 0.11, -0.11, 0.11, -0.11) { Strike-Legs $west; if ((Leg-Hits) -ge 2) { break } }
     $checks['a blow lands on a resident''s leg'] = (Leg-Hits) -ge 1
     Note "blows told on legs or feet: $(Leg-Hits); $(Chat-Text | Select-String -Pattern 'Hit [^,]*' -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -Last 4)"
     $checks['the hurt resident lives'] = (Count-Entity $res) -eq 1
     # A limp is a way of walking: photograph it from the side only while it is on the move.
+    # A villager's brain stays in panic while whoever struck it is within 6 blocks: step well away until it strolls.
+    $p = Entity-Pos $res
+    if ($p) { Go ($p[0] - 14) ([math]::Floor($p[1])) $p[2] -90 10 }
+    Ctl wait 100 | Out-Null
     $walked = 0
-    foreach ($look in 1..60) {
+    foreach ($look in 1..90) {
         $from = Entity-Pos $res
         Ctl wait 6 | Out-Null
         $to = Entity-Pos $res
