@@ -877,8 +877,14 @@ fn the_reach_is_searched_only_in_a_shortage_and_again_when_the_grid_changes() {
     let short = run(&mut grid, 20, 100);
     assert_eq!(short, warm + 1, "one search when the shortage starts");
     assert_eq!(run(&mut grid, 20, 100), short, "searched again with nothing changed");
+    // Turned to step up it would push its charge at 128 V into the tin: it is not stepped until turned back.
     grid.toggle_transformer(relay);
-    assert_eq!(run(&mut grid, 20, 10), short + 1, "a toggled transformer");
+    for _ in 0..10 {
+        feed_tick(&mut grid, &[conv], &[20], &rules);
+    }
+    assert_eq!(grid.rf_searches, short + 1, "a toggled transformer");
+    grid.toggle_transformer(relay);
+    assert_eq!(run(&mut grid, 20, 10), short + 2, "turned back");
     cable(&mut grid, 66);
-    assert_eq!(run(&mut grid, 20, 10), short + 2, "a new cable");
+    assert_eq!(run(&mut grid, 20, 10), short + 3, "a new cable");
 }
