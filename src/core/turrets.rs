@@ -138,6 +138,12 @@ pub fn hit_chance(gun: &Gun, away: f64, cover: f64) -> f64 {
 }
 
 impl Camp {
+    /// The turrets that shoot at whoever comes into range.
+    pub fn live_turrets(&self) -> impl Iterator<Item = &Turret> {
+        let d = &self.rt.defences;
+        self.defences.turrets.iter().take(self.cap_of(Cap::Turrets) as usize).filter(|t| t.on && t.ammo > 0 && d.powered.contains(&t.pos))
+    }
+
     /// Whether the turret at `pos` is among those the settlement's cap lets work: the ones built first.
     pub fn working_turret(&self, pos: Pos) -> bool {
         self.defences.turrets.iter().take(self.cap_of(Cap::Turrets) as usize).any(|t| t.pos == pos)
@@ -149,11 +155,7 @@ pub(crate) fn step(camps: &mut [Camp], i: usize, w: &mut dyn World, now: u64, ou
         return;
     }
     let camp = &camps[i];
-    let ready: Vec<Turret> = (camp.defences.turrets.iter())
-        .take(camp.cap_of(Cap::Turrets) as usize)
-        .filter(|t| t.on && t.ammo > 0 && now >= t.next_shot && camp.rt.defences.powered.contains(&t.pos) && w.chunk_ticking(t.pos))
-        .cloned()
-        .collect();
+    let ready: Vec<Turret> = camp.live_turrets().filter(|t| now >= t.next_shot && w.chunk_ticking(t.pos)).cloned().collect();
     let Some(first) = ready.first() else { return };
     let (mut min, mut max) = (first.pos, first.pos);
     for t in &ready {
@@ -191,15 +193,10 @@ pub(crate) fn step(camps: &mut [Camp], i: usize, w: &mut dyn World, now: u64, ou
     }
 }
 
-/// The turret at `pos` was destroyed: it blows up, and the turrets right next to it with it.
+/// The turret at `pos` was destroyed: it blows up and tears down the turrets right next to it, each of which blows up once its block is gone.
 pub(crate) fn blow_up(camps: &mut [Camp], i: usize, w: &mut dyn World, pos: Pos, out: &mut Vec<Effect>) {
-    let mut lit = vec![pos];
-    while let Some(at) = lit.pop() {
-        camps[i].defences.forget(at);
-        let near = |p: Pos| (0..3).all(|k| (p[k] - at[k]).abs() <= CHAIN);
-        let next: Vec<Pos> = camps[i].defences.turrets.iter().map(|t| t.pos).filter(|&p| near(p) && !lit.contains(&p)).collect();
-        out.extend(next.iter().map(|&pos| Effect::Remove { pos }));
-        lit.extend(next);
-        detonate(camps, i, w, Weapon::Turret, centre(at), EXPLOSION, true, out);
-    }
+    camps[i].defences.forget(pos);
+    let near = |p: Pos| (0..3).all(|k| (p[k] - pos[k]).abs() <= CHAIN);
+    out.extend(camps[i].defences.turrets.iter().filter(|t| near(t.pos)).map(|t| Effect::Remove { pos: t.pos }));
+    detonate(camps, i, w, Weapon::Turret, centre(pos), EXPLOSION, true, out);
 }

@@ -149,6 +149,14 @@ pub fn keep_from_despawn(flags: Flags) -> bool {
     flags.tamed || flags.downed || flags.corpse
 }
 
+/// Vanilla's despawn check sets a mob's idle count back within this range of a player.
+const AWAKE_NEAR: f64 = 32.0;
+
+/// Whether the idle count of a mob kept from that check is set back for it: from 100 ticks on it no longer strolls.
+pub fn stays_awake(flags: Flags, at: [f64; 3], players: &[[f64; 3]]) -> bool {
+    keep_from_despawn(flags) && players.iter().any(|p| (0..3).map(|i| (p[i] - at[i]).powi(2)).sum::<f64>() < AWAKE_NEAR * AWAKE_NEAR)
+}
+
 // Hard refusal for people and bosses that no data pack may undo.
 pub fn forbidden_kind(kind: &str) -> bool {
     matches!(

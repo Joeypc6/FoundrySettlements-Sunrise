@@ -289,21 +289,30 @@ impl C<'_> {
     fn rooms(&mut self, rooms: &Rooms, geom: ListGeom, scroll: usize) -> Option<ListInfo> {
         let x0 = ROOMS_X;
         // The table: the role, then impressiveness, beauty, cleanliness, space, wealth and the filth count.
-        let cols: [(&str, Option<&str>, Option<&str>, f32); 6] = [
-            ("ui.foundry_settlements.rooms_col_imp", Some("room_stat_impressiveness"), Some("ui.foundry_settlements.rooms_col_imp_tip"), 134.0),
-            ("ui.foundry_settlements.rooms_col_beauty", Some("room_stat_beauty"), None, 177.0),
-            ("ui.foundry_settlements.rooms_col_clean", Some("room_stat_clean"), None, 217.0),
-            ("ui.foundry_settlements.rooms_col_space", Some("room_stat_space"), None, 257.0),
-            ("ui.foundry_settlements.rooms_col_wealth", None, None, 293.0),
-            ("ui.foundry_settlements.rooms_col_filth", None, None, 328.0),
+        let heads: [(&str, Option<&str>, Option<&str>); 6] = [
+            ("ui.foundry_settlements.rooms_col_imp", Some("room_stat_impressiveness"), Some("ui.foundry_settlements.rooms_col_imp_tip")),
+            ("ui.foundry_settlements.rooms_col_beauty", Some("room_stat_beauty"), None),
+            ("ui.foundry_settlements.rooms_col_clean", Some("room_stat_clean"), None),
+            ("ui.foundry_settlements.rooms_col_space", Some("room_stat_space"), None),
+            ("ui.foundry_settlements.rooms_col_wealth", None, None),
+            ("ui.foundry_settlements.rooms_col_filth", None, None),
         ];
+        let names = heads.map(|(key, ..)| self.key(key));
+        // The icons go where long headings would leave no room for the names of the rooms.
+        let (rights, names_w, icons) = [true, false].map(|icons| {
+            let (mut right, mut rights) = (328.0, [0.0; 6]);
+            for (i, (_, icon, _)) in heads.iter().enumerate().rev() {
+                rights[i] = right;
+                right -= (self.w(&names[i]) + if icons && icon.is_some() { 9.0 } else { 0.0 }).max(24.0) + 5.0;
+            }
+            (rights, right, icons)
+        }).into_iter().find(|&(_, w, icons)| !icons || w >= 80.0).expect("the columns without icons");
         let name_col = self.key("ui.foundry_settlements.rooms_col_room");
         self.text(&name_col, x0 + 2.0, 36.0, MUTED, false);
-        for (key, icon, tip_key, right) in cols {
-            let s = self.key(key);
-            let tx = x0 + right - (self.env.measure)(&s);
+        for (((_, icon, tip_key), s), right) in heads.into_iter().zip(names).zip(rights) {
+            let tx = x0 + right - self.w(&s);
             self.text(&s, tx, 36.0, MUTED, false);
-            let left = if let Some(tex) = icon {
+            let left = if let Some(tex) = icon.filter(|_| icons) {
                 let ix = tx - 9.0;
                 self.sprite(tex, [ix, 36.0, 8.0, 8.0]);
                 ix
@@ -327,9 +336,9 @@ impl C<'_> {
                 self.fill([x, y, w, h - 1.0], 0x30FFFFFF);
             }
             let name = self.txt(&room.name);
-            let cut = self.table_cell(&name, x + 2.0, y + 2.0, 108.0, if chosen { TITLE } else { INK });
+            let cut = self.table_cell(&name, x + 2.0, y + 2.0, names_w - 2.0, if chosen { TITLE } else { INK });
             let cells = [room.imp.to_string(), format!("{:.1}", f64::from(room.beauty) / 10.0), format!("{:.2}", f64::from(room.clean) / 100.0), room.space.to_string(), room.wealth.to_string(), room.filth.to_string()];
-            for ((_, _, _, right), cell) in cols.iter().zip(cells) {
+            for (right, cell) in rights.into_iter().zip(cells) {
                 let colour = if cell.starts_with('-') { BAD } else { INK };
                 let cell = self.txt(&Txt::signed(&cell));
                 self.right(&cell, x + right, y + 2.0, colour);

@@ -623,7 +623,7 @@ fn the_work_window_opens_the_day_plans_and_they_survive_the_wire_uncut() {
     );
     let (_, work) = open(&camp, Screen::Work);
     assert_eq!(
-        build::resolve(&work, Id::new(Act::ScheduleOpen, 0)),
+        build::resolve(&work, Id::new(Act::SheetTab, u16::from(crate::core::ui::registry::slot(&crate::core::ui::sheet::SCHEDULE)))),
         Some(Click::Open(PLANS))
     );
     let (view, _) = open(

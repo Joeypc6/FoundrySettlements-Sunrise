@@ -3,9 +3,12 @@
 
 use super::*;
 use crate::core::body::Rng;
+use crate::core::defences::{self, Device};
+use crate::core::mortars::{self, Flight, Shell};
 use crate::core::raid_tactics::{self, Tactic};
 use crate::core::raids::*;
 use crate::core::scheduler::Cap;
+use crate::core::turrets::TurretKind;
 use crate::core::{claims, raid_pods, raid_run, raid_sappers, raid_siege, raiders, rules, siege_camp};
 
 const OWNER: u128 = 0xB0B;
@@ -276,6 +279,54 @@ fn besieged() -> (Camp, Mock) {
     run_until(&mut camp, &mut m, 1000 + raid_siege::SUPPLY_TICKS + raid_siege::BUILD_TICKS * 13);
     assert!(active(&camp).siege.as_ref().unwrap().build.is_empty());
     (camp, m)
+}
+
+#[test]
+fn the_settlements_mortars_break_a_sieges_mortars_and_they_charge() {
+    let (camp, mut m) = besieged();
+    let works = active(&camp).siege.clone().unwrap();
+    let mut camps = vec![camp];
+    assert!(camps[0].defences.track([30, 64, 4], Device::Mortar));
+    let mut land = |camps: &mut Vec<Camp>, m: &mut Mock, shell, at| {
+        camps[0].defences.flights.push(Flight { at, shell, lands_at: m.time });
+        let now = m.time;
+        defences::step(camps, m, Vec::new(), now);
+    };
+    for _ in 0..mortars::AIM_EVERY {
+        m.time += 1;
+        let now = m.time;
+        defences::step(&mut camps, &mut m, Vec::new(), now);
+    }
+    assert_eq!(camps[0].rt.defences.mortar_target, Some(works.mortars[0]));
+    let all = works_standing(&m);
+    land(&mut camps, &mut m, Shell::Flame, works.mortars[0]);
+    land(&mut camps, &mut m, Shell::Blast, [works.site[0], 64, works.site[2] + 40]);
+    assert_eq!(works_standing(&m), all, "fire breaks nothing, nor does a wide shot");
+    for &at in &works.mortars {
+        land(&mut camps, &mut m, Shell::Blast, at);
+    }
+    assert!(works.mortars.iter().all(|p| m.blocks.get(p).is_none_or(|b| b.id() != Some(raid_siege::MORTAR))));
+    let next = m.time + 20;
+    run_at(&mut camps[0], &mut m, next);
+    assert_eq!((active(&camps[0]).phase, said(&camps[0], "raid_siege_over")), (Phase::Raiding, 1));
+}
+
+#[test]
+fn mortars_wait_when_the_siege_works_chunk_is_not_ticking() {
+    let (camp, mut m) = besieged();
+    let works = active(&camp).siege.clone().unwrap();
+    for &at in works.mortars.iter().chain(&works.crates) {
+        m.blocks.insert(at, BlockView::Unloaded);
+    }
+    let mut camps = vec![camp];
+    assert!(camps[0].defences.track([30, 64, 4], Device::Mortar));
+    for _ in 0..mortars::AIM_EVERY {
+        m.time += 1;
+        let now = m.time;
+        defences::step(&mut camps, &mut m, Vec::new(), now);
+    }
+    assert_eq!(camps[0].rt.defences.mortar_target, None, "non-ticking siege works must not be targeted");
+    assert!(camps[0].defences.flights.is_empty(), "no shell should be fired at a non-ticking chunk");
 }
 
 fn works_standing(m: &Mock) -> usize {
@@ -645,6 +696,25 @@ fn guard_towers_are_the_guns() {
     camp.workplaces[3].work = Work::Guard;
     camp.workplaces[3].tier = 0;
     assert_eq!(raid_sappers::guns(&camp).iter().map(|g| g.at).collect::<Vec<_>>(), [camp.workplaces[2].origin], "built ones only");
+}
+
+#[test]
+fn sappers_go_around_the_turrets_that_would_shoot_at_them() {
+    let (mut camp, m) = colony();
+    let at = [60, 64, 0];
+    assert!(camp.defences.track(at, Device::Turret(TurretKind::Autocannon)));
+    let nearest = |camp: &Camp| {
+        let way = raid_sappers::waypoints(camp, &m, [120, 64, 0]);
+        way.iter().map(|p| f64::from(p[0] - at[0]).hypot(f64::from(p[2]))).fold(f64::MAX, f64::min)
+    };
+    let straight = nearest(&camp);
+    assert!(straight < 10.0, "without power and rounds it is no danger: {straight}");
+    camp.defences.turrets[0].ammo = 5;
+    camp.rt.defences.powered.push(at);
+    assert_eq!(raid_sappers::guns(&camp), [raid_sappers::Gun { at, reach: TurretKind::Autocannon.gun().range }]);
+    assert!(nearest(&camp) > 20.0, "{}", nearest(&camp));
+    camp.defences.toggle(at);
+    assert_eq!(nearest(&camp), straight, "switched off");
 }
 
 #[test]

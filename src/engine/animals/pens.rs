@@ -75,6 +75,9 @@ pub fn leash(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, on:
     }
 }
 
+/// Whether `holder` is somebody or a knot: the host answers `Unleashed`, not nothing, for an animal without a lead.
+pub fn on_lead(holder: Option<LeashHolder>) -> bool { matches!(holder, Some(LeashHolder::Entity(_) | LeashHolder::Knot(_))) }
+
 /// Orders `animal` to walk to `to`.
 pub fn walk(w: &mut SunriseWorld<'_, '_>, animal: EntityRef, to: Pos) {
     let host = &mut **w.host.get_mut();
@@ -114,4 +117,16 @@ pub(crate) fn grass_cells(host: &dyn Host, level: LevelRef, camp: &Camp) -> Vec<
 #[cfg(test)]
 pub(crate) fn probe(id: u32) {
     let _ = super::table::get(id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_animal_without_a_lead_is_not_on_one() {
+        assert!(!on_lead(Some(LeashHolder::Unleashed)));
+        assert!(!on_lead(None));
+        assert!(on_lead(Some(LeashHolder::Knot(Default::default()))));
+    }
 }

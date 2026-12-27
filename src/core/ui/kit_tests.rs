@@ -109,6 +109,31 @@ fn the_navigation_keeps_its_size_and_fits_in_every_language() {
     }
 }
 
+fn texts(f: &Frame) -> Vec<String> {
+    f.cmds.iter().filter_map(|c| if let compose::Cmd::Text { text, .. } = c { Some(text.clone()) } else { None }).collect()
+}
+
+#[test]
+fn a_title_that_only_ends_like_its_tab_is_still_drawn() {
+    let (camp, live, _) = rich_fixture();
+    let id = camp.tonic_policies.find("no_tonics").unwrap().id;
+    let (view, _) = build::view(&camp, Screen::TonicPolicy(id), camp.owner, &live, 0).unwrap();
+    let drawn = |view: &View| texts(&frame_in(view, 0, FULL, "en_us"));
+    assert!(drawn(&view).iter().any(|t| t == "No Tonics"), "{:?}", drawn(&view));
+    let (stock, _) = build::view(&camp, Screen::Stock, camp.owner, &live, 0).unwrap();
+    assert!(!drawn(&stock).iter().any(|t| t.ends_with(" - stock")), "{:?}", drawn(&stock));
+}
+
+#[test]
+fn the_capacities_of_a_body_are_named_in_full() {
+    let (camp, live, _) = rich_fixture();
+    let (view, _) = build::view(&camp, super::body::open(camp.colonists[0].id, &super::body::BODY), camp.owner, &live, 0).unwrap();
+    for language in LANGUAGES {
+        let name = load_lang(language)["ui.foundry_settlements.cap_consciousness"].clone();
+        assert!((0..rows_of(&view).len()).any(|scroll| texts(&frame_in(&view, scroll, FULL, language)).contains(&name)), "{language}: {name} is cut");
+    }
+}
+
 #[test]
 fn more_tabs_never_shrink_the_rail() {
     let (camp, live, _) = rich_fixture();

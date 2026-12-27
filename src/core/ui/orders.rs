@@ -313,8 +313,15 @@ pub fn requests(camp: &Camp, t: &mut Ext) -> Requests {
             why.extend(crate::core::decor::lore(camp, r).iter().filter(|l| l.key != "screen.foundry_settlements.decor_click").take(7).map(Txt::from));
         }
         let reason = Txt::Template { en: vec!["%s"; why.len()].join("\n"), args: why };
+        let what = if decor {
+            crate::core::decor::Kind::parse(&r.item)
+                .map(|k| Arg::Line(k.phrase()))
+                .unwrap_or_else(|| Arg::Item(r.item.clone()))
+        } else {
+            Arg::Item(r.item.clone())
+        };
         let row = RequestRow {
-            name: Txt::from(line!("screen.foundry_settlements.req_name", "%s x%s", crate::core::modules::item_name(&r.item), r.qty)),
+            name: Txt::from(line!("screen.foundry_settlements.req_name", "%s x%s", what, r.qty)),
             who,
             reason,
             decor,
