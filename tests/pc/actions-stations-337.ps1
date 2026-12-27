@@ -10,8 +10,11 @@ $chest = '0 100 6'
 $stations = [ordered]@{
     crafting_table = @(-8, 'minecraft:crafting_table'); stonecutter = @(-6, 'minecraft:stonecutter'); furnace = @(-4, 'minecraft:furnace')
     blast_furnace = @(-2, 'minecraft:blast_furnace'); loom = @(0, 'minecraft:loom'); anvil = @(2, 'minecraft:anvil')
-    smithing_table = @(4, 'minecraft:smithing_table'); brewing_stand = @(6, 'minecraft:brewing_stand'); enchanting_table = @(8, 'minecraft:enchanting_table')
+    smithing_table = @(4, 'minecraft:smithing_table'); brewing_stand = @(6, 'minecraft:brewing_stand'); enchanting_table = @(10, 'minecraft:enchanting_table')
 }
+# The enchanter may stand 3.5 blocks off its table, so that table stands alone: nothing else brings anyone near it.
+$rows = @{ enchanting_table = -7 }
+function Row([string] $k) { if ($rows.ContainsKey($k)) { $rows[$k] } else { 0 } }
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
@@ -42,10 +45,10 @@ Cmd 'tp @s 0 100 0' | Out-Null
 Ctl wait 40 | Out-Null
 Try-Cmd 'kill @e[type=minecraft:item]'
 Cmd "setblock $chest minecraft:chest" | Out-Null
-foreach ($k in $stations.Keys) { Cmd "setblock $($stations[$k][0]) 100 0 $($stations[$k][1])" | Out-Null }
+foreach ($k in $stations.Keys) { Cmd "setblock $($stations[$k][0]) 100 $(Row $k) $($stations[$k][1])" | Out-Null }
 # The brewer fills its bottles from water near the stand.
 Cmd 'setblock 6 99 -3 minecraft:water' | Out-Null
-$raw = 'oak_planks 8', 'andesite', 'cobblestone 8', 'raw_iron', 'coal 8', 'white_banner', 'red_dye', 'diamond_pickaxe[damage=1200]',
+$raw = 'oak_planks 8', 'andesite', 'cobblestone 8', 'coal 8', 'white_banner', 'red_dye', 'diamond_pickaxe[damage=1200]',
     'diamond 4', 'diamond_sword', 'netherite_ingot', 'netherite_upgrade_smithing_template', 'glass_bottle 3', 'nether_wart',
     'sugar', 'blaze_powder', 'iron_sword', 'lapis_lazuli 3'
 for ($slot = 0; $slot -lt $raw.Count; $slot++) { Cmd "item replace block $chest container.$slot with minecraft:$($raw[$slot])" | Out-Null }
@@ -84,7 +87,10 @@ while (((Get-Date) - $started).TotalSeconds -lt 430 -and ($done.Values -contains
         if ($t -notmatch '\[([-\d.E]+)d, ([-\d.E]+)d, ([-\d.E]+)d\]') { continue }
         $x = [double] $Matches[1]; $z = [double] $Matches[3]
         foreach ($k in $stations.Keys) {
-            if (-not $near[$k] -and [math]::Abs($x - $stations[$k][0] - 0.5) -le 1.6 -and [math]::Abs($z - 0.5) -le 1.8) {
+            $dx = $x - $stations[$k][0] - 0.5
+            $dz = $z - (Row $k) - 0.5
+            $by = if ($rows.ContainsKey($k)) { [math]::Sqrt($dx * $dx + $dz * $dz) -le 3.5 } else { [math]::Abs($dx) -le 1.6 -and [math]::Abs($dz) -le 1.8 }
+            if (-not $near[$k] -and $by) {
                 $near[$k] = $true
                 Evidence-Shot "st-$k"
             }
@@ -94,8 +100,12 @@ while (((Get-Date) - $started).TotalSeconds -lt 430 -and ($done.Values -contains
     $blast = Block-Items '-2 100 0'
     if ($furnace -match 'minecraft:cobblestone') { $seen.furnace = $true }
     if ($blast -match 'minecraft:raw_iron') { $seen.blast = $true }
-    # The furnace is busy with the cobblestone by now, so the iron has only the blast furnace to go to.
-    if ($seen.furnace -and -not $seen.ordered) { Say 'foundry smelt minecraft:raw_iron 1' | Out-Null; $seen.ordered = $true }
+    # The furnace is busy with the cobblestone by now, so the iron, stocked only now, has only the blast furnace to go to.
+    if ($seen.furnace -and -not $seen.ordered) {
+        Cmd "item replace block $chest container.26 with minecraft:raw_iron" | Out-Null
+        Say 'foundry smelt minecraft:raw_iron 1' | Out-Null
+        $seen.ordered = $true
+    }
     $data = Block-Items $chest
     $done.crafting_table = (Count-Item $data 'minecraft:chest') -ge 1 -and (Count-Item $data 'minecraft:oak_planks') -eq 0
     $done.stonecutter = (Count-Item $data 'minecraft:andesite_slab') -eq 2 -and (Count-Item $data 'minecraft:andesite') -eq 0
