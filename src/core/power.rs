@@ -1278,8 +1278,9 @@ impl PowerGrid {
             let Some(PowerNode::Transformer(t)) = self.nodes.get(&pos).cloned() else {
                 continue;
             };
-            // A full one that nobody takes from hands a packet on to a shed machine, as a full converter does.
-            let spare = any_shed && t.stored_eu >= t.capacity_eu();
+            // A full one hands a packet on to a shed machine, but only once a converter that feeds it has nowhere
+            // left to send its own: a machine before the transformer comes first.
+            let spare = any_shed && t.stored_eu >= t.capacity_eu() && self.converter_idles(pos);
             match t.mode {
                 TransformerMode::StepDown => {
                     let low_v = t.pair.low_tier().voltage();
@@ -1330,6 +1331,13 @@ impl PowerGrid {
                 }
             }
         }
+    }
+
+    /// Whether a converter whose packets get to the relay at `pos` holds all it can.
+    fn converter_idles(&self, pos: Pos) -> bool {
+        self.rf_cache.iter().any(|(converter, reach)| {
+            reach.relays.contains_key(&pos) && matches!(self.nodes.get(converter), Some(PowerNode::RfConverter(c)) if c.stored_eu >= rf_converter::BUFFER_CAPACITY_EU)
+        })
     }
 
     /// One packet for a shed machine, out of the first of `faces` that reaches one. The most important machine

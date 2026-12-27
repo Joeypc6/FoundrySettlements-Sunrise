@@ -835,11 +835,13 @@ fn a_converters_packets_pass_the_relays_that_take_them() {
 fn a_shortage_behind_a_transformer_keeps_the_more_important_machine_running() {
     let rules = Rules { power_cable_loss: false, ..Rules::default() };
     let conv = [0, 64, 0];
-    let shop = [4, 64, 0];
-    // The freezer behind the transformer with the workshop, or before it on the converter's own cable.
-    for freezer in [[3, 64, 1], [1, 64, 1]] {
+    let shop = [3, 64, 1];
+    // The freezer behind the transformer with the workshop, or before it on the converter's own cable; either way
+    // farther off than what takes power first, so only shedding feeds it.
+    for (freezer, cable) in [([5, 64, 0], [4, 64, 0]), ([1, 64, 2], [1, 64, 1])] {
         let step_down = transformer(TransformerPair::LvMv, TransformerMode::StepDown, Face::West);
         let mut grid = behind_a_relay(step_down, CableMaterial::Tin, &[(shop, ConsumerKind::ElectricWorkshop), (freezer, ConsumerKind::ElectricFreezer)]);
+        grid.set_node(cable, PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
         // Enough for the freezer's 8 EU/t, not for the workshop's 12 beside it.
         let (mut freezer_off, mut shop_on) = (0, 0);
         for tick in 0..8000 {
