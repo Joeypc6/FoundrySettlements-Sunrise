@@ -233,21 +233,24 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
         }
         return;
     }
+    // `/foundry debug mobs due`: one scheduled pick now, without the wait for day 6.
+    let due = std::mem::take(&mut camp.mob_events.due);
     if !settings.mob_events || camp.mob_events.pending.is_some() {
         return;
     }
     let seed = camp_seed(camp, now);
-    if camp.mob_events.next_at == 0 {
+    if camp.mob_events.next_at == 0 && !due {
         camp.mob_events.next_at = schedule_next(now, settings.mob_event_days, seed);
         return;
     }
-    if day_of(now) < MIN_DAY || now < camp.mob_events.next_at {
+    if !due && (day_of(now) < MIN_DAY || now < camp.mob_events.next_at) {
         return;
     }
+    let at = if due { now.max(MIN_DAY_TICKS) } else { now };
     let reg = camp.event_registry();
     let ready = |def: &EventDef| {
-        let cooled = def.mob_kind().and_then(|k| camp.mob_events.last.get(k.key())).is_none_or(|t| now >= t.saturating_add(def.cooldown_ticks()));
-        cooled && camp.event_conditions_ok(def, now)
+        let cooled = def.mob_kind().and_then(|k| camp.mob_events.last.get(k.key())).is_none_or(|t| at >= t.saturating_add(def.cooldown_ticks()));
+        cooled && camp.event_conditions_ok(def, at)
     };
     if let Some(kind) = pick_event(&reg, &settings, w.is_night(), w.peaceful(), seed, ready) {
         camp.mob_events.pending = Some(kind);
