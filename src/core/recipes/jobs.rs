@@ -7,7 +7,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use super::fuel;
-use super::plan::{self, Allocation, Machine, Source};
+use super::plan::{self, Allocation, Machine, Source, Stack};
 use super::planning::Planner;
 use super::campfire::{self, CAMPFIRE};
 use super::run::{MachineBatch, SLOT_MACHINES};

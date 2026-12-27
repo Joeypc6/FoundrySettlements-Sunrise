@@ -21,7 +21,7 @@ pub const POTION: &str = "minecraft:potion";
 
 /// Who orders the bottles and powder of potion orders: a player's order, so it may gather.
 pub(crate) const SUPPLY: Requester = Requester::Player(0);
-const SUPPLY_RETRY: &str = "brew:supplies";
+pub(crate) const SUPPLY_RETRY: &str = "brew:supplies";
 const SUPPLY_TICKS: u64 = 100;
 
 /// Potion name and the reagent that turns an awkward potion into it.

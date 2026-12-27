@@ -9,7 +9,7 @@ use super::jobs::{CraftError, Planned, Requester, counted_as_stock, job_steps};
 use super::plan::{self, Machine, Producers, Searching, Slice, Stack};
 use super::{Ingredient, Metadata, RecipeRegistry};
 use crate::core::arcana_orders::{SUPPLY, SUPPLY_RETRY};
-use crate::core::camp::{Camp, ZoneKind};
+use crate::core::camp::Camp;
 use crate::core::line::Line;
 use crate::core::work::is_ore;
 use crate::core::{Counts, Work, World};
@@ -434,7 +434,6 @@ impl Camp {
             self.someone_does(work).hash(&mut hash);
         }
         self.mining.skip_ores.hash(&mut hash);
-        self.zones.iter().any(|z| z.kind == ZoneKind::Keep).hash(&mut hash);
         hash.finish()
     }
 
