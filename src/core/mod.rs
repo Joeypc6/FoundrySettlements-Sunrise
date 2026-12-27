@@ -1329,6 +1329,10 @@ pub trait World {
     fn furnace_slots(&self, _p: Pos) -> Option<furnace_orders::FurnaceSlots> {
         None
     }
+    /// How long one `item` burns as furnace fuel; the engine asks the server, so mod fuels count.
+    fn burn_ticks(&self, item: &str) -> Option<u32> {
+        recipes::fuel::vanilla_burn_ticks(item)
+    }
     /// The stacks in the container at `p` that carry a quality other than Normal, as
     /// `(item, Quality::index, count)` (the ledger's `Lot::q`); empty where the world has none.
     fn container_quality(&self, _p: Pos) -> Vec<(String, u8, u32)> {

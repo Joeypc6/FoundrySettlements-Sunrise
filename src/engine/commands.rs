@@ -945,12 +945,18 @@ fn craft_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: Option<&st
 }
 
 pub(super) fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: &str, count: u32) -> Text {
+    use crate::core::recipes::gather::amounts_line;
     use crate::core::recipes::jobs::{CraftError, Requester};
     if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageBills) {
         return tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.");
     }
     match camp.request_craft_job(&*w, item, count, Requester::Player(who)) {
-        Ok(_) => tr!("message.foundry_settlements.craft_job_started", "The colony will craft %s %s.", count, item),
+        Ok(id) => match camp.craft_jobs.iter().find(|j| j.id == id && (j.waiting() || j.working)) {
+            Some(job) if job.working => crate::trx!("message.foundry_settlements.craft_job_working", "The colony is working out how to make %s.", Text::literal(item)),
+            Some(job) => crate::trx!("message.foundry_settlements.craft_job_gathering", "The colony will craft %s %s. First it gathers: %s.", Text::literal(count.to_string()), Text::literal(item), super::lang::text(&amounts_line(&job.wants))),
+            None => tr!("message.foundry_settlements.craft_job_started", "The colony will craft %s %s.", count, item),
+        },
+        Err(CraftError::Missing(list)) => crate::trx!("message.foundry_settlements.craft_job_missing", "The colony cannot craft that: it lacks %s, and nobody can get it.", super::lang::text(&amounts_line(list.iter().map(|(item, n)| (item, n))))),
         Err(CraftError::NoRecipes) => tr!("message.foundry_settlements.recipes_stats_unavailable", "Recipe snapshot unavailable; wait for the server recipe capture to finish."),
         Err(CraftError::Open) => tr!("message.foundry_settlements.craft_job_open", "That item is already being crafted."),
         Err(CraftError::TooMany) => tr!("message.foundry_settlements.craft_job_many", "Too many crafting orders are open."),
@@ -1517,6 +1523,22 @@ fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(Stri
     })
 }
 
+/// Why potion orders wait for bottles or powder.
+fn brew_supply_lines(camp: &Camp) -> Vec<Text> {
+    use crate::core::recipes::gather::amounts_line;
+    use crate::core::recipes::jobs::CraftError;
+    let coming = camp
+        .craft_jobs
+        .iter()
+        .filter(|j| j.requester == crate::core::arcana_orders::SUPPLY)
+        .map(|j| crate::trx!("message.foundry_settlements.brew_waits_craft", "First the colony crafts %s.", Text::literal(j.item.clone())));
+    let lacking = camp.rt.brew_short.iter().map(|(item, why)| match why {
+        CraftError::Missing(list) => crate::trx!("message.foundry_settlements.brew_lacks", "Cannot make %s: nobody can get %s.", Text::literal(item.clone()), super::lang::text(&amounts_line(list.iter().map(|(item, n)| (item, n))))),
+        _ => crate::trx!("message.foundry_settlements.brew_cannot", "Cannot make %s here: it needs a recipe and its workplace.", Text::literal(item.clone())),
+    });
+    coming.chain(lacking).collect()
+}
+
 /// `/foundry brew [potion [count]]`: the potion orders; a count of 0 withdraws one.
 fn brew(host: &mut dyn ServerHost, source: &CommandSource, potion: Option<String>, count: u32) -> Answer {
     use crate::core::arcana_orders::{POTIONS, reagent};
@@ -1535,6 +1557,9 @@ fn brew(host: &mut dyn ServerHost, source: &CommandSource, potion: Option<String
         }
         for o in &camp.arcana.brews {
             say(host, tr!("message.foundry_settlements.brew_set", "Brewing order: %s x%s.", short(&o.potion).to_owned(), o.left));
+        }
+        for line in brew_supply_lines(camp) {
+            say(host, line);
         }
         Ok(camp.arcana.brews.len() as i32)
     })
@@ -3910,7 +3935,11 @@ pub fn all() -> Vec<CommandRegistration> {
                         lit(m.name.clone()),
                         lit(m.level.to_string()),
                         who,
-                        if host.entity_type_dimensions(&m.cause).is_some() { super::lang::entity(&m.cause) } else { lit(short(&m.cause)) },
+                        if host.entity_type_dimensions(&m.cause).is_some() {
+                            super::lang::entity(&m.cause)
+                        } else {
+                            crate::core::people::cause_line(&m.cause).map_or_else(|| lit(short(&m.cause)), |l| text(&l))
+                        },
                         lit(m.at[0].to_string()),
                         lit(m.at[1].to_string()),
                         lit(m.at[2].to_string()),

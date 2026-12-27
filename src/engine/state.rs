@@ -1018,12 +1018,14 @@ mod reentrancy_tests {
             name: "Bob".into(),
             what: StrayKind::Settler { skill: Work::Farm, level: 4 },
             dimension: "minecraft:overworld".into(),
+            named: true,
         });
         state.strays.push(Stray {
             uuid: 0x42,
             name: "Marek".into(),
             what: StrayKind::Trader,
             dimension: "minecraft:the_nether".into(),
+            named: false,
         });
         state.villages_converted = true;
         let mut data = Compound::new();

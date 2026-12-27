@@ -186,7 +186,7 @@ fn the_tree_offers_to_order_or_to_stop_a_players_order() {
 #[test]
 fn the_list_shows_open_orders_and_only_a_players_can_be_stopped() {
     let mut camp = Camp::new(7, "Test", [0, 64, 0]);
-    let job = |id: u32, requester: Requester| CraftJob { id, item: PROCESSOR.into(), count: 2, requester, steps: Vec::new(), held: Default::default() };
+    let job = |id: u32, requester: Requester| CraftJob { id, item: PROCESSOR.into(), count: 2, requester, steps: Vec::new(), held: Default::default(), wants: Default::default(), stuck: false, working: false };
     camp.craft_jobs = vec![job(1, Requester::Player(7)), job(2, Requester::Build)];
     let (_, list) = build::view(&camp, Screen::MakeList(None), camp.owner, &Live::default(), 0).unwrap();
     assert!(list.offers(&Click::CraftCancel { id: 1 }), "{:?}", list.rows);
@@ -212,6 +212,7 @@ fn a_silent_machine_shows_no_power_on_its_step() {
         ticks: 200,
         powered: true,
         reusable: Vec::new(),
+        fuel: None,
     });
     camp.machine_runs.iter_mut().find(|r| r.id == run).unwrap().no_power = true;
     assert_eq!(powerless(&camp, ""), 2, "both inscriber steps");
@@ -228,6 +229,7 @@ fn three_steps_the_mold_swap_the_missing_input_and_the_silent_machine_are_painte
         ticks: 200,
         powered: true,
         reusable: Vec::new(),
+        fuel: None,
     });
     camp.machine_runs.iter_mut().find(|r| r.id == run).unwrap().no_power = true;
     let screens = [[1920.0, 1080.0], [960.0, 540.0], [640.0, 360.0], [480.0, 270.0], [427.0, 240.0], [320.0, 240.0]];

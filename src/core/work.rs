@@ -3,14 +3,21 @@
 //! are planned in `camp.rs`.)
 
 use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE, Medicine};
-use super::camp::{Camp, TaskKind, ZoneKind, block_of};
+use super::camp::{Camp, TaskKind, Zone, ZoneKind, block_of};
 use super::craft_permission::{Answer, Station};
 use super::recipes::jobs::StepKind;
 use super::dig_time::break_rule;
 use super::jobs::{Action, BlockOrder, BlockOrderKind, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
 use super::permissions::Action as Perm;
 use super::medical_policy::MedicinePolicy;
+use super::mine_hazard::Hazard;
 use super::{BlockView, Counts, FUELS, Face, Pos, Reason, Slot, ToolKind, Work, World, manhattan, short};
+
+/// Why a marked mine's block is not dug: it would open a hazard there, or it is never dug.
+pub(crate) enum Skip {
+    Stop(Hazard, Pos),
+    Leave,
+}
 
 /// Most open jobs of one kind per zone or station each planning pass (keeps the board small).
 pub const PER_ZONE: usize = 8;
@@ -425,6 +432,7 @@ impl Camp {
         self.plan_permitted_crafts(w);
         self.plan_craft_jobs(w, board);
         self.plan_loom_orders(w, board);
+        self.request_brew_supplies(w);
         self.plan_arcana_orders(w, board);
         self.plan_smith_orders(w, board);
         self.plan_armour_orders(w, board);
@@ -586,8 +594,10 @@ impl Camp {
         }
         self.rt.wood_found.retain(|p| w.block(*p).id().is_some_and(is_log));
         let now = w.time();
-        let needed = self.rt.build_supply.missing_wood();
-        let stock: u32 = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry"].iter().map(|t| self.stock(w, &format!("minecraft:{t}_log"))).sum();
+        let ordered = self.order_wants(is_log);
+        let needed = ordered || self.rt.build_supply.missing_wood();
+        // An order that waits for logs has already claimed what is stored.
+        let stock: u32 = if ordered { 0 } else { ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry"].iter().map(|t| self.stock(w, &format!("minecraft:{t}_log"))).sum() };
         let mut found = self.rt.wood_found.clone();
         found.sort_by_key(|p| (p[0] - c[0]).abs() + (p[2] - c[2]).abs());
         for scope in [Scope::Inside, Scope::Outside] {
@@ -635,7 +645,7 @@ impl Camp {
     fn plan_mines(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         let zones = &self.zones;
         self.mine_stops.retain(|k| zones.iter().any(|z| z.kind == ZoneKind::Mine && (z.min, z.max) == (k.0, k.1)));
-        if self.mining.satisfied(self.stock_and_packs(w, "minecraft:cobblestone")) {
+        if self.stone_target_met(w) {
             return;
         }
         let mut stops = Vec::new();
@@ -647,15 +657,10 @@ impl Camp {
                     for zz in z.min[2]..=z.max[2] {
                         let p = [x, y, zz];
                         if let BlockView::Block { id, .. } = w.block(p) {
-                            // Never open a block onto lava or fire: the digger would stand in it.
-                            let opens_hazard = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]
-                                .iter()
-                                .any(|d| w.block([p[0] + d[0], p[1] + d[1], p[2] + d[2]]).id().is_some_and(super::hazard));
-                            let skip = matches!(short(&id), "bedrock" | "water" | "lava" | "barrier") || super::hazard(&id) || opens_hazard || w.container(p).is_some() || super::infest::miner_skip_nest(self, p, &id) || (self.mining.skip_ores && is_ore(&id));
-                            if let Some((hazard, at)) = super::mine_hazard::opened_by(&self.zones, z, p, w) {
-                                stops.push(((z.min, z.max, hazard), at));
-                            } else if !skip {
-                                layer.push((p, id));
+                            match self.mine_skips(w, z, p) {
+                                Some(Skip::Stop(hazard, at)) => stops.push(((z.min, z.max, hazard), at)),
+                                Some(Skip::Leave) => {}
+                                None => layer.push((p, id)),
                             }
                         }
                     }
@@ -679,6 +684,25 @@ impl Camp {
                 self.rt.notices.push(super::mine_hazard::notice(key.2, at));
             }
         }
+    }
+
+    /// Why the miners of zone `z` leave the block at `p` standing, if they do.
+    pub(crate) fn mine_skips(&self, w: &dyn World, z: &Zone, p: Pos) -> Option<Skip> {
+        let BlockView::Block { id, .. } = w.block(p) else { return Some(Skip::Leave) };
+        if let Some((hazard, at)) = super::mine_hazard::opened_by(&self.zones, z, p, w) {
+            return Some(Skip::Stop(hazard, at));
+        }
+        // Never open a block onto lava or fire: the digger would stand in it.
+        let opens_hazard = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]
+            .iter()
+            .any(|d| w.block([p[0] + d[0], p[1] + d[1], p[2] + d[2]]).id().is_some_and(super::hazard));
+        let skip = matches!(short(&id), "bedrock" | "water" | "lava" | "barrier")
+            || super::hazard(&id)
+            || opens_hazard
+            || w.container(p).is_some()
+            || super::infest::miner_skip_nest(self, p, &id)
+            || (self.mining.skip_ores && is_ore(&id));
+        skip.then_some(Skip::Leave)
     }
 
     fn plan_smithing(&mut self, w: &dyn World, board: &mut Vec<Job>) {
@@ -1249,7 +1273,7 @@ impl Camp {
             }
             Detail::MachineRun { run } => {
                 self.rt.craft_acting = self.craft_job_of_run(*run);
-                let staged = self.stage_machine_run(w, *run, at, cargo, stages, reserved);
+                let staged = self.stage_machine_run(w, (i, *run), at, cargo, stages, reserved);
                 self.rt.craft_acting = None;
                 staged?;
             }

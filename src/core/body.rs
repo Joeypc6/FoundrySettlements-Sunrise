@@ -571,20 +571,25 @@ pub enum Death {
 }
 
 impl Death {
-    /// The cause as it reads after "died of" (English; the camp's message carries the lang keys).
-    pub fn name(self) -> &'static str {
+    /// What the camp's memorial keeps as the cause (`people::cause_line`).
+    pub fn code(self) -> &'static str {
         match self {
-            Death::Brain => "a brain injury",
-            Death::Torso => "a crushed torso",
-            Death::Neck => "a severed neck",
-            Death::Heart => "heart failure",
-            Death::Breathing => "suffocation",
-            Death::Filtration => "organ failure",
-            Death::Blood => "blood loss",
+            Death::Brain => "brain",
+            Death::Torso => "torso",
+            Death::Neck => "neck",
+            Death::Heart => "heart",
+            Death::Breathing => "breathing",
+            Death::Filtration => "filtration",
+            Death::Blood => "blood",
             Death::Infection => "infection",
             Death::Disease => "disease",
-            Death::Other => "unknown causes",
+            Death::Other => "unknown",
         }
+    }
+
+    /// The cause as it reads after "died of", in the death message and the memorial.
+    pub fn line(self) -> super::Line {
+        super::people::cause_line(self.code()).unwrap_or_default()
     }
 }
 

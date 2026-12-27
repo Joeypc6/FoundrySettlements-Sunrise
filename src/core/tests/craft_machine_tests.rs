@@ -16,6 +16,7 @@ fn batch(machine: &str, inputs: &[(&str, u32)], output: &str, powered: bool) -> 
         ticks: 200,
         powered,
         reusable: Vec::new(),
+        fuel: None,
     }
 }
 

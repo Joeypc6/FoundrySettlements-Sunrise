@@ -2,11 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Range;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::plan::{self, Allocation, Machine, Preview, Source, Stack, stations_wanted};
+use super::fuel;
+use super::plan::{self, Allocation, Machine, Source, Stack};
+use super::planning::Planner;
+use super::campfire::{self, CAMPFIRE};
 use super::run::{MachineBatch, SLOT_MACHINES};
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe as GraphRecipe, RecipeRegistry};
 use crate::core::bills::Standing;
@@ -18,11 +20,10 @@ use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::modules::{RequestKind, RequestSource, RequestStatus, Scope, hut_needs};
 use crate::core::stock::Category;
 use crate::core::{
-    COOKABLE, Counts, Face, Pos, Reason, Recipe, RecipeExecution, ToolKind, Work, World, garments,
+    COOKABLE, Counts, Face, Pos, Reason, Recipe, RecipeExecution, SmithRecipe, ToolKind, Work, World, garments,
     short,
 };
 
-const PLAN_BUDGET: Duration = Duration::from_millis(25);
 const RETRY_TICKS: u64 = 200;
 const MAX_JOBS: usize = 8;
 /// The most runs one hand step or machine batch takes; a bigger plan step is split.
@@ -32,6 +33,7 @@ const MAX_OPEN_RUNS: usize = 16;
 const MAX_JOB_RUNS: usize = 2;
 const TABLE: &str = "minecraft:crafting_table";
 const STONECUTTER: &str = "minecraft:stonecutter";
+const SMITHING_TABLE: &str = crate::core::smith_orders::SMITHING_TABLE;
 const BREAD: &str = "minecraft:bread";
 const BREAD_BATCH: u32 = 8;
 
@@ -93,6 +95,23 @@ pub struct CraftJob {
     pub steps: Vec<CraftStep>,
     /// Stored items nobody else may take.
     pub held: BTreeMap<String, u32>,
+    /// Raw materials the colony has to gather before the steps are planned (#706).
+    #[serde(default)]
+    pub wants: BTreeMap<String, u32>,
+    /// Nothing the colony does would bring them any more.
+    #[serde(default)]
+    pub stuck: bool,
+    /// The plan is still being searched for; nothing is held yet (#706).
+    #[serde(default)]
+    pub working: bool,
+}
+
+/// A planned order: its steps, the materials it holds, and those still to gather.
+#[derive(Default)]
+pub(crate) struct Planned {
+    pub steps: Vec<CraftStep>,
+    pub held: BTreeMap<String, u32>,
+    pub wants: BTreeMap<String, u32>,
 }
 
 impl StepKind {
@@ -107,7 +126,12 @@ impl StepKind {
 
 impl CraftJob {
     pub(crate) fn makes(&self, item: &str) -> bool {
-        self.steps.iter().any(|s| s.kind.makes(item))
+        (self.waiting() || self.working) && self.item == item || self.steps.iter().any(|s| s.kind.makes(item))
+    }
+
+    /// Whether the order still waits for raw materials to be gathered.
+    pub fn waiting(&self) -> bool {
+        !self.wants.is_empty()
     }
 
     pub(crate) fn direct(&self) -> bool {
@@ -156,6 +180,8 @@ pub enum CraftError {
     NoRecipes,
     /// The colony has been asked whether it may make this item.
     NeedsPermission(String),
+    /// Raw materials, and how many, that are neither stored nor to be had.
+    Missing(Vec<(String, u32)>),
     Refused(String),
     NoPlan,
     Unsupported,
@@ -270,6 +296,17 @@ struct Part {
     made: Vec<(String, u32)>,
 }
 
+/// A smithing run is template, gear, addition; the upgrade reads the gear first.
+fn gear_first(run: &[(String, u64)]) -> Result<Vec<(String, u32)>, CraftError> {
+    let [template, gear, addition] = run else {
+        return Err(CraftError::Unsupported);
+    };
+    [gear, template, addition]
+        .into_iter()
+        .map(|(item, n)| Ok((item.clone(), u32::try_from(*n).map_err(|_| CraftError::Unsupported)?)))
+        .collect()
+}
+
 fn hand_parts(step: &plan::Step, runs: &[Vec<(String, u64)>]) -> Result<Vec<Part>, CraftError> {
     let bad = CraftError::Unsupported;
     let [output] = step.outputs.as_slice() else {
@@ -288,11 +325,12 @@ fn hand_parts(step: &plan::Step, runs: &[Vec<(String, u64)>]) -> Result<Vec<Part
     let tools = counted(needed)?;
     runs.chunks(MAX_BATCH_RUNS)
         .map(|chunk| -> Result<Part, CraftError> {
+            let smithing = step.machine.kind.0 == SMITHING_TABLE;
             let kind = StepKind::Hand {
                 station: step.machine.kind.0.clone(),
                 runs: chunk
                     .iter()
-                    .map(|one| counted(totals(one)))
+                    .map(|one| if smithing { gear_first(one) } else { counted(totals(one)) })
                     .collect::<Result<_, _>>()?,
                 output: item.to_owned(),
                 count,
@@ -333,6 +371,42 @@ fn machine_parts(
             })
         })
         .collect()
+}
+
+/// The plan with what is gathered counted as stock, and how many of each that is.
+pub(super) fn counted_as_stock(mut plan: plan::Plan) -> Option<(plan::Plan, BTreeMap<String, u32>)> {
+    let mut wants = BTreeMap::<String, u32>::new();
+    let mut tools = BTreeSet::new();
+    for a in plan.steps.iter_mut().flat_map(|s| s.allocations.iter_mut()) {
+        if !matches!(a.source, Source::Gather(_)) {
+            continue;
+        }
+        a.source = Source::Stock(0);
+        if a.reusable && !tools.insert(a.id) {
+            continue;
+        }
+        let n = if a.reusable { a.reserved_amount } else { a.stack.amount };
+        let want = wants.entry(item_id(&a.stack.ingredient)?.to_owned()).or_default();
+        *want = want.saturating_add(u32::try_from(n).ok()?);
+    }
+    Some((plan, wants))
+}
+
+/// The order's steps and holds from a found plan, its furnace fuel included.
+pub(super) fn job_steps(
+    w: &dyn World,
+    registry: &RecipeRegistry,
+    plan: &plan::Plan,
+    mut wants: BTreeMap<String, u32>,
+    stock: &Counts,
+    found: &BTreeMap<String, u32>,
+) -> Result<Planned, CraftError> {
+    let (mut steps, mut held) = steps_of(plan, registry)?;
+    if steps.is_empty() {
+        return Err(CraftError::NoPlan);
+    }
+    fuel::plan_fuel(w, &mut steps, &mut held, &mut wants, stock, found)?;
+    Ok(Planned { steps, held, wants })
 }
 
 /// The plan's steps as job steps, and the stock they start from.
@@ -381,7 +455,7 @@ fn steps_of(
             .ok_or_else(|| bad.clone())?;
         let runs = per_run(step, recipe).ok_or_else(|| bad.clone())?;
         let station = step.machine.kind.0.as_str();
-        let parts = if station == TABLE || station == STONECUTTER {
+        let parts = if station == TABLE || station == STONECUTTER || station == SMITHING_TABLE {
             hand_parts(step, &runs)?
         } else {
             machine_parts(step, recipe, &runs)?
@@ -453,12 +527,13 @@ fn tool_items(kind: ToolKind) -> Vec<String> {
 
 impl Camp {
     /// The station kinds of `wanted` the camp has.
-    fn craft_stations(&self, w: &dyn World, wanted: BTreeSet<String>) -> Vec<Machine> {
+    pub(super) fn craft_stations(&self, w: &dyn World, wanted: BTreeSet<String>) -> Vec<Machine> {
         wanted
             .into_iter()
             .filter(|kind| match kind.as_str() {
                 TABLE => !self.rt.tables.is_empty(),
-                STONECUTTER => self.block_station_at(w, STONECUTTER, &mut None).is_some(),
+                STONECUTTER | SMITHING_TABLE => self.block_station_at(w, kind, &mut None).is_some(),
+                CAMPFIRE => self.machines_of(w, CAMPFIRE).into_iter().any(|p| campfire::lit(w, p)),
                 other => {
                     SLOT_MACHINES.iter().any(|m| m.0 == other)
                         && self
@@ -492,48 +567,27 @@ impl Camp {
         if self.craft_jobs.iter().filter(|j| !j.direct()).count() >= MAX_JOBS {
             return Err(CraftError::TooMany);
         }
-        let registry = w.recipe_registry().ok_or(CraftError::NoRecipes)?;
-        let wanted = stations_wanted(&registry, item);
-        if wanted.is_empty() {
-            return Err(CraftError::NoPlan);
-        }
-        let exact = Metadata::Exact {
-            components: None,
-            damage: None,
+        // Only a player's order sends the colony gathering; its own wants wait for what is stored.
+        let mut later = None;
+        let Planned { mut steps, held, wants } = if matches!(requester, Requester::Player(_)) {
+            let started = plan::clock();
+            let mut planner = Planner::new(self, w, item, count, true, true)?;
+            self.rt.craft_plans.started += 1;
+            let mut slice = self.craft_slice();
+            let done = self.run_planner(w, &mut planner, &mut slice);
+            self.planned_for(started, item);
+            match done {
+                Some(planned) => planned?,
+                None => {
+                    later = Some(planner);
+                    Planned::default()
+                }
+            }
+        } else {
+            self.plan_order(w, item, count)?
         };
-        let stock: Vec<Stack> = self
-            .craft_stock(w)
-            .into_iter()
-            .filter(|(i, _)| i != item)
-            .map(|(id, n)| Stack {
-                ingredient: Ingredient::Item {
-                    id,
-                    metadata: exact.clone(),
-                },
-                amount: u64::from(n),
-            })
-            .collect();
-        let target = Ingredient::Item {
-            id: item.to_owned(),
-            metadata: Metadata::IdOnly,
-        };
-        let generation = registry.graph().generation;
-        let stations = self.craft_stations(w, wanted);
-        let Preview::Executable(plan) = plan::preview(
-            Some(&registry),
-            generation,
-            target,
-            u64::from(count),
-            &stock,
-            &[],
-            &stations,
-            PLAN_BUDGET,
-        ) else {
-            return Err(CraftError::NoPlan);
-        };
-        let (steps, held) = steps_of(&plan, &registry)?;
-        if steps.is_empty() {
-            return Err(CraftError::NoPlan);
+        if !wants.is_empty() {
+            steps.clear();
         }
         let mut job = CraftJob {
             id: 0,
@@ -542,6 +596,9 @@ impl Camp {
             requester,
             steps,
             held,
+            wants,
+            stuck: false,
+            working: later.is_some(),
         };
         if !matches!(requester, Requester::Player(_)) {
             let outputs: Vec<String> = job
@@ -569,8 +626,14 @@ impl Camp {
         }
         job.id = self.next();
         let id = job.id;
+        let waits = job.waiting();
         self.craft_jobs.push(job);
         self.hold_craft_stock(w);
+        if let Some(planner) = later {
+            self.work_out_later(id, planner);
+        } else if waits {
+            self.note_planned(w, id);
+        }
         self.rt.last_plan = None;
         Ok(id)
     }
@@ -729,6 +792,9 @@ impl Camp {
             requester: Requester::Build,
             steps,
             held,
+            wants: BTreeMap::new(),
+            stuck: false,
+            working: false,
         });
         self.hold_craft_stock(w);
         true
@@ -1120,7 +1186,7 @@ impl Camp {
                     StepKind::Machine { run: Some(run), .. } => {
                         match self.machine_runs.iter().find(|r| r.id == run) {
                             None => self.craft_jobs[j].finish(k),
-                            Some(r) if r.loaded => self.craft_jobs[j].release(k),
+                            Some(r) if r.loaded && r.all_in() => self.craft_jobs[j].release(k),
                             Some(_) => {}
                         }
                     }
@@ -1160,7 +1226,7 @@ impl Camp {
                 }
             }
         }
-        self.craft_jobs.retain(|j| j.steps.iter().any(|s| !s.done));
+        self.craft_jobs.retain(|j| j.working || j.waiting() || j.steps.iter().any(|s| !s.done));
         self.hold_craft_stock(w);
     }
 
@@ -1183,14 +1249,14 @@ impl Camp {
             .filter(|s| !s.done)
             .cloned()
             .ok_or_else(gone)?;
-        let (runs, output, count, tools) = match entry.kind {
+        let (station, runs, output, count, tools) = match entry.kind {
             StepKind::Hand {
+                station,
                 runs,
                 output,
                 count,
                 tools,
-                ..
-            } => (runs, output, count, tools),
+            } => (station, runs, output, count, tools),
             StepKind::Direct {
                 key,
                 recipe,
@@ -1223,12 +1289,15 @@ impl Camp {
         self.rt.craft_acting = None;
         fetched?;
         let made = count * runs.len() as u32;
+        // Upgrading through the engine keeps the gear's enchantments and wear.
+        let execution = (station == SMITHING_TABLE)
+            .then(|| RecipeExecution::Smithing(SmithRecipe { upgrade: true, station: Some(at) }));
         for inputs in runs {
             let recipe = Recipe {
                 inputs,
                 output: output.clone(),
                 count,
-                execution: None,
+                execution: execution.clone(),
             };
             let ticks = w.material_data().work_ticks(&recipe.inputs, 10);
             stages.push(Stage::timed(at, Action::Craft { recipe }, ticks));

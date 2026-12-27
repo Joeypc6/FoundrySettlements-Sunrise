@@ -707,6 +707,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let mut quest_places: Vec<crate::core::quest_sites::Places> = camps.iter().map(crate::core::quest_sites::Places::of).collect();
         quest_places.push(crate::core::quest_sites::Places::faction_sites(discovery::site_spots()));
         laps.lap(Part::Other);
+        // #706: colonies planning craft orders share one tick's slice.
+        let planning = camps.iter().filter(|c| !c.clock.paused() && !c.craft_jobs.is_empty()).count() as u32;
         for mut camp in camps {
             if camp.clock.paused() {
                 // Its share of what the hooks queued is dropped: nothing burns or gets hurt meanwhile.
@@ -727,6 +729,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.crypt_elsewhere = (crypt_found || !state.world_loaded) && camp.trade.events.crypt.is_none();
             camp.rt.politics_ready = politics_ready;
             camp.rt.ae2 = ae2_net::installed(&*host);
+            camp.rt.craft_plans.share = planning;
+            camp.rt.craft_plans.online = Some(host.players().server_players().into_iter().map(|p| p.uuid()).collect());
             camp.rt.caravan.allies = allies.next().unwrap_or_default();
             camp.rt.caravan.friends = friends.next().unwrap_or_default();
             camp.rt.caravan.claims = lands.iter().filter(|l| l.0 != camp.colony_id).map(|l| (l.1, l.2)).collect();
@@ -854,6 +858,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state.dirty |= std::mem::take(&mut camp.rt.drops_landed);
             state.dirty |= std::mem::take(&mut camp.rt.gear.changed);
             camp_notices.append(&mut camp.rt.gear.answers);
+            camp_notices.append(&mut camp.rt.craft_answers);
             state.dirty |= std::mem::take(&mut camp.rt.comms.save);
             if std::mem::take(&mut camp.rt.comms.redraw) {
                 let tab = crate::core::ui::comms::screen();
@@ -1130,13 +1135,7 @@ fn visitors(host: &mut dyn ServerHost, level: LevelRef, camp: &mut crate::core::
     if !camp.visit_due(now) {
         return;
     }
-    let used: Vec<&str> = camp
-        .colonists
-        .iter()
-        .map(|c| c.name.as_str())
-        .chain(camp.kidnapped.iter().map(|k| k.info.name.as_str()))
-        .collect();
-    let Some(name) = commands::NAMES.iter().copied().find(|n| !used.contains(n)) else { return };
+    let Some(name) = camp.free_name(&commands::NAMES, 0) else { return };
     let c = camp.center;
     let at = [c[0] as f64 + 0.5, c[1] as f64, c[2] as f64 + 3.5];
     let Some(entity) = level.spawn_mob(host, COLONIST, at, SpawnReason::Event) else { return };
