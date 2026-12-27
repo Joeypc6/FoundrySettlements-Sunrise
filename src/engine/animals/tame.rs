@@ -196,9 +196,9 @@ fn untrack(id: u32) {
 }
 
 /// Just above the body and as wide as it: at a fixed height a large animal's particles stay inside its model.
-fn over_body(p: [f64; 3], size: Option<[f64; 2]>) -> ([f64; 3], [f32; 3]) {
+fn over_body(p: [f64; 3], size: Option<[f64; 2]>) -> ([f64; 3], [f64; 3]) {
     let [width, height] = size.unwrap_or([0.9, 1.4]);
-    let wide = (width as f32 * 0.35).max(0.25);
+    let wide = (width * 0.35).max(0.25);
     ([p[0], p[1] + height + 0.25, p[2]], [wide, 0.2, wide])
 }
 
@@ -1161,8 +1161,8 @@ mod tests {
     fn a_large_mod_mobs_particles_show_above_its_body() {
         for size in [[0.9, 1.4], [0.4, 0.3], [3.0, 4.0]] {
             let (at, spread) = over_body([10.0, 64.0, -3.0], Some(size));
-            assert!(at[1] - f64::from(spread[1]) > 64.0 + size[1], "{size:?}: inside the body");
-            assert!(f64::from(spread[0]) <= size[0] / 2.0 + 0.1, "{size:?}: far off to the side");
+            assert!(at[1] - spread[1] > 64.0 + size[1], "{size:?}: inside the body");
+            assert!(spread[0] <= size[0] / 2.0 + 0.1, "{size:?}: far off to the side");
         }
     }
 
