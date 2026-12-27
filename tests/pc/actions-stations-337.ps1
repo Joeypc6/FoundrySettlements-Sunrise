@@ -7,12 +7,12 @@ New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
 $started = Get-Date
 $chest = '0 100 6'
-# x, z and block. An arc 18 blocks from the stockpile with 7 between neighbours: a colonist comes within its 3.5-block
-# working reach of a station only to work there.
+# x, z and block. An arc far from the stockpile with 7 or more between neighbours, so a colonist comes within its 3.5-block
+# working reach of a station only to work there; all within 16 of the centre, as far as the camp looks for one.
 $stations = [ordered]@{
-    crafting_table = @(-18, 6, 'minecraft:crafting_table'); stonecutter = @(-17, -1, 'minecraft:stonecutter'); furnace = @(-13, -7, 'minecraft:furnace')
-    blast_furnace = @(-7, -11, 'minecraft:blast_furnace'); loom = @(0, -12, 'minecraft:loom'); anvil = @(7, -11, 'minecraft:anvil')
-    smithing_table = @(13, -7, 'minecraft:smithing_table'); brewing_stand = @(17, -1, 'minecraft:brewing_stand'); enchanting_table = @(18, 6, 'minecraft:enchanting_table')
+    crafting_table = @(-16, 6, 'minecraft:crafting_table'); stonecutter = @(-16, -2, 'minecraft:stonecutter'); furnace = @(-14, -10, 'minecraft:furnace')
+    blast_furnace = @(-7, -15, 'minecraft:blast_furnace'); loom = @(0, -16, 'minecraft:loom'); anvil = @(7, -15, 'minecraft:anvil')
+    smithing_table = @(14, -10, 'minecraft:smithing_table'); brewing_stand = @(16, -2, 'minecraft:brewing_stand'); enchanting_table = @(16, 6, 'minecraft:enchanting_table')
 }
 function Spot([string] $k) { "$($stations[$k][0]) 100 $($stations[$k][1])" }
 function Station-Shot([string] $k) {
@@ -57,7 +57,7 @@ Try-Cmd 'kill @e[type=minecraft:item]'
 Cmd "setblock $chest minecraft:chest" | Out-Null
 foreach ($k in $stations.Keys) { Cmd "setblock $(Spot $k) $($stations[$k][2])" | Out-Null }
 # The brewer fills its bottles from water near the stand.
-Cmd 'setblock 17 99 -4 minecraft:water' | Out-Null
+Cmd 'setblock 16 99 -4 minecraft:water' | Out-Null
 $raw = 'oak_planks 8', 'andesite', 'cobblestone 8', 'coal 8', 'white_banner', 'red_dye', 'diamond_pickaxe[damage=1200]',
     'diamond 4', 'diamond_sword', 'netherite_ingot', 'netherite_upgrade_smithing_template', 'glass_bottle 3', 'nether_wart',
     'sugar', 'blaze_powder', 'iron_sword', 'lapis_lazuli 3'
