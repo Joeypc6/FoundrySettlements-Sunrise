@@ -190,6 +190,7 @@ fn a_late_refusal_names_what_is_missing_and_drops_the_order() {
 #[test]
 fn an_order_cancelled_while_working_out_is_gone_without_an_answer() {
     let (mut m, mut camp, id) = asked_slowly(3);
+    assert!(camp.craft_jobs[0].working);
     assert!(camp.cancel_player_craft(id));
     camp.rt.craft_plans.step_limit = None;
     step(&mut camp, &mut m, 1);
