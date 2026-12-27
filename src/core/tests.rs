@@ -70,6 +70,8 @@ struct Mock {
     registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
+    /// A `find_blocks` filter runs: it may not ask the world for more.
+    searching: std::cell::Cell<bool>,
     /// #706: fuels a mod adds, with their burn times.
     burns: HashMap<String, u32>,
     /// #706: the food lying on each campfire.
@@ -876,7 +878,20 @@ impl World for Mock {
         self.blocks.insert(pos, BlockView::Air);
         Ok(())
     }
-    fn storage_members(&self, p: Pos) -> Vec<Pos> { self.storage_pairs.get(&p).cloned().unwrap_or_else(|| vec![p]) }
+    fn storage_members(&self, p: Pos) -> Vec<Pos> {
+        assert!(!self.searching.get(), "find_blocks' filter called back into the world");
+        self.storage_pairs.get(&p).cloned().unwrap_or_else(|| vec![p])
+    }
+    // The engine holds the world while it filters, so the filter may not ask it for more.
+    fn find_blocks(&self, lo: Pos, hi: Pos, wanted: &dyn Fn(&str) -> bool) -> Vec<Pos> {
+        self.searching.set(true);
+        let found = (lo[1]..=hi[1])
+            .flat_map(|y| (lo[0]..=hi[0]).flat_map(move |x| (lo[2]..=hi[2]).map(move |z| [x, y, z])))
+            .filter(|&p| self.block_id(p).is_some_and(|id| wanted(&id)))
+            .collect();
+        self.searching.set(false);
+        found
+    }
     fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign_storage.contains(&p) }
     fn is_colony_storage(&self, p: Pos) -> bool {
         matches!(self.block(p).id(), Some("minecraft:chest" | "minecraft:barrel"))
@@ -885,6 +900,7 @@ impl World for Mock {
         matches!(self.blocks.get(&p), Some(BlockView::Block { id, .. }) if self.block_tags.contains(&(id.clone(), tag.to_owned())))
     }
     fn container(&self, p: Pos) -> Option<Counts> {
+        assert!(!self.searching.get(), "find_blocks' filter called back into the world");
         self.container_reads.set(self.container_reads.get() + 1);
         self.containers.get(&p).cloned()
     }
