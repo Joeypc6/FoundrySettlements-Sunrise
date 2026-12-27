@@ -125,8 +125,11 @@ fn a_campfire_cooks_four_at_a_time_and_the_food_is_stored() {
     pop(&mut m);
     assert!(run(&mut camp, &mut m, 6000, |_, m| on_fire(m) == 2));
     pop(&mut m);
-    assert!(run(&mut camp, &mut m, 6000, |c, m| c.craft_jobs.is_empty()
-        && in_stock(m, STEAK) == 6));
+    // The cook packs a few as meals on the way: all six exist, stored or carried.
+    assert!(run(&mut camp, &mut m, 6000, |c, m| {
+        let carried: u32 = m.cargo.values().filter_map(|c| c.get(STEAK)).sum();
+        c.craft_jobs.is_empty() && c.machine_runs.is_empty() && in_stock(m, STEAK) + carried == 6
+    }));
 }
 
 #[test]
