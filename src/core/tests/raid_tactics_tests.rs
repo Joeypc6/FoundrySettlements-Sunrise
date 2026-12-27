@@ -311,6 +311,24 @@ fn the_settlements_mortars_break_a_sieges_mortars_and_they_charge() {
     assert_eq!((active(&camps[0]).phase, said(&camps[0], "raid_siege_over")), (Phase::Raiding, 1));
 }
 
+#[test]
+fn mortars_wait_when_the_siege_works_chunk_is_not_ticking() {
+    let (camp, mut m) = besieged();
+    let works = active(&camp).siege.clone().unwrap();
+    for &at in works.mortars.iter().chain(&works.crates) {
+        m.blocks.insert(at, BlockView::Unloaded);
+    }
+    let mut camps = vec![camp];
+    assert!(camps[0].defences.track([30, 64, 4], Device::Mortar));
+    for _ in 0..mortars::AIM_EVERY {
+        m.time += 1;
+        let now = m.time;
+        defences::step(&mut camps, &mut m, Vec::new(), now);
+    }
+    assert_eq!(camps[0].rt.defences.mortar_target, None, "non-ticking siege works must not be targeted");
+    assert!(camps[0].defences.flights.is_empty(), "no shell should be fired at a non-ticking chunk");
+}
+
 fn works_standing(m: &Mock) -> usize {
     m.blocks.values().filter(|b| b.id().is_some_and(|id| id == raid_siege::CRATE || id == raid_siege::SANDBAG || raid_siege::is_mortar(id))).count()
 }

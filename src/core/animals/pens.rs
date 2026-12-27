@@ -354,6 +354,7 @@ fn area_box(area: &AllowedArea, p: Pos) -> Option<Cuboid> {
 }
 
 /// Where to walk an animal at `from` back into `area`: a mob stops one block short, so that block has to be inside too.
+/// In a one-block-wide area approached from the side no cell satisfies that check, so the fallback can still stop one block short.
 fn way_in(area: &AllowedArea, w: &dyn World, from: Pos) -> Option<Pos> {
     let short_of = |p: Pos| {
         [0, 2].into_iter().filter(move |&k| p[k] != from[k]).map(move |k| {

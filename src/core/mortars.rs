@@ -125,7 +125,7 @@ pub fn order(camps: &mut [Camp], i: usize, order: MortarOrder) -> Result<(), Ord
 fn pick_target(camps: &[Camp], i: usize, w: &dyn World) -> Option<(Pos, bool)> {
     let camp = &camps[i];
     let d = &camp.defences;
-    let fits = |at: Pos| d.mortars.iter().any(|m| m.on && m.reaches(at)) && may_target(camps, i, Weapon::Mortar, Target::Foe, at);
+    let fits = |at: Pos| d.mortars.iter().any(|m| m.on && m.reaches(at)) && w.chunk_ticking(at) && may_target(camps, i, Weapon::Mortar, Target::Foe, at);
     if d.hold || d.mortars.is_empty() {
         return None;
     }

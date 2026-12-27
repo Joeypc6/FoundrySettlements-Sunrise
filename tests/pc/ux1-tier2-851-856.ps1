@@ -624,7 +624,7 @@ function Part-Devices {
         $said = Ask "foundry gear $v use"
         Camera -25.5 -57 22.5 -10 20
         Ctl wait 20 | Out-Null; Clean-Shot 'devices-2-rod-charge'
-        Expect 'the rod lays a raider down' (Wait-Until { (Json (Read-Camp).raid_ai).Contains('own') -and (Json (Worn $v)) -match '"used":1' } 400 100) $said
+        Expect 'the rod lays a raider down' (Wait-Until { @((Read-Camp).raid_ai.fates.downed).Count -gt 0 -and (Json (Worn $v)) -match '"used":1' } 400 100) $said
         Clean-Shot 'devices-3-rod-down'
         Note "raid_ai: $(Json (Read-Camp).raid_ai)"
         Say 'foundry raid end' | Out-Null
