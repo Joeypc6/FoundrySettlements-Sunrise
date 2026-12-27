@@ -13,7 +13,13 @@ $started = Get-Date
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Chest-Data { (Cmd "data get block $chest").chat -join ' ' }
 function Stored([string] $item) { (Chest-Data) -match "`"$([regex]::Escape($item))`"" }
-function Block-Id([string] $pos) { $p = $pos -split ' '; "$((Block ([int] $p[0]) ([int] $p[1]) ([int] $p[2])).state)" }
+function Block-Id([string] $pos) {
+    $p = $pos -split ' '
+    $read = Block ([int] $p[0]) ([int] $p[1]) ([int] $p[2])
+    $id = "$($read.block) $($read.state)".Trim()
+    if (-not $id) { throw "No block read at $pos" }
+    $id
+}
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Answer([string] $command) { try { Say $command } catch { "$_" } }
 function Await([int] $seconds, [scriptblock] $done) {
