@@ -19,14 +19,14 @@ function Uuid([string] $n) {
     $h = -join (1..4 | ForEach-Object { '{0:x8}' -f [BitConverter]::ToUInt32([BitConverter]::GetBytes([int] $m[$_]), 0) })
     '{0}-{1}-{2}-{3}-{4}' -f $h.Substring(0, 8), $h.Substring(8, 4), $h.Substring(12, 4), $h.Substring(16, 4), $h.Substring(20, 12)
 }
-function Data([string] $entity, [string] $path) { Text "data get entity $entity $path" }
+function Nbt([string] $entity, [string] $path) { Text "data get entity $entity $path" }
 function At([string] $entity) {
-    $t = Data $entity 'Pos'
+    $t = Nbt $entity 'Pos'
     if ($t -notmatch '\[([-\d.E]+)d, ([-\d.E]+)d, ([-\d.E]+)d\]') { throw "No position: $t" }
     , @([double] $Matches[1], [double] $Matches[2], [double] $Matches[3])
 }
-function Health([string] $entity) { if ((Data $entity 'Health') -match 'data: ([\d.]+)f') { [double] $Matches[1] } else { -1.0 } }
-function Held([string] $entity) { Data $entity 'equipment.mainhand' }
+function Health([string] $entity) { if ((Nbt $entity 'Health') -match 'data: ([\d.]+)f') { [double] $Matches[1] } else { -1.0 } }
+function Held([string] $entity) { Nbt $entity 'equipment.mainhand' }
 function Until([int] $seconds, [scriptblock] $done) {
     $end = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $end -and (Get-Date) -lt $deadline) {
@@ -127,7 +127,7 @@ Part 'minecart' {
     $ride = @{ on = $false; shot = $false; from = 0.0; to = 0.0 }
     $there = Arrive $mover @(34, 100, 20) 75 {
         param($p)
-        if ((Data $cart 'Passengers[0].id') -match 'foundry_settlements:colonist') {
+        if ((Nbt $cart 'Passengers[0].id') -match 'foundry_settlements:colonist') {
             $x = (At $cart)[0]
             if (-not $ride.on) { $ride.on = $true; $ride.from = $x }
             $ride.to = $x
@@ -136,7 +136,7 @@ Part 'minecart' {
     }
     Note "minecart: ridden from x=$($ride.from) to x=$($ride.to), arrived $there"
     $checks['3 rides the minecart'] = $ride.on -and ($ride.to - $ride.from) -gt 24
-    $checks['3 is at the goal after the ride'] = $checks['3 rides the minecart'] -and $there -and (Data $cart 'Passengers[0].id') -notmatch 'colonist'
+    $checks['3 is at the goal after the ride'] = $checks['3 rides the minecart'] -and $there -and (Nbt $cart 'Passengers[0].id') -notmatch 'colonist'
 }
 
 Part 'armour' {
@@ -148,7 +148,7 @@ Part 'armour' {
     }
     Cmd 'summon minecraft:zombie 3.5 100 -14.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[fs337hit]}' | Out-Null
     Ctl wait 40 | Out-Null
-    $pieces = (Data $w 'equipment')
+    $pieces = (Nbt $w 'equipment')
     Note "armour on $worn after two seconds: $pieces"
     $checks['4 wears the armour it was given'] = $pieces -match 'diamond_helmet' -and $pieces -match 'diamond_chestplate' -and $pieces -match 'diamond_leggings' -and $pieces -match 'diamond_boots'
     Camera 4.0 101 -4.5 180 20
@@ -159,7 +159,7 @@ Part 'armour' {
         Ctl wait 16 | Out-Null
     }
     $lost = @(($before[0] - (Health $b)), ($before[1] - (Health $w)))
-    $wear = Data $w 'equipment'
+    $wear = Nbt $w 'equipment'
     Note "armour: bare $bare lost $($lost[0]) health, $worn lost $($lost[1]); $worn wears $wear"
     $checks['4 armour takes wear and health lost is less'] = $wear -match 'minecraft:damage"?: [1-9]' -and $lost[0] -gt 0 -and $lost[1] -lt $lost[0]
     Try-Cmd 'kill @e[tag=fs337hit]'
