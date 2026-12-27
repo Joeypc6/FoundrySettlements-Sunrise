@@ -295,6 +295,8 @@
   "event.foundry_settlements.built": "half beim Bau: %s",
   "event.foundry_settlements.treated": "wurde von %s behandelt",
   "event.foundry_settlements.welcomed": "kam als Reisender und blieb",
+  "event.foundry_settlements.revived": "wurde von den Toten zurückgeholt",
+  "event.foundry_settlements.cured": "wurde geheilt und kehrte zurück",
   "event.foundry_settlements.defended": "hat %s abgewehrt",
   "event.foundry_settlements.suspended": "wartete, während der Standort entladen war",
   "event.foundry_settlements.resumed": "hat die Arbeit wieder aufgenommen",

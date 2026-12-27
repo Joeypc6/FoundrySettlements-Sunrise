@@ -16,7 +16,7 @@ use crate::core::{CROPS, Pos, Work, World, mine_shaft, mine_site, quarry};
 pub(super) const GATHER_CAP: u32 = 16_384;
 /// What a mine shaft's tunnels are trusted to give; they are dug as far as they go, not counted ahead.
 const SHAFT_STONE: u32 = 2_048;
-/// Past this many of one drop, the cells that give more are not checked.
+/// Past this many of one drop, the cells that give more are counted without the costly checks.
 const ENOUGH: u32 = 2_048;
 
 /// Things the world gives, which an order may name as lacking even where a recipe could also make them.
@@ -271,7 +271,7 @@ impl Camp {
                 else {
                     continue;
                 };
-                if out.get(&drop).is_none_or(|&n| n < ENOUGH) && self.mine_skips(w, z, p).is_none()
+                if out.get(&drop).is_some_and(|&n| n >= ENOUGH) || self.mine_skips(w, z, p).is_none()
                 {
                     count(out, &drop, 1);
                 }
@@ -328,11 +328,9 @@ impl Camp {
                 else {
                     continue;
                 };
-                if out.get(&drop).is_some_and(|&n| n >= ENOUGH) {
-                    continue;
-                }
-                if mine_site::fluid_hazard(w, p).is_none()
-                    && mine_site::blocked(self, w, p, wp.origin, pit.top + 1, &ours).is_none()
+                if out.get(&drop).is_some_and(|&n| n >= ENOUGH)
+                    || mine_site::fluid_hazard(w, p).is_none()
+                        && mine_site::blocked(self, w, p, wp.origin, pit.top + 1, &ours).is_none()
                 {
                     count(out, &drop, 1);
                 }

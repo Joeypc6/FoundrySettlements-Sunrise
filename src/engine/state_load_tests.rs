@@ -119,6 +119,7 @@ fn unreadable_camps_pause_the_mod_before_anything_else_is_loaded() {
         name: "Synthetic".into(),
         what: crate::core::strays::StrayKind::Trader,
         dimension: "minecraft:overworld".into(),
+        named: false,
     };
     let original = compound(&[
         ("json", bytes(b"{")),
