@@ -4855,6 +4855,10 @@ impl Camp {
         if super::animals::leading::before_stage(self, i, w, pos, now) {
             return;
         }
+        let edge = match self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| &s.action) {
+            Some(Action::PickUp { handle }) => self.edge_reach(i, &*w, *handle).is_some(),
+            _ => false,
+        };
         let Some(task) = self.colonists[i].task.as_mut() else { return };
         let Some(mut stage) = task.stages.front().cloned() else {
             self.finish(i, now);
@@ -4890,7 +4894,7 @@ impl Camp {
                     w.stop(id);
                     return;
                 }
-                (at.map(|p| (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0), at)
+                (at.map(|p| edge || (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0), at)
             }
             _ => (None, None),
         };
@@ -5342,6 +5346,26 @@ impl Camp {
         w.stop(id);
     }
 
+    /// The middle of its cell, when colonist `i` may take the item from there (#668): the step-asides failed, the
+    /// item is out of reach only because it stands at the cell's edge, nothing is between, and it is nobody else's.
+    fn edge_reach(&self, i: usize, w: &dyn World, handle: u64) -> Option<Vec3> {
+        let id = self.colonists[i].id;
+        let task = self.colonists[i].task.as_ref()?;
+        let at = task.stages.front()?.at;
+        let pos = w.colonist_pos(id)?;
+        if block_of(pos) != at || task.stood < STILL_GIVE_UP / 2 {
+            return None;
+        }
+        let loose = w.loose_position(handle, at)?;
+        let middle = [f64::from(at[0]) + 0.5, pos[1], f64::from(at[2]) + 0.5];
+        let far = |from: Vec3| (0..3).map(|k| (loose[k] - from[k]).powi(2)).sum::<f64>() > 9.0;
+        let takes = |s: &Stage| matches!(s.action, Action::PickUp { handle: h } if h == handle);
+        let theirs = self.rt.claims.get(&JobKey::Collect { handle }).is_some_and(|c| *c != id)
+            || self.colonists.iter().any(|c| c.id != id && c.task.as_ref().is_some_and(|t| t.stages.iter().any(takes)));
+        let read = |p| super::escape::base(w, p);
+        (far(pos) && !far(middle) && !theirs && super::pathing::clear_reach(&read, pos, loose)).then_some(middle)
+    }
+
     /// A spot by `at` for a stuck colonist two or more levels off it or on a building site, else `None`.
     fn freeing_spot(&self, w: &dyn World, pos: Vec3, at: Pos, close: f64) -> Option<Pos> {
         let here = block_of(pos);
@@ -5669,7 +5693,16 @@ impl Camp {
                 Ok(true)
             }
             Action::PickUp { handle } => {
-                if w.pick_up(id, *handle)? == 0 {
+                let got = match self.edge_reach(i, &*w, *handle) {
+                    Some(from) => {
+                        let apart = |(a, b): (Vec3, Vec3)| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+                        let reach = w.colonist_pos(id).zip(w.loose_position(*handle, block_of(from))).map_or(0.0, apart);
+                        log::info!("foundry: {}: colonist c{} takes an item from the edge of its cell, reach {reach:.2}", self.name, id.0);
+                        w.pick_up_from(id, *handle, from)?
+                    }
+                    None => w.pick_up(id, *handle)?,
+                };
+                if got == 0 {
                     return Err(Reason::NoStorageSpace);
                 }
                 Ok(true)
@@ -7193,7 +7226,7 @@ impl Camp {
             }
             Detail::CookUnload { output, count } | Detail::SmeltUnload { output, count } => {
                 let station = job.at;
-                let dest = self.product_store(self.colonists[i].id, output, station).ok_or(Reason::NoStorageSpace)?;
+                let dest = self.product_store(w, self.colonists[i].id, output, station).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(station, Action::Take { from: station, face: Face::Down, item: output.clone(), count: *count, plain: false }));
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: output.clone(), count: *count }));
             }

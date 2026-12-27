@@ -1465,6 +1465,15 @@ impl World for Mock {
         self.loose.iter().filter(|l| !self.ranged_loose || near(l)).cloned().collect()
     }
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
+        let from = self.pos.get(&c).copied();
+        self.pick_up_from(c, handle, from.unwrap_or_default())
+    }
+    fn pick_up_from(&mut self, c: ColonistId, handle: u64, from: Vec3) -> Result<u32, Reason> {
+        // The game's reach, from where the colonist stands (or from where the caller says).
+        let far = |l: &Loose| (0..3).map(|k| (l.pos[k] - from[k]).powi(2)).sum::<f64>() > 9.0;
+        if self.pos.contains_key(&c) && self.loose.iter().any(|l| l.handle == handle && far(l)) {
+            return Err(Reason::NoPath);
+        }
         if self.pickup_full {
             return Ok(0);
         }

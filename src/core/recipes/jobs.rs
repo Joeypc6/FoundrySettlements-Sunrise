@@ -1342,7 +1342,7 @@ impl Camp {
             stages.push(Stage::timed(at, Action::Craft { recipe }, ticks));
         }
         let dest = self
-            .product_store(self.colonists[i].id, &output, at)
+            .product_store(w, self.colonists[i].id, &output, at)
             .ok_or(Reason::NoStorageSpace)?;
         stages.push(Stage::new(
             dest,
