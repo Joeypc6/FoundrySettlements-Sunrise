@@ -89,6 +89,8 @@ if ($part -eq 1) {
     Note (Answer "foundry priority $guard guard 0")
     Note (Answer "foundry fire $guard")
     $civilian = Join-Home
+    # A newcomer with a fighting past takes guard work by itself, and then fights instead of sheltering.
+    Note (Answer "foundry priority $civilian guard 0")
 
     # Home's people start inside the wall: nobody of Home meets the party outside it.
     Try-Cmd 'tp @e[tag=fs_home] 0 -60 0'
@@ -133,7 +135,9 @@ if ($part -eq 1) {
     Evidence-Shot 'pvp85-fight'
     $near = "$(Ctl entities 64 foundry_settlements:colonist)"
     Note "entities near the player: $near"
-    Check 'an attacker is named for its colony' ($near -match 'Rival')
+    # The list of entities carries no names: read the plate off one of them.
+    $plate = Answer 'data get entity @e[type=foundry_settlements:colonist,tag=!fs_home,limit=1] CustomName'
+    Check 'an attacker is named for its colony' ($plate -match 'Rival')
     Cmd 'gamemode creative' | Out-Null
 
     $sheet = Say "foundry info $civilian"
