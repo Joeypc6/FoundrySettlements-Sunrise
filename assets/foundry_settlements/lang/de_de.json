@@ -6446,5 +6446,16 @@
   "guide.foundry_settlements.devices.0": "Ein Siedler trägt neben der Rüstung ein Kampfgerät. Wähle es im Reiter Ausrüstung oder mit /foundry gear; Wachen ohne Bogen nehmen von selbst einen Schutzgürtel.",
   "guide.foundry_settlements.devices.1": "Der Schutzgürtel hält Pfeile und Explosionen ab, bis seine Energie verbraucht ist, lässt aber Schläge durch. Ein Stromstoß oder Blitz zerstört den Schutz sofort. Er lädt 5 Sekunden nach dem letzten Treffer; solange er steht, kann sein Träger nicht schießen.",
   "guide.foundry_settlements.devices.2": "Die Rauchtasche platzt einmal, wenn ein Schuss ihren Träger trifft. 30 Sekunden lang gehen die meisten Schüsse durch den Rauch daneben, und Geschütze können nicht hineinzielen.",
-  "guide.foundry_settlements.devices.3": "Ziehe einen Siedler ein, befiehl einen Angriff und benutze dann das Gerät: Der Betäubungsstab legt einen Angreifer schlafen, der Raserei-Stab hetzt ihn auf die anderen, Dreifach-Raketenwerfer und Belagerungswerfer feuern einmal auf 6 bis 32 Blöcke. Händler verkaufen sie ab und zu."
+  "guide.foundry_settlements.devices.3": "Ziehe einen Siedler ein, befiehl einen Angriff und benutze dann das Gerät: Der Betäubungsstab legt einen Angreifer schlafen, der Raserei-Stab hetzt ihn auf die anderen, Dreifach-Raketenwerfer und Belagerungswerfer feuern einmal auf 6 bis 32 Blöcke. Händler verkaufen sie ab und zu.",
+  "message.foundry_settlements.craft_job_gathering": "Die Kolonie stellt %s %s her. Zuerst sammelt sie: %s.",
+  "message.foundry_settlements.craft_job_missing": "Die Kolonie kann das nicht herstellen: Es fehlt %s, und niemand kann es beschaffen.",
+  "ui.foundry_settlements.make_waiting_for": "Wartet auf %s",
+  "ui.foundry_settlements.make_nobody_gets": "Niemand kann %s beschaffen",
+  "message.foundry_settlements.brew_waits_craft": "Zuerst stellt die Kolonie %s her.",
+  "message.foundry_settlements.brew_lacks": "%s kann nicht hergestellt werden: Niemand kann %s beschaffen.",
+  "message.foundry_settlements.brew_cannot": "%s kann hier nicht hergestellt werden: Es braucht ein Rezept und den passenden Arbeitsplatz.",
+  "message.foundry_settlements.craft_job_working": "Die Kolonie überlegt, wie %s hergestellt werden kann.",
+  "message.foundry_settlements.craft_job_timeout": "Die Kolonie konnte nicht rechtzeitig herausfinden, wie %s hergestellt wird: Es gibt zu viele Wege zum Ausprobieren.",
+  "message.foundry_settlements.craft_job_lost": "Das gegarte %s ist vom Lagerfeuer verschwunden, deshalb ist der Auftrag abgebrochen.",
+  "ui.foundry_settlements.make_working_out": "Wird geplant"
 }

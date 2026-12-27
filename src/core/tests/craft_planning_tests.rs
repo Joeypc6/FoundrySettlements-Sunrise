@@ -468,7 +468,11 @@ fn counting_stops_checking_cells_once_a_drop_has_enough() {
         camp.add_zone(ZoneKind::Mine, [2, 63, 2], [65, 63, 1 + rows])
             .unwrap();
         m.block_reads.set(0);
-        assert_eq!(camp.can_gather(&m).get("minecraft:dirt"), Some(&2_048));
+        // A big order still counts on every cell.
+        assert_eq!(
+            camp.can_gather(&m).get("minecraft:dirt"),
+            Some(&(64 * rows as u32))
+        );
         m.block_reads.get()
     };
     // Twice the cells cost the look for them, not the check of whether they may be dug.
