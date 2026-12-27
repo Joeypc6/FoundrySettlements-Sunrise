@@ -71,6 +71,8 @@ Go 0 -60 0
 
 if ($part -eq 1) {
     Note (Say 'foundry config pvp_allow_kidnap false')
+    # Hiring a guard needs a guard hut; it stands clear of the wall put up later.
+    Finish-Hut 'guard_hut' -12 -61 10 0 -1 -60 0 | Out-Null
     $guard = Join-Home -Guard
     Say "foundry hire $guard guard" | Out-Null
     Refused 'refused with nobody picked' 'foundry pvpraid launch Rival' 'Pick at least one guard or drafted colonist first'
