@@ -1,4 +1,4 @@
-# The player actions no earlier script shows (#337): a trapdoor, vines, a minecart, worn armour, the switch from a
+# The player actions no earlier script shows (#337): a trapdoor, vines, a minecart, worn armour, a bow, the switch from a
 # crossbow to a sword, a falling crit, Drop and Hand over, and a barrel lid's sound as a subtitle. Fresh superflat
 # world; every check reads the server, except the sound, which no script can read: its picture is for a person.
 
@@ -56,8 +56,46 @@ function Camera([double] $x, [int] $y, [double] $z, [int] $yaw, [int] $pitch) {
     Go $x $y $z $yaw $pitch
 }
 function Part([string] $label, [scriptblock] $body) { try { & $body } catch { Note "$label stopped: $_" } }
+# The draft key on the colonist the player stands before.
+function Draft([string] $n) {
+    $near = @()
+    foreach ($try in 1..8) {
+        $p = At (Sel $n)
+        Go $p[0] 100 ($p[2] - 2) 0 20
+        $near = @((Ctl entities 8 'foundry_settlements:colonist' | ConvertFrom-Json).entities |
+            Where-Object { [math]::Abs($_.pos[0] - $p[0]) -lt 1.5 -and [math]::Abs($_.pos[2] - $p[2]) -lt 1.5 })
+        if ($near.Count) { break }
+    }
+    if (-not $near.Count) { throw "$n is not on screen: $(Ctl entities 40)" }
+    Ctl look-at entity $near[0].id | Out-Null
+    Ctl key r tap | Out-Null
+    Ctl wait 10 | Out-Null
+    $said = "$(Ctl messages 5)"
+    if ($said -notmatch "$n is drafted") { throw "Not drafted: $said" }
+}
+function Fighter([double] $x, [double] $z) {
+    foreach ($try in 1..6) {
+        $n = Recruit $x $z
+        if ((Text "foundry info $n") -notmatch 'needs two hands|Incapable of:[^|]*violence') { return $n }
+        Cmd "tp $(Sel $n) $(22 - 2 * $try).5 100 22.5" | Out-Null
+    }
+    throw 'No recruit can fight'
+}
+# A barbarian that stands and takes it.
+function Foe([string] $at) {
+    Say 'foundry debug raider barbarian melee' | Out-Null
+    $foe = '@e[type=foundry_settlements:raider,limit=1]'
+    Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
+    Try-Cmd "attribute $foe minecraft:max_health base set 1000"
+    Try-Cmd "data merge entity $foe {Health:1000f}"
+    Cmd "tp $foe $at 90 0" | Out-Null
+    $foe
+}
+$chest = '-8 100 -12'
+function Arrows { if ((Text "data get block $chest Items") -match 'count: (\d+), Slot: \d+b, id: "minecraft:arrow"') { [int] $Matches[1] } else { 0 } }
 
 foreach ($c in '1 opens the trapdoor over a ladder and goes up', '1 shuts the trapdoor behind', '2 climbs vines',
+    '5 shoots a bow with arrows from stock',
     '3 rides the minecart', '3 is at the goal after the ride', '4 wears the armour it was given', '4 armour takes wear and health lost is less',
     '5 shoots with the crossbow and takes the sword up close', '5 takes the crossbow back when the foe is away',
     '6 hops and lands a harder falling blow', '7 Drop puts a pack stack on the ground', '7 Hand over gives a pack stack to the player',
@@ -118,11 +156,10 @@ Part 'minecart' {
     Cmd 'fill -20 100 20 30 100 20 minecraft:rail[shape=east_west]' | Out-Null
     Cmd 'summon minecraft:minecart -18.5 100 20.5 {Tags:[fs337cart]}' | Out-Null
     $cart = '@e[type=minecraft:minecart,tag=fs337cart,limit=1]'
-    Cmd "tp $(Sel $mover) -20.5 100 18.5" | Out-Null
-    Ctl wait 10 | Out-Null
     Camera 0.5 106 9.5 0 30
     Send $mover @(34, 100, 20)
-    # On only now: at the tp the last order still ran, and a trip for it cools down the next.
+    # Beside the cart only now, with the new order running: one failed plan puts the next on a 10 s cooldown.
+    Cmd "tp $(Sel $mover) -20.5 100 18.5" | Out-Null
     Say 'foundry config vehicle_riding true' | Out-Null
     $ride = @{ on = $false; shot = $false; from = 0.0; to = 0.0 }
     $there = Arrive $mover @(34, 100, 20) 75 {
@@ -165,29 +202,34 @@ Part 'armour' {
     Try-Cmd 'kill @e[tag=fs337hit]'
 }
 
-$fighter = $null
-Part 'switch' {
-    $chest = '-8 100 -12'
+Part 'bow' {
     Cmd "setblock $chest minecraft:chest" | Out-Null
     Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
     Say "foundry zone stockpile $chest $chest" | Out-Null
-    foreach ($try in 1..6) {
-        $n = Recruit 10.5 -7.5
-        if ((Text "foundry info $n") -notmatch 'needs two hands|Incapable of:[^|]*violence') { $script:fighter = $n; break }
-        Cmd "tp $(Sel $n) $(22 - 2 * $try).5 100 22.5" | Out-Null
-    }
-    if (-not $fighter) { throw 'No recruit can fight' }
+    $archer = Fighter 10.5 4.5
+    $a = Uuid $archer
+    Cmd "item replace entity $a weapon.mainhand with minecraft:bow" | Out-Null
+    Draft $archer
+    $foe = Foe '18.5 100 4.5'
+    Camera 14.0 102 -1.5 0 20
+    $shot = Until 45 { (Health $foe) -lt 1000 }
+    Evidence-Shot 'r5-bow'
+    $left = Arrows
+    Note "bow: foe health $(Health $foe), holds $(Held $a), arrows left in stock $left"
+    $checks['5 shoots a bow with arrows from stock'] = $shot -and (Held $a) -match 'minecraft:bow' -and $left -lt 16
+    Try-Cmd "kill $foe"
+    Try-Cmd "kill $(Sel $archer)"
+}
+
+$fighter = $null
+Part 'switch' {
+    Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
+    $script:fighter = Fighter 10.5 -7.5
     $f = Uuid $fighter
     Cmd "item replace entity $f weapon.mainhand with minecraft:crossbow" | Out-Null
+    Draft $fighter
+    $foe = Foe '22.5 100 -7.5'
     Camera 10.0 101 -3.5 180 20
-    $said = Say "foundry draft $fighter"
-    Note "draft: $said"
-    Say 'foundry debug raider barbarian melee' | Out-Null
-    $foe = '@e[type=foundry_settlements:raider,limit=1]'
-    Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
-    Try-Cmd "attribute $foe minecraft:max_health base set 1000"
-    Try-Cmd "data merge entity $foe {Health:1000f}"
-    Cmd "tp $foe 22.5 100 -7.5 90 0" | Out-Null
     $shot = Until 45 { (Health $foe) -lt 1000 }
     Note "crossbow: foe health $(Health $foe), holds $(Held $f)"
     # Sixty-three short of a full stack is one sword; the rest of the pack fills with cobblestone.
@@ -220,7 +262,6 @@ Part 'switch' {
 Part 'drop' {
     if (-not $fighter) { throw 'No packed colonist' }
     $f = Uuid $fighter
-    Say "foundry draft $fighter" | Out-Null
     $count = { if ((Say "foundry debug pack $fighter") -match '(\d+)\D*cobblestone|cobblestone\D*(\d+)') { [int] ($Matches[1] + $Matches[2]) } else { 0 } }
     Note "pack before: $(Say "foundry debug pack $fighter")"
     Try-Cmd 'kill @e[type=minecraft:item]'
@@ -259,8 +300,13 @@ Part 'barrel' {
     $barrel = '-8 100 8'
     Cmd "setblock $barrel minecraft:barrel[facing=up]" | Out-Null
     Say "foundry zone stockpile $barrel $barrel" | Out-Null
-    $hauler = Recruit -8.5 5.5
-    Say "foundry priority $hauler haul 1" | Out-Null
+    $hauler = $null
+    foreach ($try in 1..6) {
+        $n = Recruit -8.5 5.5
+        if ((Text "foundry priority $n haul 1") -notmatch 'never work') { $hauler = $n; break }
+        Cmd "tp $(Sel $n) $(22 - 2 * $try).5 100 -22.5" | Out-Null
+    }
+    if (-not $hauler) { throw 'No recruit will haul' }
     Ctl options-set showSubtitles true | Out-Null
     Camera -7.5 101 5.5 0 25
     Cmd 'summon minecraft:item -6.5 100.1 6.5 {Item:{id:"minecraft:diamond",count:3},Age:200}' | Out-Null
