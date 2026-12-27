@@ -18,11 +18,13 @@ use crate::core::lights::{
     LightSourceKind, RAID_ALARM_BLOCK, Settings, TORCH_LEVEL, VISUAL_LIGHT_CAP, VISUAL_MAX_DIST,
 };
 use crate::core::Pos;
+use crate::core::body::Rng;
 use crate::core::camp::Camp;
 use crate::core::event_scope::{self, EventScope, Ground, Sky};
 use crate::tr;
 use mod_api::*;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -31,6 +33,9 @@ const FIRE_KEEPALIVE_TICKS: i32 = 40;
 const QUEUE_CAP: usize = 512;
 const ECLIPSE_FOG: u8 = 20;
 const HAZE_FOG: u8 = 65;
+/// Ash flakes tried each client tick, and how far around the player.
+const ASH_FLAKES: usize = 90;
+const ASH_REACH: f64 = 14.0;
 
 /// Block-change notifications queued without locking `STATE`, drained on the overworld tick.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +48,8 @@ pub(crate) enum LightNote {
 static QUEUE: Mutex<Vec<LightNote>> = Mutex::new(Vec::new());
 static PENDING_ALARM_LIT: Mutex<Vec<(Pos, bool)>> = Mutex::new(Vec::new());
 static CLIENT_START: OnceLock<Instant> = OnceLock::new();
+static ASH: OnceLock<ParticleKey> = OnceLock::new();
+static ASH_TICK: AtomicU64 = AtomicU64::new(0);
 
 fn push_note(note: LightNote) {
     if let Ok(mut q) = QUEUE.lock() {
@@ -78,6 +85,7 @@ struct WireSky {
     heart_z: i32,
     radius: i32,
     light: u8,
+    ash: bool,
 }
 
 impl WireSky {
@@ -86,13 +94,18 @@ impl WireSky {
     }
 }
 
+/// The percent of the fog's light `sky` leaves.
+fn fog_left(sky: &Sky) -> u8 {
+    if sky.eclipse { ECLIPSE_FOG } else if sky.hazy() || sky.ash.is_some() { HAZE_FOG } else { 100 }
+}
+
 /// Every settlement's land while any sky is dark, so a client knows where the darkness ends.
 fn wire_skies(camps: &[Camp], time: u64) -> Vec<WireSky> {
     let scope = EventScope::of(camps, time, |_| None);
-    if !scope.skies.iter().any(|s| s.eclipse || s.hazy()) {
+    if scope.skies.iter().all(|s| fog_left(s) >= 100) {
         return Vec::new();
     }
-    let sky = |(g, s): (&Ground, &Sky)| WireSky { x: g.center[0], z: g.center[1], heart_x: g.heart[0], heart_z: g.heart[1], radius: g.radius, light: if s.eclipse { ECLIPSE_FOG } else if s.hazy() { HAZE_FOG } else { 100 } };
+    let sky = |(g, s): (&Ground, &Sky)| WireSky { x: g.center[0], z: g.center[1], heart_x: g.heart[0], heart_z: g.heart[1], radius: g.radius, light: fog_left(s), ash: s.ash.is_some() };
     scope.grounds.iter().zip(&scope.skies).map(sky).collect()
 }
 
@@ -232,6 +245,7 @@ pub fn register(r: &mut dyn Registrar) {
         },
     );
     let _ = TOKEN.set(token);
+    let _ = ASH.set(r.particle_key("minecraft:white_ash"));
 }
 
 /// `Hooks::block_changed` (server): tracks placement/removal of coloured lamps and raid alarm lights.
@@ -655,16 +669,52 @@ pub fn visuals(host: &dyn ClientHost, event: &mut VisualsEvent<'_>) {
     }
 }
 
-/// Client: the percent of the fog's light left over `camera` by an eclipse or haze. Touches no server state.
-pub(crate) fn fog_light(camera: [f64; 3]) -> u8 {
-    let at = [camera[0].floor() as i32, camera[2].floor() as i32];
-    let Ok(guard) = CLIENT_LIGHTS.lock() else { return 100 };
-    let Some(frame) = guard.as_ref().filter(|f| !f.skies.is_empty()) else { return 100 };
-    let grounds: Vec<Ground> = frame.skies.iter().map(WireSky::ground).collect();
-    event_scope::owner_of(&grounds, at).map_or(100, |i| frame.skies[i].light)
+/// Client: the settlement sky over `at`. Touches no server state.
+fn sky_over(at: [f64; 3]) -> Option<WireSky> {
+    let guard = CLIENT_LIGHTS.lock().ok()?;
+    let skies = &guard.as_ref().filter(|f| !f.skies.is_empty())?.skies;
+    let grounds: Vec<Ground> = skies.iter().map(WireSky::ground).collect();
+    event_scope::owner_of(&grounds, [at[0].floor() as i32, at[2].floor() as i32]).map(|i| skies[i].clone())
 }
 
-/// Client: an eclipse or haze dims the fog and horizon; the SDK has no setter for the sky itself.
+/// Client: the percent of the fog's light left over `camera` by an eclipse, haze or ash.
+pub(crate) fn fog_light(camera: [f64; 3]) -> u8 {
+    sky_over(camera).map_or(100, |sky| sky.light)
+}
+
+/// Client: whether toxic ash falls at `at`.
+pub(crate) fn ash_over(at: [f64; 3]) -> bool {
+    sky_over(at).is_some_and(|sky| sky.ash)
+}
+
+/// Where the ash flakes of one client tick may drift around `here`.
+fn ash_flakes(here: [f64; 3], tick: u64) -> [[f64; 3]; ASH_FLAKES] {
+    let mut rng = Rng::new(tick.wrapping_mul(0x9E37_79B9));
+    std::array::from_fn(|_| {
+        let mut around = |low: f64, high: f64| low + f64::from(rng.f32()) * (high - low);
+        [here[0] + around(-ASH_REACH, ASH_REACH), here[1] + around(0.0, 10.0), here[2] + around(-ASH_REACH, ASH_REACH)]
+    })
+}
+
+/// Client `client_tick_post`: toxic ash drifts down wherever the sky is open around the player.
+pub fn client_tick(host: &mut dyn ClientHost) {
+    let tick = ASH_TICK.fetch_add(1, Ordering::Relaxed);
+    let Some(&key) = ASH.get() else { return };
+    let Some(player) = host.local_player() else { return };
+    let Some(here) = player.body(&*host).and_then(|b| b.entity().position(&*host)) else { return };
+    let h: &dyn Host = &*host;
+    if !ash_over(here) || player.dimension(h).is_none_or(|d| d.to_string() != DIMENSION) {
+        return;
+    }
+    let Some(level) = player.level(h) else { return };
+    let open = ash_flakes(here, tick).into_iter().filter(|p| ash_over(*p) && level.can_see_sky(h, p.map(|c| c.floor() as i32)) == Some(true));
+    let flake = ParticleOptions::simple(key);
+    for at in open.collect::<Vec<_>>() {
+        let _ = host.add_particle(&flake, at, [0.0; 3]);
+    }
+}
+
+/// Client: an eclipse, haze or ash dims the fog and horizon; the SDK has no setter for the sky itself.
 pub fn fog_color(host: &dyn ClientHost, event: &mut ComputeFogColorEvent<'_>) {
     let light = fog_light(event.camera);
     if light >= 100 {
@@ -703,7 +753,7 @@ pub fn reset() {
 #[cfg(test)]
 pub(crate) fn test_client_eclipse(center: [i32; 2]) {
     if let Ok(mut g) = CLIENT_LIGHTS.lock() {
-        *g = Some(LightFrame { skies: vec![WireSky { x: center[0], z: center[1], heart_x: center[0] >> 4, heart_z: center[1] >> 4, radius: 4, light: ECLIPSE_FOG }], ..LightFrame::default() });
+        *g = Some(LightFrame { skies: vec![WireSky { x: center[0], z: center[1], heart_x: center[0] >> 4, heart_z: center[1] >> 4, radius: 4, light: ECLIPSE_FOG, ash: false }], ..LightFrame::default() });
     }
 }
 
@@ -727,4 +777,28 @@ pub(crate) fn test_client_visuals_rank(sources: Vec<DynamicLight>, viewer: [f64;
         .into_iter()
         .map(|l| ColoredLight::new(l.pos, l.rgb, l.radius, l.intensity))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toxic_ash_drifts_and_dims_the_horizon_over_the_struck_land_only() {
+        let _q = state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        assert!(wire_skies(std::slice::from_ref(&camp), 1_000).is_empty());
+        camp.trade.events.ash.start(1_000, 5_000);
+        let skies = wire_skies(std::slice::from_ref(&camp), 1_000);
+        assert_eq!((skies.len(), skies[0].ash, skies[0].light), (1, true, HAZE_FOG));
+        *CLIENT_LIGHTS.lock().unwrap() = Some(LightFrame { skies, ..LightFrame::default() });
+        assert!(ash_over([5.0, 66.0, 5.0]) && !ash_over([2_000.0, 66.0, 0.0]));
+        assert_eq!((fog_light([5.0, 66.0, 5.0]), fog_light([2_000.0, 66.0, 0.0])), (HAZE_FOG, 100));
+        let here = [5.0, 64.0, -3.0];
+        for at in ash_flakes(here, 7) {
+            assert!((at[0] - here[0]).abs() <= ASH_REACH && (at[2] - here[2]).abs() <= ASH_REACH && (0.0..=10.0).contains(&(at[1] - here[1])));
+        }
+        assert_ne!(ash_flakes(here, 7), ash_flakes(here, 8));
+        reset();
+    }
 }

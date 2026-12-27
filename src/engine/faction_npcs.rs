@@ -568,14 +568,19 @@ fn find_surface_y(host: &dyn ServerHost, level: LevelRef, x: i32, z: i32, hint: 
 }
 
 fn equip_colony_npc(host: &mut dyn ServerHost, entity: EntityRef, npc: &PlannedNpc) {
+    dress(host, entity, npc.colour, matches!(npc.role, NpcRole::Guard | NpcRole::Leader).then_some(npc.tier));
+}
+
+/// A tunic in the faction's colour, and for a fighter the helmet and sword of its tier.
+pub(super) fn dress(host: &mut dyn ServerHost, entity: EntityRef, colour: &str, armed: Option<u8>) {
     let Some(living) = host.living(entity) else { return };
-    let rgb = presence::faction_colour_rgb(npc.colour);
+    let rgb = presence::faction_colour_rgb(colour);
     if let Some(tunic) = raiders::stack(&*host, "minecraft:leather_chestplate") {
         let dyed = raiders::with(&*host, tunic, "minecraft:dyed_color", Tag::Int(rgb as i32));
         let _ = living.set_equipment(host, EquipmentSlot::Chest, Some(dyed));
     }
-    if matches!(npc.role, NpcRole::Guard | NpcRole::Leader) {
-        let (helm, weapon) = match npc.tier {
+    if let Some(tier) = armed {
+        let (helm, weapon) = match tier {
             0 => ("minecraft:leather_helmet", "minecraft:stone_sword"),
             1 => ("minecraft:chainmail_helmet", "minecraft:iron_sword"),
             2 | 3 => ("minecraft:iron_helmet", "minecraft:iron_sword"),

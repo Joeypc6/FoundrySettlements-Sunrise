@@ -6,7 +6,7 @@ use super::*;
 use crate::core::crops::{
     self, CROP_DEFS, FERTILITY_DRY, FERTILITY_ENRICHED, FERTILITY_HYDRATED, RANDOM_TICKS_PER_DAY,
     SURVIVAL_SEEDS, allow_growth_step, farmland_fertility, fertility_factor, grass_seed_drop,
-    growth_chance, growth_rate, jade_status, roll_seeds, roll_yield, temp_factor,
+    growth_chance, growth_rate, jade_card, jade_status, roll_seeds, roll_yield, temp_factor,
 };
 use crate::core::fertility::Bed;
 use crate::core::food::{self, ATE_RAW_FOOD, gives_raw_mood_penalty};
@@ -221,6 +221,18 @@ fn wild_grass_drops_survival_seeds_and_jade_reports_crop_status() {
     assert_eq!(jade_status(rice, 3, 22.0, 4, &MOIST).key, "message.foundry_settlements.jade_crop_dark");
     assert_eq!(jade_status(rice, 3, 22.0, 15, &DRY).key, "message.foundry_settlements.jade_crop_dry");
     assert_eq!(jade_status(rice, 3, 22.0, 15, &MOIST).key, "message.foundry_settlements.jade_crop_growing");
+}
+
+#[test]
+fn jade_does_not_say_a_vanilla_crops_growth_twice() {
+    let said = |id: &str, age: u8, temp_c: f32| -> Vec<String> {
+        jade_card(crops::def(id).unwrap(), age, temp_c, 15, &MOIST).iter().map(|l| l.to_english()).collect()
+    };
+    assert_eq!(said("minecraft:wheat", 3, 22.0), ["Fertility 100%%"]);
+    assert_eq!(said("minecraft:wheat", 7, 22.0), ["Fertility 100%%"]);
+    assert_eq!(said("minecraft:wheat", 3, -5.0), ["Growth 42%% - Too cold", "Fertility 100%%"], "rounded down as Jade does");
+    assert_eq!(said("foundry_settlements:rice", 3, 22.0), ["Growth 42%%", "Fertility 100%%"]);
+    assert_eq!(said("foundry_settlements:rice", 7, 22.0), ["Mature (100%)", "Fertility 100%%"]);
 }
 
 #[test]

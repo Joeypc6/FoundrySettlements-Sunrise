@@ -1242,7 +1242,7 @@ impl Camp {
         let sender = self.factions.get(faction).map(|f| f.name.clone()).unwrap_or_default();
         self.rt.jail.notes.push(line!(
             "message.foundry_settlements.caravan_came",
-            "A caravan of %s came to %s: %s, a %s. Use /foundry trade to talk to them.",
+            "A caravan of %s came to %s: %s, %s. Use /foundry trade to talk to them.",
             sender,
             self.name.clone(),
             name,
@@ -1279,7 +1279,7 @@ impl Camp {
         let sender = self.factions.get(faction).map(|f| f.name.clone()).unwrap_or_default();
         self.rt.jail.notes.push(line!(
             "message.foundry_settlements.caravan_came",
-            "A caravan of %s came to %s: %s, a %s. Use /foundry trade to talk to them.",
+            "A caravan of %s came to %s: %s, %s. Use /foundry trade to talk to them.",
             sender,
             self.name.clone(),
             name,

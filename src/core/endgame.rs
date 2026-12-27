@@ -346,7 +346,7 @@ fn launch(camp: &mut Camp, w: &mut dyn World, now: u64) -> Result<Line, Line> {
     drop_absent_passengers(camp);
     let startup = camp.endgame.startup.ok_or_else(not_running)?;
     if !startup.stable(now) {
-        return Err(line!("message.foundry_settlements.ark_not_ready", "The Aether Reactor needs %s more hours.", (startup.ready - now).div_ceil(MC_HOUR)));
+        return Err(line!("message.foundry_settlements.ark_not_ready", "Hours the Aether Reactor still needs: %s.", (startup.ready - now).div_ceil(MC_HOUR)));
     }
     let ark = whole(camp, w)?;
     if ark.of(Part::Reactor) != [startup.reactor] {
@@ -468,6 +468,13 @@ fn keep_records(camp: &mut Camp, w: &dyn World, now: u64) {
         camp.rt.endgame.counted = Some(now);
         camp.endgame.peak_wealth = camp.endgame.peak_wealth.max(wealth(camp, w));
     }
+}
+
+/// `/foundry debug reactor due`: the startup ends in an hour; false while none runs.
+pub(crate) fn nearly_ready(camp: &mut Camp, now: u64) -> bool {
+    let Some(s) = camp.endgame.startup.as_mut() else { return false };
+    s.ready = s.ready.min(now + MC_HOUR);
+    true
 }
 
 /// One look at a starting reactor; false when it is lost.

@@ -282,6 +282,10 @@ fn a_stash_leaves_its_goods_to_those_who_reach_it() {
     pass(&mut camp, &mut w, NOW + 200);
     let guards = camp.outpost_sites[0].guard_entities.len();
     assert!((2..=6).contains(&guards));
+    for g in w.guards.values() {
+        let [x, y, z] = g.at.map(|v| v.floor() as i32);
+        assert!([y, y + 1].iter().all(|&y| w.block([x, y, z]) == BlockView::Air), "a guard stands in the stash at {:?}", g.at);
+    }
     kill_guards(&mut camp);
     pass(&mut camp, &mut w, NOW + 400);
     assert!(won(&camp, id));

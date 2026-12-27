@@ -1240,8 +1240,6 @@ pub enum Note {
     ShockBurst { at: Vec3, by: u32 },
     /// MECHS: lightning struck a construct.
     Shocked { entity: u32 },
-    /// MECHS: a bombard's shell came down.
-    Shell { projectile: u32, owner: u32, at: Vec3 },
 }
 
 /// The static id of a raider type (hooks carry a borrowed one).

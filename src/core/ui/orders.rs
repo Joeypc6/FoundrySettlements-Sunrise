@@ -11,7 +11,7 @@ use super::wire::{Reader, Writer};
 use crate::core::camp::Camp;
 use crate::core::damage::GhostBlock;
 use crate::core::line::Arg;
-use crate::core::modules::{RequestKind, Scope};
+use crate::core::modules::{Request, RequestKind, Scope};
 use crate::core::screens::{Live, asker, request_status};
 use crate::core::work_orders_ui as wo;
 use crate::core::{Pos, short};
@@ -299,6 +299,12 @@ pub fn orders(camp: &Camp, live: &Live, t: &mut Ext) -> Orders {
     Orders { rows, damaged, total: count(open_orders(camp)), requests: count(camp.modules.board.list(Scope::Open).len()) }
 }
 
+/// What a request asks for, by its name in the viewer's language.
+pub(super) fn asked_item(r: &Request) -> Arg {
+    let phrase = (r.kind == RequestKind::Decor).then(|| crate::core::decor::Kind::parse(&r.item)).flatten().map(|k| k.phrase());
+    phrase.map_or_else(|| Arg::item(&r.item), Arg::Line)
+}
+
 /// The requests tab: what the huts and colonists ask for.
 pub fn requests(camp: &Camp, t: &mut Ext) -> Requests {
     let mut rows = Vec::new();
@@ -313,15 +319,8 @@ pub fn requests(camp: &Camp, t: &mut Ext) -> Requests {
             why.extend(crate::core::decor::lore(camp, r).iter().filter(|l| l.key != "screen.foundry_settlements.decor_click").take(7).map(Txt::from));
         }
         let reason = Txt::Template { en: vec!["%s"; why.len()].join("\n"), args: why };
-        let what = if decor {
-            crate::core::decor::Kind::parse(&r.item)
-                .map(|k| Arg::Line(k.phrase()))
-                .unwrap_or_else(|| Arg::Item(r.item.clone()))
-        } else {
-            Arg::Item(r.item.clone())
-        };
         let row = RequestRow {
-            name: Txt::from(line!("screen.foundry_settlements.req_name", "%s x%s", what, r.qty)),
+            name: Txt::from(line!("screen.foundry_settlements.req_name", "%s x%s", asked_item(r), r.qty)),
             who,
             reason,
             decor,

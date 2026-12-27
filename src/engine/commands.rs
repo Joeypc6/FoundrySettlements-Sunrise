@@ -1138,6 +1138,30 @@ fn party(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     answer
 }
 
+/// `foundry debug party due` (test aid): the wait for the next party is over.
+fn party_due(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    let answer = with_view(host, source, |camp, w| {
+        camp.social.next_party = crate::core::World::time(w);
+        vec![tr!("message.foundry_settlements.debug_party_due", "The next party is due.")]
+    });
+    with_state(|state| state.dirty = true);
+    answer
+}
+
+/// `foundry debug reactor due` (test aid): the running startup ends in an hour.
+fn reactor_due(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    let answer = with_view(host, source, |camp, w| {
+        let now = crate::core::World::time(w);
+        vec![if crate::core::endgame::nearly_ready(camp, now) {
+            tr!("message.foundry_settlements.debug_reactor_due", "The reactor is stable in an hour.")
+        } else {
+            tr!("message.foundry_settlements.debug_reactor_off", "No reactor is starting up.")
+        }]
+    });
+    with_state(|state| state.dirty = true);
+    answer
+}
+
 /// `foundry wed <a> <b>` and `foundry brawl <a> <b>` (test aids): it happens now, not when its time comes.
 fn social_pair(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation, fight: bool) -> Answer {
     let (a, b) = (word(cmd, "a").unwrap_or_default().to_owned(), word(cmd, "b").unwrap_or_default().to_owned());
@@ -1681,7 +1705,7 @@ const FOREIGN_OWNER: u128 = u128::MAX - 0xF0;
 /// Blocks `/foundry debug sites` looks around the player.
 const SITES_REACH: i32 = 5000;
 
-fn found_camp(state: &mut State, owner: u128, name: &str, center: [i32; 3]) -> Answer {
+fn found_camp(state: &mut State, owner: u128, leader: &str, name: &str, center: [i32; 3]) -> Answer {
     if super::state::paused() {
         return fail(super::townhall::paused_message());
     }
@@ -1696,6 +1720,7 @@ fn found_camp(state: &mut State, owner: u128, name: &str, center: [i32; 3]) -> A
         return fail(tr!("message.foundry_settlements.found_name_taken", "You already have a site by that name."));
     }
     let mut camp = Camp::new(owner, name, center);
+    camp.owner_name = leader.to_owned();
     camp.claim_radius = state.rules.initial_colony_size;
     state.camps.push(camp);
     super::townhall::refresh(&state.camps);
@@ -1710,7 +1735,7 @@ fn debug_colony(host: &mut dyn ServerHost, source: &CommandSource, name: &str) -
     }
     let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
     let center = at.map(|v| v.floor() as i32);
-    with_state(|state| found_camp(state, FOREIGN_OWNER, name, center))?;
+    with_state(|state| found_camp(state, FOREIGN_OWNER, "", name, center))?;
     say(host, tr!("message.foundry_settlements.debug_colony", "Founded %s at %s %s %s for another owner; you are not a member.", name.to_owned(), center[0], center[1], center[2]));
     Ok(1)
 }
@@ -1981,6 +2006,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry found <name:word>").executes(|host, source, cmd| {
             let player = player_of(source)?;
             let owner = player.uuid();
+            let leader = host.players().profile_by_uuid(owner).map(|p| p.name.to_owned()).unwrap_or_default();
             let name = word(cmd, "name").unwrap_or("Camp").to_owned();
             let level = player.level(&*host);
             if level != host.level(DIMENSION) {
@@ -1988,7 +2014,7 @@ pub fn all() -> Vec<CommandRegistration> {
             }
             let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
             let center = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
-            let answer = with_state(|state| found_camp(state, owner, &name, center))?;
+            let answer = with_state(|state| found_camp(state, owner, &leader, &name, center))?;
             say(host, tr!("message.foundry_settlements.founded", "Founded %s at %s %s %s. Recruit colonists with /foundry recruit.", name, center[0], center[1], center[2]));
             Ok(answer)
         }),
@@ -3809,6 +3835,8 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug ai breaches", 2).executes(|host, source, _| with_view(host, source, |camp, _| camp.ai_breaches().iter().map(text).collect())),
         Command::op("foundry debug power", 2).executes(|host, _source, _| debug_power(host)),
         Command::op("foundry debug light", 2).executes(|host, source, _| debug_light(host, source)),
+        Command::op("foundry debug party due", 2).executes(|host, source, _| party_due(host, source)),
+        Command::op("foundry debug reactor due", 2).executes(|host, source, _| reactor_due(host, source)),
         Command::op("foundry debug event due", 2).executes(|host, source, _| event_due(host, source)),
         Command::op("foundry debug days <days:integer(1,80)>", 2).executes(|host, source, cmd| debug_days(host, source, int(cmd, "days").unwrap_or(1))),
         Command::op("foundry debug animal <tag:word>", 2).executes(|host, source, cmd| debug_animal(host, source, word(cmd, "tag").unwrap_or_default())),
@@ -4638,20 +4666,21 @@ mod debug_colony_tests {
     fn a_paused_world_founds_nothing_until_it_is_open_again() {
         let mut state = State::default();
         crate::engine::state::set_paused_for_test(true);
-        assert!(found_camp(&mut state, 1, "Mine", [0, 64, 0]).is_err());
-        assert!(found_camp(&mut state, FOREIGN_OWNER, "Other", [400, 64, 0]).is_err());
+        assert!(found_camp(&mut state, 1, "Ann", "Mine", [0, 64, 0]).is_err());
+        assert!(found_camp(&mut state, FOREIGN_OWNER, "", "Other", [400, 64, 0]).is_err());
         assert!(state.camps.is_empty() && !state.dirty);
         crate::engine::state::set_paused_for_test(false);
-        assert!(found_camp(&mut state, 1, "Mine", [0, 64, 0]).is_ok());
+        assert!(found_camp(&mut state, 1, "Ann", "Mine", [0, 64, 0]).is_ok());
     }
 
     #[test]
     fn a_debug_colony_is_not_the_callers_and_keeps_the_distance_rule() {
         let mut state = State::default();
-        assert!(found_camp(&mut state, FOREIGN_OWNER, "Other", [0, 64, 0]).is_ok());
+        assert!(found_camp(&mut state, FOREIGN_OWNER, "", "Other", [0, 64, 0]).is_ok());
         assert!(!Claim::of(&state.camps[0]).admits(1));
-        assert!(found_camp(&mut state, 1, "Mine", [40, 64, 0]).is_err());
-        assert!(found_camp(&mut state, 1, "Mine", [400, 64, 0]).is_ok());
+        assert!(found_camp(&mut state, 1, "Ann", "Mine", [40, 64, 0]).is_err());
+        assert!(found_camp(&mut state, 1, "Ann", "Mine", [400, 64, 0]).is_ok());
+        assert_eq!(state.camps[1].owner_name, "Ann", "the chronicle names who leads it");
     }
 
     #[test]
@@ -4680,7 +4709,7 @@ mod debug_colony_tests {
         }
 
         let mut state = State::default();
-        assert!(found_camp(&mut state, 1, "Mine", [0, 64, 0]).is_ok());
+        assert!(found_camp(&mut state, 1, "Ann", "Mine", [0, 64, 0]).is_ok());
         assert!(state.camps[0].recruit(101, "Ada", 0).is_some());
         state.dirty = false;
         let res = mutate_camp_view(&mut state, 0, |camp, _| {

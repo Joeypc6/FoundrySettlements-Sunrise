@@ -464,7 +464,7 @@ pub fn apply(host: &mut dyn ServerHost, note: Note) {
             super::raider_body::hurt(host, entity);
         }
         Note::Joined { .. } => {}
-        Note::ShockBurst { .. } | Note::Shocked { .. } | Note::Shell { .. } => super::mobs::constructs::apply(host, &note),
+        Note::ShockBurst { .. } | Note::Shocked { .. } => super::mobs::constructs::apply(host, &note),
         Note::Thorns { attacker, amount } => {
             if let Some(attacker) = host.entity(attacker) {
                 let _ = attacker.hurt(host, "minecraft:thorns", amount, None, None);

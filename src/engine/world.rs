@@ -4796,6 +4796,18 @@ impl World for SunriseWorld<'_, '_> {
         self.level.entity_by_uuid(host, EntityUuid(uuid))?.position(host)
     }
 
+    fn guest_arm(&mut self, uuid: u128, colour: &str) {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+            super::faction_npcs::dress(host, e, colour, Some(2));
+        }
+    }
+
+    fn guest_swing(&mut self, uuid: u128) {
+        super::citizens::emit_action_cue(uuid, super::action_poses::ActionPose::Swing, self.time);
+    }
+
     fn guest_walk(&mut self, uuid: u128, target: Pos, speed: f64) {
         let (level, now) = (self.level, self.time);
         let host = &mut **self.host.get_mut();

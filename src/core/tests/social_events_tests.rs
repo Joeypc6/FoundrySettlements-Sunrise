@@ -269,7 +269,9 @@ fn a_party_needs_three_with_time_for_it() {
 fn a_called_party_is_refused_soon_after_the_last_and_in_danger() {
     let (mut camp, mut m) = town(3, MORNING);
     let refused = |r: Result<(), Line>| r.unwrap_err().key.rsplit('.').next().unwrap().to_owned();
-    assert_eq!(refused(camp.call_party(&mut m, NOW)), "party_soon");
+    camp.social.next_party = NOW + PARTY_CALL + 27_001;
+    let wait = camp.call_party(&mut m, NOW).unwrap_err();
+    assert_eq!(wait.to_english(), "People want no party yet; ask again in about 28 hours.");
     camp.social.next_party = NOW + PARTY_CALL;
     camp.raids.active = Some(Default::default());
     assert_eq!(refused(camp.call_party(&mut m, NOW)), "party_danger");

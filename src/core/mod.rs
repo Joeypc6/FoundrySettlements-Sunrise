@@ -2034,6 +2034,14 @@ pub trait World {
         let _ = uuid;
         None
     }
+    /// Arms the guest as a fighter in the faction's `colour`.
+    fn guest_arm(&mut self, uuid: u128, colour: &str) {
+        let _ = (uuid, colour);
+    }
+    /// The guest strikes: its arm swings.
+    fn guest_swing(&mut self, uuid: u128) {
+        let _ = uuid;
+    }
     /// Steers the guest toward `target`.
     fn guest_walk(&mut self, uuid: u128, target: Pos, speed: f64) {
         let _ = (uuid, target, speed);

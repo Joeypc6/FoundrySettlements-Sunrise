@@ -109,7 +109,7 @@ pub(super) fn run(host: &mut dyn ServerHost, source: &CommandSource, order: Orde
                 (Some(s), _) if s.stable(now) => vec![tr!("ui.foundry_settlements.ark_ready", "The reactor is stable: the ark can leave.")],
                 (Some(s), _) => vec![lang::text(&crate::line!(
                     "ui.foundry_settlements.ark_running",
-                    "Stable in %s hours; waves so far: %s",
+                    "Hours until stable: %s; waves so far: %s",
                     (s.ready - now).div_ceil(crate::core::timing::MC_HOUR),
                     s.wave
                 ))],

@@ -98,7 +98,7 @@ BOMBARD = [
         cube((-6, -1, -4), (12, 11, 8), RUST, {"north": ("333344443333", "3..........3", "3.qrrrrrrq.3", "3.rkkkkkkr.3", "3.rkfggfkr.3", "3.rkghhgkr.3", "3.rkfggfkr.3", "3.rkkkkkkr.3", "3.qrrrrrrq.3", "2..........2", "222222222222")}),
         cube((-5, 10, -3), (10, 2, 6), DARK),
     ]),
-    part("mortar", (0, 1, 2, -0.35), [cube((-3, -13, 0), (6, 14, 6), DARK, {"down": ("mmmmmm", "mkkkkm", "mkkkkm", "mkkkkm", "mkkkkm", "mmmmmm")}), cube((-3.5, -13.5, -0.5), (7, 2, 7), BRASS, {"down": ("rrrrrrr", "rkkkkkr", "rkkkkkr", "rkkkkkr", "rkkkkkr", "rkkkkkr", "rrrrrrr")}), cube((-3.5, -5, -0.5), (7, 2, 7), BRASS)], "body"),
+    part("mortar", (0, 1, 4.25, 0.35), [cube((-3, -13, 0), (6, 14, 6), DARK, {"down": ("mmmmmm", "mkkkkm", "mkkkkm", "mkkkkm", "mkkkkm", "mmmmmm")}), cube((-3.5, -13.5, -0.5), (7, 2, 7), BRASS, {"down": ("rrrrrrr", "rkkkkkr", "rkkkkkr", "rkkkkkr", "rkkkkkr", "rkkkkkr", "rrrrrrr")}), cube((-3.5, -5, -0.5), (7, 2, 7), BRASS)], "body"),
     part("winding_key", (0, 7, 4), [cube((-0.5, -0.5, 0), (1, 1, 2), BRASS), cube((-3, -1.5, 2), (6, 3, 1), BRASS, {"south": ("243342", "3k33k3", "233432")})], "body"),
     *[part(name, (x, 2, 0), [cube((inner, -3, -2.5), (4, 6, 5), RUST), cube((inner + 0.5, 3, -1.5), (3, 2, 3), DARK), cube((inner, 5, -2.5), (4, 5, 5), RUST)]) for name, x, inner in (("right_arm", -7, -3), ("left_arm", 7, -1))],
     *legs(5, 5, RUST, DARK, 3),

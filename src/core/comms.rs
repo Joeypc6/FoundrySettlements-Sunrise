@@ -11,7 +11,7 @@ use super::factions::{Status, Why};
 use super::permissions::{Action, Rank};
 use super::pod_launcher::Flight;
 use super::traders::{self, DAY, centre, pick_name};
-use super::{Counts, Line, Pos, Vec3, World, dist2};
+use super::{Arg, Counts, Line, Pos, Vec3, World, dist2};
 use crate::line;
 
 pub use super::airship_trader::RADIO_TELEGRAPH as SIGNAL_CONSOLE;
@@ -227,8 +227,7 @@ pub fn goods_line(goods: &Goods) -> Line {
     if goods.is_empty() {
         return line!("ui.foundry_settlements.comms_nothing", "nothing");
     }
-    let list = goods.iter().map(|(item, n)| format!("{n} {}", super::modules::item_name(item))).collect::<Vec<_>>().join(", ");
-    Line::lit(list)
+    Line::joined(goods.iter().map(|(item, n)| Line { key: "", en: "%s %s".into(), args: vec![n.to_string().into(), Arg::item(item)] }).collect(), ", ")
 }
 
 impl Deal {
@@ -473,7 +472,7 @@ impl Camp {
 
     fn aid_step(&mut self, w: &mut dyn World, now: u64) {
         let Some(aid) = self.comms.aid.filter(|a| now >= a.at) else { return };
-        let name = self.factions.get(aid.faction).map(|f| f.name.clone()).unwrap_or_default();
+        let (name, colour) = self.factions.get(aid.faction).map(|f| (f.name.clone(), f.kind.colour())).unwrap_or_default();
         if self.raids.active.is_none() {
             self.comms.aid = None;
             self.note(line!("message.foundry_settlements.aid_turned_back", "The raid is over; the fighters of %s turned back.", name));
@@ -484,6 +483,7 @@ impl Camp {
         for (k, edge) in edge.into_iter().flat_map(|e| (0..aid.count).map(move |k| (k, e))) {
             let who = pick_name(self, super::recreation::roll(self.seed() ^ now ^ u64::from(k)));
             if let Ok(uuid) = w.guest_spawn(&who, centre(edge)) {
+                w.guest_arm(uuid, colour);
                 self.trade.guests.push(Guest { uuid, name: who, role: Role::Fighter, arrived: now, leaves: now + AID_STAY, edge, faction: Some(aid.faction), ..Guest::default() });
                 came += 1;
             }
@@ -512,7 +512,10 @@ impl Camp {
             .filter_map(|m| w.raider_pos(m.uuid).map(|at| (m.uuid, at)))
             .min_by(|a, b| dist2(pos, block_of(a.1)).total_cmp(&dist2(pos, block_of(b.1))));
         match foe {
-            Some((foe, at)) if dist2(pos, block_of(at)) <= AID_REACH * AID_REACH => w.raider_hurt(foe, AID_DAMAGE),
+            Some((foe, at)) if dist2(pos, block_of(at)) <= AID_REACH * AID_REACH => {
+                w.raider_hurt(foe, AID_DAMAGE);
+                w.guest_swing(uuid);
+            }
             Some((_, at)) => w.guest_walk(uuid, block_of(at), 1.1),
             None => w.guest_walk(uuid, self.hall.unwrap_or(self.center), 1.0),
         }

@@ -285,6 +285,14 @@ fn placeholder_args(template: &str) -> Vec<usize> {
 }
 
 #[test]
+fn an_animal_handler_is_named_as_a_person_in_every_language() {
+    for (file, raw) in [("en_us.json", EN)].into_iter().chain(LOCALES.iter().copied()) {
+        let map: serde_json::Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(map["work.foundry_settlements.ranch"], map["profession.foundry_settlements.animal_handler"], "{file}");
+    }
+}
+
+#[test]
 fn placeholder_args_follow_the_formatter_rules() {
     assert_ne!(placeholder_args("%1$s %1$s"), placeholder_args("%s %s"));
     assert_eq!(placeholder_args("%2$s %1$s"), placeholder_args("%s %s"));
