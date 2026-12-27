@@ -242,7 +242,12 @@ if ($part -eq '1') {
         Cmd 'give @s minecraft:lectern 1' | Out-Null
         Go 2.5 100 -4.5 0 40
         Ctl wait 10 | Out-Null
-        Ctl place 2 100 -2 --item minecraft:lectern | Out-Null
+        # A colonist may be standing on a square, which refuses the block: take the next one.
+        $placed = $false
+        foreach ($x in 2, 3, 1, 4) {
+            try { Ctl place $x 100 -2 --item minecraft:lectern | Out-Null; $placed = $true; break } catch { Note "lectern at $x -2: $_" }
+        }
+        if (-not $placed) { throw 'No square took the lectern' }
     } 300
     Try-Cmd 'clear @s'
     Step 'research.tree' {
