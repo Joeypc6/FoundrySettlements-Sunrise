@@ -5,7 +5,7 @@ use crate::core::blueprint;
 use crate::core::body::{Damage, Kind, Side};
 use crate::core::camp::{Camp, Workplace};
 use crate::core::construction;
-use crate::core::jade_view::{BlockShow, MobFacts, block_card, card_data, health_line, hut_card, mob_lines, owner_details, passion_line, seller_ready};
+use crate::core::jade_view::{BlockShow, MobFacts, block_card, card_data, health_line, hut_card, mob_lines, owner_details, passion_line, seller_ready, taming_view};
 use crate::core::permissions::Rank;
 use crate::core::mobs::seller::{PriceRule, SellerData};
 use crate::core::room_info::tests::camp_with_rooms;
@@ -165,6 +165,22 @@ fn animal_jade_gives_no_card_to_pets_or_excluded_kinds_with_nothing_saved() {
     let own_mods = AnimalDef { tameable: Some(false), ..Default::default() };
     assert_eq!(card_data(None, Some(&own_mods), false, false), None, "a kind Foundry cannot tame");
     assert!(card_data(None, Some(&own_mods), false, true).is_some(), "but its madness shows");
+}
+
+#[test]
+fn animal_jade_calls_no_pet_or_untamable_animal_wild() {
+    let def = crate::core::animals::data::AnimalDef { wildness: Some(0.35), min_handling: Some(6), ..Default::default() };
+    let fed_pet = AnimalData::default();
+    let (kept, wild) = taming_view(Some(&fed_pet), Some(&def), false, || true);
+    assert!(kept && wild.is_none(), "a pet tamed the game's way, once the hunger pass saved it");
+    assert!(animal_lines(Flags::default(), &fed_pet, wild, None, None, false, false, 0).is_empty());
+    let (kept, wild) = taming_view(None, Some(&def), true, || false);
+    assert!(!kept && wild.is_none(), "a visitor's llama, a risen zombie or a raid animal");
+    assert!(card_data(None, Some(&def), kept, true).is_some(), "but its madness still shows");
+    let owned = AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() };
+    let (kept, read) = taming_view(Some(&owned), Some(&def), true, || panic!("an owned animal is not looked up"));
+    assert!(!kept && read.is_some(), "an owned one keeps its definition for the hunger line");
+    assert!(taming_view(None, Some(&def), false, || false).1.is_some(), "a wild one");
 }
 
 #[test]

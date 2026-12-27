@@ -124,6 +124,13 @@ pub fn card_data(saved: Option<AnimalData>, def: Option<&super::animals::data::A
     saved.or_else(|| def.filter(|d| !kept && (d.tameable() || mad)).map(|_| AnimalData::default()))
 }
 
+/// Whether someone keeps an animal no owner is saved on (a fed pet has data), and the definition its wildness comes from.
+pub fn taming_view<'a>(saved: Option<&AnimalData>, def: Option<&'a super::animals::data::AnimalDef>, untamable: bool, keeper: impl FnOnce() -> bool) -> (bool, Option<&'a super::animals::data::AnimalDef>) {
+    let unowned = saved.is_none_or(|d| d.owner.is_none());
+    let kept = unowned && keeper();
+    (kept, def.filter(|_| !(kept || unowned && untamable)))
+}
+
 pub fn animal_health_lines(body: &super::health::CreatureBody) -> Vec<Line> {
     if body.is_unhurt() {
         return Vec::new();

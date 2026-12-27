@@ -195,9 +195,10 @@ fn untrack(id: u32) {
     }
 }
 
-/// Just above the body and as wide as it: at a fixed height a large animal's particles stay inside its model.
-fn over_body(p: [f64; 3], size: Option<[f64; 2]>) -> ([f64; 3], [f64; 3]) {
+/// Just above the body and as wide as it; a body lying on its side is as high as its type is wide.
+fn over_body(p: [f64; 3], size: Option<[f64; 2]>, lying: bool) -> ([f64; 3], [f64; 3]) {
     let [width, height] = size.unwrap_or([0.9, 1.4]);
+    let height = if lying { width } else { height };
     let wide = (width * 0.35).max(0.25);
     ([p[0], p[1] + height + 0.25, p[2]], [wide, 0.2, wide])
 }
@@ -207,7 +208,16 @@ pub(super) fn spawn_particles(host: &mut dyn ServerHost, entity: EntityRef, key:
     let Some(level) = host.level(crate::engine::DIMENSION) else { return };
     let Some(pos) = entity.position(&*host) else { return };
     let options = ParticleOptions::simple(key);
-    let (at, spread) = over_body(pos, entity.dimensions(&*host));
+    let flags = live_flags(&*host, entity);
+    let lying = flags.downed || flags.corpse;
+    // A sleeping pose has a tiny box of its own, so a lying body is sized from its type.
+    let size = if lying {
+        let scale = if flags.baby { 0.5 } else { 1.0 };
+        host.entity_type_dimensions(&crate::engine::kind_of(&*host, entity)).map(|d| [f64::from(d.width) * scale, f64::from(d.height) * scale])
+    } else {
+        entity.dimensions(&*host)
+    };
+    let (at, spread) = over_body(pos, size, lying);
     let _ = level.send_particles(host, &options, None, at, spread, 0.02, count);
 }
 
@@ -1159,10 +1169,13 @@ mod tests {
 
     #[test]
     fn a_large_mod_mobs_particles_show_above_its_body() {
-        for size in [[0.9, 1.4], [0.4, 0.3], [3.0, 4.0]] {
-            let (at, spread) = over_body([10.0, 64.0, -3.0], Some(size));
-            assert!(at[1] - spread[1] > 64.0 + size[1], "{size:?}: inside the body");
-            assert!(spread[0] <= size[0] / 2.0 + 0.1, "{size:?}: far off to the side");
+        for size in [[0.9, 1.4], [0.4, 0.3], [3.0, 4.0], [4.8, 4.6]] {
+            for (lying, high) in [(false, size[1]), (true, size[0])] {
+                let (at, spread) = over_body([10.0, 64.0, -3.0], Some(size), lying);
+                assert!(at[1] - spread[1] > 64.0 + high, "{size:?} lying={lying}: inside the body");
+                assert!(at[1] < 64.0 + high + 0.5, "{size:?} lying={lying}: far above it");
+                assert!(spread[0] <= size[0] / 2.0 + 0.1, "{size:?}: far off to the side");
+            }
         }
     }
 
