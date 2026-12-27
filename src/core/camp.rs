@@ -66,6 +66,11 @@ pub const MAX_CAP: usize = 500;
 pub const MAX_SITES: usize = 3;
 /// A walk that gets no closer for this long fails with "No Path".
 pub const STUCK_TICKS: u64 = 160;
+/// Still ticks before a builder in its own way steps aside, then before it tries a second spot.
+const STILL_ASIDE: [u16; 2] = [2, 8];
+/// Still ticks in its own way, or short of an item at its pickup spot, after which the job is given up (#680).
+/// Still is not having moved 0.05 blocks: one slowed, pushed or waiting on a door moves sooner than this.
+const STILL_GIVE_UP: u16 = 40;
 /// A failed job waits this long before anyone retries it.
 pub const BACKOFF_TICKS: u64 = 400;
 /// Tend quality lost when a downed patient is treated on the ground (no bed could be reached).
@@ -75,6 +80,15 @@ pub const STORE_RETRY: u64 = 2400;
 /// A builder keeps building with what it carries up to this many items before it goes to store them
 /// (MineColonies' builders dump when their inventory fills, not after each block).
 pub const BUILDER_LOAD: u32 = 64;
+/// A miner or feller takes this much of something the stockpile lacks before its pack is full.
+pub const UNLOAD_BATCH: u32 = 16;
+/// How far off the next ripe crop or sheep may be for a load to be kept.
+pub const GATHER_REACH: i32 = 16;
+
+/// A seed that is only sown, never the produce itself.
+fn is_sown_seed(item: &str) -> bool {
+    CROPS.iter().any(|(seed, _)| *seed == item) && !super::crops::CROP_DEFS.iter().any(|d| d.produce == item)
+}
 /// How many pending blueprint parts are open for placement at once, in blueprint order.
 pub const PLACE_WINDOW: usize = 6;
 /// How far a builder places and breaks from: across the ground, and above and below its feet.
@@ -665,13 +679,16 @@ pub struct Task {
     pub dig_rate: Option<Option<f32>>,
     /// Dig progress so far on the current stage; the block breaks at 1.0.
     pub dug: f32,
+    /// Where it last moved to while in the way of its own work, and the ticks it has not moved since (runtime only).
+    pub stood_at: Vec3,
+    pub stood: u16,
     /// Times the current in-the-way stage moved its spot aside (runtime only).
     pub step_asides: u8,
 }
 
 impl Task {
     pub(crate) fn new(kind: TaskKind, stages: Vec<Stage>, reserved: Vec<(Pos, String, u32)>, now: u64) -> Task {
-        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, step_asides: 0 }
+        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, stood_at: [f64::MAX; 3], stood: 0, step_asides: 0 }
     }
 }
 
@@ -809,6 +826,8 @@ pub struct Runtime {
     /// Why an open Install bill (patient, bill) has no job: its part is missing or rotten.
     pub op_gaps: HashMap<(u32, u32), Reason>,
     pub stockpiles: Vec<Pos>,
+    /// The last scan saw every place a store could be, so `stockpiles` is the whole list.
+    pub stores_seen: bool,
     pub beds: Vec<Pos>,
     pub home_beds: Vec<Pos>,
     pub legacy_bed_claims: Vec<Pos>,
@@ -1076,6 +1095,8 @@ pub struct Runtime {
     pub force_poison: Vec<ColonistId>,
     /// TS4: when the haulers' carried lots last rotted, and when the part pass last ran.
     pub last_carry: Option<u64>,
+    /// The tick and answer of the last food-shortage look, for [`Camp::food_short_now`].
+    pub food_short: std::cell::Cell<Option<(u64, bool)>>,
     pub last_parts: Option<u64>,
     /// RAIDS: the world's raid rules and evolution factor (set before each tick).
     pub raid_settings: super::raids::Settings,
@@ -1514,8 +1535,9 @@ pub struct Camp {
     pub next_caravan_id: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caravan_draft: Option<super::caravan::CaravanDraft>,
+    /// The expedition report each player has open in the caravan window.
     #[serde(skip)]
-    pub caravan_report: Option<super::caravan::CaravanId>,
+    pub caravan_report: std::collections::BTreeMap<u128, super::caravan::CaravanId>,
     /// NET10: the colony's building terminals.
     #[serde(default, skip_serializing_if = "super::net_hub::NetHub::is_empty")]
     pub net: super::net_hub::NetHub,
@@ -1740,7 +1762,7 @@ impl Camp {
             caravans: Vec::new(),
             next_caravan_id: 0,
             caravan_draft: None,
-            caravan_report: None,
+            caravan_report: Default::default(),
             net: Default::default(),
             areas: Default::default(),
             ai: None,
@@ -1990,12 +2012,27 @@ impl Camp {
         if let Some(i) = self.index(id) {
             self.abort(i);
             self.colonists.remove(i);
+            self.rt.carry.remove(&id);
             for c in &mut self.colonists {
                 if c.mentorship.is_some_and(|p| p.mentor == id) {
                     c.mentorship = None;
                 }
             }
             self.rt.escape.repair_dirty |= self.escape_repairs.remove(&id).is_some();
+        }
+    }
+
+    /// One who leaves takes its own gear; the colony's goods stay where it stood.
+    pub(crate) fn leave_goods(&mut self, i: usize, w: &mut dyn World) {
+        let c = &self.colonists[i];
+        let (id, hired, guard, name) = (c.id, c.hired, c.guards(), c.name.clone());
+        let Some(at) = w.colonist_pos(id).map(block_of) else { return };
+        for (item, n) in keepable(&w.cargo(id), hired, guard) {
+            match w.drop_cargo(id, at, &item, n) {
+                Ok(dropped) if dropped > 0 => self.note_far_drop(at),
+                Ok(_) => {}
+                Err(reason) => log::warn!("foundry: {}: {name} left with {n} {item}: {reason:?}", self.name),
+            }
         }
     }
 
@@ -2659,6 +2696,60 @@ impl Camp {
     /// Unreserved stock of `item` across the stockpile.
     pub fn stock(&self, w: &dyn World, item: &str) -> u32 {
         self.supply_containers(w).into_iter().filter(|p| self.is_stock(*p)).map(|p| self.available(w, p, item)).sum()
+    }
+
+    /// `item` in the stockpile and in the packs that will get there: what the colony already has of it.
+    pub(crate) fn stock_and_packs(&self, w: &dyn World, item: &str) -> u32 {
+        let builds = |c: &Colonist| matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
+        let packs = (0..self.colonists.len())
+            .filter(|&i| self.can_bring(i) && !builds(&self.colonists[i]))
+            .map(|i| w.cargo(self.colonists[i].id).get(item).copied().unwrap_or(0));
+        self.stock(w, item) + packs.sum::<u32>()
+    }
+
+    /// Whether what colonist `i` carries can still come in: it is here, up and takes its own orders.
+    fn can_bring(&self, i: usize) -> bool {
+        let c = &self.colonists[i];
+        c.prisoner.is_none() && !c.drafted && !self.rt.downed.contains(&c.id) && !self.colonist_away_on_caravan(i)
+    }
+
+    /// Whether a stockpile chest takes `item` and has room for it.
+    fn takes_now(&self, w: &dyn World, item: &str) -> bool {
+        self.rt.stockpiles.iter().any(|&p| self.accepts(p, item) && !self.rt.no_room.contains_key(&(p, item.to_owned())) && w.has_room(p, item))
+    }
+
+    /// [`ui::build::food_short`](super::ui::build::food_short), read once a tick.
+    fn food_short_now(&self, w: &dyn World) -> bool {
+        let now = w.time();
+        if let Some((_, short)) = self.rt.food_short.get().filter(|(at, _)| *at == now) {
+            return short;
+        }
+        let short = super::ui::build::food_short(self, w);
+        self.rt.food_short.set(Some((now, short)));
+        short
+    }
+
+    /// Whether these hold a batch of something a stockpile has room for and is short of: under a batch, or under
+    /// its keep minimum.
+    fn owes_stock<'a>(&self, w: &dyn World, mut load: impl Iterator<Item = (&'a String, &'a u32)>) -> bool {
+        load.any(|(item, n)| *n >= UNLOAD_BATCH && self.stock(w, item) < self.wants.get(item).copied().unwrap_or(0).max(UNLOAD_BATCH) && self.takes_now(w, item))
+    }
+
+    /// Whether colonist `i`, on a farm or shearing job, goes on with its load: it has a free slot, more to gather
+    /// is near, nobody waits for what it holds, and a colony short of food is not kept waiting for a harvest.
+    fn keeps_gathering(&self, i: usize, w: &dyn World, job: &Job, cargo: &Counts) -> bool {
+        let id = self.colonists[i].id;
+        if w.cargo_free_slots(id) == 0 || self.owes_stock(w, cargo.iter().filter(|(item, _)| !is_sown_seed(item))) {
+            return false;
+        }
+        let from = w.colonist_pos(id).map(block_of).unwrap_or(job.at);
+        let near = |p: Pos| (0..3).all(|k| (p[k] - from[k]).abs() <= GATHER_REACH);
+        let shearing = job.detail == Detail::Shear;
+        let more = |j: &Job| if shearing { j.detail == Detail::Shear } else { j.detail == Detail::Harvest && still_open(j, w) };
+        if !(near(job.at) && more(job)) && !self.rt.board.iter().any(|j| near(j.at) && more(j)) {
+            return false;
+        }
+        !(cargo.keys().any(|item| super::crops::CROP_DEFS.iter().any(|d| d.produce == item)) && self.food_short_now(w))
     }
 
     pub(crate) fn stock_for_order(&self, w: &dyn World, item: &str, order: Option<u32>) -> u32 {
@@ -3505,7 +3596,7 @@ impl Camp {
         self.plan_cooking(w, &mut board);
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
-        let cobblestone = self.stock(w, "minecraft:cobblestone");
+        let cobblestone = self.stock_and_packs(w, "minecraft:cobblestone");
         super::mine_ask::plan(self, cobblestone);
         self.plan_diet(w, now);
         self.plan_needs(now);
@@ -3543,6 +3634,7 @@ impl Camp {
         // Staging containers, machines and views of other containers are not stock for others to draw on.
         stockpiles.retain(|p| !self.is_open_staging(*p) && !self.machines.iter().any(|m| m.at == *p) && !w.block_in_tag(*p, super::colony_chests::STOCK_VIEW));
         self.rt.stockpiles = stockpiles;
+        self.rt.stores_seen = super::caravan_travel::stores_loaded(self, w);
         let wanted = super::event_ground::wanted_blocks(&self.event_registry());
         let mut seen = std::collections::BTreeSet::new();
         let (c, r) = (self.center, self.radius.min(16));
@@ -4135,7 +4227,11 @@ impl Camp {
                     }
                 }
                 for (item, n) in need {
-                    let carried: u32 = self.colonists.iter().map(|c| w.cargo(c.id).get(&item).copied().unwrap_or(0)).sum();
+                    // A digger keeps its load while it works, eats or sleeps, so that is not on its way to the site.
+                    let kept = |k: &TaskKind| matches!(k, TaskKind::Sleep | TaskKind::Eat | TaskKind::Job(JobKey::Dig { .. } | JobKey::MineSet { .. } | JobKey::Chop { .. }));
+                    let carried: u32 = (0..self.colonists.len())
+                        .filter(|&i| self.can_bring(i) && !self.colonists[i].task.as_ref().is_some_and(|t| kept(&t.kind)))
+                        .map(|i| w.cargo(self.colonists[i].id).get(&item).copied().unwrap_or(0)).sum();
                     let incoming: u32 = self
                         .colonists
                         .iter()
@@ -4785,6 +4881,10 @@ impl Camp {
         if super::animals::leading::before_stage(self, i, w, pos, now) {
             return;
         }
+        let edge = match self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| &s.action) {
+            Some(Action::PickUp { handle }) => self.edge_reach(i, &*w, *handle).is_some(),
+            _ => false,
+        };
         let Some(task) = self.colonists[i].task.as_mut() else { return };
         let Some(mut stage) = task.stages.front().cloned() else {
             self.finish(i, now);
@@ -4796,6 +4896,7 @@ impl Camp {
             task.best = f64::INFINITY;
             task.repathed = false;
             task.step_asides = 0;
+            task.stood = 0;
             w.stop(id);
             if let Action::Sleep { bed } = stage.action {
                 if let Err(reason) = w.sleep(id, Some(bed)) {
@@ -4819,7 +4920,7 @@ impl Camp {
                     w.stop(id);
                     return;
                 }
-                (at.map(|p| (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0), at)
+                (at.map(|p| edge || (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0), at)
             }
             _ => (None, None),
         };
@@ -4875,8 +4976,17 @@ impl Camp {
             if own && closer {
                 task.since = now;
             }
-            let stalled = gained.is_none() && !(own && closer) && now >= since + if own { 2 } else { 8 };
-            if self.rt.rules.task_queue && in_way && asides < 2 && (stalled || (asides == 0 && left > QUICK_EXIT)) {
+            // Its own movement tells: near its spot, neither the walker nor the distance shows a small step.
+            if !in_way {
+                task.stood = 0;
+            } else if (0..3).any(|k| (pos[k] - task.stood_at[k]).abs() > 0.05) {
+                task.stood_at = pos;
+                task.stood = 0;
+            } else {
+                task.stood = task.stood.saturating_add(1);
+            }
+            let stalled = if own { task.stood >= STILL_ASIDE[usize::from(asides.min(1))] } else { gained.is_none() && now >= since + 8 };
+            if self.rt.rules.task_queue && in_way && asides < 2 && (stalled || (own && asides == 0 && left > QUICK_EXIT)) {
                 let step = self.step_aside_for_in_way(i, &*w, pos, stage.at, &stage.action, floor, pickup_at)
                     .filter(|&s| stalled || exit_walk(&*w, pos, s, &stage.action, ARRIVES).is_some_and(|d| d < left));
                 if let Some(step) = step {
@@ -4884,6 +4994,7 @@ impl Camp {
                     task.stages.front_mut().expect("stage checked above").at = step;
                     stage.at = step;
                     task.step_asides += 1;
+                    task.stood = 0;
                     task.since = now;
                     task.best = f64::INFINITY;
                     task.repathed = false;
@@ -4892,6 +5003,12 @@ impl Camp {
                 }
             }
             let task = self.colonists[i].task.as_mut().expect("task checked above");
+            // No spot got it clear: another colonist or a later try does better than standing until the timeout.
+            let short = in_way && matches!(stage.action, Action::PickUp { .. }) && block_of(pos) == stage.at;
+            if self.rt.rules.task_queue && (own || short) && task.stood >= STILL_GIVE_UP {
+                self.give_up_stage(i, w, pos, stage.at, now);
+                return;
+            }
             let timed_out = gained.is_none() && now > task.since + STUCK_TICKS;
             if let Action::Attack { target } = stage.action {
                 if gained.is_none() && now > task.since + super::reach::GIVE_UP_TICKS {
@@ -4938,14 +5055,7 @@ impl Camp {
                         }
                         reason = Reason::NoBenchRoom;
                     }
-                    let note = format!("t={now} c{} no path to {:?} for {kind:?} from {:?}", id.0, stage.at, block_of(pos));
-                    if self.rt.fails.len() >= 12 {
-                        self.rt.fails.remove(0);
-                    }
-                    self.rt.fails.push(note);
-                    if self.rt.stuck_logged.insert((id, stage.at)) {
-                        log::warn!("foundry: {}: colonist c{} found no way to {:?} from {:?}", self.name, id.0, stage.at, block_of(pos));
-                    }
+                    self.note_no_way(i, pos, stage.at, now, false);
                     self.fail(i, reason, now);
                     w.stop(id);
                     return;
@@ -5115,6 +5225,7 @@ impl Camp {
                 task.rescued = false;
                 task.repathed = false;
                 task.step_asides = 0;
+                task.stood = 0;
                 if task.stages.is_empty() {
                     self.finish(i, now);
                     if let Some(order) = block {
@@ -5233,6 +5344,52 @@ impl Camp {
             _ => return None,
         }
         best.map(|(_, p)| p)
+    }
+
+    /// Keeps and logs what colonist `i` was doing when no way led to its spot; a give-up is logged every time.
+    fn note_no_way(&mut self, i: usize, pos: Vec3, at: Pos, now: u64, gave_up: bool) {
+        let id = self.colonists[i].id;
+        let Some(task) = self.colonists[i].task.as_ref() else { return };
+        let what = format!("for {:?}, step asides {}", task.kind, task.step_asides);
+        let note = format!("t={now} c{} no path to {at:?} {what} from {:?}", id.0, block_of(pos));
+        if self.rt.fails.len() >= 12 {
+            self.rt.fails.remove(0);
+        }
+        self.rt.fails.push(note);
+        if gave_up {
+            log::warn!("foundry: {}: colonist c{} stood still and gave up {at:?} from {:?} {what}", self.name, id.0, block_of(pos));
+        } else if self.rt.stuck_logged.insert((id, at)) {
+            log::warn!("foundry: {}: colonist c{} found no way to {at:?} from {:?} {what}", self.name, id.0, block_of(pos));
+        }
+    }
+
+    /// Ends a stage whose colonist stays in its own way or short of its item.
+    fn give_up_stage(&mut self, i: usize, w: &mut dyn World, pos: Vec3, at: Pos, now: u64) {
+        let id = self.colonists[i].id;
+        self.note_no_way(i, pos, at, now, true);
+        self.count_stall(i, w, now);
+        self.fail(i, Reason::NoPath, now);
+        w.stop(id);
+    }
+
+    /// The middle of its cell, when colonist `i` may take the item from there (#668): the step-asides failed, the
+    /// item is out of reach only because it stands at the cell's edge, nothing is between, and it is nobody else's.
+    fn edge_reach(&self, i: usize, w: &dyn World, handle: u64) -> Option<Vec3> {
+        let id = self.colonists[i].id;
+        let task = self.colonists[i].task.as_ref()?;
+        let at = task.stages.front()?.at;
+        let pos = w.colonist_pos(id)?;
+        if block_of(pos) != at || task.stood < STILL_GIVE_UP / 2 {
+            return None;
+        }
+        let loose = w.loose_position(handle, at)?;
+        let middle = [f64::from(at[0]) + 0.5, pos[1], f64::from(at[2]) + 0.5];
+        let far = |from: Vec3| (0..3).map(|k| (loose[k] - from[k]).powi(2)).sum::<f64>() > 9.0;
+        let takes = |s: &Stage| matches!(s.action, Action::PickUp { handle: h } if h == handle);
+        let theirs = self.rt.claims.get(&JobKey::Collect { handle }).is_some_and(|c| *c != id)
+            || self.colonists.iter().any(|c| c.id != id && c.task.as_ref().is_some_and(|t| t.stages.iter().any(takes)));
+        let read = |p| super::escape::base(w, p);
+        (far(pos) && !far(middle) && !theirs && super::pathing::clear_reach(&read, pos, loose)).then_some(middle)
     }
 
     /// A spot by `at` for a stuck colonist two or more levels off it or on a building site, else `None`.
@@ -5434,7 +5591,9 @@ impl Camp {
                 Ok(true)
             }
             Action::Harvest { pos } => {
+                let before = w.cargo(id);
                 w.harvest(id, *pos)?;
+                self.picked_lots(id, &before, &w.cargo(id), now);
                 self.blight_harvested(*pos);
                 self.colonists[i].record_harvest(now);
                 Ok(true)
@@ -5560,7 +5719,16 @@ impl Camp {
                 Ok(true)
             }
             Action::PickUp { handle } => {
-                if w.pick_up(id, *handle)? == 0 {
+                let got = match self.edge_reach(i, &*w, *handle) {
+                    Some(from) => {
+                        let apart = |(a, b): (Vec3, Vec3)| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+                        let reach = w.colonist_pos(id).zip(w.loose_position(*handle, block_of(from))).map_or(0.0, apart);
+                        log::info!("foundry: {}: colonist c{} takes an item from the edge of its cell, reach {reach:.2}", self.name, id.0);
+                        w.pick_up_from(id, *handle, from)?
+                    }
+                    None => w.pick_up(id, *handle)?,
+                };
+                if got == 0 {
                     return Err(Reason::NoStorageSpace);
                 }
                 Ok(true)
@@ -6323,15 +6491,31 @@ impl Camp {
                     (JobKey::Collect { handle }, Some(held)) => w.items(job.at, 1).iter().any(|l| l.handle == *handle && l.item == *item && held + l.count <= BUILDER_LOAD && (w.cargo_free_slots(self.colonists[i].id) > 0 || held + l.count <= w.max_stack(item))),
                     _ => false,
                 },
-            Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
+            Detail::Replant { sapling: item } => cargo.contains_key(item),
+            // Farmers and shearers gather what is near in one go before they store it.
+            Detail::Harvest | Detail::Till | Detail::Plant { .. } | Detail::Shear => self.keeps_gathering(i, w, job, &cargo),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
-            // Miners and fellers unload only once every slot is taken.
-            Detail::Chop { .. } | Detail::Dig { .. } | Detail::MineSet { .. } => w.cargo_free_slots(self.colonists[i].id) > 0,
+            // Miners and fellers unload once every slot is taken, or sooner with a batch the stockpile is short of.
+            Detail::Chop { .. } | Detail::Dig { .. } | Detail::MineSet { .. } => w.cargo_free_slots(self.colonists[i].id) > 0
+                && !self.owes_stock(w, cargo.iter().filter(|(item, _)| !super::mine_site::is_supply(item))),
             // FILTH-FL4: scrubbing needs no free hands.
             Detail::Tidy { .. } => true,
             Detail::RepairPower { block, .. } => cargo.contains_key(block),
             _ => false,
         };
+        // Storing a harvest keeps what is about to be sown: a seed for each cell to sow or about to be cut, or
+        // the job's own potato or carrot.
+        if !uses && matches!(job.detail, Detail::Harvest | Detail::Till | Detail::Plant { .. }) {
+            let sown = if let Detail::Plant { seed } = &job.detail { Some(seed) } else { None };
+            cargo.retain(|item, n| {
+                if is_sown_seed(item) {
+                    let need = self.rt.board.iter().filter(|j| matches!(&j.detail, Detail::Plant { seed } if seed == item) || j.detail == Detail::Harvest).count();
+                    *n = n.saturating_sub(need as u32);
+                }
+                *n > 0 && sown != Some(item)
+            });
+        }
+        let uses = uses || cargo.is_empty();
         (cargo, uses)
     }
 
@@ -6795,7 +6979,7 @@ impl Camp {
             // Fighting is for guards or the willing (priority set); patrols only for hired guards.
             JobKey::Plant { .. } => !matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds" && c.skill(Work::Farm) < 4),
             JobKey::Patrol { .. } => c.hired == Some(Work::Guard),
-            JobKey::Defend { target } => self.response_of(c) == Response::Attack && !self.chase_ignored(c.id, *target),
+            JobKey::Defend { target } => self.response_of(c) == Response::Attack && !self.chase_ignored(c.id, *target) && !self.no_way_to(c.id, *target),
             JobKey::Breed { .. } => self.research.has("Husbandry"),
             JobKey::Craft { .. } => self.research.has("Metallurgy"),
             // BN1: the recipe's research, and a smith skilled enough.
@@ -7068,7 +7252,7 @@ impl Camp {
             }
             Detail::CookUnload { output, count } | Detail::SmeltUnload { output, count } => {
                 let station = job.at;
-                let dest = self.product_store(self.colonists[i].id, output, station).ok_or(Reason::NoStorageSpace)?;
+                let dest = self.product_store(w, self.colonists[i].id, output, station).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(station, Action::Take { from: station, face: Face::Down, item: output.clone(), count: *count, plain: false }));
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: output.clone(), count: *count }));
             }

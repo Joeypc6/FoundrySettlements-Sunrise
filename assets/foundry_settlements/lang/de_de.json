@@ -4673,6 +4673,7 @@
   "ui.foundry_settlements.event_expedition": "Expedition %s ist beendet",
   "message.foundry_settlements.expedition_lost": "Expedition #%s ging verloren.",
   "message.foundry_settlements.expedition_returned": "Expedition #%s ist zurück. Der Bericht liegt im Karawanenfenster.",
+  "message.foundry_settlements.expedition_goods_dropped": "Expedition #%s: %s Gegenstände konnten nicht gelagert werden und liegen am Rathaus.",
   "screen.foundry_settlements.caravan_reports": "Expeditionsberichte",
   "screen.foundry_settlements.caravan_read": "Lesen",
   "screen.foundry_settlements.caravan_close_report": "Zurück zu den Karawanen",
@@ -6406,5 +6407,6 @@
   "area.foundry_settlements.keeps_to": "Bleibt innerhalb",
   "area.foundry_settlements.keeps_to_sub": "Bereiche entstehen im Reiter Bereiche.",
   "ui.foundry_settlements.ark_empty": "Noch keine Arche.",
-  "ui.foundry_settlements.ark_empty_hint": "Späte Forschung schaltet ihre Teile frei."
+  "ui.foundry_settlements.ark_empty_hint": "Späte Forschung schaltet ihre Teile frei.",
+  "status.foundry_settlements.gate_too_narrow": "Das Tor ist zu schmal für: %s"
 }

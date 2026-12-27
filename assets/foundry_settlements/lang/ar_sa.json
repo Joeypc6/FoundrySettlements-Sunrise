@@ -4687,6 +4687,7 @@
   "ui.foundry_settlements.event_expedition": "انتهت البعثة %s",
   "message.foundry_settlements.expedition_lost": "فُقدت البعثة #%s.",
   "message.foundry_settlements.expedition_returned": "عادت البعثة #%s. تقريرها في نافذة القوافل.",
+  "message.foundry_settlements.expedition_goods_dropped": "البعثة #%s: تعذّر تخزين %s من الأغراض وهي ملقاة عند دار البلدية.",
   "screen.foundry_settlements.caravan_reports": "تقارير البعثات",
   "screen.foundry_settlements.caravan_read": "قراءة",
   "screen.foundry_settlements.caravan_close_report": "العودة إلى القوافل",
@@ -6406,5 +6407,6 @@
   "area.foundry_settlements.keeps_to": "يبقى داخل",
   "area.foundry_settlements.keeps_to_sub": "تنشأ المناطق في تبويب المناطق.",
   "ui.foundry_settlements.ark_empty": "لا توجد سفينة بعد.",
-  "ui.foundry_settlements.ark_empty_hint": "تفتح الأبحاث المتأخرة أجزاءها."
+  "ui.foundry_settlements.ark_empty_hint": "تفتح الأبحاث المتأخرة أجزاءها.",
+  "status.foundry_settlements.gate_too_narrow": "البوابة أضيق من أن يمر منها %s"
 }

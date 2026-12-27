@@ -351,7 +351,7 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
         mine_site::plan_hauls(camp, w, &wp, board);
         if camp
             .mining
-            .satisfied(camp.stock(w, "minecraft:cobblestone"))
+            .satisfied(camp.stock_and_packs(w, "minecraft:cobblestone"))
         {
             continue;
         }

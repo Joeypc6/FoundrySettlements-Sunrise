@@ -4673,6 +4673,7 @@
   "ui.foundry_settlements.event_expedition": "Expedition %s is over",
   "message.foundry_settlements.expedition_lost": "Expedition #%s was lost.",
   "message.foundry_settlements.expedition_returned": "Expedition #%s has returned. Its report is in the caravan window.",
+  "message.foundry_settlements.expedition_goods_dropped": "Expedition #%s: %s items could not be stored and lie at the town hall.",
   "screen.foundry_settlements.caravan_reports": "Expedition reports",
   "screen.foundry_settlements.caravan_read": "Read",
   "screen.foundry_settlements.caravan_close_report": "Back to caravans",
@@ -6406,5 +6407,6 @@
   "area.foundry_settlements.keeps_to": "Stays inside",
   "area.foundry_settlements.keeps_to_sub": "Areas are made on the Areas tab.",
   "ui.foundry_settlements.ark_empty": "No ark yet.",
-  "ui.foundry_settlements.ark_empty_hint": "Late research opens its parts."
+  "ui.foundry_settlements.ark_empty_hint": "Late research opens its parts.",
+  "status.foundry_settlements.gate_too_narrow": "The gate is too narrow for the %s"
 }

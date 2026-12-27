@@ -155,6 +155,32 @@ fn the_deadline_waits_for_a_manager_and_then_refuses() {
 }
 
 #[test]
+fn a_refused_demand_sends_no_raid_while_nobody_is_free() {
+    for jailed in [false, true] {
+        // A colony a raid can really come to, so that only the prisoners keep it away.
+        let mut camp = super::raids_tests::colony(8, 8, &[1; 8]);
+        let mut m = super::raids_tests::online();
+        m.raid.on = true;
+        m.time = 1000;
+        camp.raids.beds = 8;
+        camp.factions.ensure(42, 50);
+        camp.factions.set(FactionKind::Barbarians.slot(), -100.0);
+        camp.rt.raid_settings.enabled = true;
+        camp.raids.enabled = true;
+        demand(&mut camp, Want::Goods { item: SILVER.into(), count: 5 });
+        if jailed {
+            for i in 0..camp.colonists.len() {
+                assert!(camp.imprison(i, [0, 64, 4 + i as i32], 120));
+            }
+        }
+        camp.trade.events.demand.as_mut().unwrap().left = 10;
+        faction_demand::step(&mut camp, &mut m, 1220);
+        assert_eq!(camp.raids.active.is_none(), jailed, "jailed: {jailed}");
+        assert_eq!(camp.trade.events.demand.is_some(), jailed, "the demand waits");
+    }
+}
+
+#[test]
 fn old_saves_load_and_an_open_demand_round_trips() {
     let (mut camp, _) = setup();
     let mut old = serde_json::to_value(&camp.trade.events).unwrap();

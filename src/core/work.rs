@@ -635,7 +635,7 @@ impl Camp {
     fn plan_mines(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         let zones = &self.zones;
         self.mine_stops.retain(|k| zones.iter().any(|z| z.kind == ZoneKind::Mine && (z.min, z.max) == (k.0, k.1)));
-        if self.mining.satisfied(self.stock(w, "minecraft:cobblestone")) {
+        if self.mining.satisfied(self.stock_and_packs(w, "minecraft:cobblestone")) {
             return;
         }
         let mut stops = Vec::new();
@@ -1040,7 +1040,7 @@ impl Camp {
         for _ in 0..times {
             stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, ticks));
         }
-        let dest = self.product_store(self.colonists[i].id, &recipe.output, at).ok_or(Reason::NoStorageSpace)?;
+        let dest = self.product_store(w, self.colonists[i].id, &recipe.output, at).ok_or(Reason::NoStorageSpace)?;
         stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));
         if let Some(super::RecipeExecution::Looming(step)) = &recipe.execution {
             for kept in step.kept_items() {
@@ -1277,7 +1277,7 @@ impl Camp {
                     reserved.push((src, item.clone(), n));
                     stages.push(Stage::timed(at, Action::Put { to: at, face: *face, item: item.clone(), count: n }, 10));
                 } else {
-                    let dest = self.product_store(self.colonists[i].id, item, at).ok_or(Reason::NoStorageSpace)?;
+                    let dest = self.product_store(w, self.colonists[i].id, item, at).ok_or(Reason::NoStorageSpace)?;
                     stages.push(Stage::timed(at, Action::Take { from: at, face: *face, item: item.clone(), count: *count, plain: false }, 10));
                     stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *count }));
                 }

@@ -102,6 +102,10 @@ pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -
     insects::change_target(host, event)
 }
 
+pub fn griefing(event: &mut EntityMobGriefingEvent) {
+    insects::griefing(event);
+}
+
 pub fn entity_change_block_pre(host: &mut dyn ServerHost, event: &mut EntityChangeBlockPreEvent<'_>) -> Flow {
     insects::change_block_pre(host, event)
 }

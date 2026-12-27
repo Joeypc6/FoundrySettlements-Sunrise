@@ -134,7 +134,7 @@ impl Camp {
         .into_iter()
         .filter(|on| *on)
         .count()
-            + self.rt.trade.structures.iter().filter(|p| !matches!(p.then, super::event_structures::Then::Nothing)).count()
+            + self.trade.events.structures.iter().filter(|p| !matches!(p.then, super::event_structures::Then::Nothing)).count()
     }
 }
 

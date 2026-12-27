@@ -2,14 +2,15 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use super::camp::{block_of, Camp};
+use super::camp::{block_of, Camp, THREAT_EVERY};
 use super::jobs::{Detail, Job, JobKey};
 use super::pathing::{Cell, Probe, Traversal};
 use super::{manhattan, ColonistId, Creature, Pos, Vec3, Work, World};
 
 /// Ticks without gaining ground before a melee chase ends.
 pub const GIVE_UP_TICKS: u64 = 60;
-/// How long a given-up monster stays ignored while it stays where it was.
+/// How long a given-up monster stays ignored while it stays where it was; half of it even after it has moved, unless
+/// it comes within a few blocks.
 const IGNORE_TICKS: u64 = 1200;
 /// Probe cells plus A* node allowances across all workers and monsters per tick.
 /// Without a remaining allowance, ordinary checks leave the verdict to walking.
@@ -18,6 +19,8 @@ pub const BUDGET: usize = 24_000;
 const SEARCH_COST: usize = super::pathing::MAX_VISITED;
 /// Largest walkable area scanned around a target before the check gives up and lets the walk decide.
 const REGION_CAP: usize = 1_500;
+/// Largest closed area around a colonist that is scanned to tell it is shut in, away from a monster on open ground.
+const SHUT_IN_CAP: usize = 128;
 /// Answers kept at most; past it the cache starts over.
 const CACHE_MAX: usize = 2_048;
 /// A block change this near a target (in each axis) makes its verdicts stale.
@@ -133,6 +136,13 @@ pub struct ReachRt {
     pub blocked: HashSet<u64>,
     /// Those of them that also hurt nobody: no alarm either.
     pub harmless: HashSet<u64>,
+    /// Threats a full check found a way to, and those it found none to (#668).
+    open: HashSet<u64>,
+    walled: HashSet<u64>,
+    /// The last monster check ran out of the tick's budget.
+    unjudged: bool,
+    /// Who could not fight which monster when last asked, and until when that holds.
+    no_way: HashMap<(ColonistId, u64), u64>,
 }
 
 fn apart2(a: Vec3, b: Vec3) -> f64 {
@@ -214,8 +224,29 @@ impl ReachRt {
         self.told.retain(|t| !(0..3).all(|k| (t[k] - p[k]).abs() <= FORGET));
     }
 
-    fn ignores(&self, who: ColonistId, target: &Creature) -> bool {
-        self.gave_up.get(&(who, target.handle)).is_some_and(|(at, until)| self.now < *until && apart2(*at, target.pos) < MOVED2)
+    /// A monster that hurts someone ends the rest after a lost chase; one that has not moved is still left alone.
+    fn rouse(&mut self, handle: u64) {
+        let end = self.now + IGNORE_TICKS / 2;
+        for ((_, h), (_, until)) in &mut self.gave_up {
+            if *h == handle {
+                *until = (*until).min(end);
+            }
+        }
+    }
+
+    fn ignores(&self, who: ColonistId, target: &Creature, from: Option<Vec3>) -> bool {
+        self.gave_up.get(&(who, target.handle)).is_some_and(|(at, until)| {
+            let resting = self.now + IGNORE_TICKS / 2 < *until && !from.is_some_and(|p| apart2(p, target.pos) < MOVED2);
+            self.now < *until && (resting || apart2(*at, target.pos) < MOVED2)
+        })
+    }
+
+    /// The answer for a walk this tick's budget cannot check: a way, as jobs have it, but not to a monster a full
+    /// check found walled off, unless it is now right by the colonist.
+    fn unchecked(&mut self, subject: Subject, from: Vec3, to: Vec3) -> bool {
+        let Subject::Monster(handle) = subject else { return true };
+        self.unjudged = true;
+        !self.walled.contains(&handle) || apart2(from, to) < MOVED2
     }
 
     /// Whether an old answer still holds.
@@ -278,6 +309,14 @@ pub fn verdict(probe: &mut Probe, at: Vec3, target: Pos, spots: Spots, traversal
     }
 }
 
+/// Whether the colonist's own closed area is small and holds none of the spots: the walk from `target`'s side cannot
+/// tell that on open ground.
+fn shut_in(probe: &mut Probe, at: Vec3, target: Pos, spots: Spots, traversal: Traversal) -> bool {
+    let Some(start) = probe.start(at) else { return false };
+    let spots = stand_spots(probe, target, spots);
+    probe.region(&[start], SHUT_IN_CAP, traversal).is_some_and(|area| !spots.iter().any(|s| area.contains(s)))
+}
+
 /// The per-pass reader of cells; unknown cells when the world does not describe walkable ones.
 pub fn reader(w: &dyn World) -> impl Fn(Pos) -> Cell + '_ {
     move |p| w.walk_cell(p).unwrap_or(Cell::UNKNOWN)
@@ -298,7 +337,7 @@ impl Camp {
         let bounded = self.rt.rules.task_queue;
         // Reserve both possible searches, all five load samples and at least
         // one new probe cell. Prior pickup reservations already count in spent.
-        if bounded && r.spent + 2 * SEARCH_COST + 5 >= BUDGET { return true; }
+        if bounded && r.spent + 2 * SEARCH_COST + 5 >= BUDGET { return r.unchecked(subject, from, to); }
         let a = subject.spots().around;
         let loaded = [[0, 0], [a, a], [-a, -a], [a, -a], [-a, a]]
             .iter()
@@ -307,22 +346,29 @@ impl Camp {
                 let p = [target[0] + d[0], target[1], target[2] + d[1]];
                 w.walk_cell(p).is_some() && !matches!(w.block(p), super::BlockView::Unloaded)
             });
-        if !loaded || r.spent >= BUDGET {
+        if !loaded {
             return true;
+        }
+        if r.spent >= BUDGET {
+            return r.unchecked(subject, from, to);
         }
         let before = probe.reads();
         let spots = match subject {
             Subject::Site(p) if self.rt.road.route.contains(&p) => BURIED,
             _ => subject.spots(),
         };
-        let check = |p: &mut Probe| verdict(p, from, target, spots, ability);
+        let monster = matches!(subject, Subject::Monster(_));
+        let check = |p: &mut Probe| match verdict(p, from, target, spots, ability) {
+            Verdict::Unknown if monster && shut_in(p, from, target, spots, ability) => Verdict::Unreachable("shut in"),
+            v => v,
+        };
         let answer = if bounded {
             probe.with_read_budget(BUDGET - r.spent - 2 * SEARCH_COST, check)
         } else {
             Some(check(probe))
         };
         r.spent += probe.reads() - before + 2 * SEARCH_COST;
-        let Some(answer) = answer else { return true };
+        let Some(answer) = answer else { return r.unchecked(subject, from, to) };
         if r.seen.len() >= CACHE_MAX {
             r.seen.clear();
         }
@@ -503,7 +549,13 @@ impl Camp {
                 skipped = Some(job.at);
                 continue;
             }
-            if !Self::checks_reach(&job) || self.reach_job(i, w, now, probe, &job) {
+            // A fight goes only to one that can walk or shoot to it.
+            if let JobKey::Defend { target } = job.key {
+                let threat = self.rt.threats.iter().find(|t| t.handle == target).cloned();
+                if threat.is_none_or(|t| self.reach_of(i, w, probe, &t) == Reach::Fight) {
+                    return Some(job);
+                }
+            } else if !Self::checks_reach(&job) || self.reach_job(i, w, now, probe, &job) {
                 return Some(job);
             }
             skipped = Some(job.at);
@@ -539,7 +591,7 @@ impl Camp {
 
     /// Whether colonist `i` has given up on `t` and it has not moved since.
     pub(crate) fn chase_ignored(&self, who: ColonistId, handle: u64) -> bool {
-        self.rt.threats.iter().find(|t| t.handle == handle).is_some_and(|t| self.rt.reach.ignores(who, t))
+        self.rt.threats.iter().find(|t| t.handle == handle).is_some_and(|t| self.rt.reach.ignores(who, t, None))
     }
 
     /// Colonist `i` stops chasing `target` at `at`.
@@ -562,14 +614,39 @@ impl Camp {
             && w.sees(c.id, t.handle)
     }
 
-    /// What colonist `i` does about threat `t`.
+    /// What colonist `i` does about threat `t`, kept for the job board: one with no way does not take the fight.
     pub(crate) fn reach_of(&mut self, i: usize, w: &dyn World, probe: &mut Probe, t: &Creature) -> Reach {
+        let reach = self.judge_reach(i, w, probe, t);
+        let key = (self.colonists[i].id, t.handle);
+        if reach == Reach::Fight {
+            self.rt.reach.no_way.remove(&key);
+        } else {
+            self.rt.reach.no_way.insert(key, self.rt.reach.now + MONSTER_TICKS);
+        }
+        reach
+    }
+
+    /// Whether `who` could not fight the monster when last asked.
+    pub(crate) fn no_way_to(&self, who: ColonistId, handle: u64) -> bool {
+        self.rt.reach.no_way.get(&(who, handle)).is_some_and(|until| self.rt.reach.now < *until)
+    }
+
+    fn judge_reach(&mut self, i: usize, w: &dyn World, probe: &mut Probe, t: &Creature) -> Reach {
         let id = self.colonists[i].id;
-        let stay = if self.hurts_someone(w, t) { Reach::Cover } else { Reach::Ignore };
-        if self.rt.reach.ignores(id, t) {
+        let stay = if self.hurts_someone(w, t) {
+            self.rt.reach.rouse(t.handle);
+            Reach::Cover
+        } else {
+            Reach::Ignore
+        };
+        // One it can shoot needs no walk, given up or not.
+        if self.shootable(i, w, t) {
+            return Reach::Fight;
+        }
+        if self.rt.reach.ignores(id, t, w.colonist_pos(id)) {
             return stay;
         }
-        if self.shootable(i, w, t) || self.can_walk(id, w, probe, Subject::Monster(t.handle), block_of(t.pos), t.pos) { Reach::Fight } else { stay }
+        if self.can_walk(id, w, probe, Subject::Monster(t.handle), block_of(t.pos), t.pos) { Reach::Fight } else { stay }
     }
 
     /// The colonists whose answer counts for a threat at `at`: guards first, then the nearest willing to fight.
@@ -592,32 +669,57 @@ impl Camp {
     pub(crate) fn refresh_reach(&mut self, w: &dyn World) {
         let now = self.rt.reach.now;
         self.rt.reach.gave_up.retain(|_, (_, until)| now < *until);
+        self.rt.reach.no_way.retain(|_, until| now < *until);
         self.rt.reach.hits.retain(|(_, _, at)| now < at + HIT_TICKS && now >= *at);
         let read = reader(w);
         let mut probe = Probe::new(&read);
-        let threats = self.rt.threats.clone();
+        // The unjudged first, then those with a way; the walled-off take turns at what is left of the budget.
+        let mut threats = self.rt.threats.clone();
+        let rank = |r: &ReachRt, h: u64| if r.walled.contains(&h) { 2 } else { u8::from(r.open.contains(&h)) };
+        threats.sort_by_key(|t| rank(&self.rt.reach, t.handle));
+        let walls = threats.iter().filter(|t| self.rt.reach.walled.contains(&t.handle)).count();
+        if walls > 1 {
+            let first = threats.len() - walls;
+            threats[first..].rotate_left((now / THREAT_EVERY) as usize % walls);
+        }
         let (mut blocked, mut harmless) = (HashSet::new(), HashSet::new());
+        let (mut open, mut walled) = (HashSet::new(), HashSet::new());
         for t in &threats {
             // One colonist's walled room or lost chase does not speak for the others.
-            let mut answer = None;
+            let (mut answer, mut unsure) = (None, false);
             for i in self.askers(w, t.pos) {
-                answer = Some(self.reach_of(i, w, &mut probe, t));
-                if answer == Some(Reach::Fight) {
+                self.rt.reach.unjudged = false;
+                let reach = self.reach_of(i, w, &mut probe, t);
+                if self.rt.reach.unjudged {
+                    unsure = true;
+                    continue;
+                }
+                answer = Some(reach);
+                if reach == Reach::Fight {
                     break;
                 }
             }
-            match answer {
-                Some(Reach::Ignore) => {
-                    blocked.insert(t.handle);
-                    harmless.insert(t.handle);
+            let h = t.handle;
+            if answer == Some(Reach::Fight) || unsure && self.rt.reach.open.contains(&h) {
+                open.insert(h);
+                continue;
+            }
+            // Not every asker could be checked: no fight job until one is, and what was known stays.
+            let known = if unsure { self.rt.reach.walled.contains(&h) } else { answer.is_some() };
+            if !unsure && answer.is_none() {
+                continue;
+            }
+            blocked.insert(h);
+            if known {
+                walled.insert(h);
+                if !self.hurts_someone(w, t) {
+                    harmless.insert(h);
                 }
-                Some(Reach::Cover) => {
-                    blocked.insert(t.handle);
-                }
-                _ => {}
             }
         }
         self.rt.reach.blocked = blocked;
         self.rt.reach.harmless = harmless;
+        self.rt.reach.open = open;
+        self.rt.reach.walled = walled;
     }
 }

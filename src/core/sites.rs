@@ -110,6 +110,8 @@ pub struct Site {
     pub ruined_at: Option<u64>,
     pub built: u16,
     pub looted: Vec<[i32; 3]>,
+    /// Growth slots below this were placed or refused by a builder that could place; 0 in older saves.
+    pub rechecked: u16,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -350,6 +352,7 @@ impl Site {
                 ruined_at: None,
                 built: 0,
                 looted: Vec::new(),
+                rechecked: 0,
             },
             None => Site {
                 key,
@@ -366,6 +369,7 @@ impl Site {
                 ruined_at: None,
                 built: 0,
                 looted: Vec::new(),
+                rechecked: 0,
             },
         }
     }

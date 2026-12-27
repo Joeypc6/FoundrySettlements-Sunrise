@@ -26,6 +26,7 @@ fn colony_site(faction: FactionKind, pop: f32, tier: u8) -> Site {
         ruined_at: None,
         built: 0,
         looted: Vec::new(),
+        rechecked: 0,
     }
 }
 
@@ -45,6 +46,7 @@ fn camp_site(faction: FactionKind, set: u8, pop: f32, tier: u8) -> Site {
         ruined_at: None,
         built: 0,
         looted: Vec::new(),
+        rechecked: 0,
     }
 }
 

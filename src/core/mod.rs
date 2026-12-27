@@ -1040,6 +1040,8 @@ pub enum Reason {
     NoPathToHive,
     InsectsInRock,
     HiveNearby,
+    /// The gateway on the way holds too few gates for this animal's width.
+    GateTooNarrow(String),
     OutsideArea,
 }
 
@@ -1047,6 +1049,7 @@ impl Reason {
     /// The reason as a translatable line.
     pub fn line(&self) -> Line {
         match self {
+            Reason::GateTooNarrow(kind) => Line::new("status.foundry_settlements.gate_too_narrow", "The gate is too narrow for the %s").with(Arg::entity(kind.clone())),
             Reason::NoPath => Line::new("status.foundry_settlements.no_path", "No Path"),
             Reason::NoTool(t) => Line::new("status.foundry_settlements.no_tool", "No Tool (%s)").with(short(t)),
             Reason::WaitingFor(i) => Line::new("status.foundry_settlements.waiting_for", "Waiting for %s").with(Arg::item(i)),
@@ -1196,6 +1199,14 @@ pub trait World {
     fn progressing_horse_approach(&self, _c: ColonistId, _goal: Pos) -> bool { false }
     /// Steer the colonist's own navigation toward `target` (it opens doors itself).
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64);
+    /// Walk straight at a point, which may lie between blocks; for the last few blocks of open floor.
+    fn step_to(&mut self, c: ColonistId, at: Vec3) {
+        self.walk_to(c, camp::block_of(at), camp::SPEED);
+    }
+    /// Moves an animal straight at a point, where its own path finder finds no way.
+    fn step_animal(&mut self, animal: u64, at: Vec3) {
+        self.walk_animal(animal, camp::block_of(at));
+    }
     /// Walk urgently, using the entity's sprint state where available.
     fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         self.walk_to(c, target, speed);
@@ -1615,6 +1626,8 @@ pub trait World {
     }
     /// Whether a lying item may be taken by a colonist (old enough, no pickup delay, no target or owner).
     fn ground_pickable(&self, _handle: u64) -> bool { true }
+    /// [`World::pick_up`] with the reach measured from `from`: the middle of the cell the colonist stands in.
+    fn pick_up_from(&mut self, c: ColonistId, handle: u64, _from: Vec3) -> Result<u32, Reason> { self.pick_up(c, handle) }
     /// The current position of an explicitly assigned loose stack.
     fn loose_position(&self, handle: u64, near: Pos) -> Option<Vec3> {
         self.items(near, 3).into_iter().find(|l| l.handle == handle).map(|l| l.pos)
@@ -1830,8 +1843,10 @@ pub trait World {
     /// Drops a combat device at `at`.
     fn spill_gear_item(&mut self, at: Pos, item: &str, quality: garments::Quality, used: u32) -> Result<(), Reason> {
         let _ = (quality, used);
-        self.stock_spill(at, item, 1);
-        Ok(())
+        match self.stock_spill(at, item, 1) {
+            0 => Err(Reason::Refused("no room".into())),
+            _ => Ok(()),
+        }
     }
     /// Shows and sounds a combat device at `at`.
     fn gear_fx(&mut self, fx: utility_gear::GearFx, at: Vec3) {
@@ -1911,8 +1926,10 @@ pub trait World {
         true
     }
     fn spill_part(&mut self, at: Pos, item: &str, _data: part_items::PartData) -> Result<(), Reason> {
-        self.stock_spill(at, item, 1);
-        Ok(())
+        match self.stock_spill(at, item, 1) {
+            0 => Err(Reason::Refused("no room".into())),
+            _ => Ok(()),
+        }
     }
     /// Drops a body item (`item`: `colonist_body` or `stranger_body`) carrying `data` at `at`.
     fn spawn_body_item(&mut self, at: Vec3, item: &str, data: &part_items::BodyData) -> Result<(), Reason> {
@@ -2173,9 +2190,11 @@ pub trait World {
     fn merchant_trade(&mut self, _merchant: u128, _deal: &village_trade::Deal, _take: &[(Pos, String, u32)], _into: &[Pos]) -> bool {
         false
     }
-    /// Drops what no stockpile container had room for at `at` (nothing traded for is lost).
-    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
-        let _ = (at, item, n);
+    /// Drops what no stockpile container had room for at `at`, in stacks the item allows. Returns how
+    /// many landed; the rest is still the caller's to keep.
+    fn stock_spill(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        let _ = (at, item);
+        n
     }
     /// #910: the smoke and sound of a cargo pod that comes down at `at`.
     fn pod_land(&mut self, at: Pos) {
@@ -2630,6 +2649,8 @@ pub trait World {
     fn animal_busy(&self, _handle: u64) -> bool { false }
     /// Shuts a door or gate; false while it is not loaded.
     fn shut_way(&mut self, _p: Pos) -> bool { true }
+    /// Opens a gate; false while it is not loaded.
+    fn open_way(&mut self, _p: Pos) -> bool { false }
     fn slaughter_animal(&mut self, _c: ColonistId, _handle: u64) -> Result<(), Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }

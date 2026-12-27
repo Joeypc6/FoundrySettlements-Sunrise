@@ -169,6 +169,7 @@ fn run_one_epoch(state: &mut RegionState, ctx: &EpochContext<'_>, epoch: u64, ep
                     ruined_at: None,
                     built: 0,
                     looted: Vec::new(),
+                    rechecked: 0,
                 });
                 founded_n = founded_n.saturating_add(1);
                 break;

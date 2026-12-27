@@ -32,7 +32,7 @@ PASS: a newly founded colony transitions from `planned` to `inhabited` and its t
 
 ## 2. Colony growth (2 min)
 1. Teleport ~80 blocks away from `(X, Z)` and set `/foundry config debug_faction_speed 1000`.
-2. Wait until `/foundry sites founded` shows the colony's piece count has increased (e.g. `1 pieces` -> `3+ pieces`, adding ring buildings such as house, farm, guard tower as population crosses `4 + 4 * built`).
+2. Wait until `/foundry sites founded` shows the colony's piece count has increased (e.g. `1 pieces` -> `3+ pieces`, adding ring buildings such as house, farm, guard tower as population crosses `4 + 3 * built`).
 3. Pause speed (`/foundry config debug_faction_speed 1`), fly to `(X, Z)`, and screenshot the grown colony showing the additional built structures around the town hall. Shot: `factions-s4-02-grown.png`.
 
 PASS: piece count increases and additional ring structures are built in the world around the town hall.
