@@ -722,6 +722,7 @@ pub fn pick_name(camp: &Camp, r: u64) -> String {
     let used = |n: &str| {
         camp.colonists.iter().any(|c| c.name == n)
             || camp.kidnapped.iter().any(|k| k.info.name == n)
+            || camp.name_held_by_the_dead(n)
             || camp.trade.guests.iter().any(|g| g.name == n)
             || camp.trade.caravan.as_ref().is_some_and(|c| c.name == n)
     };

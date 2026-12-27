@@ -231,6 +231,14 @@ impl RevivalSideEffect {
     }
 }
 
+impl Camp {
+    /// A body or grave that can still be revived keeps its name: no newcomer gets it.
+    pub(crate) fn name_held_by_the_dead(&self, n: &str) -> bool {
+        self.corpses.iter().any(|c| c.name == n && c.snapshot.is_some())
+            || self.burials.iter().any(|b| b.name == n && b.body.as_ref().is_some_and(|c| c.snapshot.is_some()))
+    }
+}
+
 /// Snapshot of a dead colonist kept on their [`Corpse`] until the corpse becomes dessicated.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DeadColonist {

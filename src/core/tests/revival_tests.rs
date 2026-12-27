@@ -135,6 +135,28 @@ fn fresh_corpse_revives_with_skills_traits_and_bonds_intact() {
 }
 
 #[test]
+fn a_newcomer_does_not_take_the_name_of_someone_who_can_be_revived() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].name = "Aldric".into();
+    let id = camp.colonists[0].id;
+    camp.died(id, "stab", [2, 64, 2], 1_000).expect("corpse recorded");
+    let names = ["Aldric", "Bram"];
+    assert_eq!(crate::core::captivity::pick_recruit_name(&camp, &names), "Bram");
+    assert_eq!(traders::pick_name(&camp, 0), "Brenna");
+
+    // Laid to rest, it can still be dug up and revived.
+    let body = Box::new(camp.corpses.remove(0));
+    camp.burials.push(corpses::Burial { name: "Aldric".into(), grave: [2, 64, 2], died: 1_000, buried: 1_100, hut: None, body: Some(body) });
+    assert_eq!(crate::core::captivity::pick_recruit_name(&camp, &names), "Bram");
+
+    // Dried out, nobody can be brought back and the name is free.
+    camp.burials[0].body.as_mut().unwrap().advance(1.0, 24_000 * 6);
+    assert_eq!(crate::core::captivity::pick_recruit_name(&camp, &names), "Aldric");
+    assert_eq!(traders::pick_name(&camp, 0), "Aldric");
+}
+
+#[test]
 fn a_revived_colonist_can_die_again() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
