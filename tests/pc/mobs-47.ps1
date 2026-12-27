@@ -85,29 +85,36 @@ if ($part -eq '1') {
         Say 'foundry config enderman_theft_percent 100' | Out-Null
         Cmd 'time set midnight' | Out-Null
         Ctl wait 40 | Out-Null
+        # Colonists stock their own packs from this chest first, so count from after that.
+        Ctl wait 600 | Out-Null
+        $before = Chest-Count 'minecraft:bread'
         Cmd 'summon minecraft:enderman 10 100 10 {NoAI:1b,PersistenceRequired:1b}' | Out-Null
-        $took = Wait-Until { (Chest-Count 'minecraft:bread') -lt 32 } 600 20
+        $took = Wait-Until { (Chest-Count 'minecraft:bread') -lt $before } 600 20
         Ctl wait 40 | Out-Null
         $left = Chest-Count 'minecraft:bread'
         $at = Pos-Of '@e[type=minecraft:enderman,limit=1]'
         $messages = "$(Ctl messages 12)"
-        Note "bread left $left, enderman at $($at -join ' '), messages: $messages"
-        $checks['47 a wild Enderman takes a stack from the stockpile at night and leaves'] = $took -and $left -eq 24 -and $messages -match 'An Enderman took' -and [math]::Abs($at[0] - 4) + [math]::Abs($at[2] - 4) -gt 15
+        Note "bread $before -> $left, enderman at $($at -join ' '), messages: $messages"
+        $checks['47 a wild Enderman takes a stack from the stockpile at night and leaves'] = $took -and $left -eq ($before - 8) -and $messages -match 'An Enderman took' -and [math]::Abs($at[0] - 4) + [math]::Abs($at[2] - 4) -gt 15
         Face '@e[type=minecraft:enderman,limit=1]' 5
         Evidence-Shot '10-enderman-with-loot'
         Cmd 'damage @e[type=minecraft:enderman,limit=1] 200 minecraft:player_attack by @s' | Out-Null
         Ctl wait 40 | Out-Null
         $dropped = Count-Of '@e[type=minecraft:item,nbt={Item:{id:"minecraft:bread",count:8}}]'
-        $checks['47 killing the Enderman drops what it took'] = $dropped -eq 1 -and (Count-Of '@e[type=minecraft:enderman]') -eq 0
+        $checks['47 killing the Enderman drops what it took'] = $dropped -eq 1 -and (Count-Of '@e[type=minecraft:enderman,tag=!foundry.corpse]') -eq 0
+        # Look down on the spot: the body lies over the dropped stack.
+        Cmd "tp @s $($at[0]) $($at[1] + 4) $($at[2] + 2.5) 180 60" | Out-Null
+        Ctl wait 30 | Out-Null
         Evidence-Shot '11-enderman-loot-dropped'
         Try-Cmd 'kill @e[type=minecraft:item]'
     }
 
     Run-Group '47 Enderman block pickup and repair' {
         Say 'foundry config enderman_theft_percent 0' | Out-Null
-        Cmd 'fill 14 100 14 18 100 18 minecraft:dirt' | Out-Null
-        Cmd 'setblock 16 100 16 minecraft:air' | Out-Null
-        Go 16.5 103 10.5 0 25
+        # Two blocks high: an Enderman that climbs onto the dirt never picks any, as it only reaches from its feet up.
+        Cmd 'fill 15 100 15 17 101 17 minecraft:dirt' | Out-Null
+        Cmd 'fill 16 100 16 16 101 16 minecraft:air' | Out-Null
+        Go 16.5 105 10.5 0 35
         Cmd 'summon minecraft:enderman 16 100 16 {PersistenceRequired:1b}' | Out-Null
         $carrying = 'minecraft:enderman,nbt={carriedBlockState:{Name:"minecraft:dirt"}}'
         $took = Wait-Until { (Count-Of "@e[type=$carrying]") -eq 1 } 1200 10
@@ -116,7 +123,7 @@ if ($part -eq '1') {
         Try-Cmd 'kill @e[type=minecraft:enderman]'
         Ctl wait 40 | Out-Null
         $hole = $null
-        foreach ($x in 14..18) { foreach ($z in 14..18) { if (-not ($x -eq 16 -and $z -eq 16) -and (Ask "execute if block $x 100 $z minecraft:air") -match 'Test passed') { $hole = "$x 100 $z" } } }
+        foreach ($y in 100, 101) { foreach ($x in 15..17) { foreach ($z in 15..17) { if (-not ($x -eq 16 -and $z -eq 16) -and (Ask "execute if block $x $y $z minecraft:air") -match 'Test passed') { $hole = "$x $y $z" } } } }
         if (-not $hole) { throw 'no hole in the dirt' }
         $report = Say 'foundry repair'
         Note "hole at $hole"
@@ -179,9 +186,14 @@ if ($part -eq '1') {
             $checks['47 a trade with the witch takes silver and gives goods'] = $before -ne $after -and $new.Count -ge 1
         }
         Close-Screen
-        Cmd 'damage @e[type=minecraft:witch,limit=1] 1 minecraft:player_attack by @s' | Out-Null
-        Ctl wait 40 | Out-Null
+        # A real blow: the damage command shows mod hooks no causer in Sunrise.
         Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+        $near = @((Ctl entities 6 minecraft:witch | ConvertFrom-Json).entities | Sort-Object distance) | Select-Object -First 1
+        if (-not $near) { throw 'No witch in reach' }
+        Ctl look-at entity $near.id | Out-Null
+        Ctl attack $near.id | Out-Null
+        Ctl wait 40 | Out-Null
+        Note "witch health after the blow: $(Health-Of '@e[type=minecraft:witch,limit=1]')"
         Use-Witch
         $refused = (Screen-Name) -eq 'playing' -and "$(Ctl messages 8)" -match 'will not trade'
         Ctl key t tap | Out-Null
