@@ -223,7 +223,7 @@ fn a_waiting_order_is_saved_and_says_when_its_source_is_gone() {
         .unwrap()
         .id;
     loaded.remove_zone(zone);
-    loaded.plan_craft_jobs(&m, &mut Vec::new());
+    loaded.step_craft_planning(&m);
     assert!(loaded.craft_jobs[0].stuck);
     assert_eq!(wants(&loaded), [(COBBLE, 3)]);
 }
