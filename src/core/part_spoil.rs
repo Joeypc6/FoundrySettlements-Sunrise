@@ -649,6 +649,7 @@ impl Camp {
         let who: Vec<ColonistId> = self.rt.carry.keys().copied().collect();
         for id in who {
             let Some(v) = w.colonist_pos(id) else { continue };
+            self.trim_carry(id, &w.cargo(id));
             let pos = super::camp::block_of(v);
             let r = rate(self.temp_at(w, pos).unwrap_or(FALLBACK_C));
             let mut spoiled: Vec<(String, u32)> = Vec::new();

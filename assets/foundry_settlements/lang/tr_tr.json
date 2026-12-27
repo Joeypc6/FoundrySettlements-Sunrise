@@ -6423,5 +6423,6 @@
   "area.foundry_settlements.keeps_to": "İçinde kalır",
   "area.foundry_settlements.keeps_to_sub": "Alanlar, Alanlar sekmesinde yapılır.",
   "ui.foundry_settlements.ark_empty": "Henüz gemi yok.",
-  "ui.foundry_settlements.ark_empty_hint": "Parçalarını geç araştırmalar açar."
+  "ui.foundry_settlements.ark_empty_hint": "Parçalarını geç araştırmalar açar.",
+  "status.foundry_settlements.gate_too_narrow": "Kapı %s için çok dar"
 }

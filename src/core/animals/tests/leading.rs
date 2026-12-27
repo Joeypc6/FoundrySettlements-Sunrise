@@ -1,7 +1,7 @@
 //! `animals_tests::leading`: a cow led on a lead through a fence gate (#362).
 
 use super::super::data::AnimalDef;
-use super::super::leading::{self, HeldGate, LET_IN_TICKS, Lead, WalkIn};
+use super::super::leading::{self, HeldGate, LET_IN_TICKS, Lead, Via, WalkIn};
 use super::super::{AnimalData, HerdAnimal, Marks, Owner, handle_of, pens};
 use crate::core::camp::{Camp, Task, TaskKind, Zone, ZoneKind, block_of};
 use crate::core::jobs::{Action, JobKey, Stage};
@@ -9,6 +9,7 @@ use crate::core::pathing::{self, Cell, Kind, Order, Walker};
 use crate::core::{
     BlockView, ColonistId, Counts, Creature, Face, Pos, Reason, Vec3, World, manhattan,
 };
+use std::collections::HashSet;
 
 const COW: u128 = 77;
 const GATE: Pos = [-1, 64, 1];
@@ -55,6 +56,32 @@ struct Field {
     contrary: bool,
     moved: Vec<Vec3>,
     apart: f64,
+    /// Gate blocks side by side, the walker's own at `GATE` and the rest south of it.
+    wide: i32,
+    /// The others standing open now, and any ever opened.
+    open_extra: HashSet<Pos>,
+    beside: HashSet<Pos>,
+    width: f32,
+    /// On its lead the cow is a box pulled straight at the handler, as the game's leash pulls it.
+    body: bool,
+    /// Nothing moves it by hand either.
+    no_push: bool,
+    /// Ways the walker reports once, besides those it holds.
+    handed: Vec<Pos>,
+}
+
+/// One of the gate blocks beside `GATE` in a gateway `wide` blocks across.
+fn extra_gate(p: Pos, wide: i32) -> bool {
+    p[0] == GATE[0] && p[1] == GATE[1] && (1..wide).contains(&(p[2] - GATE[2]))
+}
+
+/// [`cell_at`] with the rest of a wide gateway, each block a gate like the first.
+fn cell_in(p: Pos, pen: (i32, i32), has_gate: bool, open: bool, (wide, extra): (i32, &HashSet<Pos>), for_animal: bool) -> Cell {
+    if extra_gate(p, wide) {
+        cell_at(GATE, pen, true, extra.contains(&p), for_animal)
+    } else {
+        cell_at(p, pen, has_gate, open, for_animal)
+    }
 }
 
 fn centre(p: Pos) -> Vec3 {
@@ -112,7 +139,7 @@ fn cell_at(
         match (open, for_animal) {
             (false, true) => fence,
             _ => Cell {
-                kind: Kind::Door,
+                kind: Kind::Gate,
                 solid: None,
                 shut: !open,
             },
@@ -151,6 +178,13 @@ impl Field {
             contrary: false,
             moved: Vec::new(),
             apart: 0.0,
+            wide: 1,
+            open_extra: HashSet::new(),
+            beside: HashSet::new(),
+            width: 0.9,
+            body: false,
+            no_push: false,
+            handed: Vec::new(),
         }
     }
 
@@ -191,7 +225,7 @@ impl Field {
 
     fn cell(&self, p: Pos, for_animal: bool) -> Cell {
         let pen = (self.size, self.depth);
-        cell_at(p, pen, self.has_gate, self.gate_open, for_animal)
+        cell_in(p, pen, self.has_gate, self.gate_open, (self.wide, &self.open_extra), for_animal)
     }
 
     /// The point two short of the holder, when the leash walks it at all.
@@ -200,8 +234,37 @@ impl Field {
         (d > 2.0).then(|| block_of(toward(self.cow, self.handler, d - 2.0)))
     }
 
+    /// Whether the cow's box at `p` reaches into a fence or a shut gate.
+    fn collides(&self, p: Vec3) -> bool {
+        let half = f64::from(self.width) / 2.0;
+        let cells = |mid: f64| (mid - half + 1e-6).floor() as i32..=(mid + half - 1e-6).floor() as i32;
+        cells(p[0]).any(|x| cells(p[2]).any(|z| self.cell([x, 64, z], true).solid.is_some()))
+    }
+
+    /// Pulled in a straight line until within two blocks.
+    fn drag_cow(&mut self) {
+        if flat(self.cow, self.handler) > 2.0 {
+            self.push_cow(toward(self.cow, self.handler, self.cow_speed));
+        }
+    }
+
+    /// Moves the cow's box to `next`; a blocked axis stays, the other slides.
+    fn push_cow(&mut self, next: Vec3) {
+        for axis in [0, 2] {
+            let mut to = self.cow;
+            to[axis] = next[axis];
+            if !self.collides(to) {
+                self.cow = to;
+            }
+        }
+    }
+
     fn step_cow(&mut self) {
         if !self.loaded || self.cow[0] >= self.balks_at {
+            return;
+        }
+        if self.body && self.leashed {
+            self.drag_cow();
             return;
         }
         if self.leashed {
@@ -219,7 +282,7 @@ impl Field {
             self.cow_step = path.and_then(|path| path.nodes.get(1).copied());
         }
         let Some(node) = self.cow_step else { return };
-        if node == GATE && !self.gate_open {
+        if (node == GATE && !self.gate_open) || (extra_gate(node, self.wide) && !self.open_extra.contains(&node)) {
             self.cow_step = None;
             return;
         }
@@ -245,11 +308,14 @@ impl World for Field {
     }
     fn walk_to(&mut self, _c: ColonistId, target: Pos, _speed: f64) {
         let (pen, gate, open) = ((self.size, self.depth), self.has_gate, self.gate_open);
-        let read = move |p| cell_at(p, pen, gate, open, false);
+        let (wide, extra) = (self.wide, self.open_extra.clone());
+        let read = move |p| cell_in(p, pen, gate, open, (wide, &extra), false);
         let (order, doors) = self.walker.drive(&read, self.handler, target, self.time);
         for (p, open) in doors {
             if p == GATE {
                 self.set_gate(open);
+            } else if extra_gate(p, self.wide) {
+                if open { self.open_extra.insert(p); } else { self.open_extra.remove(&p); }
             }
         }
         if let Order::Follow(nodes) = order {
@@ -258,7 +324,8 @@ impl World for Field {
                 .find(|&&n| flat(self.handler, centre(n)) > 0.05)
             {
                 let next = toward(self.handler, centre(node), 0.25);
-                if block_of(next) != GATE || self.gate_open {
+                let into = block_of(next);
+                if (into != GATE || self.gate_open) && (!extra_gate(into, self.wide) || self.open_extra.contains(&into)) {
                     self.handler = next;
                 }
             }
@@ -266,6 +333,14 @@ impl World for Field {
     }
     fn walk_progress(&self, _c: ColonistId) -> Option<u64> {
         self.walker.progressed()
+    }
+    fn step_to(&mut self, _c: ColonistId, at: Vec3) {
+        self.handler = toward(self.handler, at, 0.25);
+    }
+    fn step_animal(&mut self, _handle: u64, at: Vec3) {
+        if !self.no_push {
+            self.push_cow(toward(self.cow, at, 0.1));
+        }
     }
     fn walk_cell(&self, p: Pos) -> Option<Cell> {
         Some(self.cell(p, false))
@@ -287,17 +362,41 @@ impl World for Field {
             return Vec::new();
         }
         let (pen, gate, open) = ((self.size, self.depth), self.has_gate, self.gate_open);
-        self.walker
-            .hand_over(&move |p| cell_at(p, pen, gate, open, false))
+        let (wide, extra) = (self.wide, self.open_extra.clone());
+        let mut ways = self.walker
+            .hand_over(&move |p| cell_in(p, pen, gate, open, (wide, &extra), false));
+        ways.append(&mut self.handed);
+        ways
     }
     fn shut_way(&mut self, p: Pos) -> bool {
         if p == GATE {
             self.set_gate(false);
         }
+        self.open_extra.remove(&p);
+        true
+    }
+    fn open_way(&mut self, p: Pos) -> bool {
+        if p == GATE {
+            self.set_gate(true);
+        } else if extra_gate(p, self.wide) {
+            self.open_extra.insert(p);
+            self.beside.insert(p);
+        }
         true
     }
     fn property(&self, p: Pos, key: &str) -> Option<String> {
-        (p == GATE && key == "facing").then(|| "east".into())
+        if !((p == GATE && self.has_gate) || extra_gate(p, self.wide)) {
+            return None;
+        }
+        match key {
+            "facing" => Some("east".into()),
+            "open" => Some((if p == GATE { self.gate_open } else { self.open_extra.contains(&p) }).to_string()),
+            "in_wall" => Some("false".into()),
+            _ => None,
+        }
+    }
+    fn animal_hitbox(&self, _handle: u64) -> Option<[f32; 2]> {
+        Some([self.width, 1.4])
     }
     fn creature_pos(&self, handle: u64) -> Option<Vec3> {
         match &self.second {
@@ -652,6 +751,19 @@ fn a_gate_another_handler_has_gone_through_is_left_to_it() {
 }
 
 #[test]
+fn a_second_handler_in_a_gate_found_open_does_not_shut_it_either() {
+    let mut w = Field::new(7);
+    (w.width, w.wide, w.body, w.gate_open) = (1.4, 2, true, true);
+    let mut camp = roping(&w);
+    second_in_the_gate(&mut camp, &mut w);
+    until_done(&mut camp, &mut w, 900);
+    camp.abort(1);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert!(camp.leads.is_empty(), "{:?}", camp.leads);
+    assert!(w.gate_open && w.open_extra.is_empty(), "{} {:?}", w.gate_open, w.open_extra);
+}
+
+#[test]
 fn a_gate_is_not_shut_on_whoever_stands_in_it_until_they_have_had_time_to_leave() {
     // The animal stuck in the gateway: the job ends, the gate waits, then shuts all the same.
     let mut w = Field::new(7);
@@ -854,6 +966,8 @@ fn held_gates_are_saved_shut_after_a_reload_and_old_saves_load() {
         x_axis: true,
         from: -1,
         entered: false,
+        beside: None,
+        keep: false,
     };
     camp.leads.push(Lead {
         colonist: id,
@@ -875,18 +989,281 @@ fn held_gates_are_saved_shut_after_a_reload_and_old_saves_load() {
             outside: 0.5,
         }),
         gates: vec![gate],
+        via: Some(Via {
+            gate: GATE,
+            front: [3.0, 64.0, 1.5],
+            past: [-3.0, 64.0, 1.5],
+            through: true,
+            push: true,
+            since: 8,
+        }),
     });
     let mut saved = serde_json::to_value(&camp).unwrap();
     let mut back: Camp = serde_json::from_value(saved.clone()).unwrap();
     assert_eq!(back.leads, camp.leads);
     let lead = saved["leads"][0].as_object_mut().unwrap();
-    for field in ["halt", "walk", "freed"] {
+    for field in ["halt", "walk", "freed", "via"] {
         assert!(lead.remove(field).is_some(), "{field}");
     }
     let older: Camp = serde_json::from_value(saved).unwrap();
-    assert!(older.leads[0].halt.is_none() && older.leads[0].walk.is_none());
+    assert!(older.leads[0].halt.is_none() && older.leads[0].walk.is_none() && older.leads[0].via.is_none());
     let mut w = Field::new(5);
     (w.gate_open, w.leashed) = (true, true);
     leading::tick(&mut back, &mut w, 100);
     assert!(!w.gate_open && !w.leashed && back.leads.is_empty());
+}
+
+#[test]
+fn a_cow_opens_only_the_gate_it_is_led_through_however_wide_the_gateway() {
+    for wide in [1, 2, 3] {
+        let mut w = Field::new(5);
+        w.wide = wide;
+        let mut camp = roping(&w);
+        until_done(&mut camp, &mut w, 900);
+        assert_penned(&camp, &w);
+        assert!(w.beside.is_empty(), "{wide} wide: {:?}", w.beside);
+    }
+}
+
+#[test]
+fn an_animal_wider_than_a_gate_gets_those_beside_opened_and_all_are_shut_after_it() {
+    for (width, wide, beside) in [(1.4, 2, 1), (1.4, 3, 1), (2.5, 3, 2)] {
+        let mut w = Field::new(5);
+        (w.width, w.wide) = (width, wide);
+        let mut camp = roping(&w);
+        until_done(&mut camp, &mut w, 900);
+        wait_out_the_doorway(&mut camp, &mut w);
+        assert_penned(&camp, &w);
+        assert_eq!(w.beside.len(), beside, "{width} through {wide}");
+        assert!(w.open_extra.is_empty(), "{width} through {wide}: left open {:?}", w.open_extra);
+    }
+}
+
+#[test]
+fn a_gate_taken_before_the_lead_goes_on_is_widened_for_the_way_back() {
+    // The animal stands just inside: the handler comes through one gate to rope it, then leads it out.
+    for (width, wide) in [(1.4, 2), (2.5, 3)] {
+        let mut w = Field::new(9);
+        (w.width, w.wide, w.body, w.cow) = (width, wide, true, [2.5, 64.0, 1.5]);
+        let mut camp = camp_with_cow(&w);
+        let (start, out, animal) = (block_of(w.cow), [-7, 64, 1], handle_of(COW));
+        let stages = vec![
+            Stage::timed(start, Action::Leash { target: animal }, 10),
+            Stage::timed(out, Action::Hold, 10),
+            Stage::timed(out, Action::Unleash { target: animal, pen: 1 }, 10),
+        ];
+        camp.colonists[0].task = Some(Task::new(
+            TaskKind::Job(JobKey::PackHaul { animal }),
+            stages,
+            Vec::new(),
+            0,
+        ));
+        until_done(&mut camp, &mut w, 1500);
+        assert!(w.cow[0] + f64::from(width) / 2.0 <= 0.0, "{width}: still inside at {:?}", w.cow);
+        assert_eq!(w.beside.len(), wide as usize - 1, "{width}: the gates beside were not opened");
+        wait_out_the_doorway(&mut camp, &mut w);
+        assert!(!w.gate_open && w.open_extra.is_empty(), "{width}: left open {:?}", w.open_extra);
+        assert!(camp.rt.backoff.is_empty(), "{width}: {:?}", camp.rt.backoff);
+    }
+}
+
+/// Ropes the cow inside the pen and lets it go at `spot`.
+fn hauling(w: &Field, spot: Pos) -> Camp {
+    let mut camp = camp_with_cow(w);
+    let animal = handle_of(COW);
+    let stages = vec![
+        Stage::timed(block_of(w.cow), Action::Leash { target: animal }, 10),
+        Stage::timed(spot, Action::Unleash { target: animal, pen: 1 }, 10),
+    ];
+    let job = TaskKind::Job(JobKey::PackHaul { animal });
+    camp.colonists[0].task = Some(Task::new(job, stages, Vec::new(), 0));
+    camp
+}
+
+#[test]
+fn a_gate_is_widened_once_the_handler_is_through_it_wherever_the_spot_is() {
+    // The spot is past the far fence, on the animal's side of the gate's line: the way there is out and round.
+    let mut w = Field::new(7);
+    (w.width, w.wide, w.body, w.cow) = (1.4, 2, true, [2.5, 64.0, 1.5]);
+    let mut camp = hauling(&w, [10, 64, 1]);
+    while w.cow[0] + 0.7 > 0.0 {
+        assert!(w.time < 900, "never out of the pen: {:?}", w.cow);
+        tick(&mut camp, &mut w);
+    }
+    // This world's lead is a straight pull, which catches on a corner: round the pen the cow walks itself.
+    w.body = false;
+    until_done(&mut camp, &mut w, 2000);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert!(!w.in_pen(w.cow) && w.cow[0] > 7.0, "not brought round: {:?}", w.cow);
+    assert_eq!(w.beside.len(), 1, "the gate beside was not opened");
+    assert!(!w.gate_open && w.open_extra.is_empty() && camp.rt.backoff.is_empty(), "{:?}", camp.rt.backoff);
+}
+
+#[test]
+fn a_gate_the_animal_need_not_pass_is_not_widened() {
+    // The handler comes out of the pen for a stray and takes it farther off.
+    let mut w = Field::new(5);
+    (w.width, w.wide, w.body, w.handler) = (1.4, 2, true, [2.5, 64.0, 1.5]);
+    let mut camp = hauling(&w, [-14, 64, 1]);
+    until_done(&mut camp, &mut w, 900);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert!(w.cow[0] < -10.0, "{:?}", w.cow);
+    assert!(w.beside.is_empty() && !w.gate_open && camp.rt.backoff.is_empty(), "{:?}", w.beside);
+}
+
+#[test]
+fn a_handler_inside_the_pen_fetches_a_wide_stray_in_through_the_widened_gate() {
+    let mut w = Field::new(5);
+    (w.width, w.wide, w.body, w.handler) = (1.4, 2, true, [2.5, 64.0, 1.5]);
+    let mut camp = roping(&w);
+    until_done(&mut camp, &mut w, 900);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert!(w.in_pen(w.cow) && !w.gate_open && w.open_extra.is_empty(), "{:?} {:?}", w.cow, w.open_extra);
+    assert_eq!(w.beside.len(), 1);
+}
+
+#[test]
+fn a_gate_found_open_in_a_wide_animals_way_is_widened_and_stays_open() {
+    // Led in from outside, and led out from inside after coming in through the open gate.
+    for inside in [false, true] {
+        let mut w = Field::new(5);
+        (w.width, w.wide, w.body, w.gate_open) = (1.4, 2, true, true);
+        let mut camp = if inside {
+            w.cow = [2.5, 64.0, 1.5];
+            hauling(&w, [-7, 64, 1])
+        } else {
+            roping(&w)
+        };
+        until_done(&mut camp, &mut w, 900);
+        wait_out_the_doorway(&mut camp, &mut w);
+        assert_eq!(w.in_pen(w.cow), !inside, "inside {inside}: {:?}", w.cow);
+        assert_eq!(w.beside.len(), 1, "inside {inside}: the gate beside was not opened");
+        assert!(w.open_extra.is_empty() && camp.leads.is_empty(), "inside {inside}: {:?}", w.open_extra);
+        assert!(w.gate_open, "inside {inside}: shut a gate somebody else left open");
+        assert!(camp.rt.backoff.is_empty(), "inside {inside}: {:?}", camp.rt.backoff);
+    }
+}
+
+#[test]
+fn a_gate_found_open_then_opened_again_by_the_handler_is_shut_after_it() {
+    // Somebody shut it and the handler's walk opened it: reported while leading, or only as the job ends.
+    for ended in [false, true] {
+        let mut w = Field::new(5);
+        (w.width, w.wide, w.body, w.gate_open) = (1.4, 2, true, true);
+        let mut camp = roping(&w);
+        while !camp.leads.iter().any(|l| l.gates.iter().any(|g| g.keep)) {
+            assert!(w.time < 900, "never held");
+            tick(&mut camp, &mut w);
+        }
+        w.handed = vec![GATE];
+        if ended {
+            camp.abort(0);
+        }
+        until_done(&mut camp, &mut w, 900);
+        wait_out_the_doorway(&mut camp, &mut w);
+        assert!(!w.gate_open && w.open_extra.is_empty(), "ended {ended}: {} {:?}", w.gate_open, w.open_extra);
+        assert!(camp.leads.is_empty(), "ended {ended}: {:?}", camp.leads);
+    }
+}
+
+#[test]
+fn a_gate_that_stood_open_beside_the_way_is_left_open() {
+    let mut w = Field::new(5);
+    (w.width, w.wide) = (1.4, 2);
+    let beside = [GATE[0], GATE[1], GATE[2] + 1];
+    w.open_extra.insert(beside);
+    let mut camp = roping(&w);
+    until_done(&mut camp, &mut w, 900);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert!(w.in_pen(w.cow) && !w.gate_open && camp.leads.is_empty(), "{:?} {:?}", w.cow, camp.leads);
+    assert!(w.open_extra.contains(&beside), "shut a gate somebody else left open");
+}
+
+#[test]
+fn open_cells_beside_a_short_row_count_as_room() {
+    // Four gates and, past the end of this short fence, open ground: a 4 wide body is not told the gate is narrow.
+    let mut w = Field::new(5);
+    (w.width, w.wide) = (4.0, 4);
+    let mut camp = roping(&w);
+    until_done(&mut camp, &mut w, 900);
+    let why = camp.rt.backoff.get(&rope_key()).map(|(_, why)| why.clone());
+    assert!(!matches!(why, Some(Reason::GateTooNarrow(_))), "{why:?}");
+}
+
+#[test]
+fn gates_far_along_the_row_stay_open_while_the_animal_is_still_coming() {
+    let mut w = Field::new(5);
+    (w.width, w.wide) = (4.0, 5);
+    let mut camp = roping(&w);
+    while w.beside.is_empty() {
+        assert!(w.time < 900, "never widened");
+        tick(&mut camp, &mut w);
+    }
+    for _ in 0..3 {
+        tick(&mut camp, &mut w);
+        assert_eq!(w.open_extra.len(), 4, "shut before the animal came: {:?}", w.open_extra);
+    }
+    until_done(&mut camp, &mut w, 900);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert_penned(&camp, &w);
+    assert!(w.open_extra.is_empty(), "left open {:?}", w.open_extra);
+}
+
+#[test]
+fn a_wide_body_on_the_lead_gets_through_the_middle_of_the_gateway() {
+    // (width, gates in the row): an odd row, an even one, and one wider than the animal needs.
+    for (width, wide) in [(4.0, 5), (3.5, 4), (1.4, 2), (2.5, 5)] {
+        let mut w = Field::new(9);
+        (w.width, w.wide, w.body) = (width, wide, true);
+        let mut camp = roping(&w);
+        until_done(&mut camp, &mut w, 1200);
+        wait_out_the_doorway(&mut camp, &mut w);
+        assert!(w.in_pen(w.cow), "{width} through {wide}: left outside at {:?}", w.cow);
+        assert!(!w.gate_open && w.open_extra.is_empty() && !w.leashed, "{width} through {wide}");
+        assert!(camp.rt.backoff.is_empty(), "{width} through {wide}: {:?}", camp.rt.backoff);
+        assert!(w.moved.is_empty(), "nobody is teleported");
+    }
+}
+
+#[test]
+fn a_wide_body_that_stalls_in_the_gateway_is_walked_the_rest_of_the_way_in() {
+    // The game finds no path for a wide mob from the middle of a gateway: it moves neither on its lead nor to an
+    // order once its own middle is past the fence line.
+    for (width, wide) in [(4.0, 5), (3.5, 4)] {
+        let mut w = Field::new(9);
+        (w.width, w.wide, w.body, w.balks_at) = (width, wide, true, 0.0);
+        let mut camp = roping(&w);
+        until_done(&mut camp, &mut w, 1200);
+        wait_out_the_doorway(&mut camp, &mut w);
+        assert!(w.cow[0] - f64::from(width) / 2.0 >= 0.0, "{width} through {wide}: still in the gateway at {:?}", w.cow);
+        assert!(!w.gate_open && w.open_extra.is_empty() && !w.leashed, "{width} through {wide}");
+        assert!(camp.rt.backoff.is_empty(), "{width} through {wide}: {:?}", camp.rt.backoff);
+        assert!(w.moved.is_empty(), "nobody is teleported");
+    }
+    // The control: with nothing to move it, the same animal is left in the gateway.
+    let mut w = Field::new(9);
+    (w.width, w.wide, w.body, w.balks_at, w.no_push) = (4.0, 5, true, 0.0, true);
+    let mut camp = roping(&w);
+    until_done(&mut camp, &mut w, 1200);
+    assert!(w.cow[0] < 2.0, "{:?}", w.cow);
+}
+
+#[test]
+fn a_gateway_with_fewer_gates_than_the_animal_is_wide_ends_the_job_saying_so() {
+    // A body as wide as its whole gateway has no room to be off by anything, so it needs a gate more.
+    for (width, wide) in [(1.4, 1), (2.5, 2), (4.0, 3), (4.0, 4)] {
+        // A fence longer than the rows: no open cell beside one.
+        let mut w = Field::new(9);
+        (w.width, w.wide) = (width, wide);
+        let mut camp = roping(&w);
+        until_done(&mut camp, &mut w, 900);
+        wait_out_the_doorway(&mut camp, &mut w);
+        assert_eq!(
+            camp.rt.backoff.get(&rope_key()).map(|(_, why)| why.clone()),
+            Some(Reason::GateTooNarrow("minecraft:cow".into())),
+            "{width} through {wide}"
+        );
+        assert!(!w.gate_open && w.open_extra.is_empty() && w.beside.is_empty(), "{width} through {wide}");
+        assert!(!w.leashed && camp.leads.is_empty(), "{width} through {wide}: {:?}", camp.leads);
+    }
 }

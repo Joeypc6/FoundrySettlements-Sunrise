@@ -37,11 +37,12 @@ pub(crate) fn trigger(host: &mut dyn ServerHost, animal: EntityRef, target: Enti
         guard.get_or_insert_with(HashMap::new).insert(animal.id().get(), state);
     }
     if let (Some(mob), Some(lt)) = (host.mob(animal), host.living(target)) {
-        let _ = mob.set_target(host, Some(lt)) || mob.set_brain_target(host, Some(lt));
+        let aimed = mob.set_target(host, Some(lt)) || mob.set_brain_target(host, Some(lt));
         let _ = mob.set_aggressive(host, true);
-        if let Some(tp) = target.position(&*host) {
-            let _ = mob.move_to(host, tp, 1.25);
-        }
+        let moving = target.position(&*host).map(|tp| mob.move_to(host, tp, 1.25));
+        log::info!("foundry: revenge of {} from tick {now}: aimed {aimed}, moving {moving:?}", animal.id().get());
+    } else {
+        log::info!("foundry: revenge of {} from tick {now}: no mob or no living target", animal.id().get());
     }
 }
 
@@ -132,6 +133,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         let animal = host.entity(animal_id);
         let target = host.entity(st.target);
         let (Some(animal), Some(target)) = (animal, target) else {
+            log::info!("foundry: revenge of {animal_id} ends at tick {now}: the animal or its target is gone");
             end_revenge(host, animal);
             remove.push(animal_id);
             continue;
@@ -143,6 +145,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         }
         let flags = super::tame::live_flags(&*host, animal);
         if flags.tamed || flags.corpse {
+            log::info!("foundry: revenge of {animal_id} ends at tick {now}: tamed {}, a body {}", flags.tamed, flags.corpse);
             end_revenge(host, Some(animal));
             remove.push(animal_id);
             continue;
@@ -156,6 +159,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         let in_reach = host.living(animal).and_then(|l| l.in_melee_range(&*host, target)).unwrap_or(d2 <= 6.25);
         match core_tame::revenge_step(now, st.until, d2, in_reach, flags.downed) {
             RevengeStep::End => {
+                log::info!("foundry: revenge of {animal_id} ends at tick {now}: until {}, distance² {d2:.1}, downed {}", st.until, flags.downed);
                 end_revenge(host, Some(animal));
                 remove.push(animal_id);
             }

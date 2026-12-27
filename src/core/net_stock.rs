@@ -147,16 +147,12 @@ impl Camp {
         .then_some(t)
     }
 
-    /// Where colonist `id` takes what it made at `at`: its networked hut, else the nearest stockpile.
-    pub(crate) fn product_store(&self, id: ColonistId, item: &str, at: Pos) -> Option<Pos> {
-        self.net_store(id, item).or_else(|| {
-            self.rt
-                .stockpiles
-                .iter()
-                .copied()
-                .filter(|p| !self.hive_hides(*p))
-                .min_by_key(|p| manhattan(*p, at))
-        })
+    /// Where colonist `id` takes what it made at `at`: its networked hut, else the nearest stockpile it may put it in
+    /// that has room, else the nearest.
+    pub(crate) fn product_store(&self, w: &dyn World, id: ColonistId, item: &str, at: Pos) -> Option<Pos> {
+        self.net_store(id, item)
+            .or_else(|| self.bill_stockpile(w, item, at))
+            .or_else(|| self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, at)))
     }
 
     pub(crate) fn take_network(

@@ -46,6 +46,19 @@ pub const SOCIAL_EVERY: u64 = 200;
 const BODY_HOUR: f32 = 1000.0;
 /// Most assignments one dispatch pass makes (keeps path requests per tick bounded).
 pub const ASSIGN_PER_PASS: usize = 3;
+
+/// Not while fleeing, fighting, drafted, escaping or fighting a fire, nor a builder at its building.
+pub(crate) fn may_crouch(c: &Colonist) -> bool {
+    if c.leaving.as_ref().is_some_and(|l| l.escape) {
+        return false;
+    }
+    let Some(task) = &c.task else { return true };
+    match &task.kind {
+        TaskKind::Draft | TaskKind::Flee => false,
+        TaskKind::Job(k) if k.work() == Work::Build || super::fire_fighting::is_fire_work(k) => false,
+        _ => !task.stages.front().is_some_and(|s| matches!(s.action, Action::Attack { .. })),
+    }
+}
 /// The starting cap (MineColonies' `CITIZEN_LIMIT_DEFAULT`); research raises it up to [`MAX_CAP`] (`CITIZEN_LIMIT_MAX`).
 pub const MAX_COLONISTS: usize = 25;
 pub const MAX_CAP: usize = 500;
@@ -53,6 +66,8 @@ pub const MAX_CAP: usize = 500;
 pub const MAX_SITES: usize = 3;
 /// A walk that gets no closer for this long fails with "No Path".
 pub const STUCK_TICKS: u64 = 160;
+/// The cells a walk remembers: going round among these is not getting anywhere.
+const TROD_CELLS: usize = 8;
 /// Still ticks before a builder in its own way steps aside, then before it tries a second spot.
 const STILL_ASIDE: [u16; 2] = [2, 8];
 /// Still ticks in its own way, or short of an item at its pickup spot, after which the job is given up (#680).
@@ -67,6 +82,15 @@ pub const STORE_RETRY: u64 = 2400;
 /// A builder keeps building with what it carries up to this many items before it goes to store them
 /// (MineColonies' builders dump when their inventory fills, not after each block).
 pub const BUILDER_LOAD: u32 = 64;
+/// A miner or feller takes this much of something the stockpile lacks before its pack is full.
+pub const UNLOAD_BATCH: u32 = 16;
+/// How far off the next ripe crop or sheep may be for a load to be kept.
+pub const GATHER_REACH: i32 = 16;
+
+/// A seed that is only sown, never the produce itself.
+fn is_sown_seed(item: &str) -> bool {
+    CROPS.iter().any(|(seed, _)| *seed == item) && !super::crops::CROP_DEFS.iter().any(|d| d.produce == item)
+}
 /// How many pending blueprint parts are open for placement at once, in blueprint order.
 pub const PLACE_WINDOW: usize = 6;
 /// How far a builder places and breaks from: across the ground, and above and below its feet.
@@ -87,6 +111,10 @@ pub const RUN: f64 = 0.85;
 pub const FULL: f32 = 100.0;
 pub const HUNGRY: f32 = 35.0;
 pub const STARVING: f32 = 15.0;
+/// Below this a colonist passing food eats it (#676): a vanilla steak, +40, still fits whole.
+pub const SNACK: f32 = 60.0;
+/// The longest a builder due to bed goes on with the blocks in its reach (#676).
+pub const BED_GROUP_TICKS: u64 = 200;
 /// Hunger lost per tick (40 a day).
 pub const HUNGER_PER_TICK: f32 = 40.0 / 24000.0;
 /// Rest lost per waking tick and gained per sleeping tick.
@@ -662,11 +690,17 @@ pub struct Task {
     pub stood: u16,
     /// Times the current in-the-way stage moved its spot aside (runtime only).
     pub step_asides: u8,
+    /// Cells a walk was lately in, when it last reached a new one or got nearer, its last walking tick, and whether
+    /// it searched again since (runtime only).
+    pub trod: Vec<Pos>,
+    pub trod_at: u64,
+    pub walked_at: u64,
+    pub rewalked: bool,
 }
 
 impl Task {
     pub(crate) fn new(kind: TaskKind, stages: Vec<Stage>, reserved: Vec<(Pos, String, u32)>, now: u64) -> Task {
-        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, stood_at: [f64::MAX; 3], stood: 0, step_asides: 0 }
+        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, stood_at: [f64::MAX; 3], stood: 0, step_asides: 0, trod: Vec::new(), trod_at: now, walked_at: now, rewalked: false }
     }
 }
 
@@ -932,6 +966,8 @@ pub struct Runtime {
     pub guest_retry: HashMap<u128, u64>,
     /// Colonists whose walk to bed just failed with NoPath: until when they wait before retrying.
     pub sleep_retry: HashMap<ColonistId, u64>,
+    /// Builders finishing the blocks in reach though due to bed, since when.
+    pub bed_wait: HashMap<ColonistId, u64>,
     /// Containers that took none of an item, until when.
     pub no_room: HashMap<(Pos, String), u64>,
     /// The colonist storage is being chosen for (set while it steps or is dispatched).
@@ -1073,6 +1109,8 @@ pub struct Runtime {
     pub force_poison: Vec<ColonistId>,
     /// TS4: when the haulers' carried lots last rotted, and when the part pass last ran.
     pub last_carry: Option<u64>,
+    /// The tick and answer of the last food-shortage look, for [`Camp::food_short_now`].
+    pub food_short: std::cell::Cell<Option<(u64, bool)>>,
     pub last_parts: Option<u64>,
     /// RAIDS: the world's raid rules and evolution factor (set before each tick).
     pub raid_settings: super::raids::Settings,
@@ -1974,17 +2012,41 @@ impl Camp {
         id
     }
 
+    fn body_lives(&self, c: &Colonist) -> bool {
+        !self.rt.body_dead.contains(&c.id) && !c.body.slain && !c.body.is_dead()
+    }
+
+    /// Whether the colonist entity `uuid` is one whose death its body decides.
+    pub(crate) fn protects(&self, uuid: u128) -> bool {
+        self.colonists.iter().any(|c| c.uuid == uuid && self.body_lives(c))
+    }
+
     /// Removes a colonist (dismissal), releasing everything it held.
     pub fn remove(&mut self, id: ColonistId) {
         if let Some(i) = self.index(id) {
             self.abort(i);
             self.colonists.remove(i);
+            self.rt.carry.remove(&id);
             for c in &mut self.colonists {
                 if c.mentorship.is_some_and(|p| p.mentor == id) {
                     c.mentorship = None;
                 }
             }
             self.rt.escape.repair_dirty |= self.escape_repairs.remove(&id).is_some();
+        }
+    }
+
+    /// One who leaves takes its own gear; the colony's goods stay where it stood.
+    pub(crate) fn leave_goods(&mut self, i: usize, w: &mut dyn World) {
+        let c = &self.colonists[i];
+        let (id, hired, guard, name) = (c.id, c.hired, c.guards(), c.name.clone());
+        let Some(at) = w.colonist_pos(id).map(block_of) else { return };
+        for (item, n) in keepable(&w.cargo(id), hired, guard) {
+            match w.drop_cargo(id, at, &item, n) {
+                Ok(dropped) if dropped > 0 => self.note_far_drop(at),
+                Ok(_) => {}
+                Err(reason) => log::warn!("foundry: {}: {name} left with {n} {item}: {reason:?}", self.name),
+            }
         }
     }
 
@@ -2650,6 +2712,60 @@ impl Camp {
         self.supply_containers(w).into_iter().filter(|p| self.is_stock(*p)).map(|p| self.available(w, p, item)).sum()
     }
 
+    /// `item` in the stockpile and in the packs that will get there: what the colony already has of it.
+    pub(crate) fn stock_and_packs(&self, w: &dyn World, item: &str) -> u32 {
+        let builds = |c: &Colonist| matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
+        let packs = (0..self.colonists.len())
+            .filter(|&i| self.can_bring(i) && !builds(&self.colonists[i]))
+            .map(|i| w.cargo(self.colonists[i].id).get(item).copied().unwrap_or(0));
+        self.stock(w, item) + packs.sum::<u32>()
+    }
+
+    /// Whether what colonist `i` carries can still come in: it is here, up and takes its own orders.
+    fn can_bring(&self, i: usize) -> bool {
+        let c = &self.colonists[i];
+        c.prisoner.is_none() && !c.drafted && !self.rt.downed.contains(&c.id) && !self.colonist_away_on_caravan(i)
+    }
+
+    /// Whether a stockpile chest takes `item` and has room for it.
+    fn takes_now(&self, w: &dyn World, item: &str) -> bool {
+        self.rt.stockpiles.iter().any(|&p| self.accepts(p, item) && !self.rt.no_room.contains_key(&(p, item.to_owned())) && w.has_room(p, item))
+    }
+
+    /// [`ui::build::food_short`](super::ui::build::food_short), read once a tick.
+    fn food_short_now(&self, w: &dyn World) -> bool {
+        let now = w.time();
+        if let Some((_, short)) = self.rt.food_short.get().filter(|(at, _)| *at == now) {
+            return short;
+        }
+        let short = super::ui::build::food_short(self, w);
+        self.rt.food_short.set(Some((now, short)));
+        short
+    }
+
+    /// Whether these hold a batch of something a stockpile has room for and is short of: under a batch, or under
+    /// its keep minimum.
+    fn owes_stock<'a>(&self, w: &dyn World, mut load: impl Iterator<Item = (&'a String, &'a u32)>) -> bool {
+        load.any(|(item, n)| *n >= UNLOAD_BATCH && self.stock(w, item) < self.wants.get(item).copied().unwrap_or(0).max(UNLOAD_BATCH) && self.takes_now(w, item))
+    }
+
+    /// Whether colonist `i`, on a farm or shearing job, goes on with its load: it has a free slot, more to gather
+    /// is near, nobody waits for what it holds, and a colony short of food is not kept waiting for a harvest.
+    fn keeps_gathering(&self, i: usize, w: &dyn World, job: &Job, cargo: &Counts) -> bool {
+        let id = self.colonists[i].id;
+        if w.cargo_free_slots(id) == 0 || self.owes_stock(w, cargo.iter().filter(|(item, _)| !is_sown_seed(item))) {
+            return false;
+        }
+        let from = w.colonist_pos(id).map(block_of).unwrap_or(job.at);
+        let near = |p: Pos| (0..3).all(|k| (p[k] - from[k]).abs() <= GATHER_REACH);
+        let shearing = job.detail == Detail::Shear;
+        let more = |j: &Job| if shearing { j.detail == Detail::Shear } else { j.detail == Detail::Harvest && still_open(j, w) };
+        if !(near(job.at) && more(job)) && !self.rt.board.iter().any(|j| near(j.at) && more(j)) {
+            return false;
+        }
+        !(cargo.keys().any(|item| super::crops::CROP_DEFS.iter().any(|d| d.produce == item)) && self.food_short_now(w))
+    }
+
     pub(crate) fn stock_for_order(&self, w: &dyn World, item: &str, order: Option<u32>) -> u32 {
         let held: u32 = self.supply_containers(w).into_iter().map(|p| self.available_for_order(w, p, item, order)).sum();
         if held > 0 { held } else { self.ground_available(w, item) }
@@ -2765,6 +2881,12 @@ impl Camp {
         self.fade_pass(dt as u64, fade, now);
         for colonist in &self.colonists {
             w.set_traversal(colonist.id, colonist.body.traversal());
+            // A downed crawler is in a hurry too.
+            w.set_careful(colonist.id, may_crouch(colonist) && !self.rt.downed.contains(&colonist.id));
+            // From its first tick: only the body ends a colonist, so no blow may before it is asked.
+            if self.body_lives(colonist) {
+                w.protect_from_death(colonist.id, true);
+            }
             w.set_bounds(colonist.id, super::areas::of(self, colonist).map(|a| a.cells.0.clone()));
         }
         self.lap(Part::Upkeep);
@@ -3489,7 +3611,7 @@ impl Camp {
         self.plan_cooking(w, &mut board);
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
-        let cobblestone = self.stock(w, "minecraft:cobblestone");
+        let cobblestone = self.stock_and_packs(w, "minecraft:cobblestone");
         super::mine_ask::plan(self, cobblestone);
         self.plan_diet(w, now);
         self.plan_needs(now);
@@ -4120,7 +4242,11 @@ impl Camp {
                     }
                 }
                 for (item, n) in need {
-                    let carried: u32 = self.colonists.iter().map(|c| w.cargo(c.id).get(&item).copied().unwrap_or(0)).sum();
+                    // A digger keeps its load while it works, eats or sleeps, so that is not on its way to the site.
+                    let kept = |k: &TaskKind| matches!(k, TaskKind::Sleep | TaskKind::Eat | TaskKind::Job(JobKey::Dig { .. } | JobKey::MineSet { .. } | JobKey::Chop { .. }));
+                    let carried: u32 = (0..self.colonists.len())
+                        .filter(|&i| self.can_bring(i) && !self.colonists[i].task.as_ref().is_some_and(|t| kept(&t.kind)))
+                        .map(|i| w.cargo(self.colonists[i].id).get(&item).copied().unwrap_or(0)).sum();
                     let incoming: u32 = self
                         .colonists
                         .iter()
@@ -4551,7 +4677,7 @@ impl Camp {
         };
         let ordered = matches!(self.colonists[i].order, Some(DirectOrder::MoveTo(_))) || matches!(kind, Some(TaskKind::Order));
         let sleep_wait = self.rt.sleep_retry.get(&id).is_some_and(|&until| now < until);
-        if bedtime && !self.colonists[i].asleep && !sleep_wait && !guarding && !busy_defending && !emergency && !ordered && !matches!(kind, Some(TaskKind::Sleep) | Some(TaskKind::Eat)) {
+        if bedtime && !self.colonists[i].asleep && !sleep_wait && !guarding && !busy_defending && !emergency && !ordered && !matches!(kind, Some(TaskKind::Sleep) | Some(TaskKind::Eat)) && !self.finishes_group(i, &*w, pos, now) {
             match self.plan_sleep(i, now) {
                 Some(task) => {
                     self.abort(i);
@@ -4564,6 +4690,7 @@ impl Camp {
         }
         if !bedtime {
             self.rt.sleep_retry.remove(&id);
+            self.rt.bed_wait.remove(&id);
         }
         if !bedtime && !self.colonists[i].sick && (self.colonists[i].asleep || matches!(kind, Some(TaskKind::Sleep))) {
             if std::mem::take(&mut self.colonists[i].asleep) {
@@ -4573,6 +4700,67 @@ impl Camp {
             self.colonists[i].status = idle();
         }
         self.run_stage(i, w, pos, now);
+    }
+
+    /// Whether colonist `i`, due to bed, first finishes the blocks it reaches from where it stands (#676). A planned
+    /// sleep hour and exhaustion send it at once.
+    fn finishes_group(&mut self, i: usize, w: &dyn World, pos: Vec3, now: u64) -> bool {
+        let c = &self.colonists[i];
+        if c.rest < super::schedule::EXHAUSTED || self.hour_kind(i, w) != super::schedule::HourKind::Anything {
+            return false;
+        }
+        let in_reach = c.task.as_ref().is_some_and(|t| matches!(&t.kind, TaskKind::Job(k) if super::task_queue::queueable(k))
+            && t.stages.front().is_some_and(|s| match &s.action {
+                Action::Place { pos: block, .. } | Action::Break { pos: block, .. } | Action::SwapBlock { pos: block, .. } => within_build_range(pos, *block),
+                _ => false,
+            }));
+        in_reach && now < *self.rt.bed_wait.entry(c.id).or_insert(now) + BED_GROUP_TICKS
+    }
+
+    /// Eats from a store it passes within reach of on its way somewhere else (#676): no detour, and only what a
+    /// normal meal may be. None while the larder is short, so what there is goes to the hungry.
+    fn eat_in_passing(&mut self, i: usize, w: &mut dyn World, pos: Vec3, now: u64) {
+        let c = &self.colonists[i];
+        let id = c.id;
+        // A look every few ticks: a walker covers about a block in that.
+        if c.hunger >= SNACK || c.prisoner.is_some() || (now + u64::from(id.0)) % 5 != 0
+            || c.task.as_ref().is_none_or(|t| t.kind == TaskKind::Eat) || self.food_short_now(w) {
+            return;
+        }
+        let Some((from, item)) = self.passing_food(i, w, pos) else { return };
+        let got = if self.is_terminal(from) { self.take_network(w, id, from, &item, 1) } else { w.take(id, from, Face::Up, &item, 1) };
+        let Ok(got @ 1..) = got else { return };
+        let held = w.cargo(id).get(&item).copied().unwrap_or(0);
+        self.ledger_took(id, from, &item, got, now, held, 0);
+        let hunger = self.colonists[i].hunger;
+        if self.act(i, w, &Action::Eat { item: item.clone() }, now).is_ok() {
+            log::info!("foundry: {}: colonist c{} eats {item} in passing at food {hunger:.0}", self.name, id.0);
+        }
+    }
+
+    /// The food points one `item` gives.
+    fn meal_value(&self, item: &str) -> f32 {
+        let food = super::food::portion(item, self.rt.rules.food_rebalance).map_or_else(|| nutrition(item).unwrap_or(0) as f32, |p| p.0);
+        food * 5.0 * super::research_effects::saturation_mult(self)
+    }
+
+    /// The best plain meal in a store colonist `i` at `pos` reaches, nothing between them.
+    fn passing_food(&self, i: usize, w: &dyn World, pos: Vec3) -> Option<(Pos, String)> {
+        let c = &self.colonists[i];
+        let read = |p| super::escape::base(w, p);
+        let in_reach = |p: Pos| {
+            let middle = [f64::from(p[0]) + 0.5, f64::from(p[1]) + 0.25, f64::from(p[2]) + 0.5];
+            let open = |q| if q == p { super::pathing::Cell::AIR } else { read(q) };
+            dist2(pos, p) <= REACH2 && !super::infest::forbids(self, c, p) && super::pathing::clear_reach(&open, pos, middle)
+        };
+        self.food_supply_containers(w).into_iter().filter(|&p| in_reach(p)).find_map(|p| {
+            self.contents(w, p).unwrap_or_default().into_keys()
+                .filter(|k| super::food::pack_rank(k) == Some(0) && super::diet::takes(self, k, c.hunger)
+                    && !super::food::def(k).is_some_and(|f| f.raw && !f.raw_safe)
+                    && self.available(w, p, k) > 0 && self.seed_spare(w, k) > 0 && c.hunger + self.meal_value(k) <= 100.0)
+                .max_by_key(|k| nutrition(k))
+                .map(|k| (p, k))
+        })
     }
 
     /// Whether colonist `i` sleeps now. Night owls keep the other hours: asleep by day, at work by night.
@@ -4636,7 +4824,7 @@ impl Camp {
                     let open = self.shelters(i).filter(|&p| !super::infest::keeps_out(self, &self.colonists[i], p));
                     let safe = hostility::refuge(open, pos, threat.pos).unwrap_or_else(|| self.safe_spot(&threat, pos));
                     self.colonists[i].task = Some(Task::new(TaskKind::Flee, vec![Stage::new(safe, Action::Watch)], vec![], now));
-                    self.colonists[i].status = line!("status.foundry_settlements.fleeing", "Fleeing a %s", super::Arg::entity(&threat.kind));
+                    self.colonists[i].status = line!("status.foundry_settlements.fleeing", "Fleeing the %s", super::Arg::entity(&threat.kind));
                 }
             }
             _ if fleeing => {
@@ -4658,7 +4846,7 @@ impl Camp {
         let mut task = Task::new(TaskKind::Job(key), vec![Stage::new(block_of(threat.pos), Action::Attack { target: threat.handle })], vec![], now);
         task.worked = HIT_EVERY * 100;
         self.colonists[i].task = Some(task);
-        self.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting a %s", super::Arg::entity(&threat.kind));
+        self.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting the %s", super::Arg::entity(&threat.kind));
     }
 
     /// Somewhere away from a threat: ten blocks straight away from it, kept inside the camp, and
@@ -4770,6 +4958,10 @@ impl Camp {
         if super::animals::leading::before_stage(self, i, w, pos, now) {
             return;
         }
+        let edge = match self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| &s.action) {
+            Some(Action::PickUp { handle }) => self.edge_reach(i, &*w, *handle).is_some(),
+            _ => false,
+        };
         let Some(task) = self.colonists[i].task.as_mut() else { return };
         let Some(mut stage) = task.stages.front().cloned() else {
             self.finish(i, now);
@@ -4805,7 +4997,7 @@ impl Camp {
                     w.stop(id);
                     return;
                 }
-                (at.map(|p| (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0), at)
+                (at.map(|p| edge || (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0), at)
             }
             _ => (None, None),
         };
@@ -4850,6 +5042,24 @@ impl Camp {
                 task.since = at;
                 task.repathed = false;
             }
+            // A walker may report ground gained while its colonist jitters in place: the cells it walks tell.
+            if now > task.walked_at + 10 {
+                task.trod.clear();
+                task.trod_at = now;
+            }
+            task.walked_at = now;
+            let cell = block_of(pos);
+            let new_cell = !task.trod.contains(&cell);
+            if new_cell {
+                if task.trod.len() == TROD_CELLS {
+                    task.trod.remove(0);
+                }
+                task.trod.push(cell);
+            }
+            if new_cell || closer {
+                task.trod_at = now;
+                task.rewalked = false;
+            }
             let (since, asides) = (task.since, task.step_asides);
             // In reach, and only its own body or footing is in the way (#680): it takes a quicker way out at once,
             // and waits little when it does not move. One walking off the block is left to walk.
@@ -4883,6 +5093,7 @@ impl Camp {
                     task.since = now;
                     task.best = f64::INFINITY;
                     task.repathed = false;
+                    task.trod_at = now;
                     // The walker keeps its old path to a goal this near for a second otherwise (#680).
                     w.repath(id);
                 }
@@ -4894,7 +5105,7 @@ impl Camp {
                 self.give_up_stage(i, w, pos, stage.at, now);
                 return;
             }
-            let timed_out = gained.is_none() && now > task.since + STUCK_TICKS;
+            let timed_out = gained.is_none() && now > task.since + STUCK_TICKS || now > task.trod_at + STUCK_TICKS;
             if let Action::Attack { target } = stage.action {
                 if gained.is_none() && now > task.since + super::reach::GIVE_UP_TICKS {
                     let at = [f64::from(stage.at[0]) + 0.5, f64::from(stage.at[1]), f64::from(stage.at[2]) + 0.5];
@@ -4919,6 +5130,7 @@ impl Camp {
                         task.rescued = true;
                         task.best = f64::INFINITY;
                         task.since = now;
+                        task.trod_at = now;
                         w.stop(id);
                         w.place_colonist(id, spot);
                         if let Some(ai) = &mut self.ai { ai.rescue(id); }
@@ -4951,6 +5163,10 @@ impl Camp {
                 task.repathed = true;
                 w.repath(id);
             }
+            if now > task.trod_at + STUCK_TICKS / 2 && !task.rewalked {
+                task.rewalked = true;
+                w.repath(id);
+            }
             let task = self.colonists[i].task.as_ref().expect("task checked above");
             let urgent = fleeing || task.kind == TaskKind::Draft || matches!(stage.action, Action::Attack { .. }) || matches!(&task.kind, TaskKind::Job(k) if super::fire_fighting::is_fire_work(k));
             let pace = traits::move_mult(&self.colonists[i].traits) * f64::from(super::research_effects::walk_mult(self));
@@ -4965,6 +5181,7 @@ impl Camp {
                 let reserved: std::collections::HashSet<u64> = self.rt.claims.keys().filter_map(|key| match key { JobKey::Collect { handle } => Some(*handle), _ => None })
                     .chain(self.colonists.iter().filter_map(|colonist| colonist.task.as_ref()).flat_map(|task| task.stages.iter()).filter_map(|stage| match &stage.action { Action::PickUp { handle } => Some(*handle), _ => None })).collect();
                 super::loose_items::collect_on_route(w, id, pos, self.center, &reserved);
+                self.eat_in_passing(i, w, pos, now);
             }
             return;
         }
@@ -5257,6 +5474,26 @@ impl Camp {
         w.stop(id);
     }
 
+    /// The middle of its cell, when colonist `i` may take the item from there (#668): the step-asides failed, the
+    /// item is out of reach only because it stands at the cell's edge, nothing is between, and it is nobody else's.
+    fn edge_reach(&self, i: usize, w: &dyn World, handle: u64) -> Option<Vec3> {
+        let id = self.colonists[i].id;
+        let task = self.colonists[i].task.as_ref()?;
+        let at = task.stages.front()?.at;
+        let pos = w.colonist_pos(id)?;
+        if block_of(pos) != at || task.stood < STILL_GIVE_UP / 2 {
+            return None;
+        }
+        let loose = w.loose_position(handle, at)?;
+        let middle = [f64::from(at[0]) + 0.5, pos[1], f64::from(at[2]) + 0.5];
+        let far = |from: Vec3| (0..3).map(|k| (loose[k] - from[k]).powi(2)).sum::<f64>() > 9.0;
+        let takes = |s: &Stage| matches!(s.action, Action::PickUp { handle: h } if h == handle);
+        let theirs = self.rt.claims.get(&JobKey::Collect { handle }).is_some_and(|c| *c != id)
+            || self.colonists.iter().any(|c| c.id != id && c.task.as_ref().is_some_and(|t| t.stages.iter().any(takes)));
+        let read = |p| super::escape::base(w, p);
+        (far(pos) && !far(middle) && !theirs && super::pathing::clear_reach(&read, pos, loose)).then_some(middle)
+    }
+
     /// A spot by `at` for a stuck colonist two or more levels off it or on a building site, else `None`.
     fn freeing_spot(&self, w: &dyn World, pos: Vec3, at: Pos, close: f64) -> Option<Pos> {
         let here = block_of(pos);
@@ -5456,7 +5693,9 @@ impl Camp {
                 Ok(true)
             }
             Action::Harvest { pos } => {
+                let before = w.cargo(id);
                 w.harvest(id, *pos)?;
+                self.picked_lots(id, &before, &w.cargo(id), now);
                 self.blight_harvested(*pos);
                 self.colonists[i].record_harvest(now);
                 Ok(true)
@@ -5582,7 +5821,16 @@ impl Camp {
                 Ok(true)
             }
             Action::PickUp { handle } => {
-                if w.pick_up(id, *handle)? == 0 {
+                let got = match self.edge_reach(i, &*w, *handle) {
+                    Some(from) => {
+                        let apart = |(a, b): (Vec3, Vec3)| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+                        let reach = w.colonist_pos(id).zip(w.loose_position(*handle, block_of(from))).map_or(0.0, apart);
+                        log::info!("foundry: {}: colonist c{} takes an item from the edge of its cell, reach {reach:.2}", self.name, id.0);
+                        w.pick_up_from(id, *handle, from)?
+                    }
+                    None => w.pick_up(id, *handle)?,
+                };
+                if got == 0 {
                     return Err(Reason::NoStorageSpace);
                 }
                 Ok(true)
@@ -6345,15 +6593,31 @@ impl Camp {
                     (JobKey::Collect { handle }, Some(held)) => w.items(job.at, 1).iter().any(|l| l.handle == *handle && l.item == *item && held + l.count <= BUILDER_LOAD && (w.cargo_free_slots(self.colonists[i].id) > 0 || held + l.count <= w.max_stack(item))),
                     _ => false,
                 },
-            Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
+            Detail::Replant { sapling: item } => cargo.contains_key(item),
+            // Farmers and shearers gather what is near in one go before they store it.
+            Detail::Harvest | Detail::Till | Detail::Plant { .. } | Detail::Shear => self.keeps_gathering(i, w, job, &cargo),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
-            // Miners and fellers unload only once every slot is taken.
-            Detail::Chop { .. } | Detail::Dig { .. } | Detail::MineSet { .. } => w.cargo_free_slots(self.colonists[i].id) > 0,
+            // Miners and fellers unload once every slot is taken, or sooner with a batch the stockpile is short of.
+            Detail::Chop { .. } | Detail::Dig { .. } | Detail::MineSet { .. } => w.cargo_free_slots(self.colonists[i].id) > 0
+                && !self.owes_stock(w, cargo.iter().filter(|(item, _)| !super::mine_site::is_supply(item))),
             // FILTH-FL4: scrubbing needs no free hands.
             Detail::Tidy { .. } => true,
             Detail::RepairPower { block, .. } => cargo.contains_key(block),
             _ => false,
         };
+        // Storing a harvest keeps what is about to be sown: a seed for each cell to sow or about to be cut, or
+        // the job's own potato or carrot.
+        if !uses && matches!(job.detail, Detail::Harvest | Detail::Till | Detail::Plant { .. }) {
+            let sown = if let Detail::Plant { seed } = &job.detail { Some(seed) } else { None };
+            cargo.retain(|item, n| {
+                if is_sown_seed(item) {
+                    let need = self.rt.board.iter().filter(|j| matches!(&j.detail, Detail::Plant { seed } if seed == item) || j.detail == Detail::Harvest).count();
+                    *n = n.saturating_sub(need as u32);
+                }
+                *n > 0 && sown != Some(item)
+            });
+        }
+        let uses = uses || cargo.is_empty();
         (cargo, uses)
     }
 
@@ -7090,7 +7354,7 @@ impl Camp {
             }
             Detail::CookUnload { output, count } | Detail::SmeltUnload { output, count } => {
                 let station = job.at;
-                let dest = self.product_store(self.colonists[i].id, output, station).ok_or(Reason::NoStorageSpace)?;
+                let dest = self.product_store(w, self.colonists[i].id, output, station).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(station, Action::Take { from: station, face: Face::Down, item: output.clone(), count: *count, plain: false }));
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: output.clone(), count: *count }));
             }
@@ -7906,7 +8170,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", Arg::item(ore)),
         Detail::SmeltUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", Arg::item(output)),
         Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&recipe.output)),
-        Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight a %s", super::Arg::entity(kind)),
+        Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight the %s", super::Arg::entity(kind)),
         Detail::Patrol => line!("job.foundry_settlements.patrol", "Patrol"),
         Detail::Revive => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Treat { .. } => line!("job.foundry_settlements.treat", "Treat a patient"),
@@ -7925,7 +8189,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::MachineUnload { item, .. } => line!("job.foundry_settlements.unload", "Unload %s", Arg::item(item)),
         Detail::CraftStep { item, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(item)),
         Detail::MachineRun { .. } => line!("job.foundry_settlements.machine_run", "Run a machine at %s", at(job.at)),
-        Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt a %s", super::Arg::entity(kind)),
+        Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt the %s", super::Arg::entity(kind)),
         Detail::Tidy { block, .. } if super::beauty::is_filth_block(block) => {
             let name = super::filth::Kind::of_block(block).map_or_else(|| Arg::item(block), |k| k.line().into());
             line!("job.foundry_settlements.clean_filth", "Clean up %s at %s", name, at(job.at))

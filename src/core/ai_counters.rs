@@ -12,7 +12,7 @@ use super::camp::{
     BACKOFF_TICKS, Camp, HUNGRY, STARVING, TaskKind, block_of, in_cell, still_open, supports_worker,
     within_build_range,
 };
-use super::jobs::{Action, JobKey, REACH2};
+use super::jobs::{Action, Detail, JobKey, REACH2};
 use super::{ColonistId, Line, Vec3, Work, World, dist2};
 use crate::line;
 
@@ -32,6 +32,8 @@ pub const PAUSE_LIMIT: u64 = 5;
 pub const IDLE_LIMIT_PERCENT: u64 = 5;
 /// Idle with open work this long at a stretch is noted with what was open (10 s).
 pub const IDLE_NOTE: u64 = 200;
+/// How many of the longest held up jobs the table names.
+const HELD_LINES: usize = 8;
 /// How many breaches are kept with what the colonist was doing.
 const NOTE_CAP: usize = 300;
 
@@ -105,6 +107,8 @@ pub struct AiCounters {
     /// Ticks sampled since they were turned on.
     pub ticks: u64,
     watch: BTreeMap<ColonistId, Watch>,
+    /// Ticks colonists stood by held up work, by the job and what kept them from it.
+    held: BTreeMap<String, u64>,
     /// The first breaches, each with what the colonist was doing then.
     notes: Vec<String>,
     /// Turned on since the server started; `false` for counters that came back with the save.
@@ -157,8 +161,9 @@ impl Watch {
 /// What the camp shows of one colonist this tick.
 struct Seen {
     at: Vec3,
-    /// `None`: not a time it works; else whether it stands idle with work open to it, or with held up work only.
-    idle: Option<(bool, bool)>,
+    /// `None`: not a time it works; else whether it stands idle with work open to it, or what held up work it
+    /// stands by.
+    idle: Option<(bool, Option<String>)>,
     hungry: bool,
     tired: bool,
     walking: bool,
@@ -210,11 +215,17 @@ impl Camp {
             };
             let watch = ai.entry(id);
             let mut broke = Vec::new();
-            if let Some((idle, held_up)) = seen.idle {
+            if let Some((idle, held_up)) = &seen.idle {
                 watch.counts.work_ticks += 1;
-                watch.counts.idle_ticks += u64::from(idle);
-                watch.counts.held_up_ticks += u64::from(held_up);
+                watch.counts.idle_ticks += u64::from(*idle);
+                watch.counts.held_up_ticks += u64::from(held_up.is_some());
             }
+            if let Some((_, Some(what))) = &seen.idle {
+                if ai.held.len() < NOTE_CAP || ai.held.contains_key(what) {
+                    *ai.held.entry(what.clone()).or_default() += 1;
+                }
+            }
+            let watch = ai.entry(id);
             watch.idle_run = match seen.idle {
                 Some((true, _)) => watch.idle_run + 1,
                 _ => 0,
@@ -353,7 +364,7 @@ impl Camp {
         let idle = (free && !bedtime && !self.off_hours(i, w) && !c.asleep && !c.sick && !c.is_child(now))
             .then(|| {
                 let open = resting && self.open_work(i, w);
-                (open, resting && !open && self.held_up_work(i, w))
+                (open, (resting && !open).then(|| self.held_up_work(i, w)).flatten())
             });
         let hungry = c.hunger < if c.asleep { STARVING } else { HUNGRY }
             && self.food_source(i, w, now).is_some();
@@ -411,15 +422,34 @@ impl Camp {
         self.choose(i, w).is_some_and(|j| still_open(&j, w))
     }
 
-    /// Whether the board holds a free job of colonist `i`'s trades, whatever keeps the colonist from it.
-    fn held_up_work(&self, i: usize, w: &dyn World) -> bool {
+    /// The first free job of colonist `i`'s trades on the board, whatever keeps the colonist from it, with
+    /// what does.
+    fn held_up_work(&self, i: usize, w: &dyn World) -> Option<String> {
         let c = &self.colonists[i];
-        self.rt.board.iter().any(|j| {
+        let j = self.rt.board.iter().find(|j| {
             !self.rt.claims.contains_key(&j.key)
                 && self.permitted(c, j)
                 && self.job_priority(c, &j.key).is_some()
                 && still_open(j, w)
-        })
+        })?;
+        let key = format!("{:?}", j.key);
+        let kind = key.split([' ', '(']).next().unwrap_or_default();
+        let why = if let Some((_, reason)) = self.rt.backoff.get(&j.key) {
+            format!("waits after a failed try ({reason:?})")
+        } else if self.rt.reach.blocks(c.id, j.at) {
+            "no way to it".into()
+        } else if self.retry_later(c.id, &j.key) {
+            "tried again later".into()
+        } else if self.clear_occupied_elsewhere(i, w, j) {
+            "someone stands there".into()
+        } else if let Detail::Place { item, .. } = &j.detail && self.awaiting_material(c.id, &j.key, item) {
+            format!("waits for {item}")
+        } else if !w.cargo_overflow(c.id).is_empty() {
+            "its hands are full".into()
+        } else {
+            "not offered".into()
+        };
+        Some(format!("{kind} at {:?}: {why}", j.at))
     }
 
     /// Whether a block job it could take, or holds, lies in reach while it has no task.
@@ -498,6 +528,9 @@ impl Camp {
             line!("message.foundry_settlements.ai_all", "All"),
             &total,
         ));
+        let mut held: Vec<(&String, &u64)> = ai.held.iter().collect();
+        held.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+        out.extend(held.into_iter().take(HELD_LINES).map(|(what, ticks)| Line::lit(format!("held up {ticks} ticks by {what}"))));
         // Nothing sampled yet: no verdict.
         if ai.ticks == 0 {
             return out;

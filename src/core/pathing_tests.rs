@@ -448,6 +448,17 @@ fn the_walker_opens_a_gate_ahead_and_shuts_it_behind() {
 }
 
 #[test]
+fn an_open_gate_passed_through_stays_open() {
+    let mut land = Land::flat();
+    for z in -12..=12 {
+        land.set([2, 1, z], "minecraft:oak_fence", false, &[FENCE]);
+    }
+    land.set([2, 1, 0], "minecraft:oak_fence_gate", true, &[]);
+    let (_, doors, _) = follow(&land, &mut Walker::default(), [-1.5, 1.0, 0.5], [6, 1, 0]);
+    assert!(doors.is_empty(), "a handler or player holds it open: {doors:?}");
+}
+
+#[test]
 fn a_gate_stood_in_at_a_stop_is_shut_once_it_is_left() {
     let mut land = Land::flat();
     for z in -12..=12 {
@@ -521,6 +532,14 @@ fn wooden_doors_open_from_both_sides_and_shut_behind() {
         assert!(doors.contains(&([2, 1, 0], true)), "{from:?}: {doors:?}");
         assert_eq!(doors.last(), Some(&([2, 1, 0], false)), "{from:?}: {doors:?}");
     }
+}
+
+#[test]
+fn a_door_found_open_is_shut_behind_once_passed_through() {
+    let land = walled("minecraft:oak_door", true, &[[0.0, 0.0, 0.0, 1.0, 1.0, 0.1875]]);
+    let (at, doors, _) = follow(&land, &mut Walker::default(), mid([0, 1, 0], 1.0), [6, 1, 0]);
+    assert!((at[0] - 6.0).abs() < 2.0, "{at:?}");
+    assert_eq!(doors.last(), Some(&([2, 1, 0], false)), "{doors:?}");
 }
 
 /// Two floors four apart in a 7x7 shell, joined only by a ladder on the north wall through a hole,

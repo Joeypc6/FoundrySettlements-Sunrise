@@ -153,7 +153,50 @@ fn a_networked_worker_stores_into_its_hut_terminal() {
     assert!(run(&mut camp, &mut m, 1000, |_, m| m.net_items.get(COBBLE)
         == Some(&10)));
     assert!(m.containers[&STOCK].is_empty());
-    assert_eq!(camp.product_store(id, BREAD, STOCK), Some(TERMINAL));
+    assert_eq!(camp.product_store(&m, id, BREAD, STOCK), Some(TERMINAL));
+}
+
+#[test]
+fn what_was_made_goes_past_a_full_chest_to_one_with_room() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let far: Pos = [STOCK[0] + 4, STOCK[1], STOCK[2]];
+    camp.rt.stockpiles = vec![STOCK, far];
+    let id = camp.colonists[0].id;
+    m.full.push(STOCK);
+    assert_eq!(camp.product_store(&m, id, BREAD, STOCK), Some(far));
+    m.full.push(far);
+    assert_eq!(camp.product_store(&m, id, BREAD, STOCK), Some(STOCK), "all full: the nearest, as before");
+}
+
+#[test]
+fn what_was_made_goes_only_to_a_chest_it_may_be_put_in() {
+    // A full near chest, a second one that may not take it, a third that may.
+    let (near, second, third) = (STOCK, [STOCK[0] + 2, STOCK[1], STOCK[2]], [STOCK[0] + 4, STOCK[1], STOCK[2]]);
+    for barred in ["a filter", "another claim", "no way there"] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        camp.rt.stockpiles = vec![near, second, third];
+        let id = camp.colonists[0].id;
+        camp.rt.acting = Some(id);
+        m.full.push(near);
+        let mut item = COBBLE;
+        match barred {
+            // Only a freezer takes a corpse.
+            "a filter" => {
+                item = "foundry_settlements:corpse";
+                camp.freezer.boxes.push(crate::core::icebox::IceBox { pos: third, kind: Some(crate::core::icebox::IceKind::Packed), left: 10_000, queued: 0 });
+            }
+            "another claim" => {
+                m.blocks.insert(second, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+                m.foreign_storage.push(second);
+            }
+            _ => {
+                camp.rt.no_path.insert((id, second), m.time + 100);
+            }
+        }
+        assert_eq!(camp.product_store(&m, id, item, near), Some(third), "{barred}");
+    }
 }
 
 #[test]

@@ -152,6 +152,11 @@ fn a_block_nobody_has_the_material_for_is_not_open_work() {
         (6, 3, 3),
         "it waits for shingles, and the table says so"
     );
+    let report: Vec<String> = camp.ai_report().iter().map(|l| l.to_english()).collect();
+    assert!(
+        report.iter().any(|l| l == "held up 3 ticks by Place at [2, 64, 0]: waits for foundry_settlements:shingles"),
+        "{report:?}"
+    );
 }
 
 #[test]
