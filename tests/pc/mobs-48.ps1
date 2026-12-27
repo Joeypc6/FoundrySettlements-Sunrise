@@ -292,10 +292,11 @@ if ($part -eq '2') {
 }
 
 if ($part -eq '3') {
-    Try-Cmd 'difficulty easy'
     Cmd 'tp @s 0 101 0' | Out-Null
     Ctl wait 40 | Out-Null
     Flat-Site
+    # After Flat-Site, which sets Peaceful: the bosses and the witch are monsters.
+    Try-Cmd 'difficulty easy'
     Go 0.5 100 0.5 0 0
     Say 'foundry found MobTest' | Out-Null
     $name = @(Recruit 1)[0]
