@@ -464,7 +464,7 @@ fn an_order_worked_out_later_uses_the_count_taken_a_moment_ago() {
 #[test]
 fn counting_stops_checking_cells_once_a_drop_has_enough() {
     let reads = |rows: i32| {
-        let (mut m, mut camp) = slab();
+        let (m, mut camp) = slab();
         camp.add_zone(ZoneKind::Mine, [2, 63, 2], [65, 63, 1 + rows])
             .unwrap();
         m.block_reads.set(0);

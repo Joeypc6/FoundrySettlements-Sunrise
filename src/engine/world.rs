@@ -2344,7 +2344,6 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn burn_ticks(&self, item: &str) -> Option<u32> {
-        use mod_api::prelude::ItemsHost;
         let host = self.host.borrow();
         let id = Identifier::parse(super::weapon_profiles::native_id(&**host, item)).ok()?;
         let ticks = host.item_burn_time(host.item_key(&id)?)?;
