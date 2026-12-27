@@ -136,7 +136,8 @@ fn animal_lines(host: &mut dyn ServerHost, req: &jade::Request, e: EntityRef, li
     }
     let saved = super::animals::read(host, e);
     let def = super::animals::def(&*host, &kind);
-    let data = jade_view::card_data(saved, def.as_ref());
+    let kept = saved.is_none() && super::animals::tame::has_keeper(host, e, def.as_ref());
+    let data = jade_view::card_data(saved, def.as_ref(), kept, super::animals::table::get(e.id().get()).mad);
     let mut facts = mob_facts(host, req.player, e, &kind);
     let mut found = Vec::new();
     if let Some(data) = data {

@@ -148,11 +148,23 @@ fn animal_jade_shows_wildness_only_for_wild_animals_with_a_definition() {
     let owned = AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() };
     assert!(text(&owned, Some(&def)).is_empty());
 
-    let untouched = card_data(None, Some(&def)).expect("a wild animal with nothing saved still has a card");
+    let untouched = card_data(None, Some(&def), false, false).expect("a wild animal with nothing saved still has a card");
     let mad: Vec<_> = animal_lines(Flags { mad: true, ..Flags::default() }, &untouched, Some(&def), None, None, false, false, 0).iter().map(crate::core::line::Line::to_english).collect();
     assert_eq!(mad, ["Wildness 35%%, handling 6", "Provoked"]);
-    assert_eq!(card_data(Some(owned.clone()), None), Some(owned));
-    assert_eq!(card_data(None, None), None, "a kind that is no animal has no card");
+    assert_eq!(card_data(Some(owned.clone()), None, false, false), Some(owned));
+}
+
+#[test]
+fn animal_jade_gives_no_card_to_pets_or_excluded_kinds_with_nothing_saved() {
+    use crate::core::animals::data::{AnimalDef, unlisted};
+    let excluded = unlisted("butterflies:butterfly", false, true, true);
+    assert_eq!(card_data(None, excluded.as_ref(), false, true), None, "an excluded kind has no card, mad or not");
+    let tameable = AnimalDef::default();
+    assert_eq!(card_data(None, Some(&tameable), true, false), None, "someone else's pet");
+    assert_eq!(card_data(None, Some(&tameable), true, true), None);
+    let own_mods = AnimalDef { tameable: Some(false), ..Default::default() };
+    assert_eq!(card_data(None, Some(&own_mods), false, false), None, "a kind Foundry cannot tame");
+    assert!(card_data(None, Some(&own_mods), false, true).is_some(), "but its madness shows");
 }
 
 fn test_animal_body() -> crate::core::health::CreatureBody {

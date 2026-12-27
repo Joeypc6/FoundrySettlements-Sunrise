@@ -119,9 +119,9 @@ pub fn lines(flags: Flags, data: &AnimalData, def: Option<&super::animals::data:
     out
 }
 
-/// What an animal's card is read from: an untouched wild one has nothing saved, yet shows its wildness and temper.
-pub fn card_data(saved: Option<AnimalData>, def: Option<&super::animals::data::AnimalDef>) -> Option<AnimalData> {
-    saved.or_else(|| def.map(|_| AnimalData::default()))
+/// An untouched animal has nothing saved: a wild one that can be tamed, or has gone mad, still has a card.
+pub fn card_data(saved: Option<AnimalData>, def: Option<&super::animals::data::AnimalDef>, kept: bool, mad: bool) -> Option<AnimalData> {
+    saved.or_else(|| def.filter(|d| !kept && (d.tameable() || mad)).map(|_| AnimalData::default()))
 }
 
 pub fn animal_health_lines(body: &super::health::CreatureBody) -> Vec<Line> {

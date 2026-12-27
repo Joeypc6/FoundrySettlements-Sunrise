@@ -761,6 +761,13 @@ fn mod_owner(host: &mut dyn ServerHost, animal: EntityRef, def: &AnimalDef) -> O
     animal.nbt(host).and_then(|saved| saved_owner(&saved, own))
 }
 
+/// Whether someone already has this animal: tamed the game's way, Foundry's, or its own mod's.
+pub(crate) fn has_keeper(host: &mut dyn ServerHost, animal: EntityRef, def: Option<&AnimalDef>) -> bool {
+    host.living(animal).and_then(|l| l.is_tamed(&*host)) == Some(true)
+        || super::table::get(animal.id().get()).tamed
+        || def.is_some_and(|d| mod_owner(host, animal, d).is_some())
+}
+
 fn handled_by_own_mod(host: &mut dyn ServerHost, animal: EntityRef, def: &AnimalDef) -> bool {
     let owner = mod_owner(host, animal, def);
     core_tame::own_mod_handles(def, owner)
