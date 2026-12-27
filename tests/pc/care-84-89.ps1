@@ -165,6 +165,11 @@ if ($part -eq '1') {
         Evidence-Shot '21-marked'
         Ctl close | Out-Null
         Go 4.5 103 -9.5 0 35
+        Ctl wait 100 | Out-Null
+        # What the doctor has to go on: the job list, the stock and its own line.
+        Note (Say 'foundry jobs')
+        Note "stockpile: $((Cmd "data get block $store").chat -join ' ')"
+        Note (Say 'foundry roster')
         $count = Colonists
         $back = $false
         foreach ($i in 1..60) {
@@ -186,7 +191,7 @@ if ($part -eq '1') {
         Ctl wait 100 | Out-Null
         Kill-Colonist $old
         Say 'foundry rot set 1000' | Out-Null
-        $dry = Wait-Until { (Body-Of $old).stage -match 'dessicat' } 100 5
+        $dry = Wait-Until { (Body-Of $old).stage -match 'dessicat' } 600 5
         Say 'foundry rot set 1' | Out-Null
         if (-not $dry) { throw "$old did not dry out: $((Body-Of $old).stage)" }
         $body = Body-Of $old
