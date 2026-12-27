@@ -1303,7 +1303,8 @@ impl PowerGrid {
                         budget_amps = budget_amps.saturating_sub(used);
                         emitted += used;
                     }
-                    if spare && budget_amps > 0 {
+                    // Beside a packet of its own it would be a second amp, and a thin cable burns.
+                    if spare && emitted == 0 && budget_amps > 0 {
                         let faces = Face::ALL.into_iter().filter(|&f| t.emits_on_face(f));
                         emitted += self.inject_spare(pos, faces, low_v, rules, events);
                     }

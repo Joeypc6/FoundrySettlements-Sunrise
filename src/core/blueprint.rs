@@ -240,7 +240,7 @@ pub fn stands<W: super::World + ?Sized>(w: &W, at: Pos, placed: &str, want: &str
     same_block(placed, want)
         || (want == "minecraft:grass_block" && placed == "minecraft:dirt" && {
             let above = [at[0], at[1] + 1, at[2]];
-            let lets_light = w.block(above).id().is_none_or(|id| id.ends_with("glass") || id.ends_with("_leaves"));
+            let lets_light = w.block(above).id().is_none_or(|id| ["glass", "_leaves", "_pane", "_bars"].iter().any(|end| id.ends_with(end)));
             !lets_light && w.walk_cell(above).is_some_and(|cell| cell.solid == Some((0.0, 1.0)))
         })
 }
