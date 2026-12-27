@@ -931,6 +931,48 @@ mod tests {
     }
 
     #[test]
+    fn other_mods_mobs_attack_as_their_bindings_say() {
+        use crate::core::body::{Damage, HitKind};
+        let damage = crate::core::damage_types::Registry::shipped();
+        let sources = crate::core::damage_types::SourceRegistry::shipped();
+        let mut profiles = Registry::default();
+        for (name, json) in [
+            ("natural_melee_bite", include_str!("../../data/foundry_settlements/foundry_weapons/natural_melee_bite.json")),
+            ("natural_melee_sting", include_str!("../../data/foundry_settlements/foundry_weapons/natural_melee_sting.json")),
+        ] {
+            profiles
+                .insert_json(&format!("foundry_settlements:{name}"), json, |id| damage.get(id).is_some())
+                .unwrap();
+        }
+        let mut bindings = Bindings::default();
+        for json in [
+            include_str!("../../data/foundry_settlements/foundry_weapon_bindings/mobs.json"),
+            include_str!("../../data/foundry_settlements/foundry_weapon_bindings/creatures.json"),
+            // Another pack's own mob.
+            r#"[{"entity":"testmod:beast","profile":"foundry_settlements:natural_melee_bite"}]"#,
+        ] {
+            bindings.insert_json(json).unwrap();
+        }
+        let native = |entity: &str| resolve_entity(entity, &profiles, &bindings, &damage);
+        for (attacker, injury) in [
+            ("scorpions:scorpion", Damage::Stab),
+            ("crocodile:crocodile", Damage::Bite),
+            ("snow_leopard:snow_leopard", Damage::Bite),
+            ("minecraft:spider", Damage::Bite),
+            ("testmod:beast", Damage::Bite),
+            ("testmod:unlisted", Damage::Blunt),
+        ] {
+            let hit = sources.classify_native("minecraft:mob_attack", None, Some(attacker), &damage, &native, &|_| None);
+            let got = match hit {
+                HitKind::Profiled(p) => p.injury,
+                HitKind::Wound(d) => d,
+                other => panic!("{attacker}: {other:?}"),
+            };
+            assert_eq!(got, injury, "{attacker}");
+        }
+    }
+
+    #[test]
     fn bare_mob_hits_take_the_bound_injury_type() {
         use crate::core::body::{Damage, HitKind};
         let damage = crate::core::damage_types::Registry::shipped();

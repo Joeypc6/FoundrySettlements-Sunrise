@@ -1774,6 +1774,11 @@ impl World for SunriseWorld<'_, '_> {
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
         self.traversal.insert(c, traversal);
     }
+    fn set_careful(&mut self, c: ColonistId, careful: bool) {
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::set_careful(e, careful);
+        }
+    }
     fn set_bounds(&mut self, c: ColonistId, cells: Option<std::sync::Arc<crate::core::areas::Cells>>) {
         if let Some(&e) = self.entities.get(&c) {
             super::pathing::set_bounds(e, cells);
@@ -1896,7 +1901,7 @@ impl World for SunriseWorld<'_, '_> {
             }
             let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
             let target = self.uuids.get(&c).and_then(|&uuid| super::horse_nav::approach_target(self.level, uuid, target, self.time)).unwrap_or(target);
-            super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false), traversal);
+            super::pathing::walk_with_caution(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false), super::pathing::careful(e), traversal);
         }
     }
 
@@ -3072,7 +3077,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn animal_busy(&self, handle: u64) -> bool {
-        self.creature(handle).is_some_and(|e| super::animals::trained::is_busy(e.id().get()) || e.leash_holder(&**self.host.borrow()).is_some())
+        self.creature(handle).is_some_and(|e| super::animals::trained::is_busy(e.id().get()) || super::animals::pens::on_lead(e.leash_holder(&**self.host.borrow())))
     }
 
     fn shut_way(&mut self, p: Pos) -> bool {
@@ -4362,6 +4367,7 @@ impl World for SunriseWorld<'_, '_> {
         if kind.is_empty() || !entity.discard(host) {
             return false;
         }
+        super::set_protected(entity.id().get() as i32, false);
         self.cargo.entry(uuid).or_default().entity = Some(saved);
         self.entities.retain(|c, _| self.uuids.get(c) != Some(&uuid));
         self.save_soon();
@@ -4586,6 +4592,7 @@ impl World for SunriseWorld<'_, '_> {
     fn execute(&mut self, c: ColonistId) {
         let Some(e) = self.entities.get(&c).copied() else { return };
         let host = &mut **self.host.get_mut();
+        super::set_protected(e.id().get() as i32, false);
         let _ = e.kill(host);
     }
 
@@ -4594,6 +4601,7 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         super::pathing::leave(host, level, e);
+        super::set_protected(e.id().get() as i32, false);
         let _ = e.discard(host);
     }
 

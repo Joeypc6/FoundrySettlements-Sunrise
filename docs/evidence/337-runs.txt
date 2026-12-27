@@ -1,0 +1,51 @@
+== s-deeds-10 (patched engine)
+world Fs2252470 (flat) ready after 46 s; tree 1ba84a0f; tests/pc/actions-337.ps1
+DEEDS337 6 a raised shield takes a raider blow PASS
+DEEDS337 7 loads a crossbow with arrows from stock and shoots a raider PASS
+DEEDS337 8 takes bread from stock and eats it when hungry PASS
+DEEDS337 9 drafted, throws a splash potion from its pack and a mob beside the companion gets it PASS
+DEEDS337 9 a lingering potion it throws gives the companion the effect PASS
+DEEDS337 10 an unhurt colonist with a totem survives deadly blows and the totem is used PASS
+DEEDS337 10 the same blows kill one without, by its body PASS
+DEEDS337 11 breeds two colony cows with wheat from stock PASS
+RUN PASS
+== s-deeds-14 (patched engine)
+world Fs2260885 (flat) ready after 48 s; tree 636d3c12; tests/pc/actions-337.ps1
+DEEDS337 6 a raised shield takes a raider blow PASS
+DEEDS337 7 loads a crossbow with arrows from stock and shoots a raider PASS
+DEEDS337 8 takes bread from stock and eats it when hungry PASS
+DEEDS337 9 drafted, throws a splash potion from its pack and a mob beside the companion gets it PASS
+DEEDS337 9 a lingering potion it throws gives the companion the effect PASS
+DEEDS337 10 an unhurt colonist with a totem survives deadly blows and the totem is used PASS
+DEEDS337 10 the same blows kill one without, by its body PASS
+DEEDS337 11 breeds two colony cows with wheat from stock PASS
+RUN PASS
+== s-deeds-15 (patched engine)
+world Fs2261114 (flat) ready after 52 s; tree 92c52e85; tests/pc/actions-337.ps1
+DEEDS337 6 a raised shield takes a raider blow PASS
+DEEDS337 7 loads a crossbow with arrows from stock and shoots a raider PASS
+DEEDS337 8 takes bread from stock and eats it when hungry PASS
+DEEDS337 9 drafted, throws a splash potion from its pack and a mob beside the companion gets it PASS
+DEEDS337 9 a lingering potion it throws gives the companion the effect PASS
+DEEDS337 10 an unhurt colonist with a totem survives deadly blows and the totem is used PASS
+DEEDS337 10 the same blows kill one without, by its body PASS
+DEEDS337 11 breeds two colony cows with wheat from stock PASS
+RUN PASS
+== s-moves-19 (patched engine)
+world Fs2264022 (flat) ready after 44 s; tree 92c52e85; tests/pc/actions-337.ps1
+MOVES337 1 crosses the narrow bridge PASS
+MOVES337 1 goes slower on the bridge than on the platform PASS
+MOVES337 1 nobody falls PASS
+MOVES337 2 climbs the ladder PASS
+MOVES337 2 climbs down unhurt PASS
+MOVES337 3 opens the door and goes in PASS
+MOVES337 3 the door is shut behind PASS
+MOVES337 3 presses the button and gets through the iron door PASS
+MOVES337 3 works the lever and gets through the iron door PASS
+MOVES337 3 leaves a door that redstone holds open PASS
+MOVES337 3 leaves an open gate open PASS
+MOVES337 4 rides the horse PASS
+MOVES337 4 gets down at the goal PASS
+MOVES337 5 crosses the water by boat PASS
+MOVES337 5 lands dry on the far shore PASS
+RUN PASS

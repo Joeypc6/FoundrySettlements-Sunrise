@@ -379,8 +379,11 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     let ids = [0, 1, 5, 2, 6, 3, 4].map(|id| Some(Click::Open(Screen::Permissions(id))));
     assert_eq!(shown[..7], ids, "owner, officer, member, ally, visitor, neutral, hostile");
     assert_eq!(shown[7], None);
-    assert_eq!(r(&perms, Act::PermToggle, 4), Some(Click::PermToggle { rank: 1, action: 4 }));
-    assert_eq!(r(&perms, Act::PermToggle, crate::core::permissions::Action::ALL.len() as u16), None);
+    let toggles: Vec<_> = (0..64).map_while(|row| r(&perms, Act::PermToggle, row)).collect();
+    assert_eq!(toggles[..2], [0, 2].map(|action| Click::PermToggle { rank: 1, action }), "the reserved slots are not listed");
+    let Body::Permissions(page) = build::view(&camp, Screen::Permissions(1), camp.owner, &Default::default(), 0).unwrap().0.body else { panic!("the permissions page") };
+    assert_eq!(page.actions.len(), toggles.len());
+    assert!(page.actions.iter().all(|a| !format!("{:?}", a.name).contains("reserved")), "{:?}", page.actions);
     assert_eq!(r(&perms, Act::PermPlayer, 0), Some(Click::PermPlayer { player: 0xFEED }));
     assert_eq!(r(&perms, Act::PermPlayer, 1), None);
 

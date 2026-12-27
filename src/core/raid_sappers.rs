@@ -1,6 +1,6 @@
-//! RAID2-1 (#889): sapper raids. Their way keeps out of the guard towers' reach, a few breachers dig through what
-//! stands in it, and the others cover them. They dig on the raided settlement's own land only, a limited number
-//! of blocks per raid (`raid_breach_blocks`).
+//! RAID2-1 (#889): sapper raids. Their way keeps out of reach of guard towers and turrets, a few breachers dig
+//! through what stands in it, and the others cover them. They dig on the raided settlement's own land only, a
+//! limited number of blocks per raid (`raid_breach_blocks`).
 
 use super::camp::Camp;
 use super::claims::Claim;
@@ -35,7 +35,8 @@ pub struct Gun {
 
 /// What covers the settlement's ground.
 pub fn guns(camp: &Camp) -> Vec<Gun> {
-    camp.workplaces.iter().filter(|w| w.tier > 0 && w.work == Work::Guard).map(|w| Gun { at: w.origin, reach: TOWER_REACH }).collect()
+    let towers = camp.workplaces.iter().filter(|w| w.tier > 0 && w.work == Work::Guard).map(|w| Gun { at: w.origin, reach: TOWER_REACH });
+    towers.chain(camp.live_turrets().map(|t| Gun { at: t.pos, reach: t.kind.gun().range })).collect()
 }
 
 /// What passing a block at `p` costs: 1 out of every gun's reach.

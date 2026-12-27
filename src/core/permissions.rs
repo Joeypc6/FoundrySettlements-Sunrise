@@ -175,6 +175,11 @@ impl Action {
         Action::ALL.get(i).copied()
     }
 
+    /// The actions the permissions page lists: all but the reserved slots.
+    pub fn listed() -> impl Iterator<Item = Action> {
+        Action::ALL.into_iter().filter(|a| !matches!(a, Action::Reserved1 | Action::Reserved20 | Action::Reserved23 | Action::Reserved24))
+    }
+
     /// The lowercase snake name (MineColonies' enum name), also the `perm.action.<name>` lang key.
     pub fn key(self) -> &'static str {
         match self {

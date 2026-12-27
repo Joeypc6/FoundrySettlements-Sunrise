@@ -192,6 +192,16 @@ fn offspring_owner_and_born_tag_round_trip() {
 }
 
 #[test]
+fn a_tamed_animal_near_a_player_never_counts_as_idle() {
+    let tamed = Flags { tamed: true, ..Default::default() };
+    let at = [0.5, 64.0, 0.5];
+    assert!(tame::stays_awake(tamed, at, &[[200.0, 64.0, 0.5], [31.5, 64.0, 0.5]]));
+    assert!(!tame::stays_awake(tamed, at, &[[32.5, 64.0, 0.5]]), "as far as vanilla looks");
+    assert!(!tame::stays_awake(tamed, at, &[]));
+    assert!(!tame::stays_awake(Flags::default(), at, &[at]), "vanilla's own check runs for a wild one");
+}
+
+#[test]
 fn conversion_mooshroom_shear_and_despawn_vetoes() {
     let wild = Flags::default();
     let tamed = Flags { tamed: true, ..Default::default() };

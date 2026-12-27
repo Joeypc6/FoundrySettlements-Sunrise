@@ -113,6 +113,24 @@ fn every_job_has_its_whole_name_over_its_column_in_both_languages() {
 }
 
 #[test]
+fn no_button_lies_on_a_job_name() {
+    let (camp, _) = colony();
+    let (view, _) = open(&camp, camp.owner);
+    for language in ["en_us", "de_de", "tr_tr"] {
+        let f = frame(&view, language, 0, [0.0, 0.0]);
+        for c in &f.cmds {
+            let Cmd::Slanted { text, end, .. } = c else { continue };
+            for (step, side) in (0..=measure(text) as usize).flat_map(|step| [(step, -4.0), (step, 4.0)]) {
+                let [along, across] = [step as f32, side].map(|d: f32| d * std::f32::consts::FRAC_1_SQRT_2);
+                let at = [end[0] - along + across, end[1] - along - across];
+                let under = f.cmds.iter().find(|c| matches!(c, Cmd::Sprite { tex, dst } if tex.starts_with("builder_button") && crate::core::ui::list::inside(*dst, at)));
+                assert!(under.is_none(), "{language}: {text} crosses {under:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn rows_show_each_colonists_priorities_hired_job_and_childhood() {
     let (mut camp, farmer) = colony();
     camp.colonists[0].priorities.0[Work::Farm.index()] = 3;

@@ -1141,6 +1141,8 @@ pub fn short(id: &str) -> &str {
 pub trait World {
     fn material_data(&self) -> std::sync::Arc<materials::MaterialData> { std::sync::Arc::new(materials::MaterialData::default()) }
     fn set_traversal(&mut self, _c: ColonistId, _traversal: pathing::Traversal) {}
+    /// Whether the colonist may slow to a crouch beside a drop; see `camp::may_crouch`.
+    fn set_careful(&mut self, _c: ColonistId, _careful: bool) {}
     /// The cells the colonist's walks stay in while a way inside them exists.
     fn set_bounds(&mut self, _c: ColonistId, _cells: Option<std::sync::Arc<areas::Cells>>) {}
     /// What the colonist's walk may cross: water, climbable blocks.

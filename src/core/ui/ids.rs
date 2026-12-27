@@ -110,7 +110,6 @@ pub enum Act {
     ScheduleName = 134,
     SchedulePreset = 135,
     ScheduleCopy = 136,
-    ScheduleOpen = 137,
     /// Row = the hour kind's place in `HourKind::ALL`: take it as the brush, or put it down.
     ScheduleBrush = 138,
     /// Row = `schedule::span_row`: paint hours of one colonist with the brush. The right bit clears them.
@@ -118,7 +117,7 @@ pub enum Act {
 }
 
 impl Act {
-    pub const ALL: [Act; 48] = [
+    pub const ALL: [Act; 47] = [
         Act::Close,
         Act::Back,
         Act::OpenCitizen,
@@ -166,7 +165,6 @@ impl Act {
         Act::ScheduleName,
         Act::SchedulePreset,
         Act::ScheduleCopy,
-        Act::ScheduleOpen,
         Act::ScheduleBrush,
         Act::ScheduleFill,
     ];

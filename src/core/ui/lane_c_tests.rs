@@ -35,6 +35,19 @@ fn measure(s: &str) -> f32 {
     s.chars().count() as f32 * 6.0
 }
 
+#[test]
+fn a_request_names_its_item_and_hut_in_the_viewers_language() {
+    let mut camp = Camp::new(1, "Heim", [0, 64, 0]);
+    camp.workplaces.push(crate::core::camp::Workplace { id: 9, work: crate::core::Work::Farm, tier: 1, origin: [0, 64, 0], rot: 0, station: [0, 64, 0], upgrading: None, style: None, building: String::new() });
+    camp.modules.board.raise(RequestSource::Hut(9), RequestKind::Item, "minecraft:wheat_seeds", 8, Reason::Lacks, 0).unwrap();
+    let (view, _) = build::view(&camp, Screen::Requests, camp.owner, &Live::default(), 0).unwrap();
+    let Body::Requests(q) = view.body else { panic!("the requests window") };
+    let de = lang("de_de");
+    let tr = |k: &str| if k == "item.minecraft.wheat_seeds" { Some("Weizenkörner".to_owned()) } else { de.get(k).and_then(|v| v.as_str()).map(str::to_owned) };
+    assert!(q.rows[0].name.render(&tr).contains("Weizenkörner"), "{}", q.rows[0].name.render(&tr));
+    assert!(q.rows[0].who.render(&tr).contains("Bauernhof"), "{}", q.rows[0].who.render(&tr));
+}
+
 fn run(view: &View, scroll: usize, pointer: [f32; 2]) -> compose::Frame {
     let tr = english();
     compose(view, scroll, &Env { measure: &measure, tr: &tr, pointer, pressed: None })
@@ -542,6 +555,28 @@ fn the_rooms_table_lists_every_column_and_selects() {
     assert!(sends(&f).contains(&(Act::RoomOwner, 1, true)));
     assert!(sends(&f).contains(&(Act::Back, 0, true)));
     assert!(sends(&run(&sample_rooms(3, Some(1), true), 0, [0.0, 0.0])).contains(&(Act::Back, 0, true)));
+}
+
+#[test]
+fn the_rooms_headings_keep_apart_from_their_neighbours_icons() {
+    let view = sample_rooms(4, None, false);
+    for name in ["en_us", "de_de", "tr_tr", "ar_sa"] {
+        let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{}/assets/foundry_settlements/lang/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
+        let tr = move |k: &str| file.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+        let f = compose(&view, 0, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None });
+        let mut spans: Vec<_> = f
+            .cmds
+            .iter()
+            .filter_map(|c| match c {
+                Cmd::Text { at, text, .. } if at[1] == 36.0 => Some((at[0], at[0] + measure(text))),
+                Cmd::Sprite { dst, .. } if dst[1] == 36.0 => Some((dst[0], dst[0] + dst[2])),
+                _ => None,
+            })
+            .collect();
+        assert!(spans.len() >= 7, "{name}: {spans:?}");
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(spans.windows(2).all(|p| p[0].1 + 1.0 <= p[1].0), "{name}: {spans:?}");
+    }
 }
 
 #[test]

@@ -195,6 +195,6 @@ fn old_saves_load_and_new_fields_round_trip() {
 
 #[test]
 fn a_penned_victim_names_the_hunter() {
-    assert_eq!(warning("minecraft:wolf").to_english(), "A Wolf is hunting your animals!");
-    assert_eq!(warning("minecraft:polar_bear").to_english(), "A Polar Bear is hunting your animals!");
+    assert_eq!(warning("minecraft:wolf").to_english(), "The Wolf is hunting your animals!");
+    assert_eq!(warning("minecraft:polar_bear").to_english(), "The Polar Bear is hunting your animals!");
 }
