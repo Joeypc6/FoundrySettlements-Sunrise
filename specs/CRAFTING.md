@@ -1,23 +1,39 @@
-# Crafting: mod recipe support (#713)
+# Crafting: recipe support (#706, #713)
 
-Checked offline or read from the code; nothing here is verified in the game yet. Game test:
-`tests/recipes/crafting-713.md`.
+Checked by unit tests and read from the code. In the game, the `ae2:logic_processor` chain was verified
+(run s-craft-4, cd83d3be); `tests/pc/crafting.ps1` holds the game checks, `tests/recipes/crafting-713.md`
+the mod recipes by hand.
+
+## Craft orders
+
+- A player's order gathers what it lacks: it waits while miners, lumberjacks, farmers and collectors bring the
+  raw materials, then makes the item. The colony's own wants (builds, tools, food) only use what is stored.
+  Ores are mined only while "skip ores" is off, a mine shaft counts for cobblestone only, and nothing is
+  gathered from animals. An order whose raw material cannot be had says which one.
+- Fuel is chosen and held with the order's other materials: coal, charcoal, logs, planks, volatile oil, blaze
+  rods, dried kelp blocks, coal blocks, lava buckets (the bucket comes back) and mod fuels that burn at least as
+  long as coal.
+- A craft order cannot name a potion: colony stock counts items by id, and every potion is `minecraft:potion`.
+  Potions are ordered with `/foundry brew`, which brews at a brewing stand and has missing glass bottles and
+  blaze powder crafted like a player's order, gathering included.
 
 | Recipe type | How a colony makes it | Still needs |
 | --- | --- | --- |
 | `minecraft:crafting` | By hand at a crafting table; reusable tools are fetched and put back | |
 | `minecraft:stonecutting` | By hand at a stonecutter | |
-| `minecraft:smelting`, `blasting`, `smoking` | Machine batch with fuel | |
-| `minecraft:campfire_cooking` | Not by recipe jobs | Adapter: a campfire has no container slots |
-| `minecraft:smithing_transform`, `smithing_trim` | Not by recipe jobs; netherite upgrades use the smithing order (#525), which keeps components | Adapter that keeps components |
-| `minecraft:brewing` | Not by recipe jobs | Adapter for the brewing stand and potion contents |
+| `minecraft:smelting`, `blasting`, `smoking` | Machine batch in a furnace, blast furnace or smoker | |
+| `minecraft:campfire_cooking` | Up to four foods laid on a lit campfire and picked up as they pop off | Check in the game |
+| `minecraft:smithing_transform` | By hand at a smithing table; the template is used up, the gear keeps its enchantments and wear | Check in the game |
+| `minecraft:smithing_trim` | No: the result depends on the gear | |
+| `minecraft:brewing` | Potion orders only, see above | |
 | `ae2:inscriber` | Machine batch; presses swap between steps. Automation may take only the output, so presses and unused inputs come out by hand (`craft_pack_tests`) | Check in the game |
 | `ae2:charger` | Machine batch of one item (`craft_pack_tests`) | Check in the game |
 | `powah:energizing` | Machine batches of one craft with one item per slot (an item listed twice fills two slots); unused ingredients come out by hand (`craft_pack_tests`) | Check in the game |
 | `advanced_ae:reaction` | No | Data adapter: fluid input |
 | `ae2:transform`, `ae2:entropy` | No: made in the world, not in a machine | An in-world adapter |
 | `ae2:matter_cannon` | No: an ammo table with no product | Nothing |
-| Other mod types (Iron Furnaces generator, Blood Magic, Sunny Evolution) | No | Data adapter (a decoder in `mod_decode.rs`) |
+| Other mod types (Blood Magic, Sunny Evolution) | No | Data adapter (a decoder in `mod_decode.rs`) |
+| Iron Furnaces' furnaces and generator | No: smelting steps use the vanilla furnaces | An adapter for each |
 
 None of these rows is known to need a new Sunrise API.
 
