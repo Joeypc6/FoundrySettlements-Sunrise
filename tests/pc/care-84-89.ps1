@@ -285,8 +285,9 @@ if ($part -eq '2') {
         Cmd "tp $(Sel $old) -6.5 100 6.5" | Out-Null
         Ctl wait 100 | Out-Null
         Kill-Colonist $old
-        Say 'foundry rot set 1000' | Out-Null
-        $rotting = Wait-Until { (Body-Of $old).stage -match 'rotting' } 600 2
+        # At x1000 one pass of the rot clock carries a body from fresh past rotting.
+        Say 'foundry rot set 100' | Out-Null
+        $rotting = Wait-Until { (Body-Of $old).stage -match 'rotting' } 1400 20
         Say 'foundry rot set 1' | Out-Null
         $body = Body-Of $old
         Note "before the serum: $($body.stage)"
