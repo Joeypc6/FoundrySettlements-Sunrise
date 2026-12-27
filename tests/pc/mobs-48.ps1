@@ -1,8 +1,8 @@
 # Golems, Piglins, mob events, Illagers, old dangers (#48) and boss death, mob Jade lines and mob guide pages (#49),
-# run by pc-driver.ps1. Five runs, one per part, each within 10 minutes. $env:MOBS48_PART = 1 (golems and piglins;
+# run by pc-driver.ps1. Six runs, one per part, each within 10 minutes. $env:MOBS48_PART = 1 (golems and piglins;
 # flat world, the default), 2 (migration, rampage, Illager raid; flat), 3 (wither and warden, guide pages, Jade lines;
 # flat, -ExtraSmods jade.smod built for the same pin), 4 (an ocean monument found and cleared; -World normal),
-# 5 (an animal gone mad and the night's undead; flat).
+# 5 (an animal gone mad and the night's undead; flat), 6 (an ordered snow golem and a colony Allay; flat).
 # Screenshots must be looked at.
 
 $part = if ($env:MOBS48_PART) { $env:MOBS48_PART } else { '1' }
@@ -505,6 +505,88 @@ if ($part -eq '5') {
         $left = Count-Of $event
         Note "after sunrise: $left of the dead left"
         $checks['48 the dead are gone at sunrise'] = $count -ge 3 -and $left -eq 0
+    }
+}
+
+if ($part -eq '6') {
+    foreach ($c in 'gamerule spawn_mobs false', 'time set noon', 'gamerule advance_time false', 'weather clear', 'difficulty peaceful') { Try-Cmd $c }
+    $chest = '4 -60 4'
+    Go 0.5 -60 0.5 0 0
+    Say 'foundry found MobTest' | Out-Null
+    Say 'foundry learn golemcraft' | Out-Null
+    $builder = @(Recruit 1)[0]
+    Cmd "setblock $chest minecraft:chest" | Out-Null
+    Say "foundry zone stockpile $chest $chest" | Out-Null
+    Try-Cmd 'difficulty easy'
+    Try-Cmd 'effect give @e[type=foundry_settlements:colonist] minecraft:resistance 600 4 true'
+    $snow = '@e[type=minecraft:snow_golem,limit=1]'
+
+    Run-Group '48 a snow golem turret' {
+        Say "foundry priority $builder build 1" | Out-Null
+        Say "foundry priority $builder haul 1" | Out-Null
+        Cmd "item replace block $chest container.0 with minecraft:snow_block 2" | Out-Null
+        Cmd "item replace block $chest container.1 with minecraft:carved_pumpkin 1" | Out-Null
+        Go 14.5 -60 2.5 0 20
+        Say 'foundry menu golems' | Out-Null
+        Ctl wait 20 | Out-Null
+        Say 'foundry debug press OrderGolem 1' | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '90-snow-golem-ordered'
+        Close-Screen
+        Go 4.5 -59 12.5 180 25
+        $built = Wait-Until { (Count-Of '@e[type=minecraft:snow_golem]') -eq 1 } 2400 40
+        if (-not $built) { Say 'foundry jobs' | Out-Null; Say "foundry debug pack $builder" | Out-Null }
+        $checks['48 an ordered snow golem is built from stock'] = $built -and (Chest-Count 'minecraft:snow_block') -eq 0
+        if (-not $built) { return }
+        Ctl wait 40 | Out-Null
+        $tags = Ask "data get entity $snow Tags"
+        Note "snow golem tags: $tags"
+        $post = Pos-Of $snow
+        # A husk does not burn by day. It stands still 7 blocks from the golem.
+        Cmd "summon minecraft:husk $($post[0] + 7) $($post[1]) $($post[2]) {NoAI:1b,PersistenceRequired:1b}" | Out-Null
+        $hit = Wait-Until { (Health-Of '@e[type=minecraft:husk,limit=1]') -lt 20 } 300 10
+        $effects = Ask 'data get entity @e[type=minecraft:husk,limit=1] active_effects'
+        Note "husk health $(Health-Of '@e[type=minecraft:husk,limit=1]'); effects: $effects"
+        $checks['48 a colony snow golem hurts and slows a hostile'] = $hit -and $effects -match 'slowness'
+        Go ($post[0] + 3.5) ($post[1] + 1) ($post[2] + 6) 180 10
+        Evidence-Shot '91-snow-golem-turret'
+        $at = Pos-Of $snow
+        Note "snow golem: post $($post -join ' '), now $($at -join ' ')"
+        $checks['48 a colony snow golem holds its post'] = [math]::Abs($at[0] - $post[0]) + [math]::Abs($at[2] - $post[2]) -le 3
+        Try-Cmd 'kill @e[type=minecraft:husk]'
+    }
+
+    Run-Group '48 a colony Allay' {
+        Say "foundry priority $builder build 0" | Out-Null
+        Say "foundry priority $builder haul 0" | Out-Null
+        Cmd 'summon minecraft:allay -8 -59 8' | Out-Null
+        Cmd 'item replace entity @s weapon.mainhand with minecraft:amethyst_shard 8' | Out-Null
+        Ctl wait 10 | Out-Null
+        foreach ($try in 1..6) {
+            $near = @((Ctl entities 40 minecraft:allay | ConvertFrom-Json).entities | Sort-Object distance) | Select-Object -First 1
+            if (-not $near) { break }
+            Go $near.pos[0] -60 ($near.pos[2] - 2) 0 0
+            Ctl look-at entity $near.id | Out-Null
+            Ctl key shift down | Out-Null
+            Ctl wait 5 | Out-Null
+            Ctl interact-entity $near.id | Out-Null
+            Ctl wait 5 | Out-Null
+            Ctl key shift up | Out-Null
+            Ctl wait 20 | Out-Null
+            $tags = Ask 'data get entity @e[type=minecraft:allay,limit=1] Tags'
+            if ($tags -match 'foundry\.tamed') { break }
+        }
+        Note "allay tags: $tags"
+        $checks['48 an amethyst shard makes an Allay join the colony'] = $tags -match 'foundry\.tamed'
+        Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+        Go 0.5 -60 24.5 180 15
+        Cmd 'summon minecraft:item -12 -60 12 {Item:{id:"minecraft:flint",count:1}}' | Out-Null
+        $hauled = Wait-Until { (Chest-Count 'minecraft:flint') -ge 1 } 1200 20
+        $at = Pos-Of '@e[type=minecraft:allay,limit=1]'
+        Note "flint in the stockpile chest: $(Chest-Count 'minecraft:flint'); allay at $($at -join ' ')"
+        $checks['48 the colony Allay hauls a loose item to the stockpile'] = $hauled
+        Face '@e[type=minecraft:allay,limit=1]' 4
+        Evidence-Shot '92-allay-hauler'
     }
 }
 
