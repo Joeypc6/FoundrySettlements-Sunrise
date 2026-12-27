@@ -25,8 +25,13 @@ fn mix(uuid: u128, salt: u64) -> u64 {
     z ^ (z >> 31)
 }
 
+/// The name a player gave, without the spaces around it; `None` for none or a blank one.
+pub fn given_name(custom_name: Option<&str>) -> Option<&str> {
+    custom_name.map(str::trim).filter(|s| !s.is_empty())
+}
+
 pub fn pick_name(old_uuid: u128, custom_name: Option<&str>) -> String {
-    if let Some(name) = custom_name.map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(name) = given_name(custom_name) {
         return name.to_owned();
     }
     NAMES[(mix(old_uuid, 0x9E37_79B9_7F4A_7C15) as usize) % NAMES.len()].to_owned()
@@ -125,6 +130,7 @@ mod tests {
     fn name_keeps_custom_name_or_picks_stable_foundry_name_per_uuid() {
         assert_eq!(pick_name(1, Some("Bob")), "Bob");
         assert_eq!(pick_name(1, Some("  Bob  ")), "Bob");
+        assert_eq!((given_name(Some(" Bob ")), given_name(Some("  ")), given_name(None)), (Some("Bob"), None, None));
         let a = pick_name(0xABCD_1234, None);
         let b = pick_name(0xABCD_1234, Some("   "));
         assert_eq!(a, b);
