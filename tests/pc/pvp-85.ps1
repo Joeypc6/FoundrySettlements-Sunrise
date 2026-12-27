@@ -92,8 +92,8 @@ if ($part -eq 1) {
     # A newcomer with a fighting past takes guard work by itself, and then fights instead of sheltering.
     Note (Answer "foundry priority $civilian guard 0")
 
-    # Home's people start inside the wall: nobody of Home meets the party outside it.
-    Try-Cmd 'tp @e[tag=fs_home] 0 -60 0'
+    # Home's people wait west of the wall, the party comes from the east: cornered inside it they would fight it.
+    Try-Cmd 'tp @e[tag=fs_home] -14 -60 -8'
     Ring 'minecraft:stone'
     $mark = Send-Party 2 'part1'
     Ctl wait 40 | Out-Null
@@ -145,15 +145,17 @@ if ($part -eq 1) {
     # The guard, let go before the party set out, is taken back on for the fight.
     Note (Answer "foundry priority $guard guard 1")
     Note (Answer "foundry hire $guard guard")
-    Note (Answer 'foundry rally')
     $fights = Wait-Until { (Say "foundry info $guard") -match 'Doing: Fighting' } 200 20
     Check 'a home guard goes to fight the attackers' $fights
+    Note (Answer 'foundry rally')
     Go 0 -52 -14 0 30
     Evidence-Shot 'pvp85-boss-bar-and-flags'
 
     # With every attacker dead the party is beaten and the defender hears it. Home's own are spared.
     Try-Cmd 'kill @e[type=foundry_settlements:colonist,tag=!fs_home]'
-    Check 'the defender is told the raiders leave with nothing' (Heard $mark 'The raiders of Rival are leaving with nothing' 90)
+    # The guard may have beaten them already, and by now that line can be out of the chat: the game's log keeps it.
+    $gone = Wait-Until { [bool] (Get-Content -LiteralPath "$($drv.home)\logs\latest.log" | Select-String -SimpleMatch 'The raiders of Rival are leaving with nothing') } 1800 20
+    Check 'the defender is told the raiders leave with nothing' $gone
     Ctl wait 100 | Out-Null
     Check 'the camp fire goes with the beaten party' (@(Camp-Xz (Fire-Camp)).Count -ne 2)
     Go 0 -60 0
