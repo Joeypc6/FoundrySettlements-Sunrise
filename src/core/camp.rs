@@ -4690,12 +4690,12 @@ impl Camp {
 
     /// Eats from a store it passes within reach of on its way somewhere else (#676): no detour, and only what a
     /// normal meal may be. None while the larder is short, so what there is goes to the hungry.
-    fn eat_in_passing(&mut self, i: usize, w: &mut dyn World, pos: Vec3, now: u64) {
+    pub(crate) fn eat_in_passing(&mut self, i: usize, w: &mut dyn World, pos: Vec3, now: u64) {
         let c = &self.colonists[i];
         let id = c.id;
         // A look every few ticks: a walker covers about a block in that.
         if c.hunger >= SNACK || c.prisoner.is_some() || (now + u64::from(id.0)) % 5 != 0
-            || c.task.as_ref().is_none_or(|t| t.kind == TaskKind::Eat) || self.food_short_now(w) {
+            || c.task.as_ref().is_none_or(|t| t.kind == TaskKind::Eat) || !self.store_near(pos) || self.food_short_now(w) {
             return;
         }
         let Some((from, item)) = self.passing_food(i, w, pos) else { return };
@@ -4707,6 +4707,14 @@ impl Camp {
         if self.act(i, w, &Action::Eat { item: item.clone() }, now).is_ok() {
             log::info!("foundry: {}: colonist c{} eats {item} in passing at food {hunger:.0}", self.name, id.0);
         }
+    }
+
+    /// Whether a place a meal may come from is within reach of `pos`. Positions only: no block, chest or
+    /// permission is read, so a walker far from every store costs nothing.
+    fn store_near(&self, pos: Vec3) -> bool {
+        let staging = self.orders.iter().filter(|o| !o.done).filter_map(|o| o.staging);
+        (self.rt.stockpiles.iter().chain(&self.colony_chests.known).chain(&self.rt.net.ready).copied().chain(staging))
+            .any(|p| dist2(pos, p) <= REACH2)
     }
 
     /// The food points one `item` gives.

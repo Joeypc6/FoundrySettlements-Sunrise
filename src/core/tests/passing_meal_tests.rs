@@ -77,3 +77,23 @@ fn passing_food_follows_the_rules_of_a_meal() {
     m.blocks.insert([9, 65, 10], BlockView::Block { id: "minecraft:stone".into(), mature: false });
     assert_eq!(left(&mut camp, &mut m, PAST), 64, "a wall between");
 }
+
+#[test]
+fn a_walker_far_from_every_store_reads_nothing() {
+    let far = [30.5, 64.0, 40.5];
+    let (mut camp, mut m) = passing(50.0, far, 64);
+    camp.colony_chests.known.insert([3, 64, 40]);
+    let reads = |m: &Mock| (m.block_reads.get(), m.container_reads.get());
+    let before = reads(&m);
+    let start = m.time;
+    for tick in 1..=10 {
+        camp.eat_in_passing(0, &mut m, far, start + tick);
+    }
+    assert_eq!(reads(&m), before, "no store in reach: no chest listed, no permission asked");
+    // Beside the store the same calls do look, and it eats.
+    for tick in 11..=20 {
+        camp.eat_in_passing(0, &mut m, PAST, start + tick);
+    }
+    assert_ne!(reads(&m), before);
+    assert_eq!(m.containers[&STOCK][BREAD], 63);
+}
