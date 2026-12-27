@@ -89,6 +89,12 @@ Cmd 'fill -20 99 -20 20 99 20 minecraft:smooth_stone' | Out-Null
 Cmd 'tp @s 0 100 0' | Out-Null
 Ctl wait 40 | Out-Null
 Ctl wait-ready | Out-Null
+# Clear pictures: no chat lines, no recipe toasts later on. A command's reply must still arrive.
+try {
+    Ctl options-set chatVisibility 2 | Out-Null
+    if (-not (Cmd 'data get entity @s Pos').chat) { Note 'setup: hidden chat hides the replies too, so it stays'; Ctl options-set chatVisibility 0 | Out-Null }
+} catch { Note "setup: $_"; Ctl options-set chatVisibility 0 | Out-Null }
+Try-Cmd 'recipe give @s *'
 
 # The control for the slot count: a model that does not exist leaves its slot undrawn, a real item draws.
 Expect 'the slot count sees a missing model'
@@ -102,7 +108,7 @@ try {
 } catch { Note "control stopped: $_" }
 
 # #496, the inventory: a chest for each material, its last row the vanilla items for size and angle.
-$vanilla = 'iron_sword', 'iron_axe', 'iron_spear', 'trident', 'mace', 'bow', 'diamond_sword'
+$vanilla = 'iron_sword', 'iron_axe', 'iron_spear', 'trident', 'mace', 'bow', 'diamond_sword', 'golden_sword', 'golden_axe'
 for ($m = 0; $m -lt $materials.Count; $m++) {
     $material = $materials[$m]
     Expect "#496 ten $material weapons", "#237 three bows beside the $material weapons", "#496 the vanilla items beside the $material weapons", "#496 no missing texture beside $material"
@@ -117,18 +123,18 @@ for ($m = 0; $m -lt $materials.Count; $m++) {
         $checks["#496 ten $material weapons"] = @(0..9 | Where-Object { -not (Holds "block $x 100 -4 Items[{Slot:$($_)b}].id" "${ns}:${material}_$($weapons[$_])") }).Count -eq 0
         $data = (Cmd "data get block $x 100 -4").chat -join ' '
         $checks["#237 three bows beside the $material weapons"] = @($bows | Where-Object { -not $data.Contains("${ns}:$_") }).Count -eq 0
-        $checks["#496 the vanilla items beside the $material weapons"] = @(0..6 | Where-Object { -not (Holds "block $x 100 -4 Items[{Slot:$(18 + $_)b}].id" "minecraft:$($vanilla[$_])") }).Count -eq 0
+        $checks["#496 the vanilla items beside the $material weapons"] = @(0..8 | Where-Object { -not (Holds "block $x 100 -4 Items[{Slot:$(18 + $_)b}].id" "minecraft:$($vanilla[$_])") }).Count -eq 0
         Open-Chest $x "10-inventory-$material"
-        $filled = (@(0..12) + @(18..24)) -join ','
+        $filled = (@(0..12) + @(18..26)) -join ','
         $checks["#496 no missing texture beside $material"] = $checks['the slot count sees a missing model'] -and (Drawn-Slots "10-inventory-$material") -eq $filled -and (Magenta "10-inventory-$material") -eq 0
     } catch { Note "chest $material stopped: $_" }
 }
 
-# #496, the hand: every shape once, a new material each time, then the vanilla sword and axe.
-Expect '#496 every shape and the two vanilla tools are held'
+# #496, the hand: every shape once, a new material each time, then vanilla's own.
+Expect '#496 every shape and the vanilla weapons are held'
+$held = @(for ($i = 0; $i -lt $weapons.Count; $i++) { "${ns}:$($materials[$i % $materials.Count])_$($weapons[$i])" }) + 'minecraft:iron_sword', 'minecraft:iron_axe', 'minecraft:iron_spear', 'minecraft:mace'
 try {
     Go 0 100 8 0 0
-    $held = @(for ($i = 0; $i -lt $weapons.Count; $i++) { "${ns}:$($materials[$i % $materials.Count])_$($weapons[$i])" }) + 'minecraft:iron_sword', 'minecraft:iron_axe'
     $wrong = 0
     foreach ($item in $held) {
         Cmd "item replace entity @s weapon.mainhand with $item" | Out-Null
@@ -136,26 +142,37 @@ try {
         if (-not (Holds 'entity @s SelectedItem.id' $item)) { $wrong++ }
         Evidence-Shot "20-hand-$($item.Split(':')[1])"
     }
-    $checks['#496 every shape and the two vanilla tools are held'] = $wrong -eq 0
+    $checks['#496 every shape and the vanilla weapons are held'] = $wrong -eq 0
 } catch { Note "hands stopped: $_" }
 
-# #237: the bows at rest and drawn, first the vanilla one. The drawing is judged by eye.
+# #237 and #496: the bows at rest and at each pull stage (from 0, 13 and 18 ticks), first the vanilla one. Judged by eye.
+$view = 0 # 0 first person, 1 from behind, 2 from the front
+function Next-View { Ctl key f5 tap | Out-Null; $script:view = ($script:view + 1) % 3; Ctl wait 3 | Out-Null }
+function Draw-Bow([string] $item, [int] $ticks, [string] $label) {
+    Cmd "item replace entity @s weapon.mainhand with $item" | Out-Null
+    Ctl wait 15 | Out-Null
+    if ($ticks) { Ctl mouse right down | Out-Null; Ctl wait $ticks | Out-Null }
+    Evidence-Shot $label
+    # Another item in hand lets the bow down without a shot.
+    Cmd 'item replace entity @s weapon.mainhand with minecraft:stick' | Out-Null
+    if ($ticks) { Ctl mouse right up | Out-Null }
+    Ctl wait 3 | Out-Null
+}
 try {
-    Cmd 'item replace entity @s weapon.offhand with minecraft:arrow 16' | Out-Null
+    Cmd 'item replace entity @s inventory.0 with minecraft:arrow 16' | Out-Null
     foreach ($bow in @('bow') + $bows) {
         $item = if ($bow -eq 'bow') { 'minecraft:bow' } else { Bow-Item $bow }
-        Cmd "item replace entity @s weapon.mainhand with $item" | Out-Null
-        Ctl wait 15 | Out-Null
-        Evidence-Shot "25-$bow-rest"
-        Ctl mouse right down | Out-Null
-        Ctl wait 25 | Out-Null
-        Evidence-Shot "26-$bow-drawn"
-        # Another item in hand lets the bow down without a shot.
-        Cmd 'item replace entity @s weapon.mainhand with minecraft:stick' | Out-Null
-        Ctl mouse right up | Out-Null
+        Draw-Bow $item 0 "25-$bow-rest"
+        Draw-Bow $item 4 "26-$bow-pull-0"
+        Draw-Bow $item 14 "26-$bow-pull-1"
+        Draw-Bow $item 26 "26-$bow-pull-2"
     }
+    # The player from the front, the bow drawn.
+    Next-View
+    Next-View
+    foreach ($bow in @('bow') + $bows) { Draw-Bow $(if ($bow -eq 'bow') { 'minecraft:bow' } else { Bow-Item $bow }) 26 "27-$bow-drawn-front" }
 } catch { Note "bows stopped: $_" }
-Try-Cmd 'item replace entity @s weapon.offhand with minecraft:air'
+while ($view) { Next-View }
 
 # #237: a breach axe cuts, so the sharp factor of its material applies: 6 x 7.5 x factor / 23, gold 0.75, steel 1.
 Expect '#237 the gold breach axe has the sharp factor', '#237 the steel breach axe differs'
@@ -169,27 +186,33 @@ try {
     }
 } catch { Note "damage stopped: $_" }
 
-# #496, others: armour stands hold every shape in a row beside a vanilla sword.
+# #496, others: armour stands, seen from their right side, hold every shape beside vanilla weapons.
 Expect '#496 every stand holds its weapon'
 try {
     Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
-    $row = @($weapons | ForEach-Object { "${ns}:steel_$_" }) + 'minecraft:iron_sword'
+    # A narrow view from further off keeps the outer stands upright.
+    Ctl options-set fov 50 | Out-Null
     $wrong = 0
-    for ($i = 0; $i -lt $row.Count; $i++) {
-        Cmd "summon minecraft:armor_stand $($i - 5).5 100 14.5 {ShowArms:1b,Rotation:[180f,0f],Tags:[`"stand$i`"],equipment:{mainhand:{id:`"$($row[$i])`",count:1}}}" | Out-Null
-        if (-not (Holds "entity @e[tag=stand$i,limit=1] equipment.mainhand.id" $row[$i])) { $wrong++ }
+    $rows = [ordered]@{
+        '30-stands-blades' = @($held[0..4]) + 'minecraft:iron_sword'
+        '31-stands-heads'  = @($held[5..9]) + 'minecraft:iron_axe'
+        '32-stands-bows'   = @('minecraft:bow') + @($bows | ForEach-Object { Bow-Item $_ })
     }
-    $row = @('minecraft:bow') + @($bows | ForEach-Object { Bow-Item $_ })
-    for ($i = 0; $i -lt $row.Count; $i++) {
-        Cmd "summon minecraft:armor_stand $(2 * $i - 2.5) 100 18.5 {ShowArms:1b,Rotation:[180f,0f],Tags:[`"bow$i`"]}" | Out-Null
-        Cmd "item replace entity @e[tag=bow$i,limit=1] weapon.mainhand with $($row[$i])" | Out-Null
-        if (-not (Holds "entity @e[tag=bow$i,limit=1] equipment.mainhand.id" 'minecraft:bow')) { $wrong++ }
+    foreach ($label in $rows.Keys) {
+        $row = $rows[$label]
+        for ($i = 0; $i -lt $row.Count; $i++) {
+            $at = (2 * $i - $row.Count + 1.5).ToString([Globalization.CultureInfo]::InvariantCulture)
+            Cmd "summon minecraft:armor_stand $at 100 14.5 {ShowArms:1b,NoBasePlate:1b,Rotation:[90f,0f],Tags:[`"stand$i`"]}" | Out-Null
+            Cmd "item replace entity @e[tag=stand$i,limit=1] weapon.mainhand with $($row[$i])" | Out-Null
+            if (-not (Holds "entity @e[tag=stand$i,limit=1] equipment.mainhand.id" $row[$i].Split('[')[0])) { $wrong++ }
+        }
+        Look-At 0.5 100 $(if ($row.Count -gt 4) { 7 } else { 9 }) 0 5 $label
+        Cmd 'kill @e[type=minecraft:armor_stand]' | Out-Null
+        Ctl wait 25 | Out-Null
     }
     $checks['#496 every stand holds its weapon'] = $wrong -eq 0
-    Look-At -2 100 10.5 0 5 '30-stands-left'
-    Look-At 3 100 10.5 0 5 '31-stands-right'
-    Look-At 0.5 100 15.5 0 5 '32-stands-bows'
 } catch { Note "stands stopped: $_" }
+finally { Ctl options-set fov 70 | Out-Null }
 Try-Cmd 'kill @e[type=minecraft:armor_stand]'
 
 # #360: the animal blocks, with prison furniture and hay as neighbours.
@@ -270,7 +293,7 @@ try {
 Try-Cmd 'kill @e[tag=art_cow]'
 
 # #237: a guard takes up a spear.
-Expect '#237 a guard takes the spear from stock'
+Expect '#237 a guard takes the spear from stock', '#496 a colonist holds every shape'
 try {
     $joined = Say 'foundry recruit'
     if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
@@ -294,6 +317,17 @@ try {
         Look-At ($gx - 2.2) $gy $gz -90 10 '81-guard-right-side'
         Look-At ($gx + 2.2) $gy $gz 90 10 '82-guard-left-side'
         Look-At ($gx - 1.6) $gy ($gz + 1.6) -135 10 '83-guard-front-right'
+        # #496: the same colonist, frozen, with every shape and the bows in the hand.
+        $row = @($held) + 'minecraft:bow' + @($bows | ForEach-Object { Bow-Item $_ })
+        $names = @($held | ForEach-Object { $_.Split(':')[1] }) + 'bow' + $bows
+        $wrong = 0
+        for ($i = 0; $i -lt $row.Count; $i++) {
+            Cmd "item replace entity @e[type=${ns}:colonist,limit=1] weapon.mainhand with $($row[$i])" | Out-Null
+            Ctl wait 10 | Out-Null
+            if (-not (Holds "entity @e[type=${ns}:colonist,limit=1] equipment.mainhand.id" $row[$i].Split('[')[0])) { $wrong++ }
+            Look-At ($gx - 2.2) $gy $gz -90 10 "84-colonist-$($names[$i])"
+        }
+        $checks['#496 a colonist holds every shape'] = $wrong -eq 0
     }
 } catch { Note "guard stopped: $_" }
 
