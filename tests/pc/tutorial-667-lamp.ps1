@@ -44,7 +44,7 @@ foreach ($z in 0, 8) {
     Ctl place -13 100 $z --item "$ns`:copper_cable_1x" | Out-Null
     Ctl place -12 100 $z --item "$ns`:copper_cable_1x" | Out-Null
     Ctl wait 100 | Out-Null
-    $panel = @($z - 1, $z | Where-Object { (Block -14 100 $_).block -eq "$ns`:solar_panel_ulv" })
+    $panel = @(($z - 1), $z | Where-Object { (Block -14 100 $_).block -eq "$ns`:solar_panel_ulv" })
     $lamp = (Block -11 100 $z).state
     Note "row z=${z}: panel at z=$($panel -join ','), lamp $lamp"
     Shot "row$z"
