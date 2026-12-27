@@ -2,5 +2,41 @@
   "parent": "minecraft:item/handheld",
   "textures": {
     "layer0": "foundry_settlements:item/uranium_ikwa"
+  },
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [
+        0,
+        -90,
+        55
+      ],
+      "translation": [
+        0,
+        3.2,
+        0.5
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        0,
+        90,
+        -55
+      ],
+      "translation": [
+        0,
+        3.2,
+        0.5
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
   }
 }

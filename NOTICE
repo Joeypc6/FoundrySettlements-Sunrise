@@ -103,10 +103,10 @@ blocks as Foundry's, Structurize placeholders baked or left out, camp raiders as
 Original Foundry Settlements melee weapon sprites
 
 The 50 material melee textures {steel,plasteel,uranium,jade,gold}_{knife,gladius,longsword,ikwa,
-spear,axe,breach_axe,mace,warhammer,club}.png are original artwork drawn by
-tools/make_weapon_sprites.py in the colours of this repository's ingots.
+spear,axe,breach_axe,mace,warhammer,club}.png are original artwork: the shapes are pixel maps
+in tools/weapon_shapes.py, coloured by tools/make_weapon_sprites.py.
 
 Original Foundry Settlements bow sprites
 
 The {short_bow,recurve_bow,greatbow}.png idle sprites and their nine _pulling_{0,1,2}.png
-frames are original artwork drawn by tools/draw_colony_bows.py.
+frames are original artwork from the same two scripts.

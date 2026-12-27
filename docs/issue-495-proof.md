@@ -23,4 +23,4 @@ Run the offline harness regression with `powershell -NoProfile -ExecutionPolicy 
 
 For live balance, use a separate fixture with spare arrows and a stationary durable target. Capture server ticks for successive releases and report range and cooldown separately from movement, aim and warm-up. Compare controlled hits against the same target with and without armor. Capture the three rendered player pull stages and idle sprites alongside vanilla for visual comparison.
 
-The bow sprites are drawn by `tools/draw_colony_bows.py`. The 50 melee textures are drawn by `tools/make_weapon_sprites.py`.
+`tools/make_weapon_sprites.py` draws the bow sprites and the 50 melee textures from the pixel maps in `tools/weapon_shapes.py`.
