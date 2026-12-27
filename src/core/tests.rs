@@ -1120,7 +1120,7 @@ impl World for Mock {
             self.blocks.insert(pos, BlockView::Block { id: "minecraft:farmland".into(), mature: false });
             return Ok(());
         }
-        if self.block(pos).id() == Some("minecraft:campfire") {
+        if matches!(self.block(pos).id(), Some("minecraft:campfire" | "minecraft:soul_campfire")) {
             let food = self.campfires.entry(pos).or_default();
             if food.len() < 4 && sub(self.cargo.entry(c).or_default(), item, 1) > 0 {
                 food.push(item.to_owned());
