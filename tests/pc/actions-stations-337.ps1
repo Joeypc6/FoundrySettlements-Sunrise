@@ -7,14 +7,24 @@ New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
 $started = Get-Date
 $chest = '0 100 6'
+# x, z and block. An arc 18 blocks from the stockpile with 7 between neighbours: a colonist comes within its 3.5-block
+# working reach of a station only to work there.
 $stations = [ordered]@{
-    crafting_table = @(-8, 'minecraft:crafting_table'); stonecutter = @(-6, 'minecraft:stonecutter'); furnace = @(-4, 'minecraft:furnace')
-    blast_furnace = @(-2, 'minecraft:blast_furnace'); loom = @(0, 'minecraft:loom'); anvil = @(2, 'minecraft:anvil')
-    smithing_table = @(4, 'minecraft:smithing_table'); brewing_stand = @(6, 'minecraft:brewing_stand'); enchanting_table = @(10, 'minecraft:enchanting_table')
+    crafting_table = @(-18, 6, 'minecraft:crafting_table'); stonecutter = @(-17, -1, 'minecraft:stonecutter'); furnace = @(-13, -7, 'minecraft:furnace')
+    blast_furnace = @(-7, -11, 'minecraft:blast_furnace'); loom = @(0, -12, 'minecraft:loom'); anvil = @(7, -11, 'minecraft:anvil')
+    smithing_table = @(13, -7, 'minecraft:smithing_table'); brewing_stand = @(17, -1, 'minecraft:brewing_stand'); enchanting_table = @(18, 6, 'minecraft:enchanting_table')
 }
-# The enchanter may stand 3.5 blocks off its table, so that table stands alone: nothing else brings anyone near it.
-$rows = @{ enchanting_table = -7 }
-function Row([string] $k) { if ($rows.ContainsKey($k)) { $rows[$k] } else { 0 } }
+function Spot([string] $k) { "$($stations[$k][0]) 100 $($stations[$k][1])" }
+function Station-Shot([string] $k) {
+    $x = $stations[$k][0] + 0.5
+    $z = $stations[$k][1] + 4.5
+    Try-Cmd "setblock $($stations[$k][0]) 102 $($stations[$k][1] + 4) minecraft:glass"
+    Cmd "tp @s $x 103 $z 180 35" | Out-Null
+    Ctl tp $x 103 $z | Out-Null
+    Ctl look 180 35 | Out-Null
+    Ctl wait 2 | Out-Null
+    Evidence-Shot "st-$k"
+}
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
@@ -39,15 +49,15 @@ function Count-Item([string] $data, [string] $item) {
 }
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'time set 1000', 'weather clear', 'difficulty peaceful', 'gamemode creative') { Try-Cmd $c }
-Try-Cmd 'fill -12 100 -12 12 108 12 minecraft:air'
-Cmd 'fill -12 99 -12 12 99 12 minecraft:stone' | Out-Null
+Try-Cmd 'fill -24 100 -16 24 108 12 minecraft:air'
+Cmd 'fill -24 99 -16 24 99 12 minecraft:stone' | Out-Null
 Cmd 'tp @s 0 100 0' | Out-Null
 Ctl wait 40 | Out-Null
 Try-Cmd 'kill @e[type=minecraft:item]'
 Cmd "setblock $chest minecraft:chest" | Out-Null
-foreach ($k in $stations.Keys) { Cmd "setblock $($stations[$k][0]) 100 $(Row $k) $($stations[$k][1])" | Out-Null }
+foreach ($k in $stations.Keys) { Cmd "setblock $(Spot $k) $($stations[$k][2])" | Out-Null }
 # The brewer fills its bottles from water near the stand.
-Cmd 'setblock 6 99 -3 minecraft:water' | Out-Null
+Cmd 'setblock 17 99 -4 minecraft:water' | Out-Null
 $raw = 'oak_planks 8', 'andesite', 'cobblestone 8', 'coal 8', 'white_banner', 'red_dye', 'diamond_pickaxe[damage=1200]',
     'diamond 4', 'diamond_sword', 'netherite_ingot', 'netherite_upgrade_smithing_template', 'glass_bottle 3', 'nether_wart',
     'sugar', 'blaze_powder', 'iron_sword', 'lapis_lazuli 3'
@@ -88,16 +98,16 @@ while (((Get-Date) - $started).TotalSeconds -lt 430 -and ($done.Values -contains
         $x = [double] $Matches[1]; $z = [double] $Matches[3]
         foreach ($k in $stations.Keys) {
             $dx = $x - $stations[$k][0] - 0.5
-            $dz = $z - (Row $k) - 0.5
-            $by = if ($rows.ContainsKey($k)) { [math]::Sqrt($dx * $dx + $dz * $dz) -le 3.5 } else { [math]::Abs($dx) -le 1.6 -and [math]::Abs($dz) -le 1.8 }
-            if (-not $near[$k] -and $by) {
+            $dz = $z - $stations[$k][1] - 0.5
+            if (-not $near[$k] -and [math]::Sqrt($dx * $dx + $dz * $dz) -le 3.5) {
                 $near[$k] = $true
-                Evidence-Shot "st-$k"
+                Note "$n at $k, $([math]::Round($x, 1)) $([math]::Round($z, 1))"
+                Station-Shot $k
             }
         }
     }
-    $furnace = Block-Items '-4 100 0'
-    $blast = Block-Items '-2 100 0'
+    $furnace = Block-Items (Spot 'furnace')
+    $blast = Block-Items (Spot 'blast_furnace')
     if ($furnace -match 'minecraft:cobblestone') { $seen.furnace = $true }
     if ($blast -match 'minecraft:raw_iron') { $seen.blast = $true }
     # The furnace is busy with the cobblestone by now, so the iron, stocked only now, has only the blast furnace to go to.
@@ -117,11 +127,13 @@ while (((Get-Date) - $started).TotalSeconds -lt 430 -and ($done.Values -contains
     $done.smithing_table = (Count-Item $data 'minecraft:netherite_sword') -eq 1
     $done.brewing_stand = $data -match 'potion_contents[^}]*swiftness' -and (Count-Item $data 'minecraft:glass_bottle') -eq 0
     $done.enchanting_table = $data -match 'minecraft:sharpness' -and (Count-Item $data 'minecraft:lapis_lazuli') -lt 3
-    Ctl wait 4 | Out-Null
+    Ctl wait 1 | Out-Null
 }
+Cmd 'tp @s 0.5 105 9.5 180 35' | Out-Null
+Ctl wait 10 | Out-Null
 Evidence-Shot 'st-end'
 Note "stockpile at the end: $(Block-Items $chest)"
-Note "furnace: $(Block-Items '-4 100 0') | blast furnace: $(Block-Items '-2 100 0')"
+Note "furnace: $(Block-Items (Spot 'furnace')) | blast furnace: $(Block-Items (Spot 'blast_furnace'))"
 Note "jobs: $(Say 'foundry jobs') | smelt: $(Say 'foundry smelt') | smith: $(Say 'foundry smith')"
 foreach ($k in $done.Keys) {
     $checks["$k makes its item"] = $done[$k]
