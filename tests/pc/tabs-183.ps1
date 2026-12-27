@@ -1,7 +1,8 @@
 # The paper windows' tabs (#183) and the colonist's pack (#338), run by pc-driver.ps1 on a fresh flat world.
-# Three runs, one per part, each within 10 minutes: $env:TABS_PART = 1 (every tab of the hut, colonist and town hall
+# Four runs, one per part, each within 10 minutes: $env:TABS_PART = 1 (every tab of the hut, colonist and town hall
 # windows clicked, plus one tab per window added by a data pack; the default), 2 (pack: loadout rule, window, eating,
-# restock, self-tending, one haul filling several slots), 3 (stripping a body, tainted gear on a player and a colonist).
+# restock, self-tending, one haul filling several slots), 3 (stripping a body, tainted gear on a player and a colonist),
+# 4 (the body window's Take and Take all, by real clicks).
 # Every screenshot must be looked at: which page a tab opened is read from the picture.
 
 $part = if ($env:TABS_PART) { $env:TABS_PART } else { '1' }
@@ -506,6 +507,38 @@ if ($part -eq '3') {
         Cmd "tp $(Selector $hauler) 8 100 9" | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '63-colonist-in-tainted-armour'
+    }
+}
+
+if ($part -eq '4') {
+    Run-Group '338 loot' {
+        $dead = @(Recruit 1)[0]
+        $who = "@e[type=foundry_settlements:colonist,name=$dead,limit=1]"
+        foreach ($gear in 'weapon.mainhand with minecraft:iron_sword', 'weapon.offhand with minecraft:shield', 'armor.chest with minecraft:iron_chestplate') {
+            Cmd "item replace entity $who $gear" | Out-Null
+        }
+        Cmd "tp $who 9 100 9" | Out-Null
+        Ctl wait 20 | Out-Null
+        Cmd "kill $who" | Out-Null
+        Ctl wait 100 | Out-Null
+        if ((Say 'foundry corpses') -notmatch "$dead \([^)]*\) at (-?\d+) (-?\d+) (-?\d+)") { throw "No body for $dead" }
+        $body = @([int] $Matches[1], [int] $Matches[2], [int] $Matches[3])
+        try { Cmd 'clear @s' | Out-Null } catch { }
+        function Held { $data = try { Text 'data get entity @s Inventory' } catch { '' }; @([regex]::Matches($data, 'id: "minecraft:(iron_sword|shield|iron_chestplate)"')).Count }
+        Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
+        Open-Body $body
+        Evidence-Shot '70-loot-window'
+        $checks['338 the player holds nothing before looting'] = (Held) -eq 0
+        # The first row's Take, then Take all above the rows (graveyard.rs).
+        Ctl click-at 469 208 | Out-Null
+        Ctl wait 40 | Out-Null
+        Evidence-Shot '71-after-take-one'
+        $checks['338 Take moves one stack to the player'] = (Held) -eq 1
+        Ctl click-at 461 173 | Out-Null
+        Ctl wait 40 | Out-Null
+        Evidence-Shot '72-after-take-all'
+        $checks['338 Take all moves the rest'] = (Held) -eq 3
+        Close-Screen
     }
 }
 
