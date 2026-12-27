@@ -26,8 +26,8 @@ the mod recipes by hand.
 | --- | --- | --- |
 | `minecraft:crafting` | By hand at a crafting table; reusable tools are fetched and put back | |
 | `minecraft:stonecutting` | By hand at a stonecutter | |
-| `minecraft:smelting`, `blasting`, `smoking` | Machine batch in a furnace, blast furnace or smoker | |
-| `minecraft:campfire_cooking` | Up to four foods laid on a lit campfire and picked up as they pop off | Check in the game |
+| `minecraft:smelting`, `blasting`, `smoking` | Machine batch in a furnace, blast furnace or smoker; smelting also in any Iron Furnaces furnace | Iron Furnaces: check in the game |
+| `minecraft:campfire_cooking` | Up to four foods laid on a lit campfire or soul campfire and picked up as they pop off | Check in the game |
 | `minecraft:smithing_transform` | By hand at a smithing table; the template is used up, the gear keeps its enchantments and wear | Check in the game |
 | `minecraft:smithing_trim` | No: the result depends on the gear | |
 | `minecraft:brewing` | Potion orders only, see above | |
@@ -37,13 +37,36 @@ the mod recipes by hand.
 | `advanced_ae:reaction` | No | Data adapter: fluid input |
 | `ae2:transform`, `ae2:entropy` | No: made in the world, not in a machine | An in-world adapter |
 | `ae2:matter_cannon` | No: an ammo table with no product | Nothing |
-| Other mod types (Blood Magic, Sunny Evolution) | No | Data adapter (a decoder in `mod_decode.rs`) |
-| Iron Furnaces' furnaces and generator | No: smelting steps use the vanilla furnaces | An adapter for each |
+| Other mod types (Blood Magic, Sunny Evolution, Ender IO) | No | A machine row where one block with item slots does it; see Machines |
+| Iron Furnaces' generator | No: it makes energy, no item | Nothing |
 
 None of these rows is known to need a new Sunrise API.
 
 "By hand" means the machine's own slots (`BlockEntityRef::item_slot` and `set_item_slot`), for stacks no side
 of the machine gives to automation.
+
+## Machines
+
+The slot machines are data, one row a block, in `data/<namespace>/foundry_machines/*.json`; a pack or mod adds a
+machine with a file of its own, and a later row for the same block replaces the earlier one. A row names the block
+and its recipe type, the input, output and fuel slots, `power`, and where needed `burn` (fuel ticks per recipe
+tick), `one_craft`, `one_per_slot` and `max_items`. A campfire recipe type needs no slots. A file with a row that
+is missing a slot list or has an unknown field is refused whole, with a log line.
+
+```json
+[{"block": "examplemod:kiln", "recipe": "examplemod:firing", "input": [0], "output": [1], "power": true}]
+```
+
+A recipe type the colony does not know is read by the common field names: `ingredient` or `input` (one slot),
+`ingredients` or `inputs` (one entry a slot, with `count`), `result`, `results`, `output` or `outputs` (`id` or
+`item`, `count`, `chance`), `time` and `energy`. Orders need every output to be certain. Limits:
+
+- One block per machine. Multiblocks (the Sunny Evolution fusion core and its injectors) cannot be a row.
+- In-world recipes (`ae2:transform`, `ae2:entropy`) stay unmade.
+- Fluids are not read or filled.
+- A machine that takes its input when work starts and runs longer than its recipe's `time` (200 ticks where the
+  recipe says none) is given up as emptied. Ender IO's machines do this, so no rows ship for them.
+- An Iron Furnaces furnace switched to factory or generator mode refuses a batch.
 
 ## Storage mods
 
