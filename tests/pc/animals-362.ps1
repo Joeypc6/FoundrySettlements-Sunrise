@@ -367,7 +367,7 @@ if ($part -eq '2') {
             $quiet = $true
             foreach ($poll in 1..5) {
                 $roster = Roster
-                if ($roster -match 'Lead a ') { Note "still leading: $roster"; $quiet = $false; break }
+                if ($roster -match 'Lead the ') { Note "still leading: $roster"; $quiet = $false; break }
                 Ctl wait 20 | Out-Null
             }
             $checks['123 the lead job is over'] = $quiet
@@ -558,7 +558,7 @@ if ($part -eq '5') {
         foreach ($poll in 1..15) {
             if (-not $rested) { break }
             Ctl wait 20 | Out-Null
-            if ((Leashed 'stray') -or (Roster) -match 'Lead a ') { Note "retried after $($poll * 20) ticks: $(Roster)"; $rested = $false }
+            if ((Leashed 'stray') -or (Roster) -match 'Lead the ') { Note "retried after $($poll * 20) ticks: $(Roster)"; $rested = $false }
         }
         Evidence-Shot 'look-123-blocked'
         $checks['123 a blocked gate: the gate shut, the lead off, "No Path" and no retry'] = $gaveUp -and $rested
@@ -653,7 +653,7 @@ if ($part -eq '6') {
             if (-not $quiet) { break }
             Ctl wait 20 | Out-Null
             $roster = Roster
-            if ($roster -match 'Lead a |No Path' -or (Leashed 'g1')) { Note "after $($poll * 20) ticks: $roster"; $quiet = $false }
+            if ($roster -match 'Lead the |No Path' -or (Leashed 'g1')) { Note "after $($poll * 20) ticks: $roster"; $quiet = $false }
         }
         $checks['123 ground-zoned pen: no second lead job and no "No Path" for 60 s'] = $quiet
     }
@@ -668,7 +668,7 @@ if ($part -eq '6') {
         $both = 0
         foreach ($poll in 1..240) {
             Ctl wait 10 | Out-Null
-            $leading = [regex]::Matches((Roster), 'Lead a cow').Count
+            $leading = [regex]::Matches((Roster), 'Lead the cow').Count
             if ($leading -gt $both) { $both = $leading; Note "+$($poll * 10): $leading handlers leading" }
             if ((In-Pen 'h1' -14 -3 1) -and (In-Pen 'h2' -14 -3 1) -and -not (Leashed 'h1') -and -not (Leashed 'h2')) { break }
         }

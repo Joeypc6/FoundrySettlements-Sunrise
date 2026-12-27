@@ -157,5 +157,5 @@ pub fn warning(kind: &str) -> Line {
         "minecraft:polar_bear" => Line::new("entity.minecraft.polar_bear", "Polar Bear").into(),
         other => crate::core::Arg::entity(other),
     };
-    crate::line!("message.foundry_settlements.mobs_predator_hunt", "A %s is hunting your animals!", name)
+    crate::line!("message.foundry_settlements.mobs_predator_hunt", "The %s is hunting your animals!", name)
 }

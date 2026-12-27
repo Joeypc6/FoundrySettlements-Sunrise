@@ -151,7 +151,7 @@ fn a_mod_mob_shows_its_own_translated_name() {
         },
     };
     let line = describe(&job);
-    assert_eq!(line.to_english(), "Slaughter a beast");
+    assert_eq!(line.to_english(), "Slaughter the beast");
     assert_eq!(hall::Txt::from(&line).render(&translate), "Tier schlachten");
     assert_eq!(Txt::from(&line).render(&translate), "Tier schlachten");
     assert_eq!(

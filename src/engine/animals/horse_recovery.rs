@@ -163,8 +163,13 @@ pub fn abandon_from_snapshot(host: &mut dyn ServerHost, level: LevelRef, snapsho
 
 fn remove_pair(host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
     let Some(dimension) = level.dimension().id(&*host).map(str::to_owned) else { return false };
+    drop_record(host, &dimension, rider_uuid, horse_uuid)
+}
+
+fn drop_record(host: &mut dyn ServerHost, dimension: &str, rider_uuid: u128, horse_uuid: u128) -> bool {
     let Some(mut records) = load(host) else { return false };
-    if !remove(&mut records, &dimension, rider_uuid, horse_uuid) { return false; }
+    // The tick's reconcile drops a ride as soon as its rider is off, so one already gone is done.
+    if !remove(&mut records, dimension, rider_uuid, horse_uuid) { return true; }
     let Some(data) = encode(&records) else { return false };
     SAVED.get().is_some_and(|key| key.set(host, Holder::Level, data).is_ok())
 }
@@ -194,6 +199,23 @@ mod tests {
         assert!(remove_from_snapshot(&mut records, "a", &snapshot, 1, 2));
         assert_eq!(records_in_dimension(&records, "a"), Some(vec![snapshot[1].clone()]));
         assert_eq!(records_in_dimension(&records, "b").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_ride_the_reconcile_already_dropped_is_finished_and_an_unreadable_one_is_not() {
+        let key = mod_api::testing::install_attachment_fixture("foundry_settlements",
+            AttachmentDescriptor::new("foundry_settlements:horse_recovery", Compound::new).serialize(CODEC));
+        let _ = SAVED.set(key);
+        let mut host = mod_api::testing::FakeHost::new();
+        let key = SAVED.get().unwrap();
+        let mut records = Vec::new();
+        assert!(reserve(&mut records, "a", 1, 2, [0, 64, 0]));
+        assert!(key.set(&mut host, Holder::Level, encode(&records).unwrap()).is_ok());
+        assert!(drop_record(&mut host, "a", 1, 2));
+        assert_eq!(load(&mut host).map(|r| r.len()), Some(0));
+        assert!(drop_record(&mut host, "a", 1, 2), "the rider is off and nothing is left to drop");
+        assert!(key.set(&mut host, Holder::Level, Compound::new()).is_ok());
+        assert!(!drop_record(&mut host, "a", 1, 2));
     }
 
     #[test]

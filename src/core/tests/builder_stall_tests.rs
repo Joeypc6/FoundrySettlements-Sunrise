@@ -1891,6 +1891,42 @@ fn pickup_in_way_at_rim_cell_steps_closer_reversibly() {
     assert!(s.m.loose.is_empty());
 }
 
+/// Night falls on a builder a step from the block it lays; its bed is a walk away.
+fn builder_at_bedtime(x: f64) -> (Site, Pos) {
+    let (mut s, cell, _) = builder_in_the_cell(x);
+    super::ordinary_bed(&mut s.m, [3, 100, 12]);
+    s.m.night = true;
+    (s, cell)
+}
+
+fn kind(s: &Site) -> Option<TaskKind> {
+    s.camp.colonists[0].task.as_ref().map(|t| t.kind.clone())
+}
+
+#[test]
+fn a_builder_due_to_bed_lays_the_block_in_reach_first() {
+    let (mut s, cell) = builder_at_bedtime(-6.5);
+    s.camp.tick(&mut s.m);
+    assert!(matches!(kind(&s), Some(TaskKind::Job(_))), "{:?}", kind(&s));
+    assert!(run(&mut s.camp, &mut s.m, 100, |_, m| m.blocks.get(&cell).is_some_and(|b| *b != BlockView::Air)), "the block is laid");
+    assert!(run(&mut s.camp, &mut s.m, BED_GROUP_TICKS + 40, |c, _| c.colonists[0].task.as_ref().is_some_and(|t| t.kind == TaskKind::Sleep)), "then it goes to bed");
+}
+
+#[test]
+fn a_builder_due_to_bed_does_not_walk_to_another_block_or_go_on_for_ever() {
+    let (mut s, _) = builder_at_bedtime(4.5);
+    s.camp.tick(&mut s.m);
+    assert_eq!(kind(&s), Some(TaskKind::Sleep), "the block is out of reach");
+    let (mut s, _) = builder_at_bedtime(-6.5);
+    s.camp.rt.bed_wait.insert(s.id, s.m.time.saturating_sub(BED_GROUP_TICKS));
+    s.camp.tick(&mut s.m);
+    assert_eq!(kind(&s), Some(TaskKind::Sleep), "past the cap");
+    let (mut s, _) = builder_at_bedtime(-6.5);
+    s.camp.colonists[0].rest = 5.0;
+    s.camp.tick(&mut s.m);
+    assert_eq!(kind(&s), Some(TaskKind::Sleep), "exhausted");
+}
+
 /// A builder whose body reaches into the cell it is to fill from the side, its planned spot two blocks north.
 fn builder_in_the_cell(x: f64) -> (Site, Pos, Vec3) {
     let mut s = site(false);
@@ -2060,6 +2096,9 @@ fn no_reach_from_the_edge_through_a_wall_floor_fence_or_shut_door() {
     assert!(!through(full, [4, 100, 23]), "a wall");
     assert!(!through(fence, [4, 99, 23]), "a fence reaching up from below");
     assert!(!through(pathing::Cell::CONTROLLED_IRON_DOOR, [4, 100, 23]), "a shut door");
+    let gate = |open| pathing::Cell::of("minecraft:oak_fence_gate", open, &[]);
+    assert!(through(gate(true), [4, 100, 23]), "an open gate");
+    assert!(!through(gate(false), [4, 100, 23]), "a shut gate");
     assert!(!pathing::clear_reach(&|q| if q[1] == 100 { full } else { pathing::Cell::AIR }, [3.3, 101.0, 23.5], item), "a floor");
 }
 

@@ -71,9 +71,11 @@ $checks['a five-gate gateway is opened as wide as needed and the elephant led in
 $shut = $in -and (Wait-Until { (Gates-Open) -eq '' } 400 20)
 Note "after it: elephant at $(Where-Is), gates open: '$(Gates-Open)', $((Cmd 'foundry roster').chat -join ' | ') | $((Cmd 'foundry jobs').chat -join ' | ')"
 $checks['every gate is shut after it'] = $shut -and (In-Pen 't_ele')
-Cmd 'tp @s -7 104 3 135 30' | Out-Null
-Ctl wait 10 | Out-Null
+# Back far enough for the whole gate side, with the chat hidden.
+Cmd 'tp @s -3 104 4 127 26' | Out-Null
+Ctl key f1 tap | Out-Null; Ctl wait 10 | Out-Null
 Shot 'look-elephant-in'
+Ctl key f1 tap | Out-Null
 
 # Three gates, and the elephant outside again.
 Cmd 'tp @s 0 130 8' | Out-Null
@@ -83,9 +85,11 @@ Cmd 'tp @e[tag=t_ele] -4 100 -1.5 90 0' | Out-Null
 $told = Wait-Until { ((Cmd 'foundry roster').chat + (Cmd 'foundry jobs').chat) -join ' | ' -match 'gate is too narrow' } 1200 10
 $checks['a three-gate gateway is named too narrow'] = $told -and (Gates-Open) -eq ''
 Note "$((Cmd 'foundry roster').chat -join ' | ') | $((Cmd 'foundry jobs').chat -join ' | ')"
-Cmd 'tp @s -7 104 3 135 30' | Out-Null
-Ctl wait 10 | Out-Null
+# Back far enough for the whole gate side, with the chat hidden.
+Cmd 'tp @s -3 104 4 127 26' | Out-Null
+Ctl key f1 tap | Out-Null; Ctl wait 10 | Out-Null
 Shot 'look-elephant-too-narrow'
+Ctl key f1 tap | Out-Null
 
 foreach ($k in $checks.Keys) { Note ("ELEPHANTPEN157 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = -not ($checks.Values -contains $false)

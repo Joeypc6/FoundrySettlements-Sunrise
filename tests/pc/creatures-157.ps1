@@ -121,7 +121,7 @@ Run-Group 'elephant' 150 {
     $seen = @{ rope = ''; polls = 0 }
     $arrived = Wait-Until {
         $work = "$((Cmd 'foundry jobs').chat -join ' | ') | $((Cmd 'foundry roster').chat -join ' | ')"
-        if ($work -match 'Lead an? elephant to its pen') { $seen.rope = $Matches[0] }
+        if ($work -match 'Lead the elephant to its pen') { $seen.rope = $Matches[0] }
         if ($seen.polls++ % 10 -eq 0) { Note "elephant at $((Text 'data get entity @e[tag=t_ele,limit=1] Pos') -replace '.*data: '), leashed $((Count-Of '@e[tag=t_ele,nbt={leash:{}}]') -eq 1): $work" }
         In-Pen 't_ele'
     } 1600 20
@@ -217,7 +217,7 @@ if ($scorpions) { Run-Group 'scorpion' 130 {
     Cmd 'summon scorpions:scorpion 3 100 10 {Tags:["t_sco"]}' | Out-Null
     Ctl wait 20 | Out-Null
     Note "walled $walled at $((Text "data get entity @e[type=foundry_settlements:colonist,name=$walled,limit=1] Pos") -replace '.*data: '), scorpion at $((Text 'data get entity @e[tag=t_sco,limit=1] Pos') -replace '.*data: '): $((Cmd 'foundry roster').chat -join ' | ')"
-    $checks['guard gets the fight job with a colonist walled in'] = Wait-Until { ((Cmd 'foundry roster').chat -join ' | ') -match "$guard \([^|]*Fight an? [^|]*scorpion" } 1200 20
+    $checks['guard gets the fight job with a colonist walled in'] = Wait-Until { ((Cmd 'foundry roster').chat -join ' | ') -match "$guard \([^|]*Fight the [^|]*scorpion" } 1200 20
     Say 'foundry roster' | Out-Null
     Cmd 'tp @s 3.5 101 16 180 15' | Out-Null
     Ctl wait 10 | Out-Null
@@ -253,8 +253,8 @@ Run-Group 'butterflies' 40 {
     $list = Say 'foundry animals'
     $checks['the Wild page lists only the cow'] = $list -match '\(cow\) \[wild[^\]]*mark:tame' -and (No-Button 'ToggleTame 1')
     Press 'Slaughter 0'
-    $checks['the hunting list takes only the cow'] = (No-Button 'Slaughter 1') -and (Wait-Until { (Say 'foundry jobs') -match 'Hunt a cow' } 200 20) -and
-        (Say 'foundry jobs') -notmatch '(?i)hunt a (butterfly|moth)'
+    $checks['the hunting list takes only the cow'] = (No-Button 'Slaughter 1') -and (Wait-Until { (Say 'foundry jobs') -match 'Hunt the cow' } 200 20) -and
+        (Say 'foundry jobs') -notmatch '(?i)hunt the (butterfly|moth)'
     $checks['butterflies are in no colony list'] = $checks['the Wild page lists only the cow'] -and (Say 'foundry animals') -notmatch '(?i)butterfl|moth'
 }
 

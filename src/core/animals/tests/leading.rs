@@ -139,7 +139,7 @@ fn cell_at(
         match (open, for_animal) {
             (false, true) => fence,
             _ => Cell {
-                kind: Kind::Door,
+                kind: Kind::Gate,
                 solid: None,
                 shut: !open,
             },
