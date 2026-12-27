@@ -574,6 +574,9 @@ impl Camp {
         self.rt.body_dead.retain(|d| *d != id);
 
         self.colonists.push(colonist);
+        // The next body pass reads the revived body: one too weak to stand lies down at once, instead of
+        // taking jobs until the next game hour.
+        self.rt.downed_seen = false;
         Ok((ReviveOutcome { id, name, pos, side_effect }, placed))
     }
 }

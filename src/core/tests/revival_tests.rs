@@ -813,3 +813,27 @@ fn a_revived_mind_learns_more_slowly() {
     assert!(mult < 1.0, "{mult}");
     assert!((impaired as f32 - healthy as f32 * mult).abs() <= 1.0, "{impaired} of {healthy} at {mult}");
 }
+
+#[test]
+fn a_revived_colonist_who_cannot_stand_is_down_at_the_next_tick() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let id = camp.colonists[0].id;
+    m.health.insert(id, (20.0, 20.0));
+    camp.rt.rules.revival_side_effects = false;
+    camp.tick(&mut m);
+    for side in [Side::Left, Side::Right] {
+        let body = &mut camp.colonists[0].body;
+        let at = body.find(Kind::Leg, side).unwrap();
+        body.parts[at].state = State::Missing;
+    }
+    let corpse = camp.died(id, "stab", [2, 64, 2], 1_000).expect("corpse recorded");
+    camp.corpses[0].placed = true;
+    m.blocks.insert(camp.corpses[0].pos, BlockView::Block { id: corpses::BLOCK.into(), mature: false });
+    camp.revive_corpse(corpse, 0xFACE_0003, 1_500, &mut m).expect("revived");
+    m.time += 1;
+    camp.tick(&mut m);
+    assert!(camp.colonist_downed(id), "down at once, not an hour later");
+    let revived = camp.colonists.iter().find(|c| c.id == id).unwrap();
+    assert!(revived.task.is_none(), "takes no job");
+}
