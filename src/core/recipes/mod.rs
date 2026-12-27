@@ -183,7 +183,7 @@ impl RecipeRegistry {
         &self.graph
     }
 
-    pub fn machines(&self) -> &Machines {
+    pub fn machines(&self) -> &Arc<Machines> {
         &self.machines
     }
 

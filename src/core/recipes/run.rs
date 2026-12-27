@@ -216,7 +216,8 @@ impl MachineBatch {
 
 /// The table row of the block standing at `at`.
 fn row_at(w: &dyn World, at: Pos) -> Result<MachineRow, Reason> {
-    w.block(at).id().and_then(|id| machines::of(w).row(id)).cloned().ok_or(Reason::NoStation)
+    let table = machines::of(w);
+    w.block(at).id().and_then(|id| table.row(id)).cloned().ok_or(Reason::NoStation)
 }
 
 /// What lies in the machine slots at `at`; augments and upgrade slots are not looked at.
@@ -382,7 +383,7 @@ impl Camp {
             return campfire::lit(w, at) && !self.machine_runs.iter().any(|r| r.id != run && r.at == Some(at));
         }
         let own = self.machine_runs.iter().find(|r| r.id == run);
-        let fires = batch.burns_fuel(machines::of(w));
+        let fires = batch.burns_fuel(&machines::of(w));
         slot_contents(w, at).is_some_and(|c| {
             c.keys().all(|i| {
                 fires
@@ -475,7 +476,7 @@ impl Camp {
         let mut entry = self.machine_runs[k].clone();
         let batch = &entry.batch;
         let inside = slot_contents(w, at).ok_or(Reason::NoStation)?;
-        let fires = batch.burns_fuel(machines::of(w));
+        let fires = batch.burns_fuel(&machines::of(w));
         let lying = if fires { Camp::fuel_inside(w, at, batch) } else { None };
         if !entry.cancelled {
             // Summed by item: the fuel can be an input too.
@@ -493,7 +494,7 @@ impl Camp {
             if fires && (!entry.loaded || waiting) {
                 let fuelled = lying.as_ref().is_some_and(|(item, n)| {
                     fuel::burns(w, item).is_some_and(|burn| {
-                        entry.loaded || u64::from(burn) * u64::from(*n) >= batch.burn_needed(machines::of(w))
+                        entry.loaded || u64::from(burn) * u64::from(*n) >= batch.burn_needed(&machines::of(w))
                     })
                 });
                 if !fuelled {
@@ -596,7 +597,7 @@ impl Camp {
         batch: &MachineBatch,
         now: u64,
     ) -> Result<(), Reason> {
-        if batch.burns_fuel(machines::of(w))
+        if batch.burns_fuel(&machines::of(w))
             && let Some((item, n)) = Camp::fuel_inside(w, at, batch)
             && item == EMPTY_BUCKET
         {
@@ -698,7 +699,7 @@ impl Camp {
         }
         let inside = slot_contents(w, at).ok_or(Reason::NoStation)?;
         // A refuel fetched on a return visit.
-        let lying = if run.batch.burns_fuel(machines::of(w)) { Camp::fuel_inside(w, at, &run.batch) } else { None };
+        let lying = if run.batch.burns_fuel(&machines::of(w)) { Camp::fuel_inside(w, at, &run.batch) } else { None };
         if let Some((fuel, n)) = &run.fuel
             && !lying.as_ref().is_some_and(|l| l.0 == *fuel)
             && w.cargo(who).get(fuel).copied().unwrap_or(0) >= *n

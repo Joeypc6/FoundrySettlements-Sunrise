@@ -331,9 +331,9 @@ fn an_energizing_orb_batch_takes_one_item_per_slot() {
         outputs: vec![stack(runs)],
     };
     let recipe = &registry.graph().recipes[0];
-    assert!(MachineBatch::from_step(&step(1), recipe).is_ok());
+    assert!(MachineBatch::from_step(&step(1), recipe, registry.machines()).is_ok());
     assert_eq!(
-        MachineBatch::from_step(&step(2), recipe),
+        MachineBatch::from_step(&step(2), recipe, registry.machines()),
         Err(BatchError::Unsupported)
     );
 }

@@ -97,7 +97,7 @@ pub(super) fn plan_fuel(
     stock: &Counts,
     found: &BTreeMap<String, u32>,
 ) -> Result<(), CraftError> {
-    let table = machines::of(w);
+    let table = &machines::of(w);
     let fuels = fuels(w, stock.keys().chain(found.keys()));
     let of = |map: &BTreeMap<String, u32>, item: &str| map.get(item).copied().unwrap_or(0);
     for step in steps {
@@ -149,7 +149,7 @@ impl Camp {
             return Some((fuel.clone(), *n));
         }
         let stock = self.craft_stock(w);
-        pick(batch, &fuels(w, stock.keys()), |item| {
+        pick(&machines::of(w), batch, &fuels(w, stock.keys()), |item| {
             stock.get(item).copied().unwrap_or(0)
         })
     }
@@ -163,7 +163,8 @@ impl Camp {
         if let Some(slots) = w.furnace_slots(at) {
             return slots.fuel;
         }
-        let slot = w.block(at).id().and_then(|id| machines::of(w).row(id))?.fuel?;
+        let table = machines::of(w);
+        let slot = w.block(at).id().and_then(|id| table.row(id))?.fuel?;
         w.slot_contents(at, &[slot])?.into_iter().find(|(item, _)| {
             (burns(w, item).is_some() || item == EMPTY_BUCKET)
                 && !batch.inputs.iter().any(|(i, _)| i == item)

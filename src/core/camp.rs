@@ -3672,6 +3672,7 @@ impl Camp {
         let mut production: Vec<(Pos, String)> = vec![];
         let mut graves: Vec<Pos> = vec![];
         let mut slot_machines = vec![];
+        let table = super::recipes::machines::of(w);
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
         let mut launch_tubes = vec![];
         let mut animal_spots = vec![];
@@ -3695,7 +3696,7 @@ impl Camp {
                 }
                 let block = id.clone();
                 let mut of_use = false;
-                if super::recipes::machines::of(w).row(&id).is_some() {
+                if table.row(&id).is_some() {
                     slot_machines.push(p);
                     of_use = true;
                 }

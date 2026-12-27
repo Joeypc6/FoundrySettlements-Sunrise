@@ -124,9 +124,11 @@ impl Machines {
 }
 
 /// The table in force: the server's recipes carry it.
-pub fn of(w: &dyn World) -> &Machines {
-    w.recipe_registry()
-        .map_or(Machines::builtin(), |r| r.machines())
+pub fn of(w: &dyn World) -> Arc<Machines> {
+    w.recipe_registry().map_or_else(
+        || Arc::clone(Machines::builtin()),
+        |r| Arc::clone(r.machines()),
+    )
 }
 
 #[cfg(test)]
