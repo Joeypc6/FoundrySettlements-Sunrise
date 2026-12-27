@@ -207,7 +207,9 @@ Part 'eat' {
     $before = Food $e
     $took = Until 60 { (Chest-Count 'bread') -lt 8 }
     Try-Cmd 'tick freeze'
-    Side-Camera $e
+    # It faces the chest to the east, so this is its side.
+    $p = At $e
+    Camera $p[0] $p[1]
     Evidence-Shot 'd3-eating'
     Try-Cmd 'tick unfreeze'
     $fed = $took -and (Until 20 { (Food $e) -gt 40 })
@@ -292,7 +294,8 @@ Part 'breed' {
     $herd = 'execute if entity @e[type=minecraft:cow,x=10,y=99,z=10,dx=8,dy=2,dz=8]'
     $born = Until 80 { (Text $herd) -match 'count: 3' }
     Ctl wait 10 | Out-Null
-    Camera 14.5 13.5
+    # From above, so the calf is not hidden behind the cows.
+    Go 14.5 103 10 0 40
     Evidence-Shot 'd6-calf'
     Note "breed: $(Text $herd), wheat left $(Chest-Count 'wheat')"
     $checks['11 breeds two colony cows with wheat from stock'] = $born -and (Chest-Count 'wheat') -lt 8
