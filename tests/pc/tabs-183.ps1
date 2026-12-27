@@ -349,6 +349,28 @@ if ($part -eq '2') {
             Say "foundry body heal $n" | Out-Null
         }
     }
+
+    # The packs are saved with the world.
+    Run-Group '338 pack saved' {
+        foreach ($n in $names) { Say "foundry priority $n haul 0" | Out-Null }
+        function Packs { @($names | ForEach-Object { if ((Pack-Line $_) -notmatch 'pack \[(.*)\]') { throw "No pack of $_" }; "$_ $($Matches[1])" }) -join '; ' }
+        $before = Packs
+        Ctl pause | Out-Null
+        Ctl click-button 'Save and Quit' | Out-Null
+        Ctl wait-for screen title --timeout 120 | Out-Null
+        Ctl open $world | Out-Null
+        Ctl wait-for screen playing --timeout 120 | Out-Null
+        Ctl wait-ready | Out-Null
+        Ctl wait 100 | Out-Null
+        $after = Packs
+        Note "packs before: $before"
+        Note "packs after: $after"
+        $checks['338 the packs are the same after save and quit'] = $before -ceq $after -and $before -match 'minecraft:bread='
+        Say "foundry menu $keeper gear" | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '50-pack-after-reload'
+        Close-Screen
+    }
 }
 
 if ($part -eq '3') {
