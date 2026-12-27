@@ -369,3 +369,14 @@ fn a_study_place_and_a_connected_machine_are_what_tick() {
     power(&mut camp, true, true);
     assert!(holds(&camp, &m, "materials_power/machine"));
 }
+
+#[test]
+fn what_the_deconstruct_step_names_can_be_ordered() {
+    use crate::core::build_menu::{Category, catalogue};
+    let lang: serde_json::Value = serde_json::from_str(include_str!("../../../assets/foundry_settlements/lang/en_us.json")).expect("lang");
+    let text = lang["tutorial.foundry_settlements.building.deconstruct.text"].as_str().expect("text").to_lowercase();
+    let camp = Camp::new(7, "Test", CENTER);
+    let offered = catalogue(&camp, |_| false).into_iter().filter(|e| e.palette_pickable() && e.locked.is_none() && e.category == Category::Defence);
+    let named: Vec<_> = offered.filter(|e| e.id.rsplit(':').next().is_some_and(|block| text.contains(&block.replace('_', " ")))).collect();
+    assert_eq!(named.len(), 1, "{text}");
+}
