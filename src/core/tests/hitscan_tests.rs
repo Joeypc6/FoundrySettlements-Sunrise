@@ -265,7 +265,7 @@ fn neck_wound_bleeds_heavily_and_severing_kills() {
     assert_eq!(blow.death, Some(Death::Neck));
     assert_eq!(neck_body.death(), Some(Death::Neck));
     assert!(neck_body.is_dead());
-    assert_eq!(Death::Neck.name(), "a severed neck");
+    assert_eq!(Death::Neck.line().to_english(), "a severed neck");
 
     neck_body.force_state(neck, State::Missing);
     assert_eq!(neck_body.death(), Some(Death::Neck));

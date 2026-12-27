@@ -891,8 +891,8 @@ pub struct Runtime {
     pub body_acc: f32,
     /// BP1: colonists whose body killed them (the kill is sent once).
     pub body_dead: Vec<ColonistId>,
-    /// The entity kill reports `generic_kill`, so the exposure cause waits here for [`Camp::died`].
-    pub exposure_deaths: HashMap<ColonistId, &'static str>,
+    /// The entity kill reports `generic_kill`, so the real cause waits here for [`Camp::died`].
+    pub death_causes: HashMap<ColonistId, &'static str>,
     /// B-4: where each colonist last was (for who witnessed a death).
     pub last_pos: HashMap<ColonistId, Pos>,
     /// C-downed-colonists: colonists lying down (derived from the body each hour and after each hit).
@@ -1993,8 +1993,8 @@ impl Camp {
     pub fn died(&mut self, id: ColonistId, cause: &str, at: Pos, now: u64) -> Option<u32> {
         let i = self.index(id)?;
         self.pvp.note_death(id);
-        let cause = match self.rt.exposure_deaths.remove(&id) {
-            Some(exposure) if crate::core::short(cause) == "generic_kill" => exposure,
+        let cause = match self.rt.death_causes.remove(&id) {
+            Some(known) if crate::core::short(cause) == "generic_kill" => known,
             _ => cause,
         };
         self.raid_lost(id);
@@ -3027,7 +3027,7 @@ impl Camp {
         if finished {
             let name = self.colonists[i].name.clone();
             let cause = line!("message.foundry_settlements.downed_roll_death", "%s was finished off while down.", name);
-            self.kill_with(id, cause, w);
+            self.kill_with(id, cause, "finished", w);
             return;
         }
         self.strip_unwearable(i, w);
@@ -3095,12 +3095,12 @@ impl Camp {
     pub fn kill_colonist(&mut self, id: ColonistId, death: super::body::Death, w: &mut dyn World) {
         let Some(i) = self.index(id) else { return };
         let name = self.colonists[i].name.clone();
-        let cause = line!("message.foundry_settlements.body_death", "%s died of %s.", name, death.name());
-        self.kill_with(id, cause, w);
+        let cause = line!("message.foundry_settlements.body_death", "%s died of %s.", name, death.line());
+        self.kill_with(id, cause, death.code(), w);
     }
 
-    /// Ends the colonist's entity with `cause`, once.
-    pub(crate) fn kill_with(&mut self, id: ColonistId, cause: Line, w: &mut dyn World) {
+    /// Ends the colonist's entity with `cause`, once; the memorial keeps `code`.
+    pub(crate) fn kill_with(&mut self, id: ColonistId, cause: Line, code: &'static str, w: &mut dyn World) {
         // Out of the world with a caravan: the death happens when they are put back.
         if self.index(id).is_some_and(|i| self.stowed(self.colonists[i].uuid)) {
             return;
@@ -3117,6 +3117,7 @@ impl Camp {
             return;
         }
         self.rt.body_dead.push(id);
+        self.rt.death_causes.insert(id, code);
         // B-4: the positions of who stands near, read before the death (the mourning runs in `died`).
         self.note_positions(&*w);
         // VILLAGES-V5: a win puts the id in `turning` before the kill; `apply_death` reads it.
@@ -3350,14 +3351,14 @@ impl Camp {
         }
         self.rt.body_dead.push(id);
         self.note_positions(&*w);
-        self.rt.exposure_deaths.insert(id, cause);
+        self.rt.death_causes.insert(id, cause);
         // As in `kill_with`: the hooks cancel the death of a protected entity.
         w.protect_from_death(id, false);
         if w.kill(id, &msg).is_ok() {
             self.rt.jail.notes.push(msg);
         } else {
             // Still alive, so the next pass tries again.
-            self.rt.exposure_deaths.remove(&id);
+            self.rt.death_causes.remove(&id);
             self.rt.body_dead.retain(|d| *d != id);
         }
     }
