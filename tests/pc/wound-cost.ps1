@@ -32,3 +32,11 @@ Check "wounded $done of $n" ($done -ge 55)
 Note (Say 'foundry debug wound show')
 $b = Measure-Frames 'wounded'
 $c = Measure-Frames 'wounded-again'
+# The timing says nothing if no wound is drawn: two of the wounded cows from beside them.
+foreach ($i in 0, 1) {
+    $x, $z = Spot $i
+    Go ($x + 0.5) 101 ($z - 1.2) 0 35
+    Say 'foundry debug wound show' | Out-Null
+    Ctl wait 40 | Out-Null
+    Shot "close-$i"
+}
