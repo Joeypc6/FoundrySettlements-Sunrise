@@ -151,7 +151,6 @@ Part 'armour' {
     $pieces = (Data $w 'equipment')
     Note "armour on $worn after two seconds: $pieces"
     $checks['4 wears the armour it was given'] = $pieces -match 'diamond_helmet' -and $pieces -match 'diamond_chestplate' -and $pieces -match 'diamond_leggings' -and $pieces -match 'diamond_boots'
-    Camera 4 -5 180 20
     Camera 4.0 101 -4.5 180 20
     Evidence-Shot 'r4-armour'
     $before = @((Health $b), (Health $w))
