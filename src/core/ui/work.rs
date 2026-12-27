@@ -172,7 +172,6 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
         Act::Back => Some(Click::Open(Screen::Camp)),
         Act::SheetTab => super::sheet::resolve(t, id),
         Act::WorkMode => Some(Click::WorkMode),
-        Act::ScheduleOpen => Some(Click::Open(Screen::SCHEDULE)),
         Act::WorkCell => {
             let cell = usize::from(id.row);
             let colonist = *t.citizens.get(usize::from(id.scroll) + cell / WORKS)?;

@@ -415,6 +415,24 @@ fn withdrawal_hurts_for_days_and_then_the_dependence_is_over() {
 }
 
 #[test]
+fn the_mood_page_names_what_doses_withdrawal_and_an_overdose_do() {
+    let (mut camp, _) = camp_of(1);
+    let c = &mut camp.colonists[0];
+    c.tonics = hooked(Tonic::GlimmerDust, NOW);
+    c.tonics.overdose = None;
+    let named = |c: &Colonist, now: u64| c.mood_lines(now).into_iter().map(|(l, v)| (l.to_english(), v)).collect::<Vec<_>>();
+    c.tonics.dose(Tonic::HearthAle, 1.0, LUCK, NOW);
+    let high = named(c, NOW);
+    assert!(high.iter().any(|(l, v)| l == "Hearth Ale" && *v > 0), "{high:?}");
+    assert_eq!(c.tonics.mood_lines(NOW).iter().map(|(_, v)| v).sum::<i32>(), c.tonics.effects(NOW).mood);
+    let later = NOW + 2 * MC_DAY;
+    let low = named(c, later);
+    assert!(low.contains(&("Withdrawal: Glimmer Dust".to_owned(), -35)), "{low:?}");
+    c.tonics.dose(Tonic::GlimmerDust, 1.0, [0.999, 0.0, 0.9], later);
+    assert!(named(c, later).contains(&("Overdose".to_owned(), -10)));
+}
+
+#[test]
 fn a_dose_ends_withdrawal_and_the_recovery_starts_over() {
     let mut s = hooked(Tonic::HearthAle, NOW);
     let mut now = NOW;

@@ -179,6 +179,22 @@ fn the_panic_switch_moves_everyone_but_the_guards_and_wakes_sleepers() {
 }
 
 #[test]
+fn a_crowd_sent_to_the_safe_area_spreads_over_its_cells() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(6, &mut m);
+    for c in &camp.colonists {
+        m.pos.insert(c.id, [0.5, 64.0, 0.5]);
+    }
+    let safe = painted(&mut camp, "Safe Inside", YARD);
+    camp.area_safe(Some(safe)).unwrap();
+    camp.area_panic(true).unwrap();
+    camp.tick(&mut m);
+    let spots: std::collections::BTreeSet<Pos> = camp.colonists.iter().filter_map(|c| c.task.as_ref()?.stages.front().map(|s| s.at)).collect();
+    assert_eq!(spots.len(), 6, "{spots:?}");
+    assert!(run(&mut camp, &mut m, 600, |c, m| (0..6).all(|i| inside(m, c, i, YARD))));
+}
+
+#[test]
 fn the_drafted_travellers_and_the_downed_are_free_of_their_area() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);

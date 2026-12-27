@@ -314,7 +314,7 @@ pub fn requests(camp: &Camp, t: &mut Ext) -> Requests {
         }
         let reason = Txt::Template { en: vec!["%s"; why.len()].join("\n"), args: why };
         let row = RequestRow {
-            name: Txt::from(line!("screen.foundry_settlements.req_name", "%s x%s", crate::core::modules::item_name(&r.item), r.qty)),
+            name: Txt::from(line!("screen.foundry_settlements.req_name", "%s x%s", Arg::Item(r.item.clone()), r.qty)),
             who,
             reason,
             decor,

@@ -586,7 +586,19 @@ pub(crate) fn come_back(camp: &mut Camp, i: usize, w: &dyn World, pos: Vec3, now
     if camp.rt.area_back.get(&id).is_some_and(|&until| now < until) || c.hunger < STARVING && camp.food_source(i, w, now).is_some() {
         return false;
     }
-    let spot = nearest_stand(&area.cells.0, w, here, |p| !camp.burning_cell(p) && !super::infest::forbids(camp, c, p));
+    let open = |p| !camp.burning_cell(p) && !super::infest::forbids(camp, c, p);
+    // Sent to one cell, a crowd shoves its own out of the area again.
+    let taken: Vec<Pos> = camp
+        .colonists
+        .iter()
+        .filter(|o| o.id != id)
+        .flat_map(|o| {
+            let bound = o.task.as_ref().filter(|t| t.kind == TaskKind::Loiter).and_then(|t| t.stages.front()).map(|s| s.at);
+            [bound, w.colonist_pos(o.id).map(block_of)]
+        })
+        .flatten()
+        .collect();
+    let spot = nearest_stand(&area.cells.0, w, here, |p| open(p) && !taken.contains(&p)).or_else(|| nearest_stand(&area.cells.0, w, here, open));
     camp.rt.area_back.insert(id, now + BACK_EVERY);
     let c = &mut camp.colonists[i];
     match spot {

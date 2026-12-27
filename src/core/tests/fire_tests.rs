@@ -672,6 +672,11 @@ fn foam_puts_out_what_it_reaches_and_keeps_it_from_catching_for_a_day() {
     assert!(camp.fires.at([20, 64, 0]).is_some());
     assert!(camp.fires.foamed(AT, FOAM_TICKS - 1) && !camp.fires.foamed(AT, FOAM_TICKS));
     assert!(!camp.ignite_at(&mut land, AT, 1.0, Cause::Debug));
+    land.set(BESIDE, "minecraft:fire");
+    camp.fires.clears.clear();
+    assert!(!camp.adopt_fire(&mut land, BESIDE, Cause::Adopted));
+    assert_eq!(camp.fires.clears, [BESIDE], "a flame no record owned goes out too");
+    camp.fires.clears.clear();
     land.time = FOAM_TICKS;
     assert!(camp.ignite_at(&mut land, AT, 1.0, Cause::Debug));
 }

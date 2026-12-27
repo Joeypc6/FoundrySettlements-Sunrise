@@ -48,6 +48,13 @@ pub struct Works {
     pub next: u64,
 }
 
+impl Works {
+    /// Where to shell them: a mortar, before the first stands a supply crate.
+    pub fn mark(&self) -> Option<Pos> {
+        self.mortars.first().or(self.crates.first()).copied().filter(|_| self.landed)
+    }
+}
+
 /// Whether a block is one of their mortars: buckets and rain fill a cauldron.
 pub fn is_mortar(id: &str) -> bool {
     matches!(id, MORTAR | "minecraft:water_cauldron" | "minecraft:lava_cauldron" | "minecraft:powder_snow_cauldron")
@@ -128,6 +135,17 @@ pub(super) fn settle(w: &mut dyn World, raid: &mut Active) {
         kept.append(&mut gone);
         point.restore = kept;
     }
+}
+
+/// A shell of the settlement burst at `at`: the mortars and crates within `radius` are gone.
+pub(super) fn shelled(camp: &mut Camp, w: &mut dyn World, at: Vec3, radius: f64) {
+    let Some(Active { siege: Some(works), points, .. }) = camp.raids.active.as_mut() else { return };
+    let Some(point) = points.first_mut() else { return };
+    let struck = |p: &Pos| (works.mortars.contains(p) || works.crates.contains(p)) && super::defences::distance(at, centre(*p)) <= radius;
+    let (mut gone, mut kept): (Vec<_>, Vec<_>) = point.restore.drain(..).partition(|r| struck(&r.pos));
+    raid_run::put_back(w, &mut gone);
+    kept.append(&mut gone);
+    point.restore = kept;
 }
 
 /// The siege's next step; `raid.siege` is gone once they charge.

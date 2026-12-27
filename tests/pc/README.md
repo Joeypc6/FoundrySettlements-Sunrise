@@ -27,6 +27,9 @@ also needs Powah.
 | `weapons-237.ps1` | a steel axe's cuts and bruises on an armoured raider, a smith's weapon in a guard's hand, a fletcher's bow in a hunter's (#237, #497) |
 | `scale-867.ps1` | ranks of a LAN guest, one settlement's event beside its neighbour, a settlement that stands still while its owner is away, a night slept away, 40 settlements at 20 ticks a second; `SCALE867_PART` 1-4 (#867) |
 | `tier1-846-850.ps1` | pasts and passions, inspirations, day plans, production bills, the storyteller; `TIER1_PART` passion, packs, fade, insp, insp2, sched, bills, story (#871, #874, #877, #880, #883) |
+| `ux1-tier2-851-856.ps1` | the window overhaul with every tab in four languages and grey controls; traps, turrets, mortars, cover; sappers, siege, skyfall, split raids; combat devices; allowed areas, panic, home area; tonics; illness and lasting conditions; `UXT2_PART` as listed in the recipes, `UXT2_LANGS` for `lang` (UX1, #888, #892, #895, #898, #902, #905) |
+
+The last two share the helpers of `tier-common.ps1`.
 
 ## Jade and kidnapping scenarios
 
