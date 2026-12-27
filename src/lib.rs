@@ -240,6 +240,7 @@ impl Hooks for Mod {
         engine::unarmed::add_reload_listener(event.listeners);
         engine::backstories::add_reload_listener(event.listeners);
         engine::tutorial::add_reload_listener(event.listeners);
+        engine::machine_data::add_reload_listener(event.listeners);
     }
 
     fn tags_updated(&self, _context: &dyn ReloadContext, event: &mut TagsUpdatedEvent) {

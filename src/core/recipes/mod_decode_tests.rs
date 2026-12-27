@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::super::{Consumption, Ingredient, Metadata};
-use super::{Decoded, decode};
+use super::{Decoded, decode, generic};
 
 fn item(id: &str) -> Ingredient {
     Ingredient::Item {
@@ -387,4 +387,25 @@ fn generator_fuel_and_living_downgrade_make_no_item() {
         json!({"input": "minecraft:water_bucket", "resource": "bloodmagic:swim_decrease"}),
     );
     assert_eq!((d.inputs.len(), d.outputs.len()), (1, 0));
+}
+
+#[test]
+fn a_machine_rows_recipe_is_read_by_the_common_field_names() {
+    let d = generic(&json!({"ingredients": ["test:clay", {"ingredient": "#test:sand", "count": 2}],
+        "results": [{"id": "test:brick", "count": 3}, {"item": "test:ash", "chance": 0.5}], "time": 40, "energy": 9}));
+    assert_eq!(
+        inputs(&d),
+        [
+            (item("test:clay"), Some(1), Consumption::Consumed),
+            (Ingredient::ItemTag("test:sand".into()), Some(2), Consumption::Consumed),
+        ]
+    );
+    assert_eq!(outputs(&d), [(item("test:brick"), Some(3)), (item("test:ash"), Some(1))]);
+    assert_eq!((d.outputs[1].chance, d.time_ticks, d.energy), (Some(0.5), Some(40), Some(9)));
+    // `ingredient` is one slot: a list there is a choice.
+    let d = generic(&json!({"ingredient": ["test:clay", "test:mud"], "result": "test:brick"}));
+    assert_eq!(inputs(&d).len(), 1);
+    assert_eq!(outputs(&d), [(item("test:brick"), Some(1))]);
+    let d = generic(&json!({}));
+    assert_eq!((&d.inputs[0].ingredient, &d.outputs[0].ingredient), (&Ingredient::Unknown, &Ingredient::Unknown));
 }

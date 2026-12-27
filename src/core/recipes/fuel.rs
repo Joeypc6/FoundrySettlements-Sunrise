@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::jobs::{CraftError, CraftStep, StepKind};
+use super::machines::{self, Machines};
 use super::run::MachineBatch;
 use crate::core::animals::volatile_oil::{self, VOLATILE_OIL};
 use crate::core::camp::Camp;
@@ -69,6 +70,7 @@ fn fuels<'a>(w: &dyn World, items: impl Iterator<Item = &'a String>) -> Vec<(Str
 
 /// The first fuel `have` holds enough of for the whole batch, and how many of it.
 fn pick(
+    table: &Machines,
     batch: &MachineBatch,
     fuels: &[(String, u32)],
     have: impl Fn(&str) -> u32,
@@ -79,7 +81,7 @@ fn pick(
         .iter()
         .filter(|(item, _)| !made(item))
         .find_map(|(item, burn)| {
-            let n = batch.fuel_needed(*burn);
+            let n = batch.fuel_needed(table, *burn);
             let n = u32::try_from(n).ok().filter(|_| n <= SLOT)?;
             (have(item) >= n).then(|| (item.clone(), n))
         })
@@ -95,13 +97,14 @@ pub(super) fn plan_fuel(
     stock: &Counts,
     found: &BTreeMap<String, u32>,
 ) -> Result<(), CraftError> {
+    let table = machines::of(w);
     let fuels = fuels(w, stock.keys().chain(found.keys()));
     let of = |map: &BTreeMap<String, u32>, item: &str| map.get(item).copied().unwrap_or(0);
     for step in steps {
         let StepKind::Machine { batch, .. } = &mut step.kind else {
             continue;
         };
-        if !batch.burns_fuel() {
+        if !batch.burns_fuel(table) {
             continue;
         }
         let stored = |item: &str| {
@@ -115,9 +118,9 @@ pub(super) fn plan_fuel(
             stored(item).saturating_add(of(found, item).saturating_sub(of(wants, item)))
         };
         let Some((fuel, n)) =
-            pick(batch, &fuels, &stored).or_else(|| pick(batch, &fuels, &to_be_had))
+            pick(table, batch, &fuels, &stored).or_else(|| pick(table, batch, &fuels, &to_be_had))
         else {
-            let coal = u32::try_from(batch.fuel_needed(1600)).unwrap_or(u32::MAX);
+            let coal = u32::try_from(batch.fuel_needed(table, 1600)).unwrap_or(u32::MAX);
             return Err(CraftError::Missing(vec![(
                 "minecraft:coal".to_owned(),
                 coal,
@@ -160,7 +163,8 @@ impl Camp {
         if let Some(slots) = w.furnace_slots(at) {
             return slots.fuel;
         }
-        w.container(at)?.into_iter().find(|(item, _)| {
+        let slot = w.block(at).id().and_then(|id| machines::of(w).row(id))?.fuel?;
+        w.slot_contents(at, &[slot])?.into_iter().find(|(item, _)| {
             (burns(w, item).is_some() || item == EMPTY_BUCKET)
                 && !batch.inputs.iter().any(|(i, _)| i == item)
         })

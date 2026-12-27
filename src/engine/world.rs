@@ -1585,7 +1585,7 @@ pub(super) fn uses_left(host: &dyn Host, res: &ItemResource) -> Option<u32> {
 
 impl SunriseWorld<'_, '_> {
     /// Moves up to `n` of `item` from cargo into the container; `apart`: one to each empty slot.
-    fn put_stacks(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32, apart: bool) -> Result<u32, Reason> {
+    fn put_stacks(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32, apart: bool, listed: Option<&[u32]>) -> Result<u32, Reason> {
         // TS4: no container takes a body part.
         if crate::core::part_spoil::is_loose_part(item) {
             return Err(Reason::Refused("no container takes a body part".into()));
@@ -1593,9 +1593,14 @@ impl SunriseWorld<'_, '_> {
         let level = self.level;
         let Some(uuid) = self.uuids.get(&c).copied() else { return Err(Reason::Unloaded) };
         let host = &mut **self.host.get_mut();
-        let cap = level.capability(host, &ITEMS, to, direction(face)).ok_or(Reason::NoStation)?;
+        // A machine's listed slots are reached sideless: a side may hide them.
+        let side = if listed.is_some() { None } else { direction(face) };
+        let cap = level.capability(host, &ITEMS, to, side).ok_or(Reason::NoStation)?;
         let cargo = self.cargo.entry(uuid).or_default();
-        let moved = super::item_slots::put_into(host, &cap, cargo, item, n, apart);
+        let moved = match listed {
+            Some(listed) => super::item_slots::put_into(host, &super::item_slots::Listed { inner: &*cap, listed }, cargo, item, n, apart),
+            None => super::item_slots::put_into(host, &cap, cargo, item, n, apart),
+        };
         if moved > 0 {
             super::lids::used(host, level, to, self.time);
         }
@@ -2254,6 +2259,27 @@ impl World for SunriseWorld<'_, '_> {
         self.contents(p, false, false)
     }
 
+    fn slot_contents(&self, p: Pos, slots: &[u32]) -> Option<Counts> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let cap = self.level.capability(host, &ITEMS, p, None)?;
+        let listed = super::item_slots::Listed { inner: &*cap, listed: slots };
+        let mut counts = Counts::new();
+        for i in 0..listed.size(host) {
+            let n = listed.amount(host, i);
+            if n == 0 {
+                continue;
+            }
+            if let Some(res) = listed.resource(host, i)
+                && let Some(id) = super::state::logical_item_id(host, &res)
+            {
+                learn_armour(host, &id, &res);
+                *counts.entry(id).or_default() += n;
+            }
+        }
+        Some(counts)
+    }
+
     fn plain_container(&self, p: Pos) -> Option<Counts> {
         self.contents(p, true, false)
     }
@@ -2415,11 +2441,33 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.put_stacks(c, to, face, item, n, false)
+        self.put_stacks(c, to, face, item, n, false, None)
     }
 
     fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.put_stacks(c, to, face, item, n, true)
+        self.put_stacks(c, to, face, item, n, true, None)
+    }
+
+    fn put_slots(&mut self, c: ColonistId, to: Pos, slots: &[u32], face: Face, item: &str, n: u32, apart: bool) -> Result<u32, Reason> {
+        self.put_stacks(c, to, face, item, n, apart, Some(slots))
+    }
+
+    fn take_slots(&mut self, c: ColonistId, from: Pos, slots: &[u32], item: &str, n: u32) -> Result<u32, Reason> {
+        let level = self.level;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let host = &mut **self.host.get_mut();
+        let cap = level.capability(host, &ITEMS, from, None).ok_or(Reason::NoStation)?;
+        let listed = super::item_slots::Listed { inner: &*cap, listed: slots };
+        let mut moved = super::item_slots::take_from(host, &listed, cargo, item, n, false, false, false);
+        if moved > 0 {
+            super::lids::used(host, level, from, self.time);
+        }
+        if moved < n {
+            // Presses in an inscriber, ingredients in an orb: the handler gives them up to nobody.
+            moved += self.take_by_hand(c, from, item, n - moved)?;
+        }
+        Ok(moved)
     }
 
     fn place(&mut self, c: ColonistId, pos: Pos, item: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {

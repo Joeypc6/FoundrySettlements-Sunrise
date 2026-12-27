@@ -1,11 +1,15 @@
 //! Data-only snapshot of the server's recipe graph.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+
+use self::machines::Machines;
 
 pub mod campfire;
 pub mod fuel;
 pub mod gather;
 pub mod jobs;
+pub mod machines;
 pub mod mod_decode;
 pub mod plan;
 pub mod planning;
@@ -148,6 +152,7 @@ pub enum GenerationError {
 pub struct RecipeRegistry {
     graph: RecipeGraph,
     tags: TagSnapshot,
+    machines: Arc<Machines>,
 }
 
 impl RecipeRegistry {
@@ -155,7 +160,7 @@ impl RecipeRegistry {
         if graph.generation != tags.generation {
             return Err(GenerationError::Mismatch);
         }
-        Ok(Self { graph, tags })
+        Ok(Self { graph, tags, machines: Arc::clone(Machines::builtin()) })
     }
 
     pub fn publish(
@@ -176,6 +181,14 @@ impl RecipeRegistry {
 
     pub fn graph(&self) -> &RecipeGraph {
         &self.graph
+    }
+
+    pub fn machines(&self) -> &Machines {
+        &self.machines
+    }
+
+    pub fn set_machines(&mut self, machines: Arc<Machines>) {
+        self.machines = machines;
     }
 
     fn check_generation(&self, generation: u64) -> Result<(), GenerationError> {

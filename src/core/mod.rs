@@ -1358,6 +1358,30 @@ pub trait World {
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// `put`, one item to an empty slot (the energizing orb counts slots); a world without slots just puts.
     fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.put(c, to, face, item, n) }
+    /// What lies in `slots` of the machine at `p`; a world without slots answers the whole container.
+    fn slot_contents(&self, p: Pos, _slots: &[u32]) -> Option<Counts> { self.container(p) }
+    /// `put` (`apart`: `put_apart`) into `slots` of a machine; a world without slots puts by `face`.
+    fn put_slots(&mut self, c: ColonistId, to: Pos, _slots: &[u32], face: Face, item: &str, n: u32, apart: bool) -> Result<u32, Reason> {
+        if apart { self.put_apart(c, to, face, item, n) } else { self.put(c, to, face, item, n) }
+    }
+    /// Takes up to `n` of `item` out of `slots` of a machine; what no slot gives up is taken by hand.
+    fn take_slots(&mut self, c: ColonistId, from: Pos, _slots: &[u32], item: &str, n: u32) -> Result<u32, Reason> {
+        let mut got = 0;
+        for face in [Face::Down, Face::Up, Face::Side] {
+            if got < n {
+                match self.take(c, from, face, item, n - got) {
+                    Ok(taken) => got += taken,
+                    Err(Reason::NoStation) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        if got < n {
+            // Presses in an inscriber, ingredients in an orb: no face gives them up.
+            got += self.take_by_hand(c, from, item, n - got)?;
+        }
+        Ok(got)
+    }
     /// Places one `item` from cargo at `pos` by a click, as a player would (support, reach, protection,
     /// placement rules), looking along `yaw` (degrees) when the block is oriented, then sets the
     /// block-state properties `props` on what it placed.

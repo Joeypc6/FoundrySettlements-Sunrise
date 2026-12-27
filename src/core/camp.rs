@@ -860,7 +860,7 @@ pub struct Runtime {
     pub smelters: Vec<Pos>,
     pub tables: Vec<Pos>,
     /// #709: machine-run blocks the last scan saw, with their kind.
-    pub slot_machines: Vec<(Pos, &'static str)>,
+    pub slot_machines: Vec<Pos>,
     pub desks: Vec<Pos>,
     /// Fires burning in the camp.
     pub fires: Vec<Pos>,
@@ -3695,8 +3695,8 @@ impl Camp {
                 }
                 let block = id.clone();
                 let mut of_use = false;
-                if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
-                    slot_machines.push((p, *kind));
+                if super::recipes::machines::of(w).row(&id).is_some() {
+                    slot_machines.push(p);
                     of_use = true;
                 }
                 super::event_ground::see(&wanted, &mut seen, &id);

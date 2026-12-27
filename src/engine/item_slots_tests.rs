@@ -330,3 +330,21 @@ fn a_two_tier_compacting_drawer_counts_the_raw_material() {
     };
     assert_eq!(counted(&mut host, &drawer), [(1, 10)]);
 }
+
+#[test]
+fn a_machine_rows_slots_are_the_only_ones_loaded_and_emptied() {
+    let (mut host, iron, _) = fixture();
+    let machine = Slots::new(vec![
+        slot(Some(&iron), 3, false, 64),
+        slot(None, 0, false, 64),
+        slot(None, 0, false, 64),
+    ]);
+    let listed = Listed { inner: &machine, listed: &[2, 7] };
+    let mut cargo = Cargo::default();
+    cargo.inv_add(&host, &iron.to_stack(5).unwrap());
+    assert_eq!(put_into(&mut host, &listed, &mut cargo, "minecraft:iron_ingot", 5, false), 5);
+    assert_eq!([0, 1, 2].map(|i| machine.count(i)), [3, 0, 5]);
+    let got = take_from(&mut host, &listed, &mut cargo, "minecraft:iron_ingot", 64, false, false, false);
+    assert_eq!(got, 5);
+    assert_eq!([0, 1, 2].map(|i| machine.count(i)), [3, 0, 0]);
+}

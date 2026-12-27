@@ -9,7 +9,8 @@ use super::fuel;
 use super::plan::{self, Allocation, Machine, Source, Stack};
 use super::planning::Planner;
 use super::campfire::{self, CAMPFIRE};
-use super::run::{MachineBatch, SLOT_MACHINES};
+use super::machines::{self, Machines};
+use super::run::MachineBatch;
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe as GraphRecipe, RecipeRegistry};
 use crate::core::bills::Standing;
 use crate::core::camp::{Camp, TaskKind};
@@ -350,12 +351,13 @@ fn machine_parts(
     step: &plan::Step,
     recipe: &GraphRecipe,
     runs: &[Vec<(String, u64)>],
+    table: &Machines,
 ) -> Result<Vec<Part>, CraftError> {
     let (size, batches) = (1..=runs.len().min(MAX_BATCH_RUNS))
         .rev()
         .find_map(|size| {
             runs.chunks(size)
-                .map(|chunk| MachineBatch::from_step(&part_of(step, chunk), recipe).ok())
+                .map(|chunk| MachineBatch::from_step(&part_of(step, chunk), recipe, table).ok())
                 .collect::<Option<Vec<_>>>()
                 .map(|batches| (size, batches))
         })
@@ -458,7 +460,7 @@ fn steps_of(
         let parts = if station == TABLE || station == STONECUTTER || station == SMITHING_TABLE {
             hand_parts(step, &runs)?
         } else {
-            machine_parts(step, recipe, &runs)?
+            machine_parts(step, recipe, &runs, registry.machines())?
         };
         let mut after = Vec::new();
         for &k in &step.prerequisites {
@@ -535,7 +537,7 @@ impl Camp {
                 STONECUTTER | SMITHING_TABLE => self.block_station_at(w, kind, &mut None).is_some(),
                 CAMPFIRE => self.machines_of(w, CAMPFIRE).into_iter().any(|p| campfire::lit(w, p)),
                 other => {
-                    SLOT_MACHINES.iter().any(|m| m.0 == other)
+                    machines::of(w).row(other).is_some()
                         && self
                             .machines_of(w, other)
                             .into_iter()

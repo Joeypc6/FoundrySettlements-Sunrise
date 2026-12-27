@@ -70,6 +70,8 @@ struct Mock {
     registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
+    /// #706: what was put into named machine slots.
+    slot_puts: Vec<(String, Vec<u32>)>,
     /// #706: fuels a mod adds, with their burn times.
     burns: HashMap<String, u32>,
     /// #706: the food lying on each campfire.
@@ -1002,6 +1004,10 @@ impl World for Mock {
         let n = n.min(*worn);
         *worn -= n;
         self.take(c, from, f, item, n)
+    }
+    fn put_slots(&mut self, c: ColonistId, to: Pos, slots: &[u32], face: Face, item: &str, n: u32, apart: bool) -> Result<u32, Reason> {
+        self.slot_puts.push((item.to_owned(), slots.to_vec()));
+        if apart { self.put_apart(c, to, face, item, n) } else { self.put(c, to, face, item, n) }
     }
     fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
         self.apart.push((item.to_owned(), n));
@@ -5573,6 +5579,7 @@ mod craft_fuel_tests;
 mod craft_gather_tests;
 mod craft_planning_tests;
 mod craft_station_tests;
+mod craft_table_tests;
 mod craft_job_tests;
 mod craft_machine_tests;
 mod craft_pack_tests;

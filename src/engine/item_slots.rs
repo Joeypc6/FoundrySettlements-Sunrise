@@ -21,6 +21,66 @@ pub(super) fn counted_slots(
         .collect()
 }
 
+/// Only the `listed` slots of a handler, in that order: a machine row's.
+pub(super) struct Listed<'a> {
+    pub inner: &'a dyn ResourceHandler<ItemResource>,
+    pub listed: &'a [u32],
+}
+
+impl Listed<'_> {
+    fn slot(&self, host: &mut dyn ServerHost, index: usize) -> Option<usize> {
+        let slot = *self.listed.get(index)? as usize;
+        (slot < self.inner.size(host)).then_some(slot)
+    }
+}
+
+impl ResourceHandler<ItemResource> for Listed<'_> {
+    fn size(&self, _host: &mut dyn ServerHost) -> usize {
+        self.listed.len()
+    }
+
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<ItemResource> {
+        let slot = self.slot(host, index)?;
+        self.inner.resource(host, slot)
+    }
+
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        self.slot(host, index).map_or(0, |slot| self.inner.amount(host, slot))
+    }
+
+    fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: Option<&ItemResource>) -> u32 {
+        self.slot(host, index).map_or(0, |slot| self.inner.capacity(host, slot, resource))
+    }
+
+    fn insert_at(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        index: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        match self.slot(host, index) {
+            Some(slot) => self.inner.insert_at(host, tx, slot, resource, amount),
+            None => Ok(0),
+        }
+    }
+
+    fn extract_at(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        index: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        match self.slot(host, index) {
+            Some(slot) => self.inner.extract_at(host, tx, slot, resource, amount),
+            None => Ok(0),
+        }
+    }
+}
+
 /// Moves up to `n` of `item` from `slots` into `cargo`; the count moved.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn take_from(

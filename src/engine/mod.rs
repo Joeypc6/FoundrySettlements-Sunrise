@@ -104,6 +104,7 @@ pub mod infest;
 pub mod jade;
 pub mod keys;
 pub mod lids;
+pub mod machine_data;
 pub mod frontier;
 pub mod lights;
 pub mod map;
