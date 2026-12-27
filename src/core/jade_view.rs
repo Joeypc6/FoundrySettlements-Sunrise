@@ -80,7 +80,7 @@ pub fn lines(flags: Flags, data: &AnimalData, def: Option<&super::animals::data:
         _ => {}
     }
     if data.owner.is_none() {
-        if let Some(def) = def {
+        if let Some(def) = def.filter(|d| d.tameable()) {
             out.push(crate::line!("message.foundry_settlements.jade_animal_wildness", "Wildness %s%%, handling %s", format!("{:.0}", def.wildness() * 100.0), def.min_handling()));
         }
     }
@@ -117,6 +117,18 @@ pub fn lines(flags: Flags, data: &AnimalData, def: Option<&super::animals::data:
         out.extend(animal_health_lines(body));
     }
     out
+}
+
+/// An untouched animal has nothing saved: a wild one that can be tamed, or has gone mad, still has a card.
+pub fn card_data(saved: Option<AnimalData>, def: Option<&super::animals::data::AnimalDef>, kept: bool, mad: bool) -> Option<AnimalData> {
+    saved.or_else(|| def.filter(|d| !kept && (d.tameable() || mad)).map(|_| AnimalData::default()))
+}
+
+/// Whether someone keeps an animal no owner is saved on (a fed pet has data), and the definition its wildness comes from.
+pub fn taming_view<'a>(saved: Option<&AnimalData>, def: Option<&'a super::animals::data::AnimalDef>, untamable: bool, keeper: impl FnOnce() -> bool) -> (bool, Option<&'a super::animals::data::AnimalDef>) {
+    let unowned = saved.is_none_or(|d| d.owner.is_none());
+    let kept = unowned && keeper();
+    (kept, def.filter(|_| !(kept || unowned && untamable)))
 }
 
 pub fn animal_health_lines(body: &super::health::CreatureBody) -> Vec<Line> {

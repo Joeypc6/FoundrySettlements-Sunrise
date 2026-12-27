@@ -117,9 +117,19 @@ Evidence-Shot '06-barrel-closed'
 
 $food = $env:FOUNDRY_MODDED_FOOD
 if ($food) {
-    Cmd "item replace block 3 100 3 container.22 with $food 1" | Out-Null
+    # Only the modded food in the stockpile, or the colonist may eat the bread bought above instead.
+    Cmd 'data merge block 3 100 3 {Items:[]}' | Out-Null
+    Cmd "item replace block 3 100 3 container.13 with $food 1" | Out-Null
     Say "foundry needs $name 5 100" | Out-Null
-    $checks['a hungry colonist eats the modded food'] = Wait-Haul '06-modded-food' { ((Cmd 'data get block 3 100 3 Items').chat -join ' ') -notmatch [regex]::Escape($food) } 900
+    $gone = Wait-Haul '06-modded-food' { ((Cmd 'data get block 3 100 3 Items').chat -join ' ') -notmatch [regex]::Escape($food) } 900
+    Ctl wait 100 | Out-Null
+    $sheet = Say "foundry info $name"
+    Note "after the meal: $sheet"
+    $checks['a hungry colonist eats the modded food'] = $gone -and $sheet -match 'food (\d+)' -and [int] $Matches[1] -gt 5
+    Ctl key t tap | Out-Null
+    Ctl wait 10 | Out-Null
+    Evidence-Shot '06-modded-food-sheet'
+    Ctl close | Out-Null
 } else {
     Note 'ACTIONS modded food NOT RUN: FOUNDRY_MODDED_FOOD is not set'
 }

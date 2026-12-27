@@ -65,9 +65,17 @@ pub fn adopt(strays: &mut Vec<Stray>, camps: &mut [Camp], w: &mut dyn World, now
                     .map(|(i, _)| i);
                 if let Some(ci) = target {
                     let camp = &mut camps[ci];
+                    // It was named before any colony was known: another name if this one is taken here.
+                    let name = if camp.name_taken(&stray.name) {
+                        let free = super::traders::pick_name(camp, stray.uuid as u64);
+                        camp.rt.trade.renames.push((stray.uuid, free.clone()));
+                        free
+                    } else {
+                        stray.name
+                    };
                     camp.trade.guests.push(Guest {
                         uuid: stray.uuid,
-                        name: stray.name.clone(),
+                        name: name.clone(),
                         role: Role::Settler { skill, level },
                         arrived: now,
                         leaves: u64::MAX,
@@ -78,7 +86,7 @@ pub fn adopt(strays: &mut Vec<Stray>, camps: &mut [Camp], w: &mut dyn World, now
                     camp.rt.jail.notes.push(line!(
                         "message.foundry_settlements.settler_arrived",
                         "%s has settled at %s and would join you: /foundry hire.",
-                        stray.name,
+                        name,
                         camp.name.clone()
                     ));
                     adopted += 1;

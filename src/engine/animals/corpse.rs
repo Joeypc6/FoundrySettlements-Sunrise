@@ -341,7 +341,7 @@ pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flo
         return Flow::Continue;
     }
     let Some(entity) = host.entity(event.entity) else { return Flow::Continue };
-    if !body::is_corpse_eligible_kind(event.kind) || host.mob(entity).is_none() || is_corpse(&*host, entity) {
+    if !body::leaves_body(event.kind) || host.entity_type_in_tag(event.kind, "c:bosses") || host.mob(entity).is_none() || is_corpse(&*host, entity) {
         return Flow::Continue;
     }
     if !mark.unwrap_or_else(|| body::death_keeps_body(event.source.damage_type)) {

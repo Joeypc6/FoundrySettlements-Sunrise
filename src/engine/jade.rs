@@ -134,12 +134,15 @@ fn animal_lines(host: &mut dyn ServerHost, req: &jade::Request, e: EntityRef, li
     if kind == super::COLONIST || kind == "minecraft:player" {
         return;
     }
-    let data = super::animals::read(host, e);
+    let saved = super::animals::read(host, e);
+    let def = super::animals::def(&*host, &kind);
+    let untamable = super::animals::tame::has_forbidden_tags(&*host, e);
+    let (kept, wild_def) = jade_view::taming_view(saved.as_ref(), def.as_ref(), untamable, || super::animals::tame::has_keeper(host, e, def.as_ref()));
+    let data = jade_view::card_data(saved, def.as_ref(), kept, super::animals::table::get(e.id().get()).mad);
     let mut facts = mob_facts(host, req.player, e, &kind);
     let mut found = Vec::new();
     if let Some(data) = data {
         let now = e.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
-        let def = super::animals::def(&*host, &kind);
         let op = super::townhall::op_bypass(&*host, req.player);
         let details = super::state::with_state(|s| jade_view::owner_details(data.owner, req.player, op, &s.camps));
         let (owner_name, master_name, show_training) = match data.owner {
@@ -159,7 +162,7 @@ fn animal_lines(host: &mut dyn ServerHost, req: &jade::Request, e: EntityRef, li
             }),
             None => (None, None, false),
         };
-        found = jade_view::lines(super::animals::table::get(e.id().get()), &data, def.as_ref(), owner_name.as_deref(), master_name.as_deref(), details, show_training, now);
+        found = jade_view::lines(super::animals::table::get(e.id().get()), &data, wild_def, owner_name.as_deref(), master_name.as_deref(), details, show_training, now);
         facts.pack = details.then(|| pack_fill(&data, def.as_ref())).flatten();
         facts.colony_golem = crate::core::mobs::golems::is_golem(&kind) && matches!(data.owner, Some(crate::core::animals::Owner::Colony(_)));
     }
