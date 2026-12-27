@@ -19,13 +19,22 @@ function Refused([string] $label, [string] $command, [string] $words) {
     $reply = Answer $command
     Check $label (($reply -match [regex]::Escape($words)) -or (Heard $mark $words 5))
 }
-# The new colonist's name, tagged fs_home so that "kill the attackers" spares it.
-function Join-Home {
-    Try-Cmd 'tag @e[type=foundry_settlements:colonist] add fs_old'
-    $said = Say 'foundry recruit'
-    Try-Cmd 'tag @e[type=foundry_settlements:colonist,tag=!fs_old] add fs_home'
-    if ($said -notmatch '(\w+) joined') { throw "Nobody joined: $said" }
-    $Matches[1]
+# The new colonist's name, tagged fs_home so that "kill the attackers" spares it. With -Guard, one whose backstory
+# allows the work: others who turn up stay as plain people of the colony.
+function Join-Home([switch] $Guard) {
+    foreach ($try in 1..6) {
+        Try-Cmd 'tag @e[type=foundry_settlements:colonist] add fs_old'
+        $said = Say 'foundry recruit'
+        Try-Cmd 'tag @e[type=foundry_settlements:colonist,tag=!fs_old] add fs_home'
+        if ($said -notmatch '(\w+) joined') { throw "Nobody joined: $said" }
+        $who = $Matches[1]
+        if (-not $Guard) { return $who }
+        try { Say "foundry priority $who guard 1" | Out-Null; return $who } catch {
+            if ("$_" -notmatch 'will never work as') { throw }
+            Note "setup: $who cannot be a guard"
+        }
+    }
+    throw 'No recruit can be a guard'
 }
 function Fire-Camp { "$(Ctl find-block campfire 128)" }
 function Camp-Xz([string] $found) {
@@ -62,7 +71,7 @@ Go 0 -60 0
 
 if ($part -eq 1) {
     Note (Say 'foundry config pvp_allow_kidnap false')
-    $guard = Join-Home
+    $guard = Join-Home -Guard
     Say "foundry hire $guard guard" | Out-Null
     Refused 'refused with nobody picked' 'foundry pvpraid launch Rival' 'Pick at least one guard or drafted colonist first'
     Say "foundry pvpraid pick $guard" | Out-Null
