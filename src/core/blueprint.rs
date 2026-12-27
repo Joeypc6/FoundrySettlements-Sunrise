@@ -229,11 +229,20 @@ pub fn floor_form(id: &str) -> String {
 /// Whether a placed block counts as the blueprint's: the same block, or its wall form (a torch,
 /// sign, banner or head lands on a wall or the floor by what's beside it).
 pub fn same_block(placed: &str, want: &str) -> bool {
-    // Dirt grows grass (or is tilled or trodden into a path): still the building's dirt. Grass under a solid
-    // block turns to dirt by itself, and bare dirt grows it again, so dirt stands for wanted grass too.
+    // Dirt grows grass (or is tilled or trodden into a path): still the building's dirt.
     const DIRT: [&str; 6] = ["minecraft:dirt", "minecraft:grass_block", "minecraft:podzol", "minecraft:mycelium", "minecraft:dirt_path", "minecraft:farmland"];
     placed == want || floor_form(placed) == floor_form(want) || (want == "minecraft:dirt" && DIRT.contains(&placed))
-        || (want == "minecraft:grass_block" && placed == "minecraft:dirt")
+}
+
+/// [`same_block`] for the block that stands at `at`: under a full block grass turns to dirt by itself, so
+/// dirt there stands for wanted grass. In the open it does not, and grass is still owed.
+pub fn stands<W: super::World + ?Sized>(w: &W, at: Pos, placed: &str, want: &str) -> bool {
+    same_block(placed, want)
+        || (want == "minecraft:grass_block" && placed == "minecraft:dirt" && {
+            let above = [at[0], at[1] + 1, at[2]];
+            let lets_light = w.block(above).id().is_none_or(|id| id.ends_with("glass") || id.ends_with("_leaves"));
+            !lets_light && w.walk_cell(above).is_some_and(|cell| cell.solid == Some((0.0, 1.0)))
+        })
 }
 
 /// Two-part beds (vanilla beds and the 1x2 prisoner's cot, excluding the 1x1 animal bed).

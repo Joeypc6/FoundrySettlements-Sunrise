@@ -3946,7 +3946,7 @@ impl Camp {
             for (i, part) in order.blueprint.parts.iter().enumerate() {
                 match w.block(order.part_pos(i)) {
                     BlockView::Unloaded => unloaded = true,
-                    BlockView::Block { id, .. } if blueprint::same_block(&id, &part.block) || self.cable_here(order.part_pos(i), &id) => {
+                    BlockView::Block { id, .. } if blueprint::stands(w, order.part_pos(i), &id, &part.block) || self.cable_here(order.part_pos(i), &id) => {
                         if order.ghosts && self.still_turned(w, order.part_pos(i)) {
                             turned.push(i);
                         }
@@ -5673,7 +5673,7 @@ impl Camp {
                 let building = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
                 let block = if block.is_empty() { item } else { block };
                 let already_placed = self.rt.rules.task_queue && building
-                    && w.block(*pos).id().is_some_and(|id| blueprint::same_block(id, block));
+                    && w.block(*pos).id().is_some_and(|id| blueprint::stands(w, *pos, id, block));
                 super::construction::put_block(w, id, building, &super::construction::Placing { pos: *pos, item, block, yaw: *yaw, props })?;
                 if already_placed {
                     // The last survey may already have accounted for a player placement.
@@ -7930,7 +7930,7 @@ impl Camp {
     pub fn order_report(&self, id: u32, w: &dyn World) -> Vec<Line> {
         let Some(order) = self.orders.iter().find(|o| o.id == id) else { return vec![] };
         let total = order.blueprint.parts.len();
-        let done = (0..total).filter(|&i| w.block(order.part_pos(i)).id().is_some_and(|id| blueprint::same_block(id, &order.blueprint.parts[i].block) || self.cable_here(order.part_pos(i), id))).count();
+        let done = (0..total).filter(|&i| w.block(order.part_pos(i)).id().is_some_and(|id| blueprint::stands(w, order.part_pos(i), id, &order.blueprint.parts[i].block) || self.cable_here(order.part_pos(i), id))).count();
         let head = line!("job.foundry_settlements.order_head", "%s #%s: %s/%s placed%s", &order.blueprint.name, order.id, done, total, if order.done { line!("job.foundry_settlements.order_done", " (done)") } else { Line::lit("") });
         let mut lines = vec![head];
         if order.done {
@@ -8132,7 +8132,7 @@ fn keepable(cargo: &Counts, hired: Option<Work>, guard: bool) -> Counts {
 /// Whether the world still needs `job` (the board is up to [`PLAN_EVERY`] ticks old).
 pub fn still_open(job: &Job, w: &dyn World) -> bool {
     match &job.detail {
-        Detail::Place { pos, block, .. } => !w.block(*pos).id().is_some_and(|id| blueprint::same_block(id, block)),
+        Detail::Place { pos, block, .. } => !w.block(*pos).id().is_some_and(|id| blueprint::stands(w, *pos, id, block)),
         Detail::Cable { block, .. } => !w.block(job.at).id().is_some_and(|id| blueprint::same_block(id, block)),
         Detail::Plant { seed } if super::mobs::guano::is_fertiliser(seed) => super::mobs::guano::growing(w, job.at),
         Detail::Plant { .. } | Detail::Replant { .. } => w.block([job.at[0], job.at[1] + 1, job.at[2]]) == BlockView::Air,
