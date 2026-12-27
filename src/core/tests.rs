@@ -70,6 +70,10 @@ struct Mock {
     registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
+    /// #706: fuels a mod adds, with their burn times.
+    burns: HashMap<String, u32>,
+    /// #706: the food lying on each campfire.
+    campfires: HashMap<Pos, Vec<String>>,
     traversal: HashMap<ColonistId, pathing::Traversal>,
     careful: HashMap<ColonistId, bool>,
     held: std::collections::HashSet<ColonistId>,
@@ -1121,6 +1125,13 @@ impl World for Mock {
             self.blocks.insert(pos, BlockView::Block { id: "minecraft:farmland".into(), mature: false });
             return Ok(());
         }
+        if self.block(pos).id() == Some("minecraft:campfire") {
+            let food = self.campfires.entry(pos).or_default();
+            if food.len() < 4 && sub(self.cargo.entry(c).or_default(), item, 1) > 0 {
+                food.push(item.to_owned());
+            }
+            return Ok(());
+        }
         if heating::fuel_ticks(item).is_some() && self.block(pos).id().is_some_and(|id| id.ends_with(":fireplace")) {
             sub(self.cargo.entry(c).or_default(), item, 1);
             return Ok(());
@@ -1392,6 +1403,9 @@ impl World for Mock {
     }
     fn furnace_slots(&self, p: Pos) -> Option<furnace_orders::FurnaceSlots> {
         self.furnace_slots.get(&p).cloned()
+    }
+    fn burn_ticks(&self, item: &str) -> Option<u32> {
+        self.burns.get(item).copied().or_else(|| recipes::fuel::vanilla_burn_ticks(item))
     }
     fn material_data(&self) -> std::sync::Arc<materials::MaterialData> {
         self.material_rows.clone()
@@ -3169,6 +3183,34 @@ fn colonists_wear_the_best_armour_in_stock() {
 }
 
 #[test]
+fn what_a_player_put_on_a_colonist_stays_and_colonists_never_choose_it() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = camp.colonists[0].id;
+    for item in ["minecraft:carved_pumpkin", "minecraft:skeleton_skull", "minecraft:elytra"] {
+        stock(&mut m, item, 1);
+    }
+    stock(&mut m, "minecraft:iron_boots", 1);
+    let shod = run(&mut camp, &mut m, 2000, |_, m| m.equipment(c).contains_key(&Slot::Feet));
+    assert!(shod, "{:?}", m.equipment(c));
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert!(!m.equipment(c).contains_key(&Slot::Head) && !m.equipment(c).contains_key(&Slot::Chest), "{:?}", m.equipment(c));
+    assert_eq!(in_stock(&m, "minecraft:carved_pumpkin"), 1);
+    assert_eq!(in_stock(&m, "minecraft:elytra"), 1);
+
+    // By hand: the pumpkin and the elytra go on, and armour in stock does not replace them.
+    m.cargo.entry(c).or_default().extend([("minecraft:carved_pumpkin".to_owned(), 1), ("minecraft:elytra".to_owned(), 1)]);
+    m.equip(c, Slot::Head, Some("minecraft:carved_pumpkin")).unwrap();
+    m.equip(c, Slot::Chest, Some("minecraft:elytra")).unwrap();
+    stock(&mut m, "minecraft:diamond_helmet", 1);
+    stock(&mut m, "minecraft:diamond_chestplate", 1);
+    run(&mut camp, &mut m, 1200, |_, _| false);
+    assert_eq!(m.equipment(c)[&Slot::Head], "minecraft:carved_pumpkin");
+    assert_eq!(m.equipment(c)[&Slot::Chest], "minecraft:elytra");
+    assert_eq!(in_stock(&m, "minecraft:diamond_helmet"), 1);
+}
+
+#[test]
 fn untainted_armour_is_preferred_and_tainted_armour_costs_mood() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
@@ -4065,6 +4107,8 @@ fn colonists_show_their_trade_and_sex() {
 fn mod_armour_named_otherwise_is_worn_once_learnt() {
     assert_eq!(Slot::of_armour("minecraft:iron_helmet"), Some(Slot::Head));
     assert_eq!(Slot::of_armour("othermod:reactor_plating"), None);
+    Slot::learn_armour("minecraft:carved_pumpkin", Slot::Head);
+    assert_eq!(Slot::of_armour("minecraft:carved_pumpkin"), None);
     Slot::learn_armour("othermod:reactor_plating", Slot::Chest);
     assert_eq!(Slot::of_armour("othermod:reactor_plating"), Some(Slot::Chest));
     assert_eq!(Slot::of_armour("othermod:reactor_core"), None);
@@ -5536,6 +5580,10 @@ mod build_supply_tests;
 mod cable_order_tests;
 mod store_route_tests;
 mod benefit_tests;
+mod craft_fuel_tests;
+mod craft_gather_tests;
+mod craft_planning_tests;
+mod craft_station_tests;
 mod craft_job_tests;
 mod craft_machine_tests;
 mod craft_pack_tests;

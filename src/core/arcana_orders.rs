@@ -2,6 +2,7 @@
 
 use super::camp::{Camp, TaskKind};
 use super::jobs::{Detail, Job, JobKey};
+use super::recipes::jobs::Requester;
 use super::{BrewRecipe, Counts, EnchantRecipe, Pos, Recipe, RecipeExecution, World};
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +18,11 @@ pub const WART: &str = "minecraft:nether_wart";
 pub const POWDER: &str = "minecraft:blaze_powder";
 pub const LAPIS: &str = "minecraft:lapis_lazuli";
 pub const POTION: &str = "minecraft:potion";
+
+/// Who orders the bottles and powder of potion orders: a player's order, so it may gather.
+pub(crate) const SUPPLY: Requester = Requester::Player(0);
+pub(crate) const SUPPLY_RETRY: &str = "brew:supplies";
+const SUPPLY_TICKS: u64 = 100;
 
 /// Potion name and the reagent that turns an awkward potion into it.
 pub const POTIONS: [(&str, &str); 10] = [
@@ -165,6 +171,7 @@ impl Camp {
             "minecraft:{}",
             potion.strip_prefix("minecraft:").unwrap_or(potion)
         );
+        self.rt.craft_retry.remove(SUPPLY_RETRY);
         if let Some(o) = self.arcana.brews.iter_mut().find(|o| o.potion == potion) {
             o.left = o.left.saturating_add(count).min(MAX_PER_ORDER);
             return o.left;
@@ -198,7 +205,58 @@ impl Camp {
         } else {
             self.arcana.brews[k].left = left;
         }
+        if self.arcana.brews.is_empty() {
+            self.rt.brew_short.clear();
+            let supplies: Vec<u32> = self.craft_jobs.iter().filter(|j| j.requester == SUPPLY).map(|j| j.id).collect();
+            for id in supplies {
+                self.cancel_player_craft(id);
+            }
+        }
         left
+    }
+
+    /// #706: what potion orders still need and do not have is ordered like any player's craft.
+    pub(crate) fn request_brew_supplies(&mut self, w: &dyn World) {
+        let brews: u32 = self.arcana.brews.iter().map(|o| o.left).sum();
+        let now = w.time();
+        if brews == 0 {
+            let supplies: Vec<u32> = self.craft_jobs.iter().filter(|j| j.requester == SUPPLY).map(|j| j.id).collect();
+            for id in supplies {
+                self.cancel_player_craft(id);
+            }
+            return;
+        }
+        if self.rt.craft_retry.get(SUPPLY_RETRY).is_some_and(|&t| t > now) {
+            return;
+        }
+        let mut stand = None;
+        let Some(at) = self.block_station_at(w, "minecraft:brewing_stand", &mut stand) else {
+            return;
+        };
+        if !water_near(w, at) {
+            return;
+        }
+        self.rt.craft_retry.insert(SUPPLY_RETRY.to_owned(), now + SUPPLY_TICKS);
+        if !self.rt.brew_short.is_empty() && self.rt.craft_plans.brew_seen == Some(self.craft_signature(w)) {
+            return;
+        }
+        self.rt.brew_short.clear();
+        let stock = self.craft_stock(w);
+        let powder = brews.saturating_sub(self.arcana.fuel).div_ceil(BREWS_PER_POWDER);
+        for (item, need) in [(BOTTLE, brews * BOTTLES), (POWDER, powder)] {
+            // Only when not even the next brew can start.
+            let next = if item == BOTTLE { BOTTLES } else { need.min(1) };
+            let have = stock.get(item).copied().unwrap_or(0);
+            if have >= next || self.craft_jobs.iter().any(|j| j.item == item) {
+                continue;
+            }
+            if let Err(why) = self.request_craft_job(w, item, need - have, SUPPLY) {
+                self.rt.brew_short.push((item.to_owned(), why));
+                // Finding out what is missing is costly; ask again in a minute.
+                self.rt.craft_retry.insert(SUPPLY_RETRY.to_owned(), now + 1200);
+                self.rt.craft_plans.brew_seen = Some(self.craft_signature(w));
+            }
+        }
     }
 
     pub fn order_enchant(&mut self, item: &str, tier: u8, count: u32) -> u32 {

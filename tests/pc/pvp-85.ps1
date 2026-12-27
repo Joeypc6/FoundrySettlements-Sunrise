@@ -1,99 +1,220 @@
 # Colony against colony (#85) with one player, dot-sourced by the maintainer's game driver in a fresh superflat world.
-# The player's colony "Home" is raided by "Rival", a colony of another owner made by /foundry debug. At most 10 minutes.
-# Not covered, needs a second client: the attacker's own messages, loot arriving at its stores, ransom between players.
+# The player's colony "Home" is raided by "Rival", a colony of another owner made by /foundry debug. One run per part
+# ($env:PVP_PART), each under 10 minutes.
+#   1: refused declarations, warning, camp, preparation, march, ladders, the fight, shelter, rally, beaten back.
+#   2: a door broken (repair ghost), the stores sacked and plundered, a downed colonist carried off, arson off and on.
+# Not covered, needs a second player: the attacker's own messages, loot arriving at its stores, ransom between players.
 
-function Result([string] $label, [bool] $pass) {
-    Note "$(if ($pass) { 'PASS' } else { 'FAIL' }): $label"
-    if (-not $pass) { $script:ok = $false }
+$part = if ($env:PVP_PART) { [int] $env:PVP_PART } else { 1 }
+$evidence = Join-Path $PSScriptRoot '../evidence/pvp-85'
+New-Item -ItemType Directory -Force $evidence | Out-Null
+. (Join-Path $PSScriptRoot 'events-common.ps1')
+
+# $mark is taken before the step that should cause the line.
+function Heard([string] $mark, [string] $text, [int] $seconds) { Wait-Until { Told-Since $mark $text } ($seconds * 20) 20 }
+# What a command answers; a refused command throws, and its words are the answer.
+function Answer([string] $command) { try { Say $command } catch { Note "/$command refused: $_"; "$_" } }
+function Refused([string] $label, [string] $command, [string] $words) {
+    $mark = Mark-Chat
+    $reply = Answer $command
+    Check $label (($reply -match [regex]::Escape($words)) -or (Heard $mark $words 5))
 }
-function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
-function Seen([string] $words, [int] $seconds) {
-    try { Ctl wait-for chat $words --timeout $seconds | Out-Null; $true } catch { $false }
-}
-function Health {
-    $reply = (Cmd 'data get entity @s Health').chat -join ' '
-    if ($reply -match '(\d+(\.\d+)?)f') { [double]::Parse($Matches[1], [cultureinfo]::InvariantCulture) } else { -1 }
-}
-function Ladder-Near-Wall {
-    foreach ($x in 9, 10) {
-        foreach ($z in -4..4) {
-            if ((Block $x -60 $z).block -like 'minecraft:ladder*') { return $true }
+# The new colonist's name, tagged fs_home so that "kill the attackers" spares it. With -Guard, one whose backstory
+# allows the work: others who turn up stay as plain people of the colony.
+function Join-Home([switch] $Guard) {
+    foreach ($try in 1..6) {
+        Try-Cmd 'tag @e[type=foundry_settlements:colonist] add fs_old'
+        $said = Say 'foundry recruit'
+        Try-Cmd 'tag @e[type=foundry_settlements:colonist,tag=!fs_old] add fs_home'
+        if ($said -notmatch '(\w+) joined') { throw "Nobody joined: $said" }
+        $who = $Matches[1]
+        if (-not $Guard) { return $who }
+        try { Say "foundry priority $who guard 1" | Out-Null; return $who } catch {
+            if ("$_" -notmatch 'will never work as') { throw }
+            Note "setup: $who cannot be a guard"
         }
     }
-    $false
+    throw 'No recruit can be a guard'
+}
+function Fire-Camp { "$(Ctl find-block campfire 128)" }
+function Camp-Xz([string] $found) {
+    $at = [regex]::Match($found, '\[\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\]')
+    if ($at.Success) { @([int] $at.Groups[1].Value, [int] $at.Groups[3].Value) } else {
+        @([regex]::Match($found, '"x"\s*:\s*(-?\d+)'), [regex]::Match($found, '"z"\s*:\s*(-?\d+)') | ForEach-Object { if ($_.Success) { [int] $_.Groups[1].Value } })
+    }
+}
+function Ring([string] $block) {
+    foreach ($wall in '-8 -60 -8 8 -56 -8', '-8 -60 8 8 -56 8', '-8 -60 -7 -8 -56 7', '8 -60 -7 8 -56 7') { Cmd "fill $wall $block" | Out-Null }
+}
+# Over the colony, in spectator: a spectator is nobody's foe.
+function Watch-Home { Cmd 'gamemode spectator' | Out-Null; Go 14 -48 0 90 60 }
+# Sends Rival's party and runs the travel; true when the arrival is told.
+function Send-Party([int] $guards, [string] $label) {
+    $mark = Mark-Chat
+    Note (Say "foundry debug pvpraid Rival $guards")
+    Watch-Home
+    Cmd 'tick sprint 500' | Out-Null
+    Check "$label the defender is warned that a party set out" (Heard $mark 'has sent a raid party against Home' 30)
+    Check "$label the defender is told the party has arrived" (Heard $mark 'The raid party of Rival has arrived at Home' 90)
+    $mark
 }
 
 foreach ($c in 'difficulty normal', 'gamerule spawn_mobs false', 'gamerule advance_time false', 'time set 1000', 'weather clear', 'gamemode creative') { Try-Cmd $c }
-foreach ($rule in 'pvp_raids_enabled true', 'pvp_allow_kidnap false', 'initial_colony_size 1', 'min_colony_distance 4', 'raid_break_blocks false') {
+foreach ($rule in 'pvp_raids_enabled true', 'initial_colony_size 1', 'min_colony_distance 4', 'raid_break_blocks false', 'raid_break_doors true') {
     Note (Say "foundry config $rule")
 }
-
 Go 0 -60 0
 Note (Say 'foundry found Home')
 Go 96 -60 0
 Note (Say 'foundry debug colony Rival')
 Go 0 -60 0
-# A ring five high round the heart: the attackers cannot walk in.
-foreach ($wall in '-8 -60 -8 8 -56 -8', '-8 -60 8 8 -56 8', '-8 -60 -7 -8 -56 7', '8 -60 -7 8 -56 7') { Cmd "fill $wall minecraft:stone" | Out-Null }
-Note (Say 'foundry debug pvpraid Rival 2')
-# A spectator is nobody's foe.
-Cmd 'gamemode spectator' | Out-Null
-Go 14 -48 0 90 60
 
-Cmd 'tick sprint 500' | Out-Null
-Result 'the defender is told the party has arrived' (Seen 'has arrived' 90)
-Shot 'pvp85-arrived'
-# The camp fire of the party stands outside Home's claim (one chunk around the heart).
-$found = "$(Ctl find-block campfire 128)"
-Note "camp fire: $found"
-$at = [regex]::Match($found, '\[\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\]')
-$xz = if ($at.Success) { @([int] $at.Groups[1].Value, [int] $at.Groups[3].Value) } else {
-    @([regex]::Match($found, '"x"\s*:\s*(-?\d+)'), [regex]::Match($found, '"z"\s*:\s*(-?\d+)') | ForEach-Object { if ($_.Success) { [int] $_.Groups[1].Value } })
-}
-Result 'a camp fire stands outside the claim' ($xz.Count -eq 2 -and [math]::Max([math]::Abs($xz[0]), [math]::Abs($xz[1])) -gt 16)
-Result 'after the wait the defender is told of the attack' (Seen 'are attacking' 150)
+if ($part -eq 1) {
+    Note (Say 'foundry config pvp_allow_kidnap false')
+    $guard = Join-Home -Guard
+    Say "foundry hire $guard guard" | Out-Null
+    Refused 'refused with nobody picked' 'foundry pvpraid launch Rival' 'Pick at least one guard or drafted colonist first'
+    Say "foundry pvpraid pick $guard" | Out-Null
+    Say 'foundry config pvp_raids_enabled false' | Out-Null
+    Refused 'refused while the server has raids off' 'foundry pvpraid launch Rival' 'disabled by the server'
+    Say 'foundry config pvp_raids_enabled true' | Out-Null
+    Refused 'refused while the own colony has not opted in' 'foundry pvpraid launch Rival' 'Your colony has not opted in'
+    Answer 'foundry pvpraid optin' | Out-Null
+    Ctl wait 40 | Out-Null
+    Refused 'refused for a colony that does not exist' 'foundry pvpraid launch Nowhere' 'There is no such colony to raid'
+    Refused 'refused while the other colony has not opted in' 'foundry pvpraid launch Rival' 'That colony has not opted in'
+    Note (Answer "foundry fire $guard")
+    $civilian = Join-Home
 
-$ladder = $false
-foreach ($poll in 1..36) {
-    if (Ladder-Near-Wall) { $ladder = $true; break }
-    Ctl wait 100 | Out-Null
-}
-Result 'a stuck attacker puts ladders on the wall' $ladder
-Shot 'pvp85-ladders'
+    Ring 'minecraft:stone'
+    $mark = Send-Party 2 'part1'
+    Ctl wait 40 | Out-Null
+    $xz = @(Camp-Xz (Fire-Camp))
+    Note "camp fire: $($xz -join ' ')"
+    Check 'a camp fire stands outside the claim' ($xz.Count -eq 2 -and [math]::Max([math]::Abs($xz[0]), [math]::Abs($xz[1])) -gt 16)
+    Check 'the party does not march during the preparation' (-not (Told-Since $mark 'are attacking'))
+    Evidence-Shot 'pvp85-preparing'
+    Cmd 'tick sprint 2500' | Out-Null
+    Check 'after the wait the defender is told of the attack' (Heard $mark 'The raiders of Rival are attacking' 150)
 
-foreach ($wall in '-8 -60 -8 8 -56 -8', '-8 -60 8 8 -56 8', '-8 -60 -7 -8 -56 7', '8 -60 -7 8 -56 7') { Try-Cmd "fill $wall minecraft:air replace minecraft:stone" }
-Try-Cmd 'gamerule natural_health_regeneration false'
-Go 0 -60 0 -90 0
-Cmd 'gamemode survival' | Out-Null
-Try-Cmd 'effect clear @s'
-$before = Health
-$lowest = $before
-foreach ($poll in 1..120) {
-    Ctl wait 10 | Out-Null
-    $lowest = [math]::Min($lowest, (Health))
-    if ($lowest -lt $before) { break }
-}
-Note "health before $before, lowest $lowest"
-Result 'the attackers fight the defending player' ($before -gt 0 -and $lowest -lt $before)
-Shot 'pvp85-fight'
-Cmd 'gamemode creative' | Out-Null
+    $ladder = $false
+    foreach ($poll in 1..36) {
+        foreach ($x in 9, 10) { foreach ($z in -4..4) { if (-not $ladder -and (Block $x -60 $z).block -like 'minecraft:ladder*') { $ladder = $true } } }
+        if ($ladder) { break }
+        Ctl wait 100 | Out-Null
+    }
+    Check 'a stuck attacker puts ladders on the wall' $ladder
+    Evidence-Shot 'pvp85-ladders'
 
-# A civilian of Home shelters while the attack is on, and the owner can rally.
-Go 0 -60 0
-# The name may carry a badge, so the newcomer is marked as the one colonist without the old tag.
-Try-Cmd 'tag @e[type=foundry_settlements:colonist] add fs_old'
-$joined = Say 'foundry recruit'
-Try-Cmd 'tag @e[type=foundry_settlements:colonist,tag=!fs_old] add fs_home'
-if ($joined -match '(\w+) joined') {
-    $civilian = $Matches[1]
+    foreach ($wall in '-8 -60 -8 8 -56 -8', '-8 -60 8 8 -56 8', '-8 -60 -7 -8 -56 7', '8 -60 -7 8 -56 7') { Try-Cmd "fill $wall minecraft:air replace minecraft:stone" }
+    Try-Cmd 'gamerule natural_health_regeneration false'
+    Go 0 -60 0 -90 0
+    Cmd 'gamemode survival' | Out-Null
+    Try-Cmd 'effect clear @s'
+    function Health {
+        $reply = (Cmd 'data get entity @s Health').chat -join ' '
+        if ($reply -match '(\d+(\.\d+)?)f') { [double]::Parse($Matches[1], [cultureinfo]::InvariantCulture) } else { -1 }
+    }
+    $before = Health
+    $lowest = $before
+    foreach ($poll in 1..120) {
+        Ctl wait 10 | Out-Null
+        $lowest = [math]::Min($lowest, (Health))
+        if ($lowest -lt $before) { break }
+    }
+    Note "health before $before, lowest $lowest"
+    Check 'the attackers fight the defending player' ($before -gt 0 -and $lowest -lt $before)
+    Evidence-Shot 'pvp85-fight'
+    $near = "$(Ctl entities)"
+    Note "entities near the player: $near"
+    Check 'an attacker is named for its colony' ($near -match 'Rival')
+    Cmd 'gamemode creative' | Out-Null
+
+    Go 0 -60 0
     Ctl wait 100 | Out-Null
     $sheet = Say "foundry info $civilian"
-    Result 'a civilian shelters at home during the attack' ($sheet -match 'Sheltering')
-} else { Result 'a civilian shelters at home during the attack' $false }
-try { Note (Say 'foundry rally') } catch { Note "rally: $_" }
-Go 0 -52 -14 0 30
-Shot 'pvp85-boss-bar-and-flags'
+    Check 'a civilian shelters at home during the attack' ($sheet -match 'Sheltering')
+    Note (Answer 'foundry rally')
+    Go 0 -52 -14 0 30
+    Evidence-Shot 'pvp85-boss-bar-and-flags'
 
-# With every attacker dead the party is beaten and the defender hears it. Home's own civilian is spared.
-Try-Cmd 'kill @e[type=foundry_settlements:colonist,tag=!fs_home]'
-Result 'the defender is told the raiders leave with nothing' (Seen 'leaving with nothing' 90)
+    # With every attacker dead the party is beaten and the defender hears it. Home's own are spared.
+    $mark2 = Mark-Chat
+    Try-Cmd 'kill @e[type=foundry_settlements:colonist,tag=!fs_home]'
+    Check 'the defender is told the raiders leave with nothing' (Heard $mark2 'The raiders of Rival are leaving with nothing' 90)
+    Ctl wait 100 | Out-Null
+    Check 'the camp fire goes with the beaten party' (@(Camp-Xz (Fire-Camp)).Count -ne 2)
+    Go 0 -60 0
+    Answer "foundry menu $civilian mood" | Out-Null
+    Ctl wait 20 | Out-Null
+    Evidence-Shot 'pvp85-mood-after'
+    Ctl close | Out-Null
+
+    # Rival's owner is never online: with no grace left the colony is protected.
+    Say 'foundry config pvp_offline_grace_minutes 0' | Out-Null
+    Say "foundry hire $guard guard" | Out-Null
+    Refused 'refused while the other owner is offline past the grace time' 'foundry pvpraid launch Rival' 'protected while its owner and officers are offline'
+} else {
+    foreach ($rule in 'pvp_allow_kidnap true', 'pvp_allow_arson false', 'pvp_target_cooldown_hours 0', 'pvp_attacker_cooldown_hours 0') {
+        Note (Say "foundry config $rule")
+    }
+    $victim = Join-Home
+    foreach ($leg in 'left_leg', 'right_leg') { Say "foundry body set $victim $leg missing" | Out-Null }
+
+    # A walled store with one wooden door to the east, where the party comes from, and a plank passage up to the chest.
+    Cmd 'setblock 2 -60 0 minecraft:chest' | Out-Null
+    foreach ($slot in 0..9) { Cmd "item replace block 2 -60 0 container.$slot with minecraft:cobblestone 64" | Out-Null }
+    Say 'foundry zone stockpile 2 -60 0 2 -60 0' | Out-Null
+    Ring 'minecraft:stone'
+    Cmd 'setblock 8 -60 0 minecraft:oak_door[half=lower,facing=west]' | Out-Null
+    Cmd 'setblock 8 -59 0 minecraft:oak_door[half=upper,facing=west]' | Out-Null
+    foreach ($row in 1, -1) { Cmd "fill 3 -60 $row 6 -59 $row minecraft:oak_planks" | Out-Null }
+    function Stored {
+        $said = (Cmd 'data get block 2 -60 0 Items').chat -join ' '
+        $sum = 0
+        foreach ($m in [regex]::Matches($said, '[Cc]ount: (\d+)')) { $sum += [int] $m.Groups[1].Value }
+        $sum
+    }
+    Ctl wait 100 | Out-Null
+    $full = Stored
+    Note "cobblestone in the store: $full; $(Say "foundry info $victim")"
+
+    $mark = Send-Party 2 'part2'
+    Cmd 'tick sprint 3000' | Out-Null
+    Check 'the party marches on the store' (Heard $mark 'The raiders of Rival are attacking' 150)
+    Evidence-Shot 'pvp85-at-the-door'
+    $sacked = Heard $mark 'items from your stockpiles' 150
+    Check 'the sacked store is told to the defender' $sacked
+    Evidence-Shot 'pvp85-sacked'
+    Check 'the wooden door is broken' ((Block 8 -60 0).block -notlike 'minecraft:oak_door*')
+    $ghosts = Answer 'foundry repair'
+    Check 'the broken door is kept as damage to repair' ($ghosts -match 'damaged blocks in')
+    $left = Stored
+    Note "cobblestone before $full, after $left"
+    Check 'the party carries items out of the store' ($full -eq 640 -and $left -lt $full)
+    Check 'the downed colonist is carried off' (Heard $mark "$victim was captured by Rival" 10)
+    $flames = (Ctl blocks -16 -61 -16 16 -55 16 | ConvertFrom-Json).counts
+    Note "blocks after the first raid: $($flames | ConvertTo-Json -Compress)"
+    Check 'with arson off nothing burns' (-not (Told-Since $mark 'Fire at') -and -not $flames.'minecraft:fire')
+    Ctl wait 100 | Out-Null
+    Check 'the camp fire goes when the party leaves' (@(Camp-Xz (Fire-Camp)).Count -ne 2)
+
+    # The party walks home before Rival can send again.
+    Say 'foundry config pvp_allow_arson true' | Out-Null
+    Cmd 'tick sprint 2000' | Out-Null
+    Ctl wait 100 | Out-Null
+    foreach ($row in 1, -1) { Cmd "fill 3 -60 $row 6 -59 $row minecraft:oak_planks" | Out-Null }
+    $mark = Send-Party 1 'arson'
+    Cmd 'tick sprint 3000' | Out-Null
+    Check 'the second party marches too' (Heard $mark 'The raiders of Rival are attacking' 150)
+    Check 'with arson on the raiders set fire to the walls' (Heard $mark 'Fire at' 100)
+    Go 14 -52 8 135 40
+    Evidence-Shot 'pvp85-arson'
+    Try-Cmd 'foundry blaze out'
+    Cmd 'gamemode creative' | Out-Null
+    Go 0 -60 0
+    Answer 'foundry guide pvp' | Out-Null
+    Ctl wait 20 | Out-Null
+    Evidence-Shot 'pvp85-guide'
+    Ctl close | Out-Null
+}

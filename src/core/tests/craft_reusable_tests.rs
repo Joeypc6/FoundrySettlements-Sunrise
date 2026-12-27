@@ -21,6 +21,7 @@ fn batch(mold: &str, output: &str) -> MachineBatch {
         ticks: 200,
         powered: false,
         reusable: vec![(mold.into(), 1)],
+        fuel: None,
     }
 }
 

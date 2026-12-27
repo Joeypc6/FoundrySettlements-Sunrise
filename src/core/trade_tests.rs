@@ -1355,10 +1355,10 @@ fn stray_settler_adoption_inside_outside_and_nearest_claim() {
     m.guests.insert(102, [500.5, 64.0, 500.5]);
     m.guests.insert(103, [4.5, 64.0, 0.5]);
     let mut list = vec![
-        Stray { uuid: 101, name: "Bob".into(), what: StrayKind::Settler { skill: Work::Research, level: 6 }, dimension: "minecraft:overworld".into() },
-        Stray { uuid: 102, name: "Out".into(), what: StrayKind::Settler { skill: Work::Farm, level: 2 }, dimension: "minecraft:overworld".into() },
-        Stray { uuid: 103, name: "Nether".into(), what: StrayKind::Settler { skill: Work::Smith, level: 4 }, dimension: "minecraft:the_nether".into() },
-        Stray { uuid: 104, name: "Unloaded".into(), what: StrayKind::Settler { skill: Work::Cook, level: 2 }, dimension: "minecraft:overworld".into() },
+        Stray { uuid: 101, name: "Bob".into(), what: StrayKind::Settler { skill: Work::Research, level: 6 }, dimension: "minecraft:overworld".into(), named: false },
+        Stray { uuid: 102, name: "Out".into(), what: StrayKind::Settler { skill: Work::Farm, level: 2 }, dimension: "minecraft:overworld".into(), named: false },
+        Stray { uuid: 103, name: "Nether".into(), what: StrayKind::Settler { skill: Work::Smith, level: 4 }, dimension: "minecraft:the_nether".into(), named: false },
+        Stray { uuid: 104, name: "Unloaded".into(), what: StrayKind::Settler { skill: Work::Cook, level: 2 }, dimension: "minecraft:overworld".into(), named: false },
     ];
     assert_eq!(strays::adopt(&mut list, &mut camps, &mut m, 100), 1);
     assert_eq!(list.iter().map(|s| s.uuid).collect::<Vec<_>>(), vec![102, 103, 104]);
@@ -1375,7 +1375,7 @@ fn empty_camp_adopts_settler_and_hires_free() {
     let mut camps = vec![Camp::new(1, "Hall", [0, 64, 0])];
     assert!(camps[0].colonists.is_empty());
     m.guests.insert(201, [2.5, 64.0, 2.5]);
-    let mut list = vec![Stray { uuid: 201, name: "Mira".into(), what: StrayKind::Settler { skill: Work::Build, level: 4 }, dimension: "minecraft:overworld".into() }];
+    let mut list = vec![Stray { uuid: 201, name: "Mira".into(), what: StrayKind::Settler { skill: Work::Build, level: 4 }, dimension: "minecraft:overworld".into(), named: false }];
     assert_eq!(strays::adopt(&mut list, &mut camps, &mut m, 50), 1);
     assert!(list.is_empty());
     assert_eq!(camps[0].trade.guests.len(), 1);
@@ -1450,8 +1450,8 @@ fn stray_trader_starts_bulk_caravan_or_joins_as_escort() {
     // Far from the active camp (>128 blocks): stays a stray.
     m.guests.insert(402, [300.5, 64.0, 300.5]);
     let mut list = vec![
-        Stray { uuid: 401, name: "Solo".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into() },
-        Stray { uuid: 402, name: "Far".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into() },
+        Stray { uuid: 401, name: "Solo".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into(), named: false },
+        Stray { uuid: 402, name: "Far".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into(), named: false },
     ];
     assert_eq!(strays::adopt(&mut list, &mut camps[..1], &mut m, 100), 0, "empty camp does not adopt trader");
     assert_eq!(strays::adopt(&mut list[1..].to_vec(), &mut camps[1..], &mut m, 100), 0, "trader beyond 128 blocks stays stray");
@@ -1459,8 +1459,8 @@ fn stray_trader_starts_bulk_caravan_or_joins_as_escort() {
     m.guests.insert(403, [15.5, 64.0, 15.5]);
     m.guests.insert(404, [18.5, 64.0, 18.5]);
     let mut traders_in = vec![
-        Stray { uuid: 403, name: "Vex".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into() },
-        Stray { uuid: 404, name: "Pip".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into() },
+        Stray { uuid: 403, name: "Vex".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into(), named: false },
+        Stray { uuid: 404, name: "Pip".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into(), named: false },
     ];
     assert_eq!(strays::adopt(&mut traders_in, &mut camps[1..], &mut m, 100), 2);
     assert!(traders_in.is_empty());

@@ -1,6 +1,7 @@
 //! The live flag table (spec 0.2): what hooks read without the state lock. S0 + MOBS P0.
 
 use crate::core::animals::mobrules::MobRule;
+use crate::core::animals::tame::stays_awake;
 use crate::core::animals::{Flags, Owner, TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
 use crate::core::mobs::traits::{MobTag, sync_flags};
 use mod_api::*;
@@ -181,7 +182,7 @@ pub fn hive_ids() -> Vec<u32> {
 }
 
 /// S0 + P0: re-reads tags and baby state every 20 ticks for tracked entities so hand `/tag` edits are picked up.
-pub fn tick(host: &mut dyn ServerHost, _level: LevelRef, now: u64) {
+pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     if now % REREAD_EVERY != 0 {
         return;
     }
@@ -195,6 +196,15 @@ pub fn tick(host: &mut dyn ServerHost, _level: LevelRef, now: u64) {
     if tracked.is_empty() {
         return;
     }
+    let players: Vec<[f64; 3]> = {
+        let host = &*host;
+        host.players()
+            .server_players()
+            .into_iter()
+            .filter(|p| p.level(host) == Some(level) && p.game_mode(host) != Some(GameMode::Spectator))
+            .filter_map(|p| p.body(host)?.entity().position(host))
+            .collect()
+    };
     let mut updates = Vec::with_capacity(tracked.len());
     let mut gone = Vec::new();
     for (id, prev) in tracked {
@@ -207,7 +217,12 @@ pub fn tick(host: &mut dyn ServerHost, _level: LevelRef, now: u64) {
             continue;
         }
         let kind = crate::engine::kind_of(&*host, entity);
-        updates.push((id, read_flags(host, entity, &kind, Some(prev))));
+        let flags = read_flags(host, entity, &kind, Some(prev));
+        let near = entity.level(&*host) == Some(level) && entity.position(&*host).is_some_and(|at| stays_awake(flags, at, &players));
+        if let Some(mob) = host.mob(entity).filter(|_| near) {
+            let _ = mob.set_no_action_time(host, 0);
+        }
+        updates.push((id, flags));
     }
     let mut guard = TABLE.write().unwrap_or_else(|e| e.into_inner());
     if let Some(map) = guard.as_mut() {

@@ -86,6 +86,7 @@ pub fn convert(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, enti
         name: plan.name,
         what: plan.what,
         dimension: dimension.to_owned(),
+        named: core::given_name(custom_name.as_deref()).is_some(),
     });
     if needs_notice {
         let mut told = false;
@@ -181,6 +182,7 @@ mod tests {
             name: "Bob".into(),
             what: StrayKind::Settler { skill: Work::Research, level: 6 },
             dimension: "minecraft:overworld".into(),
+            named: false,
         });
         assert!(needs_notice);
         assert_eq!(stray_name(0xC0FFEE), Some("Bob".into()));

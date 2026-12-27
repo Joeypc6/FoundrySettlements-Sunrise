@@ -211,6 +211,10 @@ pub(crate) fn building_level(name: &str) -> Option<(String, u8)> {
     Some((b.to_owned(), l.parse().ok()?))
 }
 
+pub(crate) fn hut_block(building: &str) -> String {
+    format!("foundry_settlements:hut_{}", super::building::canonical(building).as_deref().unwrap_or(building))
+}
+
 pub(crate) fn hut_title(building: &str) -> Txt {
     let (key, en) = match building {
         "townhall" => ("block.foundry_settlements.town_hall".to_owned(), "Town Hall".to_owned()),

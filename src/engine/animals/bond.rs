@@ -6,28 +6,14 @@ use crate::core::animals::{AnimalData, MasterRef, Note, Owner, herd as core_herd
 use crate::engine::state::{State, try_with_state};
 use crate::trx;
 use mod_api::*;
-use std::sync::OnceLock;
 
 const NUZZLE_CHECK_EVERY: u64 = 200;
-
-static HEART: OnceLock<ParticleKey> = OnceLock::new();
 
 fn game_time(host: &dyn Host) -> u64 {
     host.level(crate::engine::DIMENSION)
         .and_then(|l| l.game_time(host))
         .unwrap_or(0)
         .max(0) as u64
-}
-
-fn spawn_hearts(host: &mut dyn ServerHost, entity: EntityRef) {
-    let Some(&key) = HEART.get() else {
-        super::tame::spawn_hearts(host, entity);
-        return;
-    };
-    let Some(level) = host.level(crate::engine::DIMENSION) else { return };
-    let Some(pos) = entity.position(&*host) else { return };
-    let options = ParticleOptions::simple(key);
-    let _ = level.send_particles(host, &options, None, [pos[0], pos[1] + 0.8, pos[2]], [0.35, 0.35, 0.35], 0.02, 7);
 }
 
 fn animal_label(host: &dyn Host, entity: EntityRef, kind: &str) -> Text {
@@ -105,7 +91,7 @@ pub(super) fn roll_bond(
         return false;
     }
     let name = ensure_bond_name(host, animal);
-    spawn_hearts(host, animal);
+    super::tame::spawn_hearts(host, animal);
     if let MasterRef::Player(puuid) = who {
         if let Some(player) = host.player(puuid) {
             let label = name
@@ -146,11 +132,6 @@ pub(super) fn on_released(host: &mut dyn ServerHost, old_data: &AnimalData, labe
             }
         }
     }
-}
-
-/// B1.
-pub fn register(r: &mut dyn Registrar) {
-    let _ = HEART.set(r.particle_key("minecraft:heart"));
 }
 
 /// Periodic near-master bonding (every 1000 ticks within 12 blocks with LoS, 0.1%)
@@ -248,12 +229,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
                             .map(|(_, cid)| cid);
                         if let Some(cid) = nearest_col {
                             nuzzle_hits.push(cid);
-                            spawn_hearts(host, animal);
+                            super::tame::spawn_hearts(host, animal);
                         } else if let Some(player) = host.player(camp.owner).filter(|p| p.level(&*host) == Some(level)) {
                             if let Some(pp) = player.body(&*host).and_then(|body| body.entity().position(&*host)) {
                                 let d2 = (ap[0] - pp[0]).powi(2) + (ap[1] - pp[1]).powi(2) + (ap[2] - pp[2]).powi(2);
                                 if d2 <= nuzzle_d2 {
-                                    spawn_hearts(host, animal);
+                                    super::tame::spawn_hearts(host, animal);
                                     let label = animal_label(&*host, animal, &kind);
                                     let _ = player.tell(host, trx!("message.foundry_settlements.animal_nuzzled", "%s nuzzled you.", label));
                                 }
@@ -383,7 +364,7 @@ pub fn force(host: &mut dyn ServerHost, animal: EntityRef, player: PlayerRef) ->
     if !super::write(host, animal, &data) {
         return false;
     }
-    spawn_hearts(host, animal);
+    super::tame::spawn_hearts(host, animal);
 
     if let Some(uuid) = animal.uuid(host) {
         let updated = data.clone();

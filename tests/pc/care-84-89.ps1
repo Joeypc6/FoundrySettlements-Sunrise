@@ -1,6 +1,7 @@
 # Grave, revival serum and medicine sources in use (#84, #89): ../recipes/care-84-89.md. Flat world, English locale.
 # CARE_PART 1: dug up, revived by hand and by a doctor's order, deep-chest medicine, crafting table. CARE_PART 2: the
-# serum at the fabrication bench (one long sprint). No sound is checked: the runs are muted.
+# serum at the fabrication bench (one long sprint). CARE_PART 3: skills and bonds come back with the revived, and a
+# frozen body stays fresh and is revived. No sound is checked: the runs are muted.
 
 $evidence = Join-Path $PSScriptRoot '../evidence/care-84-89'
 New-Item -ItemType Directory -Force $evidence | Out-Null
@@ -26,6 +27,14 @@ function Recruit {
     $n
 }
 function Fed { foreach ($n in $args) { Say "foundry needs $n 100 100" | Out-Null } }
+# A backstory may refuse a kind of work (a Mercenary never doctors): recruit until one takes it.
+function Recruit-For([string] $work) {
+    foreach ($try in 1..6) {
+        $n = Recruit
+        try { Cmd "foundry priority $n $work 1" | Out-Null; return $n } catch { Note "setup: $_" }
+    }
+    throw "No recruit takes $work work"
+}
 # A revived colonist may lie down, with that word in its name: count the colonists instead.
 function Colonists {
     try { $t = (Cmd "execute if entity @e[type=$ns`:colonist]").chat -join ' ' } catch {
@@ -36,8 +45,10 @@ function Colonists {
     [int] $Matches[1]
 }
 function Body-Of([string] $n) {
-    if ((Say 'foundry corpses') -match "$n \((\w+)(, carried)?\) at (-?\d+) (-?\d+) (-?\d+)") {
-        [pscustomobject]@{ stage = $Matches[1]; carried = [bool] $Matches[2]; at = @([int] $Matches[3], [int] $Matches[4], [int] $Matches[5]) }
+    # The newest body of that name: the list is in the order they fell.
+    $m = [regex]::Matches((Say 'foundry corpses'), "$n \((\w+)(, carried)?\) at (-?\d+) (-?\d+) (-?\d+)") | Select-Object -Last 1
+    if ($m) {
+        [pscustomobject]@{ stage = $m.Groups[1].Value; carried = $m.Groups[2].Success; at = @([int] $m.Groups[3].Value, [int] $m.Groups[4].Value, [int] $m.Groups[5].Value) }
     }
 }
 function Items-Of([string] $at, [string] $item) {
@@ -77,12 +88,12 @@ Say 'foundry learn revival_serum' | Out-Null
 if ($part -eq '1') {
     Expect 'buried in the grave' 'breaking the grave digs the body up' 'the body lies as a corpse block' 'no second set of gear drops' 'not buried again on its own' `
         'serum in hand: the colonist is alive' 'serum in hand: the corpse is gone' 'doctor by order: the colonist is alive' 'doctor by order: the serum is used' `
+        'a dessicated body is refused' 'the refused serum is kept' `
         'deep chests hold 1 or 2 advanced medicine now and then' 'ordinary chests hold none' 'the crafting table shows planks (control)' 'the crafting table makes nothing of herbal medicine, cloth and glowstone'
     try {
-        $dead = Recruit; $hauler = Recruit
+        $dead = Recruit; $hauler = Recruit-For haul
         Fed $dead $hauler
         Try-Cmd "item replace entity $(Sel $dead) armor.head with minecraft:iron_helmet"
-        Say "foundry priority $hauler haul 1" | Out-Null
         Cmd 'setblock 4 100 4 foundry_settlements:grave' | Out-Null
         Cmd "tp $(Sel $dead) 0.5 100 6.5" | Out-Null
         Ctl wait 200 | Out-Null
@@ -116,12 +127,12 @@ if ($part -eq '1') {
         $checks['not buried again on its own'] = $dug -and $null -ne (Body-Of $dead) -and ([regex]::Matches((Chat), "$dead was laid to rest")).Count -eq 1
 
         $body = Body-Of $dead
-        Cmd 'clear @s' | Out-Null
+        Try-Cmd 'clear @s'
         Cmd "item replace entity @s weapon.mainhand with $serum" | Out-Null
         Go ($body.at[0] + 0.5) 100 ($body.at[2] - 1.5) 0 35
         Evidence-Shot '12-before-serum'
         $count = Colonists
-        Ctl interact $body.at[0] $body.at[1] $body.at[2] up | Out-Null
+        Ctl interact $body.at[0] $body.at[1] $body.at[2] | Out-Null
         Ctl wait 2 | Out-Null
         Evidence-Shot '13-revival-burst'
         Ctl wait 40 | Out-Null
@@ -129,6 +140,10 @@ if ($part -eq '1') {
         $checks['serum in hand: the colonist is alive'] = (Colonists) -eq $count + 1 -and (Say 'foundry roster') -match $dead
         $checks['serum in hand: the corpse is gone'] = $null -eq (Body-Of $dead)
         Note (Say "foundry body list $dead")
+        Say "foundry menu $dead health" | Out-Null
+        Ctl wait 30 | Out-Null
+        Evidence-Shot '15-revived-health'
+        Ctl close | Out-Null
     } catch { Note "grave and serum stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
 
     try {
@@ -136,9 +151,8 @@ if ($part -eq '1') {
         Go 0.5 100 -4.5 0 25
         Cmd "setblock $store minecraft:chest" | Out-Null
         Say "foundry zone stockpile $store $store" | Out-Null
-        $doctor = Recruit; $patient = Recruit
+        $doctor = Recruit-For doctor; $patient = Recruit
         Fed $doctor $patient
-        Say "foundry priority $doctor doctor 1" | Out-Null
         Cmd "item replace block $store container.0 with $serum" | Out-Null
         Cmd "tp $(Sel $patient) 4.5 100 -4.5" | Out-Null
         Ctl wait 200 | Out-Null
@@ -146,12 +160,22 @@ if ($part -eq '1') {
         Say 'foundry memorials' | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '20-memorials-revive-button'
-        Say 'foundry debug press RevivalMark' | Out-Null
+        # Counted before the order: the doctor may be done before the shots are.
+        $count = Colonists
+        # One button for each body that can be revived, in the order they fell: the patient's is the last.
+        Say "foundry debug press RevivalMark $([int] ($null -ne (Body-Of $dead)))" | Out-Null
         Ctl wait 10 | Out-Null
         Evidence-Shot '21-marked'
         Ctl close | Out-Null
         Go 4.5 103 -9.5 0 35
-        $count = Colonists
+        Ctl wait 100 | Out-Null
+        # What the doctor has to go on: the job list, the stock and its own line.
+        Note (Say 'foundry jobs')
+        Note "stockpile: $((Cmd "data get block $store").chat -join ' ')"
+        Note (Say 'foundry stock')
+        $body = Body-Of $patient
+        if ($body) { Note "block under the body: $((Block $body.at[0] $body.at[1] $body.at[2]).block)" }
+        Note (Say 'foundry roster')
         $back = $false
         foreach ($i in 1..60) {
             if ($null -eq (Body-Of $patient) -and (Colonists) -eq $count + 1) { $back = $true; break }
@@ -164,11 +188,37 @@ if ($part -eq '1') {
         Note (Say 'foundry roster')
     } catch { Note "revival by order stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))"; try { Ctl close | Out-Null } catch { Note "close: $_" } }
 
+    # #84: a dessicated body is refused and the serum stays. The rot clock is run fast only until it is dry.
+    try {
+        Try-Cmd 'clear @s'
+        $old = Recruit
+        Cmd "tp $(Sel $old) -6.5 100 6.5" | Out-Null
+        Ctl wait 100 | Out-Null
+        Kill-Colonist $old
+        Say 'foundry rot set 1000' | Out-Null
+        $dry = Wait-Until { (Body-Of $old).stage -match 'dessicat' } 600 5
+        Say 'foundry rot set 1' | Out-Null
+        if (-not $dry) { throw "$old did not dry out: $((Body-Of $old).stage)" }
+        $body = Body-Of $old
+        Cmd "item replace entity @s weapon.mainhand with $serum" | Out-Null
+        Go ($body.at[0] + 0.5) 100 ($body.at[2] - 1.5) 0 35
+        $count = Colonists
+        Note "interact: $(Ctl interact $body.at[0] $body.at[1] $body.at[2])"
+        Ctl wait 5 | Out-Null
+        # The refusal is told on the action bar, which is gone after three seconds.
+        $bar = "$((Ctl messages 1 | ConvertFrom-Json).actionbar)"
+        Note "action bar: $bar"
+        Evidence-Shot '23-dessicated-refused'
+        Ctl wait 35 | Out-Null
+        $checks['a dessicated body is refused'] = (Colonists) -eq $count -and $null -ne (Body-Of $old) -and $bar -match 'too dessicated'
+        $checks['the refused serum is kept'] = $checks['a dessicated body is refused'] -and (Held-By-Player $serum) -eq 1
+    } catch { Note "dessicated refusal stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
+
     try {
         Try-Cmd 'clear @s'
         Go 8.5 100 -1.5 0 40
         function Chest-Medicine([string] $table) {
-            Cmd 'setblock 8 100 0 minecraft:air' | Out-Null
+            Try-Cmd 'setblock 8 100 0 minecraft:air'
             Cmd "setblock 8 100 0 minecraft:chest{LootTable:`"minecraft:chests/$table`"}" | Out-Null
             Ctl wait 3 | Out-Null
             Ctl interact 8 100 0 north | Out-Null
@@ -193,7 +243,7 @@ if ($part -eq '1') {
     try {
         Cmd 'setblock 8 100 0 minecraft:crafting_table' | Out-Null
         Try-Cmd 'kill @e[type=minecraft:item]'
-        Cmd 'clear @s' | Out-Null
+        Try-Cmd 'clear @s'
         Cmd 'item replace entity @s hotbar.0 with minecraft:oak_log' | Out-Null
         Go 8.5 100 -1.5 0 40
         Ctl select 9 | Out-Null
@@ -207,7 +257,7 @@ if ($part -eq '1') {
         Ctl close | Out-Null
         Ctl wait 10 | Out-Null
         $checks['the crafting table shows planks (control)'] = (Held-By-Player 'minecraft:oak_planks') -eq 4
-        Cmd 'clear @s' | Out-Null
+        Try-Cmd 'clear @s'
         $parts = "$ns`:herbal_medicine", "$ns`:cloth_bolt", 'minecraft:glowstone_dust'
         for ($i = 0; $i -lt 3; $i++) { Cmd "item replace entity @s hotbar.$i with $($parts[$i])" | Out-Null }
         Ctl wait 10 | Out-Null
@@ -228,15 +278,42 @@ if ($part -eq '1') {
 }
 
 if ($part -eq '2') {
-    Expect 'rule off: the order is refused' 'rule on: the serum is ordered' 'one serum ends up in stock' 'the materials are used up'
+    Expect 'a rotting body is revived' 'rule off: the order is refused' 'rule on: the serum is ordered' 'one serum ends up in stock' 'the materials are used up'
+    # #84: a rotting body is revived by hand. A side effect is rolled by chance; the health page shows what came.
+    try {
+        Try-Cmd 'clear @s'
+        $old = Recruit
+        Cmd "tp $(Sel $old) -6.5 100 6.5" | Out-Null
+        Ctl wait 100 | Out-Null
+        Kill-Colonist $old
+        # At x1000 one pass of the rot clock carries a body from fresh past rotting.
+        Say 'foundry rot set 100' | Out-Null
+        $rotting = Wait-Until { (Body-Of $old).stage -match 'rotting' } 1400 20
+        Say 'foundry rot set 1' | Out-Null
+        $body = Body-Of $old
+        Note "before the serum: $($body.stage)"
+        if (-not $rotting -or $body.stage -notmatch 'rotting') { throw "$old is not rotting: $($body.stage)" }
+        Cmd "item replace entity @s weapon.mainhand with $serum" | Out-Null
+        Go ($body.at[0] + 0.5) 100 ($body.at[2] - 1.5) 0 35
+        $count = Colonists
+        Ctl interact $body.at[0] $body.at[1] $body.at[2] | Out-Null
+        Ctl wait 40 | Out-Null
+        $checks['a rotting body is revived'] = (Colonists) -eq $count + 1 -and $null -eq (Body-Of $old)
+        Say "foundry menu $old health" | Out-Null
+        Ctl wait 30 | Out-Null
+        Ctl scroll-at 320 180 -2 | Out-Null
+        Ctl wait 10 | Out-Null
+        Evidence-Shot '39-rotting-revived-health'
+        Ctl close | Out-Null
+    } catch { Note "rotting revival stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))"; try { Ctl close | Out-Null } catch { Note "close: $_" } }
+
     try {
         Cmd "setblock $store minecraft:chest" | Out-Null
         Say "foundry zone stockpile $store $store" | Out-Null
         Cmd 'setblock 3 100 0 foundry_settlements:fabrication_bench' | Out-Null
-        $smith = Recruit
+        $smith = Recruit-For smith
         Fed $smith
         Say "foundry skill set $smith smith 10" | Out-Null
-        Say "foundry priority $smith smith 1" | Out-Null
         $slot = 0
         foreach ($stack in 'minecraft:nether_star 1', 'minecraft:enchanted_golden_apple 2', 'minecraft:echo_shard 8') { Cmd "item replace block $store container.$slot with $stack" | Out-Null; $slot++ }
         Ctl wait 200 | Out-Null
@@ -246,12 +323,24 @@ if ($part -eq '2') {
         $checks['rule off: the order is refused'] = $refused -match 'Nobody can make that'
         Say 'foundry menu bench' | Out-Null
         Ctl wait 20 | Out-Null
-        Evidence-Shot '40-bench-rule-off'
+        # The serum, if offered, stands after the medicines: the list is taken in steps.
+        foreach ($step in 1..6) {
+            Ctl scroll-at 320 180 -4 | Out-Null
+            Ctl wait 5 | Out-Null
+            Shot "40-bench-rule-off-$step"
+        }
         Ctl close | Out-Null
         Say 'foundry config revival_serum_craftable true' | Out-Null
+        # The camp takes the changed rule at its next tick.
+        Ctl wait 40 | Out-Null
         Say 'foundry menu bench' | Out-Null
         Ctl wait 20 | Out-Null
-        Evidence-Shot '41-bench-rule-on'
+        # The serum, if offered, stands after the medicines: the list is taken in steps.
+        foreach ($step in 1..6) {
+            Ctl scroll-at 320 180 -4 | Out-Null
+            Ctl wait 5 | Out-Null
+            Shot "41-bench-rule-on-$step"
+        }
         Ctl close | Out-Null
         $checks['rule on: the serum is ordered'] = (Say 'foundry fabricate revival_serum 1') -match 'on order: 1'
         Ctl wait 200 | Out-Null
@@ -270,6 +359,88 @@ if ($part -eq '2') {
         $checks['one serum ends up in stock'] = $done -and (Items-Of $store $serum) -eq 1
         $checks['the materials are used up'] = $done -and (Items-Of $store 'minecraft:nether_star') -eq 0 -and (Items-Of $store 'minecraft:echo_shard') -eq 0
     } catch { Note "serum bench stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
+}
+
+# #84: what a colonist knew and felt comes back with them, and a frozen body does not rot.
+if ($part -eq '3') {
+    Expect 'the tending makes a bond between the two' 'the skills come back with the revived' 'the bonds of the revived come back' 'the other one still holds the bond' `
+        'a frozen body stays fresh while another rots' 'the frozen body is revived'
+    try {
+        $doctor = Recruit-For doctor; $patient = Recruit; $other = Recruit
+        Fed $doctor $patient
+        Say "foundry skill set $doctor doctor 10" | Out-Null
+        Say "foundry skill set $patient smith 7" | Out-Null
+        Say "foundry skill set $patient cook 4" | Out-Null
+        Cmd "setblock $store minecraft:chest" | Out-Null
+        Say "foundry zone stockpile $store $store" | Out-Null
+        Cmd "tp $(Sel $other) 10.5 100 10.5" | Out-Null
+        Cmd "tp $(Sel $patient) -10.5 100 -10.5" | Out-Null
+        # Each tending brings the two closer.
+        foreach ($round in 1..4) {
+            Say "foundry body hit $patient cut 6 torso" | Out-Null
+            $tended = Wait-Until { ((Cmd "foundry body list $patient").chat -join ' ') -match '\btended \d' } 900 20
+            Note "tending ${round}: $tended"
+            Fed $doctor $patient
+            Say "foundry body heal $patient" | Out-Null
+        }
+        Say "foundry priority $doctor doctor 0" | Out-Null
+        Cmd "tp $(Sel $patient) -10.5 100 -10.5" | Out-Null
+        Ctl wait 100 | Out-Null
+        # Levels only: experience grows with work, and is not what is asked.
+        function Sheet-Of([string] $n) {
+            $text = Say "foundry info $n"
+            $skills = @([regex]::Matches(($text -replace '^.*?Skills: ', '' -replace '\s\|.*$', ''), '([A-Za-z][A-Za-z ]*?) (\d+) \(') | ForEach-Object { "$($_.Groups[1].Value) $($_.Groups[2].Value)" }) -join ', '
+            $bonds = if ($text -match 'Bonds: ([^|]*)') { $Matches[1].Trim() } else { '' }
+            [pscustomobject]@{ skills = $skills; bonds = $bonds }
+        }
+        $before = Sheet-Of $patient
+        $friend = Sheet-Of $doctor
+        Note "before the death: $patient skills $($before.skills); bonds $($before.bonds)"
+        Note "before the death: $doctor bonds $($friend.bonds)"
+        $checks['the tending makes a bond between the two'] = $before.bonds -match "$doctor " -and $friend.bonds -match "$patient "
+
+        Kill-Colonist $patient
+        $cold = Body-Of $patient
+        # Below freezing round the one body; the other lies well outside that reach.
+        Say "foundry debug temp at $($cold.at -join ' ') -20" | Out-Null
+        Cmd "tp $(Sel $other) 10.5 100 10.5" | Out-Null
+        Kill-Colonist $other
+        Say 'foundry rot set 100' | Out-Null
+        $rotted = Wait-Until { (Body-Of $other).stage -match 'rott' } 1500 20
+        Ctl wait 200 | Out-Null
+        Say 'foundry rot set 1' | Out-Null
+        $cold = Body-Of $patient
+        $warm = Body-Of $other
+        Note "after the fast rot: $patient (cold) $($cold.stage), $other $($warm.stage)"
+        Note (Say 'foundry corpses')
+        $checks['a frozen body stays fresh while another rots'] = $rotted -and $cold.stage -match 'fresh' -and $warm.stage -match 'rott'
+
+        Try-Cmd 'clear @s'
+        Cmd "item replace entity @s weapon.mainhand with $serum" | Out-Null
+        Go ($cold.at[0] + 0.5) 100 ($cold.at[2] - 1.5) 0 35
+        Evidence-Shot '50-frozen-body'
+        $count = Colonists
+        Ctl interact $cold.at[0] $cold.at[1] $cold.at[2] | Out-Null
+        Ctl wait 40 | Out-Null
+        Evidence-Shot '51-frozen-revived'
+        $checks['the frozen body is revived'] = (Colonists) -eq $count + 1 -and $null -eq (Body-Of $patient)
+        $after = Sheet-Of $patient
+        $then = Sheet-Of $doctor
+        Note "after the revival: $patient skills $($after.skills); bonds $($after.bonds)"
+        Note "after the revival: $doctor bonds $($then.bonds)"
+        $checks['the skills come back with the revived'] = $before.skills -match 'Smith 7' -and $after.skills -eq $before.skills
+        $checks['the bonds of the revived come back'] = $before.bonds -ne '' -and $after.bonds -eq $before.bonds
+        $held = [regex]::Match($friend.bonds, "$patient [^,]*\(-?\d+\)").Value
+        $checks['the other one still holds the bond'] = $held -ne '' -and $then.bonds.Contains($held)
+        Say "foundry menu $patient skills" | Out-Null
+        Ctl wait 30 | Out-Null
+        Evidence-Shot '52-revived-skills'
+        Ctl close | Out-Null
+        Say "foundry menu $patient social" | Out-Null
+        Ctl wait 30 | Out-Null
+        Evidence-Shot '53-revived-bonds'
+        Ctl close | Out-Null
+    } catch { Note "kept skills and frozen body stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
 }
 
 foreach ($k in $checks.Keys) { Note ("CARE $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }

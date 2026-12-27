@@ -575,3 +575,30 @@ fn losing_any_loaded_cell_takes_a_big_bed_down() {
         assert!(big_beds::torn(&cells, |c| Some(c != gone)), "{gone:?}");
     }
 }
+
+#[test]
+fn a_hurt_mod_mob_is_tended_as_a_cow_is() {
+    let body: crate::core::health::CreatureBody = serde_json::from_value(serde_json::json!({
+        "plan_id": "quadruped", "health_scale": 1.0, "bleeds": true,
+        "parts": [{"name": "torso", "max_hp": 40.0, "damage": 20.0, "bleed": 0.5, "coverage": 1.0}]
+    }))
+    .unwrap();
+    let herbal = crate::core::body::HERBAL_MEDICINE;
+    let tended = ["minecraft:cow", "elephant:elephant"].map(|kind| {
+        let (mut camp, handler) = camp_with_handler();
+        camp.default_animal_med = MedicinePolicy::Herbal;
+        let (bed, target) = ([2, 64, 0], handle_of(10));
+        camp.herd.push(HerdAnimal { uuid: 10, kind: kind.into(), ..Default::default() });
+        let mut w = RescueWorld::default();
+        w.blocks.insert(bed, ANIMAL_BED.to_owned());
+        w.colonists.insert(handler, [2.0, 64.0, 0.0]);
+        w.animal_data.insert(target, AnimalData { owner: Some(Owner::Colony(7)), body: Some(body.clone()), ..Default::default() });
+        w.cargo.insert(herbal.to_owned(), 1);
+        rescue::act(&mut camp, 0, &mut w, &Action::LayAnimal { target, to: bed }, 100).expect("lay down");
+        let after = w.animal_data[&target].body.clone().unwrap();
+        assert!(after.bleed_rate() < body.bleed_rate() && after.parts[0].damage < body.parts[0].damage, "{kind}");
+        assert_eq!(w.cargo[herbal], 0, "{kind}");
+        after
+    });
+    assert_eq!(tended[0], tended[1]);
+}

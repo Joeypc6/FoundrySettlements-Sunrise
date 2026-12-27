@@ -209,6 +209,13 @@ pub struct Effects {
     pub mood: i32,
 }
 
+/// Where a part of a tonic's effect on the mood comes from.
+pub(super) enum MoodFrom {
+    Dose(Tonic),
+    Withdrawal(Tonic),
+    Overdose,
+}
+
 impl Default for Effects {
     fn default() -> Self {
         Effects { work: 1.0, step: 1.0, aim: 1.0, mood: 0 }
@@ -236,10 +243,25 @@ impl TonicState {
             out.work *= eased(def.work);
             out.step *= eased(def.step);
             out.aim *= eased(def.aim);
-            out.mood += (def.mood as f32 * k).round() as i32;
         }
         dependence::burden(self, now, &mut out);
+        out.mood = self.moods(now).map(|(_, v)| v).sum();
         out
+    }
+
+    fn moods(&self, now: u64) -> impl Iterator<Item = (MoodFrom, i32)> + '_ {
+        let doses = self.doses.iter().filter(move |d| now < d.until);
+        doses.map(move |d| (MoodFrom::Dose(d.kind), (d.kind.def().mood as f32 * self.strength(d.kind)).round() as i32)).chain(dependence::low_moods(self, now))
+    }
+
+    /// What doses, withdrawal and an overdose do to the mood, a line each.
+    pub fn mood_lines(&self, now: u64) -> Vec<(Line, i32)> {
+        let line = |from| match from {
+            MoodFrom::Dose(kind) => kind.line(),
+            MoodFrom::Withdrawal(kind) => line!("tonic.foundry_settlements.withdrawal", "Withdrawal: %s", kind.line()),
+            MoodFrom::Overdose => line!("tonic.foundry_settlements.overdose", "Overdose"),
+        };
+        self.moods(now).filter(|(_, v)| *v != 0).map(|(from, v)| (line(from), v)).collect()
     }
 
     /// The share of pain the doses take away.
@@ -437,7 +459,7 @@ impl Camp {
         }
         for id in lost {
             let Some(name) = self.index(id).map(|i| self.colonists[i].name.clone()) else { continue };
-            self.kill_with(id, line!("message.foundry_settlements.death_everflame", "%s died for want of the Everflame Elixir.", name), w);
+            self.kill_with(id, line!("message.foundry_settlements.death_everflame", "%s died for want of the Everflame Elixir.", name), "everflame", w);
         }
     }
 

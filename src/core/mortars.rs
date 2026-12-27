@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 pub const BLOCK: &str = "foundry_settlements:siege_mortar";
 pub const MIN_RANGE: f64 = 12.0;
-pub const MAX_RANGE: f64 = 110.0;
+/// Raiders camp up to 150 blocks from the outermost building.
+pub const MAX_RANGE: f64 = 180.0;
 /// Ticks a colonist loads and aims for.
 pub const LOAD_TICKS: u32 = 100;
 /// Ticks between two shells of one mortar.
@@ -124,19 +125,20 @@ pub fn order(camps: &mut [Camp], i: usize, order: MortarOrder) -> Result<(), Ord
 fn pick_target(camps: &[Camp], i: usize, w: &dyn World) -> Option<(Pos, bool)> {
     let camp = &camps[i];
     let d = &camp.defences;
-    let fits = |at: Pos| d.mortars.iter().any(|m| m.on && m.reaches(at)) && may_target(camps, i, Weapon::Mortar, Target::Foe, at);
+    let fits = |at: Pos| d.mortars.iter().any(|m| m.on && m.reaches(at)) && w.chunk_ticking(at) && may_target(camps, i, Weapon::Mortar, Target::Foe, at);
     if d.hold || d.mortars.is_empty() {
         return None;
     }
     if let Some(order) = d.order.as_ref().filter(|o| fits(o.at) && supplied(camp, w, o)) {
         return Some((order.at, true));
     }
-    let siege = camp.trade.events.siege.as_ref().map(|s| s.centre());
+    let event = camp.trade.events.siege.as_ref().map(|s| s.centre());
+    let siege = camp.raids.active.as_ref().and_then(|r| r.siege.as_ref()?.mark());
     let home = centre(camp.hall.unwrap_or(camp.center));
     let raiders = camp.rt.threats.iter().filter(|t| camp.rt.defence.raiders.contains(&t.handle) && !t.downed);
     let mut raiders: Vec<(f64, Pos)> = raiders.map(|t| (distance(home, t.pos), super::camp::block_of(t.pos))).collect();
     raiders.sort_by(|a, b| a.0.total_cmp(&b.0));
-    siege.into_iter().chain(raiders.into_iter().map(|f| f.1)).find(|&at| fits(at)).map(|at| (at, false))
+    event.into_iter().chain(siege).chain(raiders.into_iter().map(|f| f.1)).find(|&at| fits(at)).map(|at| (at, false))
 }
 
 /// Whether a shell the order takes is in stock, or already spoken for by a gunner.
@@ -161,7 +163,11 @@ pub(crate) fn step(camps: &mut [Camp], i: usize, w: &mut dyn World, now: u64, ou
         }
         let mut at = centre(f.at);
         at[1] += 0.5;
-        detonate(camps, i, w, Weapon::Mortar, at, f.shell.yields(), false, out);
+        let yields = f.shell.yields();
+        detonate(camps, i, w, Weapon::Mortar, at, yields, false, out);
+        if matches!(yields.charge, Charge::Blast | Charge::Starfall) {
+            super::raid_siege::shelled(&mut camps[i], w, at, yields.radius);
+        }
     }
 }
 

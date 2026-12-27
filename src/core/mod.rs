@@ -762,9 +762,28 @@ impl Slot {
         }
     }
 
+    /// The slot a player may put `item` on by hand: armour, and the game's other wearables.
+    pub fn of_worn(item: &str) -> Option<Slot> {
+        Slot::of_armour(item).or_else(|| Slot::of_curio(item))
+    }
+
+    /// The game's wearables that are not armour. Colonists never take one from stock, and keep on
+    /// one a player put on them.
+    pub fn of_curio(item: &str) -> Option<Slot> {
+        match item.strip_prefix("minecraft:")? {
+            "carved_pumpkin" | "player_head" | "zombie_head" | "creeper_head" | "skeleton_skull" | "wither_skeleton_skull" | "dragon_head" | "piglin_head" => Some(Slot::Head),
+            "elytra" => Some(Slot::Chest),
+            _ => None,
+        }
+    }
+
     /// Records the armour slot of an item named otherwise (a mod's armour, by its `equippable`
-    /// component, as the adapter reads it), so colonists wear it too.
+    /// component, as the adapter reads it), so colonists wear it too. The game's own armour is all
+    /// known by name; its other wearables (pumpkins, heads, the elytra) stay goods in stock.
     pub fn learn_armour(item: &str, slot: Slot) {
+        if item.starts_with("minecraft:") || !item.contains(':') {
+            return;
+        }
         if let Ok(mut m) = ARMOUR_SLOTS.lock() {
             m.insert(item.to_owned(), slot);
         }
@@ -1309,6 +1328,10 @@ pub trait World {
     /// A furnace-type container's input, fuel and output slots read apart; `None` where the world cannot.
     fn furnace_slots(&self, _p: Pos) -> Option<furnace_orders::FurnaceSlots> {
         None
+    }
+    /// How long one `item` burns as furnace fuel; the engine asks the server, so mod fuels count.
+    fn burn_ticks(&self, item: &str) -> Option<u32> {
+        recipes::fuel::vanilla_burn_ticks(item)
     }
     /// The stacks in the container at `p` that carry a quality other than Normal, as
     /// `(item, Quality::index, count)` (the ledger's `Lot::q`); empty where the world has none.

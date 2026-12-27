@@ -548,6 +548,38 @@ fn an_animal_keeps_to_its_allowed_area_unless_busy_ordered_or_starving() {
 }
 
 #[test]
+fn a_stray_is_sent_far_enough_into_its_area_to_end_up_inside() {
+    use crate::core::areas::Target;
+    let mut camp = Camp::new(1, "AreaCamp", [0, 64, 0]);
+    camp.colony_id = 1;
+    let mut w = TestWorld { ground: true, ..Default::default() };
+    w.defs.insert("minecraft:cow".into(), cow_def());
+    let cow = 1u128;
+    let area = camp.area_add(Some("Paddock")).unwrap();
+    camp.area_paint(Target::Area(area), [20, 60, 20], [30, 70, 30], false).unwrap();
+    camp.herd.push(row(cow, "minecraft:cow", [25, 64, 19], None, None));
+    camp.area_assign_animal(cow, Some(area)).unwrap();
+    // The walk ends one block short of its goal, on the side the animal comes from.
+    for (at, side) in [([25, 64, 19], [0, -1]), ([25, 64, 5], [0, -1]), ([31, 64, 25], [1, 0]), ([19, 64, 19], [-1, 0]), ([19, 64, 19], [0, -1])] {
+        w.walks.clear();
+        camp.rt.tamed_animals = vec![creature(cow, "minecraft:cow", at.map(|v| f64::from(v) + 0.5), true, false)];
+        super::super::pens::tick(&mut camp, &mut w, 100);
+        let [(_, to)] = w.walks[..] else { panic!("one walk from {at:?}: {:?}", w.walks) };
+        let stop = [to[0] + side[0], to[1], to[2] + side[1]];
+        assert!(camp.areas.get(area).unwrap().contains(stop), "from {at:?} to {to:?} it stops at {stop:?}, outside");
+    }
+
+    // One block wide: the nearest cell is the best there is.
+    let lane = camp.area_add(Some("Lane")).unwrap();
+    camp.area_paint(Target::Area(lane), [50, 60, 50], [50, 70, 60], false).unwrap();
+    camp.area_assign_animal(cow, Some(lane)).unwrap();
+    camp.rt.tamed_animals = vec![creature(cow, "minecraft:cow", [45.5, 64.0, 55.5], true, false)];
+    w.walks.clear();
+    super::super::pens::tick(&mut camp, &mut w, 200);
+    assert!(matches!(w.walks[..], [(_, to)] if camp.areas.get(lane).unwrap().contains(to)));
+}
+
+#[test]
 fn an_area_without_blocks_leaves_the_animal_its_pen() {
     let mut camp = Camp::new(1, "AreaCamp", [0, 64, 0]);
     camp.colony_id = 1;

@@ -205,7 +205,7 @@ caravan (screenshot).
 - **Predators**: wild animals have no hunger (ANIMALS 5A), so a wild predator hunts on its own clock: at most once a
   day, 25% [F], the nearest prey within 24 (a tamed predator that is Starving does the same): wild or
   penned animals up to `max_prey_size`, or a colonist who is alone (no other within 16) and downed. Never players. A
-  penned victim raises "A %s is hunting your animals!". Rule `predators`.
+  penned victim raises "The %s is hunting your animals!". Rule `predators`.
 - **Phantom ward**: no Foundry phantom (7) spawns, and `player_spawn_phantoms` is denied, with a tamed warding animal
   within 16 [F].
 - **Parrot warning** (RAIDS has no dusk notice of its own: it warns when the raid spawns): when `camp.raids.next` is
@@ -463,7 +463,7 @@ her: refusal line.
 - A player-built golem inside a claim the builder may manage becomes the colony's: tag `foundry.tamed`, owner
   `Colony`, restricted to the claim. Village golems (not player-created) are untouched. A built golem gets no
   `finalize_spawn`, so the builder is learnt from `entity_place`: a player placing a carved pumpkin is noted (uuid, pos,
-  tick); a player-created golem joining within 3 blocks in that tick is theirs.
+  tick); a player-created golem joining within 3 blocks in that tick or the two after it is theirs.
 - **Colony-built**: Town hall > Animals > *Golems*: *Order iron golem*, with a spot (the player's position). The builder
   delivers 4 iron blocks and 1 carved pumpkin and the golem is spawned there with `PlayerCreated:1b`. Research
   `golemcraft` (after the smithy) unlocks it. Max `golem_cap` (4).
@@ -587,8 +587,9 @@ opens. `/foundry debug raider illager`: a pillager with raid stats. `/place stru
 ## 12. Bosses
 
 Ender dragon, wither and warden **die as vanilla**: behaviour, death, drops and XP. They are on the hard list of 0.5, so
-ANIMALS never cancels their death, never knocks them out and never makes them a butcherable corpse. What is left is a
-record and a monument:
+ANIMALS never cancels their death, never knocks them out and never makes them a butcherable corpse. #262 (every mob
+stays as a corpse) does not cover them, nor a kind tagged `c:bosses`: they die as vanilla, with their drops. What is left
+is a record and a monument:
 
 - On death, if the killer is a member or the death is within 128 of a claim: chronicle `What::Boss`, message "%s slew the
   %s.", thought `great_beast_slain` (+8, 10 days [F]) for the colony, and place `foundry_settlements:boss_remains`
@@ -648,13 +649,13 @@ stolen goods", "Trades (right-click)", "Visiting with traders".
 | risen | Risen %s | Wiedergänger: %s |
 | unburied | %s bodies lie unburied. Bury them before they rise. | %s Leichen sind unbestattet. Begrabt sie, bevor sie sich erheben. |
 | parrot | Your parrot is restless. Something is coming. | Dein Papagei ist unruhig. Etwas kommt. |
-| predator | A %s is hunting your animals! | Ein %s jagt eure Tiere! |
+| predator | The %s is hunting your animals! | %s jagt eure Tiere! |
 | theft | An Enderman took %s x%s. | Ein Enderman hat %s x%s mitgenommen. |
 | witch refusal | The witch will not trade with you. | Die Hexe handelt nicht mit dir. |
 | cure refusals | No free hospital bed / Waiting for a golden apple / No doctor able to cure | Kein freies Krankenbett / Wartet auf einen goldenen Apfel / Kein Arzt kann heilen |
 | work | No beehive / Fish nearby: %s | Kein Bienenstock / Fische in der Nähe: %s |
 | rampage | A rampaging pack of %s approaches from the %s! | Ein rasendes Rudel %s nähert sich aus %s! |
-| insanity | A %s has gone mad! | Ein %s ist rasend geworden! |
+| insanity | The %s has gone mad! | %s ist rasend geworden! |
 | migration | A herd of %s is passing by. | Eine %s-Herde zieht vorbei. |
 | sniffer | A sniffer is passing by, from the %s. | Ein Schnüffler zieht vorbei, aus %s. |
 | undead night | The dead walk tonight. | Heute Nacht gehen die Toten um. |

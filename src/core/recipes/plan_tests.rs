@@ -157,6 +157,7 @@ fn split_continuations_have_a_bounded_call_stack_and_typed_failure() {
         frames: 0,
         work: 0,
         exhausted: false,
+        producers: Producers::default(),
     };
     let mut state = State {
         lots: vec![Lot {

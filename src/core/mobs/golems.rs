@@ -19,6 +19,8 @@ pub const IRON_INGOT: &str = "minecraft:iron_ingot";
 pub const REPAIR_THRESHOLD: f32 = 0.75;
 pub const REPAIR_AMOUNT: f32 = 25.0;
 pub const PUMPKIN_RANGE: i32 = 3;
+/// Ticks a placed pumpkin head waits for its golem: the game may tell the join a tick after the placement.
+pub const PUMPKIN_TICKS: u64 = 2;
 pub const SNOWBALL_DAMAGE: f32 = 1.0;
 pub const SLOW_TICKS: i32 = 40;
 pub const POST_SLACK: f64 = 1.0;
@@ -47,7 +49,7 @@ pub fn is_pumpkin_head(block_id: &str) -> bool {
 }
 
 pub fn pumpkin_matches(pumpkin_pos: Pos, pumpkin_tick: u64, golem_pos: [f64; 3], now: u64) -> bool {
-    if pumpkin_tick != now || !golem_pos.iter().all(|v| v.is_finite()) {
+    if now.checked_sub(pumpkin_tick).is_none_or(|age| age > PUMPKIN_TICKS) || !golem_pos.iter().all(|v| v.is_finite()) {
         return false;
     }
     let dx = golem_pos[0] - (f64::from(pumpkin_pos[0]) + 0.5);

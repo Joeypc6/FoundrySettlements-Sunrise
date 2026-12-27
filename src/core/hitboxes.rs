@@ -4,7 +4,7 @@
 //! into a target's local frame (origin at feet center, `+Y` up, `+Z` forward along body yaw,
 //! `+X` target's left, `-X` target's right) and resolves the exact outer [`Kind`] + [`Side`] struck.
 
-use super::body::{Kind, Side};
+use super::body::{Body, Kind, Side};
 use super::health::{BIRD, FISH, GOLEM, HUMANOID, INSECT, QUADRUPED, SLIME, UNDEAD_HUMANOID};
 
 /// Default maximum reach (blocks) for resolving a player melee aim ray (includes lag slack).
@@ -290,6 +290,15 @@ pub fn organs_along_ray(ray: &HitRay, max_depth: f32) -> Vec<(HitPart, f32)> {
     }
     hits.sort_by(|a, b| a.1.total_cmp(&b.1));
     hits
+}
+
+/// The boxes `body` no longer has: lost parts with no fitted one in their place.
+pub fn lost_parts(body: &Body) -> Vec<(Kind, Side)> {
+    humanoid_boxes(Pose::Standing)
+        .iter()
+        .filter(|b| body.find(b.kind, b.side).is_some_and(|i| body.is_missing(i) && !body.is_covered(i)))
+        .map(|b| (b.kind, b.side))
+        .collect()
 }
 
 /// Returns the per-part hitbox table for a humanoid colonist in `pose`.

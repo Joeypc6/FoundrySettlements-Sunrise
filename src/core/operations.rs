@@ -473,8 +473,8 @@ impl Camp {
         // A death on the table ends the colonist the way every death does (once, through `kill_with`).
         match report.died {
             Some(d) => {
-                let cause = line!("message.foundry_settlements.op_death", "%s died on the operating table (%s).", victim.clone(), d.name());
-                self.kill_with(ColonistId(patient), cause, w);
+                let cause = line!("message.foundry_settlements.op_death", "%s died on the operating table (%s).", victim.clone(), d.line());
+                self.kill_with(ColonistId(patient), cause, d.code(), w);
             }
             None => self.sync_body(p, w, now),
         }

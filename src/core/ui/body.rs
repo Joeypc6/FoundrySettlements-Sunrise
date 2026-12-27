@@ -488,7 +488,7 @@ fn body(b: &mut Rows, c: &Colonist) {
     }
     let caps = c.body.capacities();
     b.push(Row::Header(Txt::key("ui.foundry_settlements.body_capacities")));
-    b.tiles(4, [
+    b.tiles(3, [
         ("ui.foundry_settlements.cap_consciousness", caps.consciousness),
         ("ui.foundry_settlements.cap_moving", caps.moving),
         ("ui.foundry_settlements.cap_manipulation", caps.manipulation),

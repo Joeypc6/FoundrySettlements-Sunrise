@@ -430,6 +430,18 @@ impl FireBook {
         self.foamed.push((centre, now + FOAM_TICKS));
     }
 
+    /// Marks the flames foam around `centre` reaches that no record shows.
+    pub fn smother(&mut self, w: &dyn World, centre: Pos) {
+        let side = || -FOAM_RADIUS..=FOAM_RADIUS;
+        let cells = side().flat_map(|x| side().flat_map(move |y| side().map(move |z| [x, y, z])));
+        for d in cells {
+            let p = offset(centre, d);
+            if in_foam(centre, p) && !self.clears.contains(&p) && w.block_id(p).is_some_and(|id| materials::is_fire(&id)) {
+                self.clears.push(p);
+            }
+        }
+    }
+
     /// Ends every incident with no record left; `others_burning`: a colonist still burns.
     pub fn close_incidents(&mut self, others_burning: bool, events: &mut Vec<FireEvent>) {
         let fires = &self.fires;
@@ -752,6 +764,11 @@ impl Camp {
         }
         let beside = |f: &Fire| materials::FACES.iter().any(|&d| offset(at, d) == f.at);
         if self.fires.fires.iter().any(|f| f.visual == Some(at) || beside(f)) || is_intentional_fire(w, at) {
+            return false;
+        }
+        // Nothing in foam gets a record, so its flame goes here.
+        if self.fires.foamed(at, w.time()) {
+            self.fires.clears.push(at);
             return false;
         }
         self.ignite_at(w, at, MIN_SIZE, cause)
