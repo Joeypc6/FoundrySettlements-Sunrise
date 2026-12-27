@@ -61,6 +61,7 @@ pub fn all() -> Vec<CommandRegistration> {
 fn dispatch_debug(host: &mut dyn ServerHost, source: &CommandSource, action: &str, value: Option<&str>) -> Answer {
     match action {
         "tick" => super::events::debug_tick(host, source, value.and_then(|v| v.parse::<u64>().ok()).unwrap_or(1200)),
+        "due" => super::events::debug_due(host, source),
         "patrol" => super::illagers::debug_patrol(host, source),
         "danger" => {
             super::illagers::debug_locate(host);
