@@ -76,6 +76,13 @@ function Side-Camera([string] $n) {
     $yaw = [double] $Matches[1]; $r = $yaw * [math]::PI / 180
     Go ($p[0] - 3 * [math]::Cos($r)) 100 ($p[1] - 3 * [math]::Sin($r)) ($yaw - 90) 15
 }
+# A companion wanders out of a throw's reach while the thrower is drafted, so it is held three blocks off.
+function Hold-Near([string] $n, [string] $thrower) {
+    $p = At $thrower
+    Cmd "tp $(Sel $n) $($p[0]) 100 $($p[1] + 3)" | Out-Null
+    Cmd "data merge entity $(Sel $n) {NoAI:1b}" | Out-Null
+    Camera $p[0] ($p[1] + 1.5)
+}
 # The draft key on the colonist the player stands before.
 function Draft([string] $n) {
     # The list names no colonist, so take the one standing where the server says this one does; it may be walking.
@@ -122,7 +129,7 @@ Part 'potion' {
     $got = $got -and (Arrive $a -4 -12)
     $b = New-Colonist -4 -9
     Draft $a
-    Camera -3.5 -10.5
+    Hold-Near $b $a
     $ua = Uuid $a; $ub = Uuid $b
     $p = At $b
     # A vanilla mob beside the companion: the engine's splash reaches it, and no mod mob (the companion).
@@ -149,7 +156,7 @@ Part 'linger' {
     $got = $got -and (Arrive $a 9 -18)
     $b = New-Colonist 9 -15
     Draft $a
-    Camera 9.5 -16.5
+    Hold-Near $b $a
     $ua = Uuid $a; $ub = Uuid $b
     $queued = $false
     foreach ($slot in 0..14) { if ((Text "foundry potion $ua $ub $slot") -match 'queued') { $queued = $true; break } }
