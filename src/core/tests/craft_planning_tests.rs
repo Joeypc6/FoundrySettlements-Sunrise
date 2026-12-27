@@ -450,13 +450,15 @@ fn an_order_worked_out_later_uses_the_count_taken_a_moment_ago() {
         recipe("test:wall", &[(COBBLE, 1)], "test:wall"),
     ]);
     quarried(&mut m, &mut camp, 6);
-    order(&mut camp, &m, SLAB, 1).unwrap();
     camp.rt.craft_plans.step_limit = Some(0);
+    order(&mut camp, &m, SLAB, 1).unwrap();
     order(&mut camp, &m, "test:wall", 1).unwrap();
+    // As after a reload: both searches start over, one a tick.
+    camp.rt.craft_plans = Default::default();
+    step(&mut camp, &mut m, 1);
     for x in 0..6 {
         m.blocks.remove(&[2 + x, 63, 2]);
     }
-    camp.rt.craft_plans.step_limit = None;
     step(&mut camp, &mut m, 1);
     assert_eq!(camp.craft_jobs[1].wants.get(COBBLE), Some(&1));
 }
