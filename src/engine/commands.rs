@@ -3935,7 +3935,11 @@ pub fn all() -> Vec<CommandRegistration> {
                         lit(m.name.clone()),
                         lit(m.level.to_string()),
                         who,
-                        if host.entity_type_dimensions(&m.cause).is_some() { super::lang::entity(&m.cause) } else { lit(short(&m.cause)) },
+                        if host.entity_type_dimensions(&m.cause).is_some() {
+                            super::lang::entity(&m.cause)
+                        } else {
+                            crate::core::people::cause_line(&m.cause).map_or_else(|| lit(short(&m.cause)), |l| text(&l))
+                        },
                         lit(m.at[0].to_string()),
                         lit(m.at[1].to_string()),
                         lit(m.at[2].to_string()),

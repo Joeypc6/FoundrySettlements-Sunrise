@@ -3,7 +3,7 @@
 
 use super::raid_damage::{self, BodyBlow};
 use crate::core::Slot;
-use crate::core::body::{Body, Rng, standing_height};
+use crate::core::body::{Body, Kind, Rng, Side, standing_height};
 use crate::core::body_armour::{ArmourOutcome, HitReport, colonist_aim, npc_aim};
 use crate::core::downed_fate::BLEED_OUT;
 use crate::core::hand_use::{self, Requirement, working_hands};
@@ -34,6 +34,7 @@ struct Cached {
     handless: bool,
     lame_hand: bool,
     shown: Shown,
+    lost: Vec<(Kind, Side)>,
 }
 
 /// What its body looks like, as the colonists' looks carry it.
@@ -86,6 +87,7 @@ fn remember(id: u32, wounds: Option<&Wounds>) -> Cached {
             hurt: true,
             down: w.is_down(),
             shown: shown_of(&w.body),
+            lost: crate::core::hitboxes::lost_parts(&w.body),
             handless: !hands.supports(Requirement::Single),
             lame_hand: !hands.supports(Requirement::TwoHanded),
         }
@@ -95,6 +97,11 @@ fn remember(id: u32, wounds: Option<&Wounds>) -> Cached {
         .unwrap_or_else(|e| e.into_inner())
         .insert(id, cached.clone());
     cached
+}
+
+/// The parts the unit has lost, as far as its body is known.
+pub(crate) fn lost(id: u32) -> Vec<(Kind, Side)> {
+    known(id).map(|k| k.lost).unwrap_or_default()
 }
 
 /// How the unit's wounds show.

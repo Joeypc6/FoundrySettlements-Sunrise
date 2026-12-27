@@ -459,7 +459,7 @@ impl Camp {
         }
         for id in lost {
             let Some(name) = self.index(id).map(|i| self.colonists[i].name.clone()) else { continue };
-            self.kill_with(id, line!("message.foundry_settlements.death_everflame", "%s died for want of the Everflame Elixir.", name), w);
+            self.kill_with(id, line!("message.foundry_settlements.death_everflame", "%s died for want of the Everflame Elixir.", name), "everflame", w);
         }
     }
 

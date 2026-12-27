@@ -3172,6 +3172,34 @@ fn colonists_wear_the_best_armour_in_stock() {
 }
 
 #[test]
+fn what_a_player_put_on_a_colonist_stays_and_colonists_never_choose_it() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = camp.colonists[0].id;
+    for item in ["minecraft:carved_pumpkin", "minecraft:skeleton_skull", "minecraft:elytra"] {
+        stock(&mut m, item, 1);
+    }
+    stock(&mut m, "minecraft:iron_boots", 1);
+    let shod = run(&mut camp, &mut m, 2000, |_, m| m.equipment(c).contains_key(&Slot::Feet));
+    assert!(shod, "{:?}", m.equipment(c));
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert!(!m.equipment(c).contains_key(&Slot::Head) && !m.equipment(c).contains_key(&Slot::Chest), "{:?}", m.equipment(c));
+    assert_eq!(in_stock(&m, "minecraft:carved_pumpkin"), 1);
+    assert_eq!(in_stock(&m, "minecraft:elytra"), 1);
+
+    // By hand: the pumpkin and the elytra go on, and armour in stock does not replace them.
+    m.cargo.entry(c).or_default().extend([("minecraft:carved_pumpkin".to_owned(), 1), ("minecraft:elytra".to_owned(), 1)]);
+    m.equip(c, Slot::Head, Some("minecraft:carved_pumpkin")).unwrap();
+    m.equip(c, Slot::Chest, Some("minecraft:elytra")).unwrap();
+    stock(&mut m, "minecraft:diamond_helmet", 1);
+    stock(&mut m, "minecraft:diamond_chestplate", 1);
+    run(&mut camp, &mut m, 1200, |_, _| false);
+    assert_eq!(m.equipment(c)[&Slot::Head], "minecraft:carved_pumpkin");
+    assert_eq!(m.equipment(c)[&Slot::Chest], "minecraft:elytra");
+    assert_eq!(in_stock(&m, "minecraft:diamond_helmet"), 1);
+}
+
+#[test]
 fn untainted_armour_is_preferred_and_tainted_armour_costs_mood() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
@@ -4068,6 +4096,8 @@ fn colonists_show_their_trade_and_sex() {
 fn mod_armour_named_otherwise_is_worn_once_learnt() {
     assert_eq!(Slot::of_armour("minecraft:iron_helmet"), Some(Slot::Head));
     assert_eq!(Slot::of_armour("othermod:reactor_plating"), None);
+    Slot::learn_armour("minecraft:carved_pumpkin", Slot::Head);
+    assert_eq!(Slot::of_armour("minecraft:carved_pumpkin"), None);
     Slot::learn_armour("othermod:reactor_plating", Slot::Chest);
     assert_eq!(Slot::of_armour("othermod:reactor_plating"), Some(Slot::Chest));
     assert_eq!(Slot::of_armour("othermod:reactor_core"), None);

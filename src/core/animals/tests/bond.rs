@@ -4,7 +4,8 @@ use super::super::bond::{
     BONDED_ANIMAL_DIED, BONDED_ANIMAL_LOST, BONDED_MASTER, BONDED_NOT_MASTER, Cause, NUZZLED, apply_bond, lost, nuzzle,
     nuzzle_chance, pet_name, tick, try_bond,
 };
-use super::super::{AnimalData, CorpseState, HerdAnimal, Marks, MasterRef, Owner};
+use super::super::data;
+use super::super::{AnimalData, CorpseState, Flags, HerdAnimal, Marks, MasterRef, Owner};
 use crate::core::camp::Camp;
 use crate::core::people::Trait;
 use crate::core::thoughts::{self, DAY, SCALE};
@@ -221,4 +222,37 @@ fn nuzzle_stacking_diminishing_returns_and_known_defs() {
     ] {
         assert!(thoughts::find(key).is_some(), "missing thought def {key} in thoughts::KNOWN");
     }
+}
+
+#[test]
+fn a_mod_mob_bonds_is_missed_and_reads_in_jade_as_a_cow_does() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements/data_maps/entity_type/animal.json");
+    let map: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let seen = ["minecraft:cow", "elephant:elephant"].map(|kind| {
+        let row = &map["values"][kind];
+        let def = data::decode(row.get("value").unwrap_or(row)).unwrap();
+        let mut animal = AnimalData { owner: Some(Owner::Colony(1)), down_until: 140, ..Default::default() };
+        assert!(try_bond(&mut animal, MasterRef::Colonist(1), Cause::Tamed, 0), "{kind}: the bond that sends the hearts");
+
+        let mut camp = Camp::new(1, "ModBond", [0, 64, 0]);
+        camp.enlist(1, "Ada", 0);
+        camp.colonists[0].traits.clear();
+        camp.herd.push(HerdAnimal { uuid: 30, kind: kind.into(), name: "Clover".into(), pos: [1, 64, 1], data: animal.clone(), ..Default::default() });
+        tick(&mut camp, &mut EmptyWorld, 100);
+        let pleased = camp.colonists[0].thoughts.total(100, &camp.colonists[0].traits);
+        lost(&mut camp, &animal, true, 100);
+        assert!(camp.colonists[0].thoughts.list.iter().any(|t| t.key == BONDED_ANIMAL_DIED.key), "{kind}");
+
+        let flags = Flags { downed: true, mad: true, ..Flags::default() };
+        let jade: Vec<String> = crate::core::jade_view::lines(flags, &animal, Some(&def), Some("Dawn"), Some("Ada"), false, false, 100)
+            .iter()
+            .map(crate::core::line::Line::to_english)
+            .collect();
+        for want in ["Downed, wakes in 2 s", "Tamed: Dawn", "Provoked", "Bonded to Ada"] {
+            assert!(jade.iter().any(|line| line == want), "{kind}: no `{want}` in {jade:?}");
+        }
+        (pleased, jade)
+    });
+    assert_eq!(seen[0], seen[1]);
+    assert_eq!(seen[1].0, 5 * SCALE);
 }

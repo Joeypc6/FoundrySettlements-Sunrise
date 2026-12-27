@@ -40,7 +40,7 @@ A and B are not asleep and not "Going to bed"; C is in the bed. Then `/time set 
     (wait 5 s)
     /foundry roster
 
-Both A and B: "Fighting a ..." although the raider is 60 blocks out (the old scan stops at 32). Both run to it.
+Both A and B: "Fighting the ..." although the raider is 60 blocks out (the old scan stops at 32). Both run to it.
 Shot raids-r5-double. `/execute if entity @e[tag=foundry_raid]` shows how many are left.
 
 ## C. Hold stance (2 min)

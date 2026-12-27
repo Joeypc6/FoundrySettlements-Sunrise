@@ -991,6 +991,7 @@ pub fn plan_sized(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Cult
         }
     }
     if spawns.is_empty() {
+        log::debug!("foundry: no raid: no ground to start from past the {} buildings around {heart:?}", sites.len());
         return Err(Start::NoSpawnPoint);
     }
     let picked = match culture {
@@ -1059,6 +1060,8 @@ pub(super) fn send_sized(camp: &mut Camp, w: &mut dyn World, forced: bool, cultu
         Err(e) => return e,
     };
     if !super::raid_run::launch(camp, w, &mut active) {
+        let at: Vec<Pos> = active.points.iter().map(|p| p.spawn).collect();
+        log::debug!("foundry: no raid: none of the {} {:?} raiders could be brought at {at:?}", active.amount, active.culture);
         return Start::NoSpawnPoint;
     }
     if let Some(landing) = active.landing.as_mut() {

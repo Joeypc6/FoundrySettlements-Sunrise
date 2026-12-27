@@ -188,7 +188,7 @@ fn infection_kills_and_adds_pain() {
     assert!(near(b.infection_load(), 0.5, 1e-6));
     b.parts[torso].injuries[0].infection.as_mut().unwrap().severity = 1.0;
     assert_eq!(b.death(), Some(crate::core::body::Death::Infection));
-    assert_eq!(crate::core::body::Death::Infection.name(), "infection");
+    assert_eq!(crate::core::body::Death::Infection.line().to_english(), "infection");
 }
 
 #[test]
