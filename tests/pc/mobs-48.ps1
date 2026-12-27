@@ -448,7 +448,8 @@ if ($part -eq '5') {
     $one = '@e[tag=foundry.event,limit=1]'
 
     Run-Group '48 a mad animal' {
-        foreach ($x in 22, 24, 26) { Cmd "summon minecraft:wolf $x -60 20" | Out-Null }
+        # A mad animal looks for a target within 24 blocks (engine/mobs/target.rs SEARCH_RADIUS).
+        foreach ($x in 14, 16, 18) { Cmd "summon minecraft:wolf $x -60 10" | Out-Null }
         Ctl wait 40 | Out-Null
         $said = Say 'foundry event insanity'
         Ctl wait 5 | Out-Null
@@ -462,7 +463,7 @@ if ($part -eq '5') {
             Flat-Distance (Pos-Of $wolf) @([double] $Matches[1], [double] $Matches[2], [double] $Matches[3])
         }
         $before = Nearest-Colonist
-        $closed = Wait-Until { (Nearest-Colonist) -lt [math]::Max(3, $before - 8) } 300 10
+        $closed = Wait-Until { (Nearest-Colonist) -lt 4 } 300 10
         Note "the mad wolf was $([int] $before) blocks from a colonist, then $([int] (Nearest-Colonist))"
         $checks['48 the mad animal goes for a colonist'] = $closed
         Face $wolf 5
