@@ -98,6 +98,24 @@ pub fn careful(entity: EntityRef) -> bool {
 
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
 
+/// The ways colonists shut lately: where and at which game tick. A click cannot open and shut one in less.
+static SHUT: Mutex<Vec<(LevelRef, Pos, u64)>> = Mutex::new(Vec::new());
+const LATELY: u64 = 3;
+
+fn shut_list<T>(f: impl FnOnce(&mut Vec<(LevelRef, Pos, u64)>) -> T) -> T {
+    f(&mut SHUT.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+fn game_tick(host: &dyn Host, level: LevelRef) -> u64 {
+    level.game_time(host).unwrap_or(0).max(0) as u64
+}
+
+/// Whether [`set_open`] shut the way at `p` within the last [`LATELY`] ticks.
+pub fn shut_lately(host: &dyn Host, level: LevelRef, p: Pos) -> bool {
+    let now = game_tick(host, level);
+    shut_list(|list| list.iter().any(|&(l, at, t)| l == level && at == p && now.saturating_sub(t) <= LATELY))
+}
+
 /// Never held across a host call: a hook fired by one may ask [`following`].
 fn follows<T>(f: impl FnOnce(&mut HashMap<EntityRef, Follow>) -> T) -> T {
     f(FOLLOWS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
@@ -719,6 +737,13 @@ fn set_open(host: &mut dyn ServerHost, level: LevelRef, p: Pos, open: bool) {
         Some((state.block(), meta.with(state, "open", want).ok()?))
     };
     let Some((block, state)) = half(&*host, p) else { return };
+    if !open {
+        let now = game_tick(&*host, level);
+        shut_list(|list| {
+            list.retain(|&(_, _, t)| now.saturating_sub(t) <= LATELY);
+            list.push((level, p, now));
+        });
+    }
     let above = [p[0], p[1] + 1, p[2]];
     let upper = half(&*host, above).filter(|(b, _)| *b == block);
     for (p, state) in [(p, Some(state)), (above, upper.map(|u| u.1))] {

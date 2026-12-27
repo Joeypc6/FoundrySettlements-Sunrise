@@ -8,11 +8,20 @@
       "text_key": "tutorial.foundry_settlements.research.desk.text",
       "guide": "research",
       "done_when": {
-        "type": "stock",
-        "items": [
-          "minecraft:paper"
-        ],
-        "n": 8
+        "type": "all",
+        "of": [
+          {
+            "type": "desks",
+            "n": 1
+          },
+          {
+            "type": "stock",
+            "items": [
+              "minecraft:paper"
+            ],
+            "n": 8
+          }
+        ]
       }
     },
     {

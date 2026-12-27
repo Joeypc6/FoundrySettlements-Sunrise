@@ -491,13 +491,13 @@ impl Camp {
         let Some(ghost) = self.damage.get(pos) else { return Vec::new() };
         let Some((block, props)) = w.full_state(pos) else { return Vec::new() };
         let double = prop(&ghost.props, "type") == Some("double");
-        if !blueprint::same_block(&block, &ghost.block) || (double && prop(&props, "type") != Some("double")) {
+        if !blueprint::stands(w, pos, &block, &ghost.block) || (double && prop(&props, "type") != Some("double")) {
             return Vec::new();
         }
         let other = self.damage.other_half(ghost);
         if !placed {
             if let Some(other_pos) = other {
-                if !w.full_state(other_pos).is_some_and(|(b, _)| blueprint::same_block(&b, &ghost.block)) {
+                if !w.full_state(other_pos).is_some_and(|(b, _)| blueprint::stands(w, other_pos, &b, &ghost.block)) {
                     return Vec::new();
                 }
             }

@@ -488,3 +488,18 @@ fn a_siege_shell_leads_to_a_finished_repair() {
     assert!(run(&mut camp, &mut m, 20_000, |c, _| c.damage.ghosts().is_empty() && c.orders.iter().all(|o| !o.ghosts)));
     assert!(lost.iter().all(|&p| m.block(p).id() == Some(STONE)));
 }
+
+#[test]
+fn grass_gone_to_dirt_asks_for_dirt_when_it_is_blown_up() {
+    let mut m = Mock::default();
+    m.raid.on = true;
+    let mut camp = camp_with(1, &mut m);
+    let parts = vec![part([0, 0, 0], "minecraft:grass_block", None, &[]), part([0, 1, 0], LOG, None, &[])];
+    let id = camp.add_order(Blueprint { name: "residence_1".into(), parts, style: None, graves: Vec::new(), volume: None }, ORIGIN, 0, None).unwrap();
+    stand(&mut m, ORIGIN, "minecraft:dirt", &[]);
+    stand(&mut m, [0, 65, 0], LOG, &[]);
+    assert!(camp.finish_order(id, 0));
+    lose(&mut camp, &mut m, ORIGIN);
+    let ghost = camp.damage.get(ORIGIN).unwrap();
+    assert_eq!((ghost.block.as_str(), ghost.item.as_deref()), ("minecraft:dirt", Some("minecraft:dirt")));
+}

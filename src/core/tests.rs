@@ -72,6 +72,7 @@ struct Mock {
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
     /// #706: what was put into named machine slots.
     slot_puts: Vec<(String, Vec<u32>)>,
+    /// A `find_blocks` filter runs: it may not ask the world for more.
     searching: std::cell::Cell<bool>,
     block_searches: std::cell::Cell<u32>,
     /// #706: fuels a mod adds, with their burn times.
@@ -336,6 +337,8 @@ struct Mock {
     /// FILTH-FL1: the thickness of filth cells (1 when unset) and the plants or water that read as air.
     thickness: HashMap<Pos, u8>,
     soft: std::collections::HashSet<Pos>,
+    /// Water as the game shows it: a block with an id that reads as air.
+    wet: std::collections::HashSet<Pos>,
 }
 
 fn add(c: &mut Counts, item: &str, n: u32) {
@@ -776,7 +779,16 @@ impl World for Mock {
     fn sky_over(&self, p: Pos) -> Option<bool> {
         self.roofed.contains(&p).then_some(false)
     }
+    fn block_id(&self, p: Pos) -> Option<String> {
+        if self.wet.contains(&p) {
+            return Some("minecraft:water".into());
+        }
+        self.block(p).id().map(str::to_owned)
+    }
     fn block(&self, p: Pos) -> BlockView {
+        if self.wet.contains(&p) {
+            return BlockView::Air;
+        }
         self.block_reads.set(self.block_reads.get() + 1);
         self.blocks.get(&p).cloned().unwrap_or(if p[1] < 64 {
             BlockView::Block { id: "minecraft:dirt".into(), mature: false }
@@ -4156,10 +4168,39 @@ fn imported_buildings_keep_block_states_turned_with_the_building() {
 }
 
 #[test]
+fn grass_gone_to_dirt_under_a_log_is_not_owed_again() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([0, 64, 0], BlockView::Block { id: "minecraft:dirt".into(), mature: false });
+    m.blocks.insert([0, 65, 0], BlockView::Block { id: "minecraft:oak_log".into(), mature: false });
+    m.walk_shapes.insert([0, 65, 0], super::pathing::Cell::of("minecraft:oak_log", false, &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]));
+    let part = |at: Pos, id: &str| blueprint::Part { at, block: id.into(), item: id.into(), facing: None, props: Vec::new() };
+    let parts = vec![part([0, 0, 0], "minecraft:grass_block"), part([0, 1, 0], "minecraft:oak_log")];
+    let bp = Blueprint { name: "path".into(), parts, style: None, graves: Vec::new(), volume: None };
+    // No grass block in stock: the order finishes on what stands there.
+    let order = camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+    assert!(run(&mut camp, &mut m, 400, |c, _| c.orders.iter().any(|o| o.id == order && o.done)));
+}
+
+#[test]
+fn a_lawn_over_dirt_still_gets_its_grass() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:grass_block", 4);
+    m.blocks.insert([0, 64, 0], BlockView::Block { id: "minecraft:dirt".into(), mature: false });
+    let parts = vec![blueprint::Part { at: [0, 0, 0], block: "minecraft:grass_block".into(), item: "minecraft:grass_block".into(), facing: None, props: Vec::new() }];
+    let bp = Blueprint { name: "path".into(), parts, style: None, graves: Vec::new(), volume: None };
+    camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+    let grass = BlockView::Block { id: "minecraft:grass_block".into(), mature: false };
+    assert!(run(&mut camp, &mut m, 3000, |_, m| m.blocks.get(&[0, 64, 0]) == Some(&grass)), "open dirt is left bare");
+}
+
+#[test]
 fn imported_buildings_clear_the_ground_they_replace() {
     use super::blueprint::same_block;
     assert!(same_block("minecraft:wall_torch", "minecraft:torch") && same_block("minecraft:oak_wall_sign", "minecraft:oak_sign"));
     assert!(same_block("minecraft:grass_block", "minecraft:dirt") && !same_block("minecraft:grass_block", "minecraft:coarse_dirt"));
+    assert!(!same_block("minecraft:dirt", "minecraft:grass_block"), "bare dirt is not the grass wanted");
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:coarse_dirt", 4);
