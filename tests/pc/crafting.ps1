@@ -240,6 +240,8 @@ try {
     Cmd 'setblock -2 100 0 minecraft:furnace' | Out-Null
     Cmd "item replace block $chest container.20 with minecraft:raw_iron 2" | Out-Null
     Cmd "item replace block $chest container.21 with minecraft:lava_bucket" | Out-Null
+    # The camp looks around again before it knows the furnace.
+    Ctl wait 120 | Out-Null
     $answer = Order 'minecraft:iron_ingot' 2
     $checks['iron order accepted'] = $answer -match 'will craft'
     $deadline = [int] ((Get-Date) - $started).TotalSeconds + 90
