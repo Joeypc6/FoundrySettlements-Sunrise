@@ -694,3 +694,18 @@ fn a_direct_head_hit_reaches_eyes_nose_jaw_and_ears() {
     let res = body_armour::apply_hit(&mut body, &mut Rng::new(3), &ray_hit("minecraft:player_attack", Some("minecraft:stick"), 1.0, eye), None);
     assert_eq!(res.blows[0].part, body.find(Kind::Head, Side::Center).unwrap());
 }
+
+#[test]
+fn a_lost_limb_has_no_box_and_a_fitted_one_keeps_it() {
+    let mut body = Body::new();
+    assert!(lost_parts(&body).is_empty());
+    let leg = body.find(Kind::Leg, Side::Left).unwrap();
+    let foot = body.find(Kind::Foot, Side::Left).unwrap();
+    body.parts[leg].state = State::Missing;
+    body.parts[foot].state = State::Missing;
+    let lost = lost_parts(&body);
+    assert!(lost.contains(&(Kind::Leg, Side::Left)) && lost.contains(&(Kind::Foot, Side::Left)));
+    assert_eq!(lost.len(), 2);
+    body.parts[leg].state = State::Fitted { item: "foundry_settlements:peg_leg".into(), efficiency: 0.6 };
+    assert!(lost_parts(&body).is_empty(), "the peg stands where the leg and foot were");
+}
