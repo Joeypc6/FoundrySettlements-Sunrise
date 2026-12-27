@@ -84,7 +84,7 @@ function Fighter([double] $x, [double] $z) {
 # A barbarian that stands and takes it.
 function Foe([string] $at) {
     Say 'foundry debug raider barbarian melee' | Out-Null
-    $foe = '@e[type=foundry_settlements:raider,limit=1]'
+    $foe = '@e[type=foundry_settlements:barbarian,limit=1]'
     Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
     Try-Cmd "attribute $foe minecraft:max_health base set 1000"
     Try-Cmd "data merge entity $foe {Health:1000f}"
@@ -206,12 +206,12 @@ Part 'bow' {
     Cmd "setblock $chest minecraft:chest" | Out-Null
     Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
     Say "foundry zone stockpile $chest $chest" | Out-Null
-    $archer = Fighter 10.5 4.5
+    $archer = Fighter 30.5 10.5
     $a = Uuid $archer
     Cmd "item replace entity $a weapon.mainhand with minecraft:bow" | Out-Null
     Draft $archer
-    $foe = Foe '18.5 100 4.5'
-    Camera 14.0 102 -1.5 0 20
+    $foe = Foe '38.5 100 10.5'
+    Camera 34.0 102 4.5 0 20
     $shot = Until 45 { (Health $foe) -lt 1000 }
     Evidence-Shot 'r5-bow'
     $left = Arrows
@@ -224,12 +224,12 @@ Part 'bow' {
 $fighter = $null
 Part 'switch' {
     Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
-    $script:fighter = Fighter 10.5 -7.5
+    $script:fighter = Fighter 30.5 -18.5
     $f = Uuid $fighter
     Cmd "item replace entity $f weapon.mainhand with minecraft:crossbow" | Out-Null
     Draft $fighter
-    $foe = Foe '22.5 100 -7.5'
-    Camera 10.0 101 -3.5 180 20
+    $foe = Foe '42.5 100 -18.5'
+    Camera 30.0 101 -13.5 180 20
     $shot = Until 45 { (Health $foe) -lt 1000 }
     Note "crossbow: foe health $(Health $foe), holds $(Held $f)"
     # Sixty-three short of a full stack is one sword; the rest of the pack fills with cobblestone.
@@ -253,46 +253,48 @@ Part 'switch' {
     $sorted = @($drops | Sort-Object)
     Note "crits: highest y $hop, blows took $($drops -join ', ')"
     $checks['6 hops and lands a harder falling blow'] = $hop -gt 100.35 -and $sorted.Count -ge 2 -and $sorted[-1] -ge 1.3 * $sorted[0]
-    Cmd "tp $foe 22.5 100 -7.5 90 0" | Out-Null
+    Cmd "tp $foe 42.5 100 -18.5 90 0" | Out-Null
     $back = $sword -and (Until 30 { (Held $f) -match 'crossbow' })
     $checks['5 takes the crossbow back when the foe is away'] = $back
     Try-Cmd "kill $foe"
 }
 
+# The colonist window on its Inventory tab, scrolled to the bag (GUI 640x360: the tab, then the page-down arrow).
+function Open-Bag([string] $n) {
+    Say "foundry menu $n gear" | Out-Null
+    Ctl wait 10 | Out-Null
+    Ctl click-at 302 78 | Out-Null
+    Ctl wait 10 | Out-Null
+    foreach ($page in 1..3) { Ctl click-at 496 248 | Out-Null; Ctl wait 4 | Out-Null }
+    Ctl wait 10 | Out-Null
+}
 Part 'drop' {
     if (-not $fighter) { throw 'No packed colonist' }
     $f = Uuid $fighter
-    $count = { if ((Say "foundry debug pack $fighter") -match '(\d+)\D*cobblestone|cobblestone\D*(\d+)') { [int] ($Matches[1] + $Matches[2]) } else { 0 } }
-    Note "pack before: $(Say "foundry debug pack $fighter")"
     Try-Cmd 'kill @e[type=minecraft:item]'
     $p = At $f
     Camera $p[0] 101 ($p[2] + 3.5) 180 20
-    $opened = $null
-    foreach ($n in 0..9) {
-        Say "foundry menu $fighter gear" | Out-Null
-        Ctl wait 10 | Out-Null
-        Text "foundry debug press ColonistTab $n" | Out-Null
-        Ctl wait 10 | Out-Null
-        $said = Text 'foundry debug press CargoDrop 1'
-        if ($said -match 'Pressed') { $opened = $n; break }
-    }
+    Open-Bag $fighter
+    $before = Say "foundry debug pack $fighter"
+    $said = Text 'foundry debug press CargoDrop 0'
     Ctl wait 20 | Out-Null
+    $after = Say "foundry debug pack $fighter"
     $dropped = Passes 'execute if entity @e[type=minecraft:item]'
-    Note "drop: inventory tab press $opened, item on the ground $dropped; pack after: $(Say "foundry debug pack $fighter")"
-    $checks['7 Drop puts a pack stack on the ground'] = $null -ne $opened -and $dropped
-    Say "foundry menu $fighter gear" | Out-Null
-    Ctl wait 10 | Out-Null
-    Text "foundry debug press ColonistTab $opened" | Out-Null
-    Ctl wait 20 | Out-Null
-    Evidence-Shot 'r7-inventory'
-    Note "ui: $(Ctl ui)"
+    Note "drop: $said; item on the ground $dropped"
+    $checks['7 Drop puts a pack stack on the ground'] = $said -match 'Pressed' -and $dropped -and $after -ne $before
+    Try-Cmd 'kill @e[type=minecraft:item]'
     Try-Cmd 'clear @s'
-    $ui = Ctl ui | ConvertFrom-Json
-    $button = @($ui.widgets | Where-Object { "$($_ | ConvertTo-Json -Compress)" -match 'Hand over' }) | Select-Object -First 1
-    if ($button) { Ctl click $button.id | Out-Null; Ctl wait 20 | Out-Null }
-    $got = (Text 'data get entity @s Inventory') -match 'cobblestone'
-    Note "hand over: button $($button | ConvertTo-Json -Compress), player has cobblestone $got"
-    $checks['7 Hand over gives a pack stack to the player'] = $got
+    Open-Bag $fighter
+    Evidence-Shot 'r7-inventory'
+    $before = Say "foundry debug pack $fighter"
+    # Hand over is the right-hand button of the last bag row.
+    Ctl click-at 462 222 | Out-Null
+    Ctl wait 20 | Out-Null
+    Evidence-Shot 'r7-handed'
+    $after = Say "foundry debug pack $fighter"
+    $mine = Text 'data get entity @s Inventory'
+    Note "hand over: player inventory $mine"
+    $checks['7 Hand over gives a pack stack to the player'] = $mine -match 'id: "minecraft:' -and $after -ne $before
     Ctl close | Out-Null
 }
 
