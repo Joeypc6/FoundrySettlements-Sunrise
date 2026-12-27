@@ -387,7 +387,7 @@ if ($part -eq '3') {
         Say 'foundry corpse stripping on' | Out-Null
         Ctl wait 400 | Out-Null
         $checks['338 a colonist body is left dressed while marked Don''t strip'] = (Slot-Of 'minecraft:iron_chestplate') -lt 0
-        # A colonist's own body starts marked "Don't strip"; the player unticks it in the body's window.
+        # A colonist's own body starts marked to keep its clothes; the player switches "Keep this one dressed" off in its window.
         if ((Say 'foundry corpses') -notmatch "$victim \([^)]*\) at (-?\d+) (-?\d+) (-?\d+)") { throw "No body for $victim" }
         $body = @([int] $Matches[1], [int] $Matches[2], [int] $Matches[3])
         try { Cmd 'clear @s' | Out-Null } catch { }
@@ -395,7 +395,7 @@ if ($part -eq '3') {
         Ctl interact $body[0] $body[1] $body[2] | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '51-body-window-marked'
-        Ctl click-at 240 153 | Out-Null
+        Ctl click-at 475 155 | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '52-body-window-unticked'
         Ctl scroll-at 320 200 -5 | Out-Null
