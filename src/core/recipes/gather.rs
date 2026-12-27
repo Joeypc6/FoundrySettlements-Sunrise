@@ -256,17 +256,17 @@ impl Camp {
                 || mine_shaft::pick_for(self, w, id)
         };
         let known = std::cell::RefCell::new(BTreeMap::<String, bool>::new());
-        let wanted = |id: &str| {
+        let listed = |id: &str| {
             block_drop(id).is_some_and(|drop| {
                 !(skip_ores && (is_ore(id) || crate::core::ores::is_ore_block(id) || is_ore(&drop)))
-                    && *known
-                        .borrow_mut()
-                        .entry(id.to_owned())
-                        .or_insert_with(|| takes(id))
             })
         };
+        let wanted = |id: &str| {
+            listed(id) && *known.borrow_mut().entry(id.to_owned()).or_insert_with(|| takes(id))
+        };
         for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Mine) {
-            for p in w.find_blocks(z.min, z.max, &wanted) {
+            // `takes` asks the world, which `find_blocks` forbids its filter to do.
+            for p in w.find_blocks(z.min, z.max, &listed) {
                 let Some(drop) = w.block(p).id().filter(|id| wanted(id)).and_then(block_drop)
                 else {
                     continue;

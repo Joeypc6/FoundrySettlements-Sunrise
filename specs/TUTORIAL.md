@@ -69,6 +69,8 @@ Add a new file to `SHIPPED` in `src/core/tests/tutorial_tests.rs` and to the lis
 | `animals` | `n` | Animals of the colony |
 | `hospital_beds` | `n` | Beds kept for the sick |
 | `venues` | `n` | Game tables and rings near the town hall |
+| `desks` | `n` | Lecterns the colony studies at |
+| `powered_machines` | `n` | Machines and lamps that have power now |
 | `mood` | `at_least` | Average mood of the colonists (-100..100) |
 | `did` | `action` | The player did it: `open_colony`, `open_build`, `open_hut`, `open_colonist`, `rotate_preview`, `change_priority`, `view_research`, `trade`, `view_factions` |
 | `opened` | `tab` | The player opened the window tab with that registry id, such as `foundry:colony/tutorial` |
