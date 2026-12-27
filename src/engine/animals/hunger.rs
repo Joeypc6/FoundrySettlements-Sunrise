@@ -828,7 +828,10 @@ pub fn feed(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, item
     Ok(())
 }
 
-/// Laid-out feed never despawns and lies still: thrown like a drop it slid off the spot, which then read as empty.
+/// Above the spot's tallest box: a stack spawned inside it is pushed off the spot, which then reads as empty.
+const LAID_FEED_HEIGHT: f64 = 0.3;
+
+/// Laid-out feed never despawns and isn't thrown like a drop.
 fn laid_feed() -> Compound {
     let mut nbt = Compound::new();
     nbt.insert(JavaString::from("Age"), Tag::Short(-32768));
@@ -874,7 +877,7 @@ pub fn stock(w: &mut SunriseWorld<'_, '_>, c: ColonistId, at: Pos, item: &str, c
         if let Ok(Some(item_e)) = level.spawn_item(
             host,
             f64::from(at[0]) + 0.5,
-            f64::from(at[1]) + 0.15,
+            f64::from(at[1]) + LAID_FEED_HEIGHT,
             f64::from(at[2]) + 0.5,
             stack,
             10,
@@ -908,6 +911,14 @@ pub fn set_food(host: &mut dyn ServerHost, animal: EntityRef, permille: u32) -> 
 #[cfg(test)]
 mod feed_tests {
     use super::*;
+
+    #[test]
+    fn laid_feed_starts_above_the_spot() {
+        let block: ::serde_json::Value = ::serde_json::from_str(include_str!("../../../data/foundry_settlements/sunrise/block/feeding_spot.json")).unwrap();
+        let boxes = block["shapes"]["values"].as_object().unwrap().values().flat_map(|facing| facing.as_array().unwrap());
+        let top = boxes.filter_map(|b| b[4].as_f64()).fold(0.0, f64::max);
+        assert!(top > 0.0 && LAID_FEED_HEIGHT >= top, "spot top {top}");
+    }
 
     #[test]
     fn laid_feed_neither_despawns_nor_moves() {
