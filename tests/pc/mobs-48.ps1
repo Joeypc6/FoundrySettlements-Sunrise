@@ -1,7 +1,8 @@
 # Golems, Piglins, mob events, Illagers, old dangers (#48) and boss death, mob Jade lines and mob guide pages (#49),
-# run by pc-driver.ps1. Four runs, one per part, each within 10 minutes. $env:MOBS48_PART = 1 (golems and piglins;
+# run by pc-driver.ps1. Five runs, one per part, each within 10 minutes. $env:MOBS48_PART = 1 (golems and piglins;
 # flat world, the default), 2 (migration, rampage, Illager raid; flat), 3 (wither and warden, guide pages, Jade lines;
-# flat, -ExtraSmods jade.smod built for the same pin), 4 (an ocean monument found and cleared; -World normal).
+# flat, -ExtraSmods jade.smod built for the same pin), 4 (an ocean monument found and cleared; -World normal),
+# 5 (an animal gone mad and the night's undead; flat).
 # Screenshots must be looked at.
 
 $part = if ($env:MOBS48_PART) { $env:MOBS48_PART } else { '1' }
@@ -432,6 +433,77 @@ if ($part -eq '4') {
         Ctl wait 10 | Out-Null
         Evidence-Shot '72-old-danger-cleared'
         Close-Screen
+    }
+}
+
+if ($part -eq '5') {
+    foreach ($c in 'gamerule spawn_mobs false', 'time set noon', 'gamerule advance_time false', 'weather clear', 'difficulty peaceful') { Try-Cmd $c }
+    Go 0.5 -60 0.5 0 0
+    Say 'foundry found MobTest' | Out-Null
+    Recruit 2 | Out-Null
+    Try-Cmd 'difficulty easy'
+    Try-Cmd 'effect give @e[type=foundry_settlements:colonist] minecraft:resistance 600 4 true'
+    function Flat-Distance($a, $b) { [math]::Sqrt([math]::Pow($a[0] - $b[0], 2) + [math]::Pow($a[2] - $b[2], 2)) }
+    $event = '@e[tag=foundry.event]'
+    $one = '@e[tag=foundry.event,limit=1]'
+
+    Run-Group '48 a mad animal' {
+        foreach ($x in 22, 24, 26) { Cmd "summon minecraft:wolf $x -60 20" | Out-Null }
+        Ctl wait 40 | Out-Null
+        $said = Say 'foundry event insanity'
+        Ctl wait 5 | Out-Null
+        $mad = Count-Of '@e[type=minecraft:wolf,tag=foundry.mad]'
+        Note "insanity: $said; $mad wolves mad"
+        $checks['48 the event drives a wild animal mad'] = $said -match 'Started mob event insanity' -and $mad -ge 1
+        $wolf = '@e[type=minecraft:wolf,tag=foundry.mad,limit=1]'
+        function Nearest-Colonist {
+            $answer = Ask "execute at $wolf run data get entity @e[type=foundry_settlements:colonist,limit=1,sort=nearest] Pos"
+            if ($answer -notmatch '\[(-?[\d.E-]+)d, (-?[\d.E-]+)d, (-?[\d.E-]+)d\]') { throw "No colonist near the wolf: $answer" }
+            Flat-Distance (Pos-Of $wolf) @([double] $Matches[1], [double] $Matches[2], [double] $Matches[3])
+        }
+        $before = Nearest-Colonist
+        $closed = Wait-Until { (Nearest-Colonist) -lt [math]::Max(3, $before - 8) } 300 10
+        Note "the mad wolf was $([int] $before) blocks from a colonist, then $([int] (Nearest-Colonist))"
+        $checks['48 the mad animal goes for a colonist'] = $closed
+        Face $wolf 5
+        Evidence-Shot '80-mad-wolf'
+        Ctl key t tap | Out-Null
+        Ctl wait 10 | Out-Null
+        Evidence-Shot '81-mad-wolf-chat'
+        Close-Screen
+        Try-Cmd 'kill @e[type=minecraft:wolf]'
+        Ctl wait 40 | Out-Null
+    }
+
+    Run-Group '48 the dead walk at night' {
+        Go 0.5 -60 0.5 0 0
+        Try-Cmd 'time set midnight'
+        Try-Cmd 'effect give @s minecraft:night_vision 600 0 true'
+        Ctl wait 20 | Out-Null
+        $said = Say 'foundry event undead'
+        Ctl wait 10 | Out-Null
+        $count = Count-Of $event
+        $skeletons = Count-Of '@e[type=minecraft:skeleton,tag=foundry.event]'
+        Note "undead: $said; $count marked, $skeletons skeletons"
+        $checks['48 the event raises the dead at night'] = $said -match 'Started mob event undead' -and $skeletons -ge 3
+        $from = Flat-Distance (Pos-Of $one) @(0.5, 0, 0.5)
+        Note "they arrived $([int] $from) blocks from the hall"
+        $checks['48 the dead arrive from outside the camp'] = $from -gt 40
+        Ctl wait 200 | Out-Null
+        $to = Flat-Distance (Pos-Of $one) @(0.5, 0, 0.5)
+        Note "one walked from $([int] $from) to $([int] $to) blocks from the hall"
+        $checks['48 the dead walk towards the hall'] = $to -lt $from - 5
+        Face $one 7
+        Evidence-Shot '82-undead-night'
+        Ctl key t tap | Out-Null
+        Ctl wait 10 | Out-Null
+        Evidence-Shot '83-undead-chat'
+        Close-Screen
+        Try-Cmd 'time set 1000'
+        Ctl wait 60 | Out-Null
+        $left = Count-Of $event
+        Note "after sunrise: $left of the dead left"
+        $checks['48 the dead are gone at sunrise'] = $count -ge 3 -and $left -eq 0
     }
 }
 
