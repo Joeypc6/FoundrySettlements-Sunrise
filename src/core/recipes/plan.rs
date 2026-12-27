@@ -559,11 +559,8 @@ fn feeding(registry: &RecipeRegistry, item: &str) -> (BTreeSet<String>, BTreeSet
     let mut stations = BTreeSet::new();
     for _ in 0..STATION_DEPTH {
         let mut next = BTreeSet::new();
-        for recipe in &registry.graph().recipes {
-            let feeds = recipe.outputs.iter().flatten().any(|o| matches!(&o.ingredient, Ingredient::Item { id, .. } | Ingredient::Fluid { id, .. } if frontier.contains(id)));
-            if !feeds {
-                continue;
-            }
+        let feeding: BTreeSet<usize> = frontier.iter().flat_map(|id| registry.makers(id)).copied().collect();
+        for recipe in feeding.iter().map(|&i| &registry.graph().recipes[i]) {
             stations.extend(recipe.station.iter().map(|s| s.0.clone()));
             for input in recipe.inputs.iter().flatten() {
                 ingredient_ids(registry, &input.ingredient, &mut next);
@@ -621,16 +618,29 @@ pub fn reachable<'a>(
     stations: &[Machine],
 ) -> bool {
     let mut have: BTreeSet<&str> = have.collect();
-    let mut waiting: Vec<&Recipe> = registry
-        .graph()
-        .recipes
-        .iter()
-        .filter(|r| {
-            r.station.as_ref().is_some_and(|station| {
-                operation_kind(registry.machines(), &r.kind, station, 0).is_some() && stations.iter().any(|m| &m.kind == station)
-            })
+    let runs = |r: &Recipe| {
+        r.station.as_ref().is_some_and(|station| {
+            operation_kind(registry.machines(), &r.kind, station, 0).is_some() && stations.iter().any(|m| &m.kind == station)
         })
-        .collect();
+    };
+    // Only the recipes on the way down from `item` can bring it.
+    let mut needed: BTreeSet<String> = [item.to_owned()].into();
+    let mut todo = vec![item.to_owned()];
+    let mut picked = BTreeSet::new();
+    while let Some(id) = todo.pop() {
+        for &i in registry.makers(&id) {
+            let recipe = &registry.graph().recipes[i];
+            if !runs(recipe) || !picked.insert(i) {
+                continue;
+            }
+            let mut inputs = BTreeSet::new();
+            for input in recipe.inputs.iter().flatten() {
+                ingredient_ids(registry, &input.ingredient, &mut inputs);
+            }
+            todo.extend(inputs.into_iter().filter(|input| needed.insert(input.clone())));
+        }
+    }
+    let mut waiting: Vec<&Recipe> = picked.iter().map(|&i| &registry.graph().recipes[i]).collect();
     loop {
         if have.contains(item) {
             return true;

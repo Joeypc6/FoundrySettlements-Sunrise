@@ -584,6 +584,7 @@ impl Camp {
             }
         }
         self.rt.craft_acting = Some(id);
+        let mut slice = self.craft_slice();
         let planner = match self.rt.craft_plans.open.remove(&id) {
             Some(planner) => Ok(planner),
             None => {
@@ -610,7 +611,6 @@ impl Camp {
             self.rt.craft_acting = None;
             return;
         }
-        let mut slice = self.craft_slice();
         let done = self.run_planner(w, &mut planner, &mut slice);
         let outdated = matches!(&done, Some(Ok(planned)) if planner.outdated(self, w, planned));
         self.rt.craft_acting = None;
