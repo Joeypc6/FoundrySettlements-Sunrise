@@ -1,0 +1,274 @@
+# The player actions no earlier script shows (#337): a trapdoor, vines, a minecart, worn armour, the switch from a
+# crossbow to a sword, a falling crit, Drop and Hand over, and a barrel lid's sound as a subtitle. Fresh superflat
+# world; every check reads the server, except the sound, which no script can read: its picture is for a person.
+
+$evidence = Join-Path $PSScriptRoot '../evidence/actions'
+New-Item -ItemType Directory -Force $evidence | Out-Null
+$checks = [ordered]@{}
+$deadline = (Get-Date).AddSeconds(520)
+
+function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
+function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
+function Text([string] $c) { (Ctl command $c | ConvertFrom-Json).chat -join ' ' }
+function Passes([string] $c) { (Text $c) -match 'Test passed' }
+function Sel([string] $n) { "@e[type=foundry_settlements:colonist,name=$n,limit=1]" }
+function Uuid([string] $n) {
+    $t = Text "data get entity $(Sel $n) UUID"
+    if ($t -notmatch '\[I; (-?\d+), (-?\d+), (-?\d+), (-?\d+)\]') { throw "No UUID: $t" }
+    $m = $Matches
+    $h = -join (1..4 | ForEach-Object { '{0:x8}' -f [BitConverter]::ToUInt32([BitConverter]::GetBytes([int] $m[$_]), 0) })
+    '{0}-{1}-{2}-{3}-{4}' -f $h.Substring(0, 8), $h.Substring(8, 4), $h.Substring(12, 4), $h.Substring(16, 4), $h.Substring(20, 12)
+}
+function Data([string] $entity, [string] $path) { Text "data get entity $entity $path" }
+function At([string] $entity) {
+    $t = Data $entity 'Pos'
+    if ($t -notmatch '\[([-\d.E]+)d, ([-\d.E]+)d, ([-\d.E]+)d\]') { throw "No position: $t" }
+    , @([double] $Matches[1], [double] $Matches[2], [double] $Matches[3])
+}
+function Health([string] $entity) { if ((Data $entity 'Health') -match 'data: ([\d.]+)f') { [double] $Matches[1] } else { -1.0 } }
+function Held([string] $entity) { Data $entity 'equipment.mainhand' }
+function Until([int] $seconds, [scriptblock] $done) {
+    $end = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $end -and (Get-Date) -lt $deadline) {
+        if (& $done) { return $true }
+        Ctl wait 4 | Out-Null
+    }
+    $false
+}
+function Recruit([double] $x, [double] $z) {
+    if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
+    $n = $Matches[1]
+    Say "foundry needs $n 100 100" | Out-Null
+    Say "foundry schedule $n day" | Out-Null
+    Cmd "tp $(Sel $n) $x 100 $z" | Out-Null
+    $n
+}
+function Send([string] $n, [int[]] $to) { Say "foundry move $n $($to -join ' ')" | Out-Null }
+function Arrive([string] $n, [int[]] $to, [int] $seconds, [scriptblock] $each = {}) {
+    Until $seconds {
+        $p = At (Sel $n)
+        & $each $p
+        [math]::Abs($p[0] - $to[0] - 0.5) -lt 1.2 -and [math]::Abs($p[2] - $to[2] - 0.5) -lt 1.2 -and [math]::Abs($p[1] - $to[1]) -lt 0.6
+    }
+}
+function Camera([double] $x, [int] $y, [double] $z, [int] $yaw, [int] $pitch) {
+    Try-Cmd "setblock $([math]::Floor($x)) $($y - 1) $([math]::Floor($z)) minecraft:glass"
+    Go $x $y $z $yaw $pitch
+}
+function Part([string] $label, [scriptblock] $body) { try { & $body } catch { Note "$label stopped: $_" } }
+
+foreach ($c in '1 opens the trapdoor over a ladder and goes up', '1 shuts the trapdoor behind', '2 climbs vines',
+    '3 rides the minecart', '3 is at the goal after the ride', '4 wears the armour it was given', '4 armour takes wear and health lost is less',
+    '5 shoots with the crossbow and takes the sword up close', '5 takes the crossbow back when the foe is away',
+    '6 hops and lands a harder falling blow', '7 Drop puts a pack stack on the ground', '7 Hand over gives a pack stack to the player',
+    '8 the barrel opens as a colonist stores') { $checks[$c] = $false }
+
+foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'time set 1000', 'weather clear', 'difficulty easy', 'gamemode creative') { Try-Cmd $c }
+Cmd 'tp @s 0 101 0' | Out-Null
+Ctl wait-ready | Out-Null
+Ctl wait 40 | Out-Null
+Cmd 'fill -24 99 -24 48 99 24 minecraft:stone' | Out-Null
+Go 0.5 100 0.5 0 20
+Say 'foundry found Rest' | Out-Null
+$mover = Recruit 0.5 3.5
+
+Part 'trapdoor' {
+    # A closed room whose only way out is a ladder under a trapdoor in the roof.
+    Cmd 'fill -18 99 -2 -14 103 2 minecraft:stone hollow' | Out-Null
+    Cmd 'setblock -16 103 1 minecraft:oak_trapdoor[half=top,facing=north]' | Out-Null
+    foreach ($y in 100, 101, 102) { Cmd "setblock -16 $y 1 minecraft:ladder[facing=north]" | Out-Null }
+    Cmd "tp $(Sel $mover) -15.5 100 -0.5" | Out-Null
+    Ctl wait 10 | Out-Null
+    Camera -11.5 107 -4.5 45 40
+    $seen = @{ open = $false }
+    Send $mover @(-16, 104, -1)
+    $up = Arrive $mover @(-16, 104, -1) 45 {
+        param($p)
+        if (-not $seen.open -and (Passes 'execute if block -16 103 1 minecraft:oak_trapdoor[open=true]')) { $seen.open = $true; Evidence-Shot 'r1-trapdoor-open' }
+    }
+    Ctl wait 60 | Out-Null
+    Evidence-Shot 'r1-roof'
+    Note "trapdoor: seen open $($seen.open), at $((At (Sel $mover)) -join ' ')"
+    $checks['1 opens the trapdoor over a ladder and goes up'] = $seen.open -and $up
+    $checks['1 shuts the trapdoor behind'] = $seen.open -and $up -and (Passes 'execute if block -16 103 1 minecraft:oak_trapdoor[open=false]')
+}
+
+Part 'vines' {
+    Cmd 'fill 10 100 14 10 104 14 minecraft:stone' | Out-Null
+    Cmd 'fill 10 105 13 12 105 15 minecraft:stone' | Out-Null
+    foreach ($y in 100..105) { Cmd "setblock 9 $y 14 minecraft:vine[east=true]" | Out-Null }
+    Cmd "tp $(Sel $mover) 5.5 100 14.5" | Out-Null
+    Ctl wait 10 | Out-Null
+    Camera 4.5 103 9.5 -45 0
+    $seen = @{ mid = $false; vine = $false }
+    Send $mover @(11, 106, 14)
+    $up = Arrive $mover @(11, 106, 14) 45 {
+        param($p)
+        if (-not $seen.mid -and $p[1] -gt 102 -and $p[1] -lt 104.8) {
+            $seen.mid = $true
+            $seen.vine = $p[0] -ge 8.6 -and $p[0] -le 10.1
+            Evidence-Shot 'r2-vines'
+        }
+    }
+    $checks['2 climbs vines'] = $up -and $seen.mid -and $seen.vine
+}
+
+Part 'minecart' {
+    Say 'foundry config vehicle_riding false' | Out-Null
+    Cmd 'fill -20 100 20 30 100 20 minecraft:rail[shape=east_west]' | Out-Null
+    Cmd 'summon minecraft:minecart -18.5 100 20.5 {Tags:[fs337cart]}' | Out-Null
+    $cart = '@e[type=minecraft:minecart,tag=fs337cart,limit=1]'
+    Cmd "tp $(Sel $mover) -20.5 100 18.5" | Out-Null
+    Ctl wait 10 | Out-Null
+    Camera 0.5 106 9.5 0 30
+    Send $mover @(34, 100, 20)
+    # On only now: at the tp the last order still ran, and a trip for it cools down the next.
+    Say 'foundry config vehicle_riding true' | Out-Null
+    $ride = @{ on = $false; shot = $false; from = 0.0; to = 0.0 }
+    $there = Arrive $mover @(34, 100, 20) 75 {
+        param($p)
+        if ((Data $cart 'Passengers[0].id') -match 'foundry_settlements:colonist') {
+            $x = (At $cart)[0]
+            if (-not $ride.on) { $ride.on = $true; $ride.from = $x }
+            $ride.to = $x
+            if (-not $ride.shot -and $x -gt -4) { $ride.shot = $true; Evidence-Shot 'r3-cart' }
+        }
+    }
+    Note "minecart: ridden from x=$($ride.from) to x=$($ride.to), arrived $there"
+    $checks['3 rides the minecart'] = $ride.on -and ($ride.to - $ride.from) -gt 24
+    $checks['3 is at the goal after the ride'] = $checks['3 rides the minecart'] -and $there -and (Data $cart 'Passengers[0].id') -notmatch 'colonist'
+}
+
+Part 'armour' {
+    $bare = Recruit 2.5 -8.5
+    $worn = Recruit 5.5 -8.5
+    $b = Uuid $bare; $w = Uuid $worn
+    foreach ($piece in @('head', 'diamond_helmet'), @('chest', 'diamond_chestplate'), @('legs', 'diamond_leggings'), @('feet', 'diamond_boots')) {
+        Cmd "item replace entity $w armor.$($piece[0]) with minecraft:$($piece[1])" | Out-Null
+    }
+    Cmd 'summon minecraft:zombie 3.5 100 -14.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[fs337hit]}' | Out-Null
+    Ctl wait 40 | Out-Null
+    $pieces = (Data $w 'equipment')
+    Note "armour on $worn after two seconds: $pieces"
+    $checks['4 wears the armour it was given'] = $pieces -match 'diamond_helmet' -and $pieces -match 'diamond_chestplate' -and $pieces -match 'diamond_leggings' -and $pieces -match 'diamond_boots'
+    Camera 4 -5 180 20
+    Camera 4.0 101 -4.5 180 20
+    Evidence-Shot 'r4-armour'
+    $before = @((Health $b), (Health $w))
+    foreach ($blow in 1..6) {
+        foreach ($t in $b, $w) { Try-Cmd "damage $t 3 minecraft:mob_attack by @e[tag=fs337hit,limit=1]" }
+        Ctl wait 16 | Out-Null
+    }
+    $lost = @(($before[0] - (Health $b)), ($before[1] - (Health $w)))
+    $wear = Data $w 'equipment'
+    Note "armour: bare $bare lost $($lost[0]) health, $worn lost $($lost[1]); $worn wears $wear"
+    $checks['4 armour takes wear and health lost is less'] = $wear -match 'minecraft:damage"?: [1-9]' -and $lost[0] -gt 0 -and $lost[1] -lt $lost[0]
+    Try-Cmd 'kill @e[tag=fs337hit]'
+}
+
+$fighter = $null
+Part 'switch' {
+    $chest = '-8 100 -12'
+    Cmd "setblock $chest minecraft:chest" | Out-Null
+    Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
+    Say "foundry zone stockpile $chest $chest" | Out-Null
+    foreach ($try in 1..6) {
+        $n = Recruit 10.5 -7.5
+        if ((Text "foundry info $n") -notmatch 'needs two hands|Incapable of:[^|]*violence') { $script:fighter = $n; break }
+        Cmd "tp $(Sel $n) $(22 - 2 * $try).5 100 22.5" | Out-Null
+    }
+    if (-not $fighter) { throw 'No recruit can fight' }
+    $f = Uuid $fighter
+    Cmd "item replace entity $f weapon.mainhand with minecraft:crossbow" | Out-Null
+    Camera 10.0 101 -3.5 180 20
+    $said = Say "foundry draft $fighter"
+    Note "draft: $said"
+    Say 'foundry debug raider barbarian melee' | Out-Null
+    $foe = '@e[type=foundry_settlements:raider,limit=1]'
+    Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
+    Try-Cmd "attribute $foe minecraft:max_health base set 1000"
+    Try-Cmd "data merge entity $foe {Health:1000f}"
+    Cmd "tp $foe 22.5 100 -7.5 90 0" | Out-Null
+    $shot = Until 45 { (Health $foe) -lt 1000 }
+    Note "crossbow: foe health $(Health $foe), holds $(Held $f)"
+    # Sixty-three short of a full stack is one sword; the rest of the pack fills with cobblestone.
+    Note (Say "foundry debug fillpack $fighter iron_sword 63")
+    $p = At $f
+    Cmd "tp $foe $($p[0] + 1.6) 100 $($p[2]) 90 0" | Out-Null
+    $sword = Until 30 { (Held $f) -match 'iron_sword' }
+    Evidence-Shot 'r5-sword'
+    $checks['5 shoots with the crossbow and takes the sword up close'] = $shot -and $sword
+    # Blows: how high it goes, and what each takes from the foe.
+    $hop = 100.0; $last = Health $foe; $drops = [System.Collections.Generic.List[double]]::new(); $hopShot = $false
+    $end = (Get-Date).AddSeconds(25)
+    while ($sword -and (Get-Date) -lt $end) {
+        $y = (At $f)[1]
+        if ($y -gt $hop) { $hop = $y }
+        if (-not $hopShot -and $y -gt 100.35) { $hopShot = $true; Evidence-Shot 'r6-hop' }
+        $h = Health $foe
+        if ($h -lt $last - 0.05) { $drops.Add([math]::Round($last - $h, 2)) }
+        $last = $h
+    }
+    $sorted = @($drops | Sort-Object)
+    Note "crits: highest y $hop, blows took $($drops -join ', ')"
+    $checks['6 hops and lands a harder falling blow'] = $hop -gt 100.35 -and $sorted.Count -ge 2 -and $sorted[-1] -ge 1.3 * $sorted[0]
+    Cmd "tp $foe 22.5 100 -7.5 90 0" | Out-Null
+    $back = $sword -and (Until 30 { (Held $f) -match 'crossbow' })
+    $checks['5 takes the crossbow back when the foe is away'] = $back
+    Try-Cmd "kill $foe"
+}
+
+Part 'drop' {
+    if (-not $fighter) { throw 'No packed colonist' }
+    $f = Uuid $fighter
+    Say "foundry draft $fighter" | Out-Null
+    $count = { if ((Say "foundry debug pack $fighter") -match '(\d+)\D*cobblestone|cobblestone\D*(\d+)') { [int] ($Matches[1] + $Matches[2]) } else { 0 } }
+    Note "pack before: $(Say "foundry debug pack $fighter")"
+    Try-Cmd 'kill @e[type=minecraft:item]'
+    $p = At $f
+    Camera $p[0] 101 ($p[2] + 3.5) 180 20
+    $opened = $null
+    foreach ($n in 0..9) {
+        Say "foundry menu $fighter gear" | Out-Null
+        Ctl wait 10 | Out-Null
+        Text "foundry debug press ColonistTab $n" | Out-Null
+        Ctl wait 10 | Out-Null
+        $said = Text 'foundry debug press CargoDrop 1'
+        if ($said -match 'Pressed') { $opened = $n; break }
+    }
+    Ctl wait 20 | Out-Null
+    $dropped = Passes 'execute if entity @e[type=minecraft:item]'
+    Note "drop: inventory tab press $opened, item on the ground $dropped; pack after: $(Say "foundry debug pack $fighter")"
+    $checks['7 Drop puts a pack stack on the ground'] = $null -ne $opened -and $dropped
+    Say "foundry menu $fighter gear" | Out-Null
+    Ctl wait 10 | Out-Null
+    Text "foundry debug press ColonistTab $opened" | Out-Null
+    Ctl wait 20 | Out-Null
+    Evidence-Shot 'r7-inventory'
+    Note "ui: $(Ctl ui)"
+    Try-Cmd 'clear @s'
+    $ui = Ctl ui | ConvertFrom-Json
+    $button = @($ui.widgets | Where-Object { "$($_ | ConvertTo-Json -Compress)" -match 'Hand over' }) | Select-Object -First 1
+    if ($button) { Ctl click $button.id | Out-Null; Ctl wait 20 | Out-Null }
+    $got = (Text 'data get entity @s Inventory') -match 'cobblestone'
+    Note "hand over: button $($button | ConvertTo-Json -Compress), player has cobblestone $got"
+    $checks['7 Hand over gives a pack stack to the player'] = $got
+    Ctl close | Out-Null
+}
+
+Part 'barrel' {
+    $barrel = '-8 100 8'
+    Cmd "setblock $barrel minecraft:barrel[facing=up]" | Out-Null
+    Say "foundry zone stockpile $barrel $barrel" | Out-Null
+    $hauler = Recruit -8.5 5.5
+    Say "foundry priority $hauler haul 1" | Out-Null
+    Ctl options-set showSubtitles true | Out-Null
+    Camera -7.5 101 5.5 0 25
+    Cmd 'summon minecraft:item -6.5 100.1 6.5 {Item:{id:"minecraft:diamond",count:3},Age:200}' | Out-Null
+    $open = Until 45 { Passes "execute if block $barrel minecraft:barrel[open=true]" }
+    Evidence-Shot 'r8-barrel'
+    $checks['8 the barrel opens as a colonist stores'] = $open
+}
+
+foreach ($k in $checks.Keys) { Note ("REST337 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)
