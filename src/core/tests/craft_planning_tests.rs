@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::*;
 use crate::core::recipes::jobs::{CraftError, Requester};
 use crate::core::recipes::plan::{Machine, Producers, Searching, Slice, Stack, clock, test_clock};
-use crate::core::recipes::planning::{ANSWER_TICKS, IDLE_TICKS};
+use crate::core::recipes::planning::{ANSWER_TICKS, IDLE_TICKS, Planner};
 use crate::core::recipes::{
     BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
     RecipeRegistry, TagSnapshot,
@@ -114,6 +114,36 @@ fn quarried(m: &mut Mock, camp: &mut Camp, blocks: i32) {
     camp.add_zone(ZoneKind::Mine, [2, 63, 2], [1 + blocks, 63, 2])
         .unwrap();
     stock(m, "minecraft:wooden_pickaxe", 1);
+}
+
+#[test]
+fn what_can_be_gathered_is_not_counted_in_a_slice_already_used_up() {
+    let (mut m, mut camp) = slab();
+    quarried(&mut m, &mut camp, 6);
+    let mut planner = Planner::new(&camp, &m, SLAB, 1, true, false).unwrap();
+    let mut spent = Slice { steps: 0, until: None };
+    assert!(camp.run_planner(&m, &mut planner, &mut spent).is_none());
+    assert_eq!(m.block_searches.get(), 0);
+    let mut fresh = Slice::UNLIMITED;
+    assert!(matches!(camp.run_planner(&m, &mut planner, &mut fresh), Some(Ok(_))));
+    assert!(m.block_searches.get() > 0);
+}
+
+#[test]
+fn job_steps_are_not_built_in_a_slice_the_search_used_up() {
+    let (mut m, mut camp) = slab();
+    stock(&mut m, COBBLE, 3);
+    for steps in 1..100 {
+        let mut planner = Planner::new(&camp, &m, SLAB, 1, true, false).unwrap();
+        let mut slice = Slice { steps, until: None };
+        if camp.run_planner(&m, &mut planner, &mut slice).is_some() {
+            assert!(slice.steps > 0, "the job steps had no time left");
+            return;
+        }
+        let mut fresh = Slice::UNLIMITED;
+        assert!(matches!(camp.run_planner(&m, &mut planner, &mut fresh), Some(Ok(_))));
+    }
+    panic!("no slice finished the order");
 }
 
 #[test]

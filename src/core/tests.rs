@@ -73,6 +73,7 @@ struct Mock {
     /// #706: what was put into named machine slots.
     slot_puts: Vec<(String, Vec<u32>)>,
     searching: std::cell::Cell<bool>,
+    block_searches: std::cell::Cell<u32>,
     /// #706: fuels a mod adds, with their burn times.
     burns: HashMap<String, u32>,
     /// #706: the food lying on each campfire.
@@ -875,6 +876,7 @@ impl World for Mock {
     // The engine holds the world while it filters, so the filter may not ask it for more.
     fn find_blocks(&self, lo: Pos, hi: Pos, wanted: &dyn Fn(&str) -> bool) -> Vec<Pos> {
         self.searching.set(true);
+        self.block_searches.set(self.block_searches.get() + 1);
         let found = (lo[1]..=hi[1])
             .flat_map(|y| (lo[0]..=hi[0]).flat_map(move |x| (lo[2]..=hi[2]).map(move |z| [x, y, z])))
             .filter(|&p| self.block_id(p).is_some_and(|id| wanted(&id)))
