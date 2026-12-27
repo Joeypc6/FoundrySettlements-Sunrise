@@ -277,7 +277,34 @@ if ($part -eq '1') {
 }
 
 if ($part -eq '2') {
-    Expect 'rule off: the order is refused' 'rule on: the serum is ordered' 'one serum ends up in stock' 'the materials are used up'
+    Expect 'a rotting body is revived' 'rule off: the order is refused' 'rule on: the serum is ordered' 'one serum ends up in stock' 'the materials are used up'
+    # #84: a rotting body is revived by hand. A side effect is rolled by chance; the health page shows what came.
+    try {
+        Try-Cmd 'clear @s'
+        $old = Recruit
+        Cmd "tp $(Sel $old) -6.5 100 6.5" | Out-Null
+        Ctl wait 100 | Out-Null
+        Kill-Colonist $old
+        Say 'foundry rot set 1000' | Out-Null
+        $rotting = Wait-Until { (Body-Of $old).stage -match 'rotting' } 600 2
+        Say 'foundry rot set 1' | Out-Null
+        $body = Body-Of $old
+        Note "before the serum: $($body.stage)"
+        if (-not $rotting -or $body.stage -notmatch 'rotting') { throw "$old is not rotting: $($body.stage)" }
+        Cmd "item replace entity @s weapon.mainhand with $serum" | Out-Null
+        Go ($body.at[0] + 0.5) 100 ($body.at[2] - 1.5) 0 35
+        $count = Colonists
+        Ctl interact $body.at[0] $body.at[1] $body.at[2] | Out-Null
+        Ctl wait 40 | Out-Null
+        $checks['a rotting body is revived'] = (Colonists) -eq $count + 1 -and $null -eq (Body-Of $old)
+        Say "foundry menu $old health" | Out-Null
+        Ctl wait 30 | Out-Null
+        Ctl scroll-at 320 180 -8 | Out-Null
+        Ctl wait 10 | Out-Null
+        Evidence-Shot '39-rotting-revived-health'
+        Ctl close | Out-Null
+    } catch { Note "rotting revival stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))"; try { Ctl close | Out-Null } catch { Note "close: $_" } }
+
     try {
         Cmd "setblock $store minecraft:chest" | Out-Null
         Say "foundry zone stockpile $store $store" | Out-Null
