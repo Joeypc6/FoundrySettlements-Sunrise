@@ -751,3 +751,33 @@ fn a_returning_source_is_used_beside_a_solar_panel() {
         }
     }
 }
+
+#[test]
+fn a_machine_no_packet_gets_to_does_not_keep_the_others_off() {
+    // Behind another machine, and past so much bare cable that the whole packet is lost.
+    let behind: (Vec<Pos3>, Pos3, Pos3) = (vec![[1, 64, 0]], [2, 64, 0], [3, 64, 0]);
+    let far: (Vec<Pos3>, Pos3, Pos3) = ((1..=17).map(|x| [x, 64, 0]).collect(), [1, 64, 1], [18, 64, 0]);
+    for (cables, near, cut_off) in [behind, far] {
+        let conv = [0, 64, 0];
+        let mut all = cables.clone();
+        all.extend([conv, near, cut_off]);
+        let mut grid = loaded_grid(&all);
+        grid.set_node(conv, PowerNode::RfConverter(RfConverterState::new(Face::East)));
+        for &p in &cables {
+            grid.set_node(p, PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X1, false)));
+        }
+        grid.set_node(near, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricWorkshop)));
+        grid.set_node(cut_off, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+        let rules = Rules::default();
+        for _ in 0..100 {
+            feed_tick(&mut grid, &[conv], &[0], &rules);
+        }
+        // 100 RF/t is under the 20 EU/t both would draw, and plenty for the one that can be fed.
+        let mut off = 0;
+        for tick in 0..2000 {
+            feed_tick(&mut grid, &[conv], &[100], &rules);
+            off += u32::from(tick >= 500 && !matches!(grid.node(near), Some(PowerNode::Consumer(c)) if c.powered && !c.shed));
+        }
+        assert_eq!(off, 0, "{} cables: the machine in reach was off", cables.len());
+    }
+}
