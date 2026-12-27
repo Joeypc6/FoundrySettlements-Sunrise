@@ -779,6 +779,9 @@ pub struct PowerGrid {
     /// What [`Self::rf_search`] found for each converter that was asked about, until the grid changes.
     #[serde(skip)]
     rf_cache: BTreeMap<Pos, RfReach>,
+    /// Converters that found nowhere to send their packet this tick.
+    #[serde(skip)]
+    idle_converters: BTreeSet<Pos>,
     #[cfg(test)]
     #[serde(skip)]
     pub(super) rf_searches: u32,
@@ -1278,8 +1281,8 @@ impl PowerGrid {
             let Some(PowerNode::Transformer(t)) = self.nodes.get(&pos).cloned() else {
                 continue;
             };
-            // A full one hands a packet on to a shed machine, but only once a converter that feeds it has nowhere
-            // left to send its own: a machine before the transformer comes first.
+            // A full one hands a packet on to a shed machine as well, but only while a converter that feeds it has
+            // nowhere left to send its own: a machine before the transformer comes first.
             let spare = any_shed && t.stored_eu >= t.capacity_eu() && self.converter_idles(pos);
             match t.mode {
                 TransformerMode::StepDown => {
@@ -1300,9 +1303,9 @@ impl PowerGrid {
                         budget_amps = budget_amps.saturating_sub(used);
                         emitted += used;
                     }
-                    if spare && emitted == 0 {
+                    if spare && budget_amps > 0 {
                         let faces = Face::ALL.into_iter().filter(|&f| t.emits_on_face(f));
-                        emitted = self.inject_spare(pos, faces, low_v, rules, events);
+                        emitted += self.inject_spare(pos, faces, low_v, rules, events);
                     }
                     if emitted > 0 {
                         if let Some(PowerNode::Transformer(t_mut)) = self.nodes.get_mut(&pos) {
@@ -1333,11 +1336,9 @@ impl PowerGrid {
         }
     }
 
-    /// Whether a converter whose packets get to the relay at `pos` holds all it can.
+    /// Whether a converter whose packets get to the relay at `pos` found nowhere to send one this tick.
     fn converter_idles(&self, pos: Pos) -> bool {
-        self.rf_cache.iter().any(|(converter, reach)| {
-            reach.relays.contains_key(&pos) && matches!(self.nodes.get(converter), Some(PowerNode::RfConverter(c)) if c.stored_eu >= rf_converter::BUFFER_CAPACITY_EU)
-        })
+        self.rf_cache.iter().any(|(converter, reach)| reach.relays.contains_key(&pos) && self.idle_converters.contains(converter))
     }
 
     /// One packet for a shed machine, out of the first of `faces` that reaches one. The most important machine
@@ -1371,6 +1372,7 @@ impl PowerGrid {
             .collect();
 
         let lv = VoltageTier::Lv.voltage();
+        self.idle_converters.clear();
         for pos in converters {
             let Some(PowerNode::RfConverter(c)) = self.nodes.get(&pos).cloned() else {
                 continue;
@@ -1382,6 +1384,9 @@ impl PowerGrid {
             let mut used = self.inject_packet(pos, c.out_face, packet, rules, events);
             if used == 0 && c.stored_eu >= rf_converter::BUFFER_CAPACITY_EU {
                 used = self.inject_spare(pos, [c.out_face], lv, rules, events);
+                if used == 0 {
+                    self.idle_converters.insert(pos);
+                }
             }
             if used > 0 {
                 if let Some(PowerNode::RfConverter(c_mut)) = self.nodes.get_mut(&pos) {
