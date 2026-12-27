@@ -349,10 +349,7 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
     camp.mine_sites.retain(|s| dug.contains(&s.workplace));
     for wp in sites {
         mine_site::plan_hauls(camp, w, &wp, board);
-        if camp
-            .mining
-            .satisfied(camp.stock_and_packs(w, "minecraft:cobblestone"))
-        {
+        if camp.stone_target_met(w) {
             continue;
         }
         if !settle(camp, w, &wp) {

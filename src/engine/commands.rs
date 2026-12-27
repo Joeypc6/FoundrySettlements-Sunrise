@@ -945,12 +945,17 @@ fn craft_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: Option<&st
 }
 
 pub(super) fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: &str, count: u32) -> Text {
+    use crate::core::recipes::gather::amounts_line;
     use crate::core::recipes::jobs::{CraftError, Requester};
     if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageBills) {
         return tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.");
     }
     match camp.request_craft_job(&*w, item, count, Requester::Player(who)) {
-        Ok(_) => tr!("message.foundry_settlements.craft_job_started", "The colony will craft %s %s.", count, item),
+        Ok(id) => match camp.craft_jobs.iter().find(|j| j.id == id && j.waiting()) {
+            Some(job) => crate::trx!("message.foundry_settlements.craft_job_gathering", "The colony will craft %s %s. First it gathers: %s.", Text::literal(count.to_string()), Text::literal(item), super::lang::text(&amounts_line(&job.wants))),
+            None => tr!("message.foundry_settlements.craft_job_started", "The colony will craft %s %s.", count, item),
+        },
+        Err(CraftError::Missing(list)) => crate::trx!("message.foundry_settlements.craft_job_missing", "The colony cannot craft that: it lacks %s, and nobody can get it.", super::lang::text(&amounts_line(list.iter().map(|(item, n)| (item, n))))),
         Err(CraftError::NoRecipes) => tr!("message.foundry_settlements.recipes_stats_unavailable", "Recipe snapshot unavailable; wait for the server recipe capture to finish."),
         Err(CraftError::Open) => tr!("message.foundry_settlements.craft_job_open", "That item is already being crafted."),
         Err(CraftError::TooMany) => tr!("message.foundry_settlements.craft_job_many", "Too many crafting orders are open."),

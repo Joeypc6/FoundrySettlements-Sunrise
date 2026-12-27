@@ -5477,6 +5477,7 @@ mod build_supply_tests;
 mod cable_order_tests;
 mod store_route_tests;
 mod benefit_tests;
+mod craft_gather_tests;
 mod craft_job_tests;
 mod craft_machine_tests;
 mod craft_pack_tests;

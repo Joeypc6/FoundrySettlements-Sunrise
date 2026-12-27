@@ -452,6 +452,15 @@ fn ingredient_ids(registry: &RecipeRegistry, ingredient: &Ingredient, out: &mut 
 
 /// The station kinds of every recipe that can feed `item`, so only those are searched for.
 pub fn stations_wanted(registry: &RecipeRegistry, item: &str) -> BTreeSet<String> {
+    feeding(registry, item).0
+}
+
+/// `item` and everything its recipes take, as far down as the station search goes.
+pub fn ids_wanted(registry: &RecipeRegistry, item: &str) -> BTreeSet<String> {
+    feeding(registry, item).1
+}
+
+fn feeding(registry: &RecipeRegistry, item: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     let mut seen: BTreeSet<String> = [item.to_owned()].into();
     let mut frontier = seen.clone();
     let mut stations = BTreeSet::new();
@@ -474,7 +483,7 @@ pub fn stations_wanted(registry: &RecipeRegistry, item: &str) -> BTreeSet<String
         seen.extend(next.iter().cloned());
         frontier = next;
     }
-    stations
+    (stations, seen)
 }
 
 pub fn plan(

@@ -225,11 +225,7 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
             if fenced {
                 release(camp, wp.id);
             }
-        } else if !site.paused
-            && !camp
-                .mining
-                .satisfied(camp.stock_and_packs(w, "minecraft:cobblestone"))
-        {
+        } else if !site.paused && !camp.stone_target_met(w) {
             plan_layer(camp, w, &wp, &pit, &mut site, board);
         }
         mine_site::store(camp, site);

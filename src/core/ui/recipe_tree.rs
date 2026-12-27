@@ -8,7 +8,8 @@ use crate::core::camp::{Camp, TaskKind};
 use crate::core::craft_permission::Answer;
 use crate::core::jobs::JobKey;
 use crate::core::modules::{Scope, item_name};
-use crate::core::recipes::plan::{Allocation, Blocker, Machine, PartialNode, Plan, Preview, Source, Stack, preview, stations_wanted};
+use crate::core::recipes::gather::{amounts_line, gatherables};
+use crate::core::recipes::plan::{Allocation, Blocker, Gatherable, Machine, PartialNode, Plan, Preview, Source, Stack, preview, stations_wanted};
 use crate::core::recipes::jobs::{CraftJob, Requester};
 use crate::core::recipes::{BlockId, Ingredient, Metadata, RecipeRegistry, TagMembership};
 use crate::core::screens::{Click, Screen};
@@ -70,8 +71,12 @@ pub fn gather(camp: &Camp, w: &dyn World, registry: Option<&RecipeRegistry>, tar
     let mut stock = camp.craft_stock(w);
     let job = camp.craft_jobs.iter().find(|j| j.item == item);
     // What the open job, or work the colony has not begun, holds is still there for this tree.
-    for (held, n) in camp.craft_jobs.iter().filter(|j| j.item == item || camp.idle_direct(j)).flat_map(|j| &j.held) {
-        *stock.entry(held.clone()).or_default() += n;
+    for job in camp.craft_jobs.iter().filter(|j| j.item == item || camp.idle_direct(j)) {
+        for (held, n) in &job.held {
+            // What an order still gathers is held before it is there.
+            let there = n.saturating_sub(job.wants.get(held).copied().unwrap_or(0));
+            *stock.entry(held.clone()).or_default() += there;
+        }
     }
     stock.remove(&item);
     let mut machines = Vec::new();
@@ -86,7 +91,16 @@ pub fn gather(camp: &Camp, w: &dyn World, registry: Option<&RecipeRegistry>, tar
             machines.push(Machine { id: format!("{kind}@{at:?}"), kind: BlockId(kind) });
         }
     }
-    let (rows, works) = tree_rows(camp, registry, &item, amount, &stock, &machines);
+    let (mut rows, mut works) = tree_rows(camp, registry, &item, amount, &stock, &machines);
+    // What is not stored may be there to fetch: the same second look the order takes.
+    if !works && job.is_none() {
+        let mut found = camp.can_gather(w);
+        found.remove(&item);
+        let (with, plans) = tree_with(camp, registry, &item, amount, &stock, &gatherables(&found), &machines);
+        if plans {
+            (rows, works) = (with, true);
+        }
+    }
     let offer = match job.filter(|j| !camp.idle_direct(j)) {
         Some(job) => Offer::Making { cancel: cancellable(job) },
         None if camp.hand_crafting(w, &item) => Offer::Making { cancel: None },
@@ -254,12 +268,16 @@ fn partial_rows(camp: &Camp, registry: &RecipeRegistry, node: &PartialNode, dept
 
 /// The rows for making `amount` of `item` from `stock` at `machines`, and whether that works.
 pub fn tree_rows(camp: &Camp, registry: Option<&RecipeRegistry>, item: &str, amount: u32, stock: &Counts, machines: &[Machine]) -> (Vec<Row>, bool) {
+    tree_with(camp, registry, item, amount, stock, &[], machines)
+}
+
+fn tree_with(camp: &Camp, registry: Option<&RecipeRegistry>, item: &str, amount: u32, stock: &Counts, found: &[Gatherable], machines: &[Machine]) -> (Vec<Row>, bool) {
     let Some(registry) = registry else { return (vec![Row::text(k("make_loading"), Tone::Muted)], false) };
     let exact = |id: &str| Ingredient::Item { id: id.to_owned(), metadata: Metadata::Exact { components: None, damage: None } };
     let stock: Vec<Stack> = stock.iter().filter(|(_, n)| **n > 0).map(|(id, n)| Stack { ingredient: exact(id), amount: u64::from(*n) }).collect();
     let target = Ingredient::Item { id: item.to_owned(), metadata: Metadata::IdOnly };
     let amount = u64::from(amount.clamp(1, MAX_AMOUNT));
-    match preview(Some(registry), registry.graph().generation, target, amount, &stock, &[], machines, PLAN_BUDGET) {
+    match preview(Some(registry), registry.graph().generation, target, amount, &stock, found, machines, PLAN_BUDGET) {
         Preview::Executable(plan) => (plan_rows(camp, registry, &plan), !plan.steps.is_empty()),
         Preview::Blocked(tree) => {
             let mut rows = vec![Row::Header(k("make_blocked"))];
@@ -281,7 +299,10 @@ fn show_row(b: &mut Rows, item: &str, qty: u32, target: RecipeRef) {
 
 /// One open crafting job: who is on it, and a button to stop a player's order.
 fn job_row(b: &mut Rows, job: &CraftJob) {
-    let (sub, tone) = if b.camp.craft_job_unpowered(job) {
+    let (sub, tone) = if job.waiting() {
+        let list = Txt::from(amounts_line(&job.wants));
+        if job.stuck { (fill("make_nobody_gets", vec![list]), Tone::Bad) } else { (fill("make_waiting_for", vec![list]), Tone::Muted) }
+    } else if b.camp.craft_job_unpowered(job) {
         (no_power(), Tone::Bad)
     } else {
         match worker(b.camp, &job.item) {
