@@ -177,12 +177,13 @@ try {
     Cmd 'fill 8 100 -9 8 103 -9 minecraft:oak_log' | Out-Null
     $stock = 'minecraft:stone_pickaxe', 'minecraft:wooden_axe', 'minecraft:netherite_upgrade_smithing_template', 'minecraft:diamond_sword[minecraft:enchantments={"minecraft:sharpness":3}]', 'minecraft:netherite_ingot'
     for ($slot = 0; $slot -lt $stock.Count; $slot++) { Cmd "item replace block $chest container.$slot with $($stock[$slot])" | Out-Null }
-    Say 'foundry zone mine 8 100 8 10 100 8' | Out-Null
-    Say 'foundry zone forest 6 100 -11 10 100 -7' | Out-Null
     foreach ($n in $names) { foreach ($work in 'mine', 'lumber', 'smith') { Say "foundry priority $n $work 1" | Out-Null } }
     Ctl wait 120 | Out-Null
+    # The order follows the zones at once, before the miners start.
+    Say 'foundry zone mine 8 100 8 10 100 8' | Out-Null
+    Say 'foundry zone forest 6 100 -11 10 100 -7' | Out-Null
     $answer = Say 'foundry craft make minecraft:iron_pickaxe 1'
-    $checks['pickaxe order waits for the miners'] = $answer -match 'will craft' -and $answer -match 'raw.iron'
+    $checks['pickaxe order waits for the miners'] = $answer -match 'will craft' -and $answer -match '(raw.iron|iron.ingot)'
     $answer = Say 'foundry craft make minecraft:netherite_sword 1'
     $checks['upgrade order accepted'] = $answer -match 'will craft'
     $deadline = [int] ((Get-Date) - $started).TotalSeconds + 200

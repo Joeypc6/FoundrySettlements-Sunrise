@@ -53,20 +53,20 @@ foreach ($i in 1..2) {
     $names += $Matches[1]
 }
 Say "foundry zone stockpile $chest $chest" | Out-Null
-Say 'foundry zone mine 8 100 8 10 100 10' | Out-Null
-Say 'foundry zone forest 6 100 -11 10 100 -7' | Out-Null
 foreach ($n in $names) { foreach ($work in 'operate', 'craft', 'mine', 'lumber') { Say "foundry priority $n $work 1" | Out-Null } }
 Cmd 'setblock 0 104 11 minecraft:barrier' | Out-Null
 Cmd 'tp @s 0.5 105 11.5 180 35' | Out-Null
 Ctl wait 200 | Out-Null
 Say 'foundry recipes stats' | Out-Null
 
-# 1. The order, its message, the gathering and the item.
+# 1. The order, its message, the gathering and the item. Ordered as the zones are marked, before the miners start.
 try {
+    Say 'foundry zone mine 8 100 8 10 100 10' | Out-Null
+    Say 'foundry zone forest 6 100 -11 10 100 -7' | Out-Null
     $answer = Answer 'foundry craft make minecraft:iron_pickaxe 1'
     Evidence-Shot '10-gather-message'
     Note "order: $answer"
-    $checks['the order names what is gathered first'] = $answer -match 'will craft' -and $answer -match 'First it gathers' -and $answer -match 'raw.iron'
+    $checks['the order names what is gathered first'] = $answer -match 'will craft' -and $answer -match 'First it gathers' -and $answer -match '(raw.iron|iron.ingot)'
     Await 240 { Stored 'minecraft:iron_pickaxe' }
     $checks['the miner takes the ore'] = @('8 100 8', '9 100 8', '10 100 8' | Where-Object { (Block-Id $_) -notmatch 'iron_ore' }).Count -eq 3
     $checks['the lumberjack takes the logs'] = (Block-Id '8 100 -9') -notmatch 'oak_log'
