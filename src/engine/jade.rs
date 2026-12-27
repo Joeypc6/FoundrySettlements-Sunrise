@@ -134,12 +134,13 @@ fn animal_lines(host: &mut dyn ServerHost, req: &jade::Request, e: EntityRef, li
     if kind == super::COLONIST || kind == "minecraft:player" {
         return;
     }
-    let data = super::animals::read(host, e);
+    let saved = super::animals::read(host, e);
+    let def = super::animals::def(&*host, &kind);
+    let data = jade_view::card_data(saved, def.as_ref());
     let mut facts = mob_facts(host, req.player, e, &kind);
     let mut found = Vec::new();
     if let Some(data) = data {
         let now = e.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
-        let def = super::animals::def(&*host, &kind);
         let op = super::townhall::op_bypass(&*host, req.player);
         let details = super::state::with_state(|s| jade_view::owner_details(data.owner, req.player, op, &s.camps));
         let (owner_name, master_name, show_training) = match data.owner {

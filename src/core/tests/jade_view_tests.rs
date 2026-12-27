@@ -5,7 +5,7 @@ use crate::core::blueprint;
 use crate::core::body::{Damage, Kind, Side};
 use crate::core::camp::{Camp, Workplace};
 use crate::core::construction;
-use crate::core::jade_view::{BlockShow, MobFacts, block_card, health_line, hut_card, mob_lines, owner_details, passion_line, seller_ready};
+use crate::core::jade_view::{BlockShow, MobFacts, block_card, card_data, health_line, hut_card, mob_lines, owner_details, passion_line, seller_ready};
 use crate::core::permissions::Rank;
 use crate::core::mobs::seller::{PriceRule, SellerData};
 use crate::core::room_info::tests::camp_with_rooms;
@@ -147,6 +147,12 @@ fn animal_jade_shows_wildness_only_for_wild_animals_with_a_definition() {
     assert!(text(&AnimalData::default(), None).is_empty());
     let owned = AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() };
     assert!(text(&owned, Some(&def)).is_empty());
+
+    let untouched = card_data(None, Some(&def)).expect("a wild animal with nothing saved still has a card");
+    let mad: Vec<_> = animal_lines(Flags { mad: true, ..Flags::default() }, &untouched, Some(&def), None, None, false, false, 0).iter().map(crate::core::line::Line::to_english).collect();
+    assert_eq!(mad, ["Wildness 35%%, handling 6", "Provoked"]);
+    assert_eq!(card_data(Some(owned.clone()), None), Some(owned));
+    assert_eq!(card_data(None, None), None, "a kind that is no animal has no card");
 }
 
 fn test_animal_body() -> crate::core::health::CreatureBody {
