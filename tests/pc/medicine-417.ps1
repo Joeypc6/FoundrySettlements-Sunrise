@@ -50,15 +50,28 @@ Try-Cmd 'kill @e[type=minecraft:item]'
 Go 0.5 100 0.5 0 0
 
 Say 'foundry found MedTest' | Out-Null
-$names = @()
-foreach ($i in 1..5) {
-    $joined = Say 'foundry recruit'
-    if ($joined -notmatch '(\w+) joined') { throw "Recruit $i failed: $joined" }
-    $names += $Matches[1]
-    # A recruit with the Night Owl trait sleeps all day.
-    Say "foundry schedule $($Matches[1]) day" | Out-Null
+# A backstory may refuse a kind of work (a Mercenary never doctors), so recruit until two can doctor, farm and smith.
+function Takes([string] $name) {
+    foreach ($work in 'doctor', 'farm', 'smith') {
+        try { Cmd "foundry priority $name $work 1" | Out-Null } catch { Note "setup: $_"; return $false }
+        Cmd "foundry priority $name $work 0" | Out-Null
+    }
+    $true
 }
-$a, $b, $c, $d, $e = $names
+$names = @()
+$able = @()
+while ($names.Count -lt 5 -or $able.Count -lt 2) {
+    if ($names.Count -ge 9) { throw "No two of $($names.Count) recruits can doctor, farm and smith" }
+    $joined = Say 'foundry recruit'
+    if ($joined -notmatch '(\w+) joined') { throw "Recruit failed: $joined" }
+    $name = $Matches[1]
+    $names += $name
+    # A recruit with the Night Owl trait sleeps all day.
+    Say "foundry schedule $name day" | Out-Null
+    if (Takes $name) { $able += $name }
+}
+$a, $e = $able[0], $able[1]
+$b, $c, $d = @($names | Where-Object { $_ -ne $a -and $_ -ne $e })[0..2]
 Note "doctor $a; patients $b $c $d; farmer and smith $e"
 foreach ($n in $names) { Cmd "tag @e[type=foundry_settlements:colonist,name=$n,limit=1] add fs_$n" | Out-Null }
 Cmd "setblock $store minecraft:chest" | Out-Null
