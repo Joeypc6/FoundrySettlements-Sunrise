@@ -81,10 +81,16 @@ function Fighter([double] $x, [double] $z) {
     }
     throw 'No recruit can fight'
 }
-# A barbarian that stands and takes it.
+# A barbarian that stands and takes it. An earlier one may outlive its kill command, so each new one gets its own tag.
+$script:foes = 0
 function Foe([string] $at) {
+    Try-Cmd 'tag @e[type=foundry_settlements:barbarian] add fs337old'
+    Try-Cmd 'tp @e[tag=fs337old] 300 100 300'
+    Try-Cmd 'kill @e[tag=fs337old]'
     Say 'foundry debug raider barbarian melee' | Out-Null
-    $foe = '@e[type=foundry_settlements:barbarian,limit=1]'
+    $script:foes++
+    Try-Cmd "tag @e[type=foundry_settlements:barbarian,tag=!fs337old,limit=1] add fs337foe$script:foes"
+    $foe = "@e[tag=fs337foe$script:foes,limit=1]"
     Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
     Try-Cmd "attribute $foe minecraft:max_health base set 1000"
     Try-Cmd "data merge entity $foe {Health:1000f}"
@@ -183,7 +189,7 @@ Part 'armour' {
     foreach ($piece in @('head', 'diamond_helmet'), @('chest', 'diamond_chestplate'), @('legs', 'diamond_leggings'), @('feet', 'diamond_boots')) {
         Cmd "item replace entity $w armor.$($piece[0]) with minecraft:$($piece[1])" | Out-Null
     }
-    Cmd 'summon minecraft:zombie 3.5 100 -14.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[fs337hit]}' | Out-Null
+    Cmd 'summon minecraft:husk 3.5 100 -14.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[fs337hit]}' | Out-Null
     Ctl wait 40 | Out-Null
     $pieces = (Nbt $w 'equipment')
     Note "armour on $worn after two seconds: $pieces"
@@ -191,8 +197,9 @@ Part 'armour' {
     Camera 4.0 101 -4.5 180 20
     Evidence-Shot 'r4-armour'
     $before = @((Health $b), (Health $w))
-    foreach ($blow in 1..6) {
-        foreach ($t in $b, $w) { Try-Cmd "damage $t 3 minecraft:mob_attack by @e[tag=fs337hit,limit=1]" }
+    # Each blow lands on a random part, so many light ones: a few could all miss the armour.
+    foreach ($blow in 1..12) {
+        foreach ($t in $b, $w) { Try-Cmd "damage $t 1.5 minecraft:mob_attack by @e[tag=fs337hit,limit=1]" }
         Ctl wait 16 | Out-Null
     }
     $lost = @(($before[0] - (Health $b)), ($before[1] - (Health $w)))
