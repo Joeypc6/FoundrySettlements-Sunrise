@@ -980,6 +980,8 @@ pub struct Runtime {
     pub(crate) hive_lacks: HashMap<ColonistId, HashMap<String, u64>>,
     /// When a colonist outside its allowed area may next be walked back.
     pub(crate) area_back: HashMap<ColonistId, u64>,
+    /// Per-tick cache of cells already occupied or claimed by colonists returning to an allowed area.
+    pub(crate) area_taken: Option<(u64, HashSet<Pos>)>,
     /// Herd animals starving with nothing to eat in their allowed area: they may leave it.
     pub(crate) area_starved: HashSet<u128>,
     pub(crate) home: super::areas::HomeCache,
@@ -7835,6 +7837,10 @@ impl Camp {
             if !super::body_look::can_wear(&self.colonists[i].body, slot) {
                 continue;
             }
+            // A pumpkin, head or elytra is on by a player's hand: no armour from stock replaces it.
+            if worn.get(&slot).is_some_and(|a| Slot::of_curio(a).is_some()) {
+                continue;
+            }
             let have = worn.get(&slot).map(|a| (!tainted_worn.contains(&slot), w.armour_rank(a)));
             let carried = cargo
                 .iter()
@@ -8062,7 +8068,7 @@ pub fn is_combat_weapon(item: &str) -> bool {
 
 pub fn gear_matches(slot: Slot, item: &str) -> bool {
     match slot {
-        Slot::Head | Slot::Chest | Slot::Legs | Slot::Feet => Slot::of_armour(item) == Some(slot),
+        Slot::Head | Slot::Chest | Slot::Legs | Slot::Feet => Slot::of_worn(item) == Some(slot),
         Slot::MainHand => is_combat_weapon(item),
         Slot::OffHand => false,
     }

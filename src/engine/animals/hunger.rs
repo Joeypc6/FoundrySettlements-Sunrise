@@ -143,11 +143,7 @@ fn consume_hand_one(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand) ->
 }
 
 fn spawn_happy(host: &mut dyn ServerHost, entity: EntityRef) {
-    let Some(&key) = HAPPY.get() else { return };
-    let Some(level) = host.level(crate::engine::DIMENSION) else { return };
-    let Some(pos) = entity.position(&*host) else { return };
-    let options = ParticleOptions::simple(key);
-    let _ = level.send_particles(host, &options, None, [pos[0], pos[1] + 0.8, pos[2]], [0.3, 0.3, 0.3], 0.02, 5);
+    super::tame::spawn_particles(host, entity, HAPPY.get(), 5);
 }
 
 /// Applies or clears the malnutrition movement speed modifier (`x(1 - severity / 2)`).

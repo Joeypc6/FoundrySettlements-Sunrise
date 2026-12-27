@@ -1,6 +1,7 @@
 //! #854: named allowed areas for colonists and animals, the panic switch and the home area.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
@@ -586,7 +587,31 @@ pub(crate) fn come_back(camp: &mut Camp, i: usize, w: &dyn World, pos: Vec3, now
     if camp.rt.area_back.get(&id).is_some_and(|&until| now < until) || c.hunger < STARVING && camp.food_source(i, w, now).is_some() {
         return false;
     }
-    let spot = nearest_stand(&area.cells.0, w, here, |p| !camp.burning_cell(p) && !super::infest::forbids(camp, c, p));
+    // Sent to one cell, a crowd shoves its own out of the area again.
+    // Cache occupied/claimed cells once per tick so large panics stay O(N) instead of O(N^2).
+    let mut taken = match camp.rt.area_taken.take() {
+        Some((tick, set)) if tick == now => set,
+        _ => camp
+            .colonists
+            .iter()
+            .flat_map(|o| {
+                let bound = o.task.as_ref().filter(|t| t.kind == TaskKind::Loiter).and_then(|t| t.stages.front()).map(|s| s.at);
+                [bound, w.colonist_pos(o.id).map(block_of)]
+            })
+            .flatten()
+            .collect(),
+    };
+    let c = &camp.colonists[i];
+    let Some(area) = of(camp, c) else {
+        camp.rt.area_taken = Some((now, taken));
+        return false;
+    };
+    let open = |p| !camp.burning_cell(p) && !super::infest::forbids(camp, c, p);
+    let spot = nearest_stand(&area.cells.0, w, here, |p| open(p) && !taken.contains(&p)).or_else(|| nearest_stand(&area.cells.0, w, here, open));
+    if let Some(spot) = spot {
+        taken.insert(spot);
+    }
+    camp.rt.area_taken = Some((now, taken));
     camp.rt.area_back.insert(id, now + BACK_EVERY);
     let c = &mut camp.colonists[i];
     match spot {

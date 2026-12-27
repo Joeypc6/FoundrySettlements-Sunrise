@@ -3069,7 +3069,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn animal_busy(&self, handle: u64) -> bool {
-        self.creature(handle).is_some_and(|e| super::animals::trained::is_busy(e.id().get()) || e.leash_holder(&**self.host.borrow()).is_some())
+        self.creature(handle).is_some_and(|e| super::animals::trained::is_busy(e.id().get()) || super::animals::pens::on_lead(e.leash_holder(&**self.host.borrow())))
     }
 
     fn shut_way(&mut self, p: Pos) -> bool {

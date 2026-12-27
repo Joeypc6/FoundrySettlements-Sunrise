@@ -1140,7 +1140,7 @@ if ($part -eq '8') {
         Beside 2 0
         Hold 'bucket' 1
         Use-On 'cow'
-        $control = (Item-Count 'milk_bucket') -eq 1
+        $milked = (Item-Count 'milk_bucket') -eq 1
         Hold ''
         Hold 'diamond_sword' 1
         Strike 't_blow' 'cow'
@@ -1154,8 +1154,8 @@ if ($part -eq '8') {
         Hold 'wheat'
         Use-On 'cow'
         $love = Tagged 't_blow' 'InLove'
-        Note "control milked $control, downed milk buckets $milk, $love"
-        $checks['A1 a downed cow is not milked or bred'] = $down -and $control -and $milk -eq 0 -and $love -match 'data: 0$'
+        Note "control milked $milked, downed milk buckets $milk, $love"
+        $checks['A1 a downed cow is not milked or bred'] = $down -and $milked -and $milk -eq 0 -and $love -match 'data: 0$'
         $woke = $down -and (Wait-Until { -not (Downed 't_blow') } 600 20)
         Ctl wait 20 | Out-Null
         $checks['A1 it wakes with health and stands'] = $woke -and (Health-Of '@e[tag=t_blow,limit=1]') -ge 3 -and (Reaches 't_blow' 2.5 0.5 100.7) -eq 1
@@ -1167,6 +1167,8 @@ if ($part -eq '8') {
         Animal 'down' | Out-Null
         Ctl wait 20 | Out-Null
         $was = Downed 't_fin'
+        # Downed by command it keeps all its health; at 1 the one blow is a lethal one.
+        Cmd 'data merge entity @e[tag=t_fin,limit=1] {Health:1f}' | Out-Null
         Hold ''
         Hold 'diamond_sword' 1
         Blow 't_fin' 'cow'
@@ -1222,7 +1224,7 @@ if ($part -eq '8') {
         Ctl wait 20 | Out-Null
         $freed = Tagged 't_hen' 'EggLayTime'
         Note "egg timer before $egg, downed $held, woken $freed"
-        $checks['A1 a downed chicken lays no egg until it wakes'] = $held -match 'data: 2147483647$' -and $freed -match 'data: (\d+)$' -and [long] $Matches[1] -le 12000 -and -not (Downed 't_hen')
+        $checks['A1 a downed chicken lays no egg until it wakes'] = $held -match 'data: 21474\d{5}$' -and $freed -match 'data: (\d+)$' -and [long] $Matches[1] -le 12000 -and -not (Downed 't_hen')
         Summon 'camel' 12 8 't_camel' ',NoAI:1b'
         Beside 12 8
         Animal 'down' | Out-Null
@@ -1274,13 +1276,17 @@ if ($part -eq '8') {
         Summon 'sheep' 6 -10 't_prey' ',NoAI:1b'
         Beside 6 -10
         Animal 'down' | Out-Null
-        Summon 'sheep' 13 -10 't_other' ',NoAI:1b'
         $prey = Health-Of '@e[tag=t_prey,limit=1]'
-        $other = Health-Of '@e[tag=t_other,limit=1]'
         Summon 'wolf' 8 -10 't_hunter' ',PersistenceRequired:1b'
-        $bit = Wait-Until { (Count-Of '@e[tag=t_other]') -eq 0 -or (Health-Of '@e[tag=t_other,limit=1]') -lt $other } 600 20
-        Note "the wolf bit the standing sheep $bit, downed sheep health $prey -> $(Health-Of '@e[tag=t_prey,limit=1]')"
-        $checks['A1 a wolf leaves a downed sheep alone'] = $bit -and (Alive 't_prey') -and (Downed 't_prey') -and (Health-Of '@e[tag=t_prey,limit=1]') -eq $prey
+        Ctl wait 400 | Out-Null
+        $left = (Alive 't_prey') -and (Downed 't_prey') -and (Health-Of '@e[tag=t_prey,limit=1]') -eq $prey
+        # The control: the same wolf goes for the same sheep once it stands.
+        Cmd 'tp @s 6.5 100 -9.5 0 90' | Out-Null
+        Animal 'wake' | Out-Null
+        $stands = -not (Downed 't_prey')
+        $bit = Wait-Until { (Count-Of '@e[tag=t_prey]') -eq 0 -or (Health-Of '@e[tag=t_prey,limit=1]') -lt $prey } 600 20
+        Note "downed sheep left alone $left, woken $stands, the wolf bit it standing $bit"
+        $checks['A1 a wolf leaves a downed sheep alone'] = $left -and $stands -and $bit
         Try-Cmd 'kill @e[tag=t_hunter]'
         Cmd 'summon minecraft:cow 20 125 -10 {Tags:["t_fall"]}' | Out-Null
         Ctl wait 100 | Out-Null

@@ -454,6 +454,11 @@ fn parse_tree() -> Tree {
         let depth = r.parent.as_ref().and_then(|p| index.get(p)).map_or(1, |&i| nodes[i].depth + 1);
         let units = (f64::from(BASE_UNITS) * mult(&branches, &r.branch) * f64::from(1u32 << (depth - 1).min(20))).round() as u32;
         let icon = r.icon.and_then(|i| i.item).unwrap_or_else(|| "minecraft:book".to_owned());
+        let icon = match icon.strip_prefix("foundry_settlements:hut_") {
+            Some("home") => "foundry_settlements:hut_residence".to_owned(),
+            Some(hut) => format!("foundry_settlements:hut_{}", building::canonical(hut).expect("a research icon names a hut")),
+            None => icon,
+        };
         index.insert(r.id.clone(), nodes.len());
         nodes.push(TreeNode {
             id: r.id,

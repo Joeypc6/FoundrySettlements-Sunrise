@@ -62,7 +62,10 @@ impl C<'_> {
     pub(super) fn paper_sub(&mut self, page: Page, open: Option<String>, title: &Txt, sub: &Txt) {
         let (title, sub) = (self.txt(title), self.txt(sub));
         // "Ironhold - stock" under the open chip "Stock" says nothing new.
-        let said = |open: &String| title.to_lowercase().ends_with(&open.to_lowercase());
+        let said = |open: &String| {
+            let (title, open) = (title.to_lowercase(), open.to_lowercase());
+            title.strip_suffix(&open).is_some_and(|before| before.is_empty() || before.ends_with(" - "))
+        };
         let title = if open.as_ref().is_some_and(|open| !said(open)) { title } else { String::new() };
         let room = page.inner_w();
         if title.is_empty() || sub.is_empty() {

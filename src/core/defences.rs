@@ -514,6 +514,7 @@ impl Camp {
     pub(crate) fn spread_foam(&mut self, w: &mut dyn World, at: Pos, now: u64) {
         let mut events = Vec::new();
         self.fires.foam(at, now, &mut events);
+        self.fires.smother(w, at);
         self.fire_events(w, events);
         for (dx, dz) in (-2..=2).flat_map(|x| (-2..=2).map(move |z| (x, z))).filter(|(x, z)| (x + z) % 2 == 0) {
             self.defer_filth([at[0] + dx, at[1], at[2] + dz], super::filth::Kind::Foam, 1);

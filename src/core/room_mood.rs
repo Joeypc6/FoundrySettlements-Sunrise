@@ -238,9 +238,10 @@ fn pass(c: &Colonist, rooms: &RoomBook, w: &dyn World, now: u64) -> RoomMood {
 }
 
 impl Colonist {
-    /// Everything on this colonist's mind and what it does to the mood: its thoughts, then those about rooms and beauty.
+    /// Everything on this colonist's mind and what it does to the mood: its thoughts, tonics, then rooms and beauty.
     pub fn mood_lines(&self, now: u64) -> Vec<(Line, i32)> {
         let mut lines = self.thoughts.lines(now);
+        lines.extend(self.tonics.mood_lines(now));
         lines.extend(self.room_mood.thoughts(now).into_iter().map(|(line, raw)| (line, raw * SCALE)));
         lines
     }

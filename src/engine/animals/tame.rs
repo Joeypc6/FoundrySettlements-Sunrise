@@ -195,12 +195,30 @@ fn untrack(id: u32) {
     }
 }
 
-fn spawn_particles(host: &mut dyn ServerHost, entity: EntityRef, key: Option<&ParticleKey>, count: i32) {
+/// Just above the body and as wide as it; a body lying on its side is as high as its type is wide.
+fn over_body(p: [f64; 3], size: Option<[f64; 2]>, lying: bool) -> ([f64; 3], [f64; 3]) {
+    let [width, height] = size.unwrap_or([0.9, 1.4]);
+    let height = if lying { width } else { height };
+    let wide = (width * 0.35).max(0.25);
+    ([p[0], p[1] + height + 0.25, p[2]], [wide, 0.2, wide])
+}
+
+pub(super) fn spawn_particles(host: &mut dyn ServerHost, entity: EntityRef, key: Option<&ParticleKey>, count: i32) {
     let Some(&key) = key else { return };
     let Some(level) = host.level(crate::engine::DIMENSION) else { return };
     let Some(pos) = entity.position(&*host) else { return };
     let options = ParticleOptions::simple(key);
-    let _ = level.send_particles(host, &options, None, [pos[0], pos[1] + 0.8, pos[2]], [0.35, 0.35, 0.35], 0.02, count);
+    let flags = live_flags(&*host, entity);
+    let lying = flags.downed || flags.corpse;
+    // A sleeping pose has a tiny box of its own, so a lying body is sized from its type.
+    let size = if lying {
+        let scale = if flags.baby { 0.5 } else { 1.0 };
+        host.entity_type_dimensions(&crate::engine::kind_of(&*host, entity)).map(|d| [f64::from(d.width) * scale, f64::from(d.height) * scale])
+    } else {
+        entity.dimensions(&*host)
+    };
+    let (at, spread) = over_body(pos, size, lying);
+    let _ = level.send_particles(host, &options, None, at, spread, 0.02, count);
 }
 
 pub(super) fn spawn_hearts(host: &mut dyn ServerHost, entity: EntityRef) {
@@ -753,6 +771,13 @@ fn mod_owner(host: &mut dyn ServerHost, animal: EntityRef, def: &AnimalDef) -> O
     animal.nbt(host).and_then(|saved| saved_owner(&saved, own))
 }
 
+/// Whether someone already has this animal: tamed the game's way, Foundry's, or its own mod's.
+pub(crate) fn has_keeper(host: &mut dyn ServerHost, animal: EntityRef, def: Option<&AnimalDef>) -> bool {
+    host.living(animal).and_then(|l| l.is_tamed(&*host)) == Some(true)
+        || super::table::get(animal.id().get()).tamed
+        || def.is_some_and(|d| mod_owner(host, animal, d).is_some())
+}
+
 fn handled_by_own_mod(host: &mut dyn ServerHost, animal: EntityRef, def: &AnimalDef) -> bool {
     let owner = mod_owner(host, animal, def);
     core_tame::own_mod_handles(def, owner)
@@ -1140,6 +1165,18 @@ mod tests {
         assert!(q.is_empty(), "one young per breeding");
         let mut q = born();
         assert!(take_born(&mut q, "minecraft:cow", [3.5, 64.0, 7.5], 101 + BORN_WAIT).is_none() && q.is_empty());
+    }
+
+    #[test]
+    fn a_large_mod_mobs_particles_show_above_its_body() {
+        for size in [[0.9, 1.4], [0.4, 0.3], [3.0, 4.0], [4.8, 4.6]] {
+            for (lying, high) in [(false, size[1]), (true, size[0])] {
+                let (at, spread) = over_body([10.0, 64.0, -3.0], Some(size), lying);
+                assert!(at[1] - spread[1] > 64.0 + high, "{size:?} lying={lying}: inside the body");
+                assert!(at[1] < 64.0 + high + 0.5, "{size:?} lying={lying}: far above it");
+                assert!(spread[0] <= size[0] / 2.0 + 0.1, "{size:?}: far off to the side");
+            }
+        }
     }
 
     #[test]
