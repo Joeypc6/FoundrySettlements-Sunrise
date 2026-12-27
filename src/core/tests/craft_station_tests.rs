@@ -121,7 +121,7 @@ fn a_campfire_cooks_four_at_a_time_and_the_food_is_stored() {
     let (mut m, mut camp) = setup("minecraft:campfire", vec![steak()], &[(BEEF, 6)]);
     order(&mut camp, &m, STEAK, 6).unwrap();
     assert!(run(&mut camp, &mut m, 6000, |_, m| on_fire(m) == 4));
-    assert_eq!(in_stock(&m, BEEF), 0);
+    assert_eq!(in_stock(&m, BEEF), 2, "the rest waits for the fire");
     pop(&mut m);
     assert!(run(&mut camp, &mut m, 6000, |_, m| on_fire(m) == 2));
     pop(&mut m);
