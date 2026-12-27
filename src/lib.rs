@@ -547,7 +547,8 @@ impl Hooks for Mod {
         if event.kind == engine::COLONIST {
             event.chance = 0.0;
         } else if host.entity(event.entity).and_then(|e| e.tags(&*host)).is_some_and(|t| t.contains(crate::core::mobs::TAG_RISEN)) {
-            event.chance = 1.0;
+            // The game would drop it on a player's kill only, worn at random: `risen::living_drops` drops all of it.
+            event.chance = 0.0;
         }
     }
 

@@ -138,6 +138,17 @@ pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>)
     }
 }
 
+/// All a risen one still wears and holds falls with them, as it was, whoever the killer is.
+pub fn living_drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) {
+    let Some(entity) = host.entity(event.entity) else { return };
+    if !entity.tags(&*host).is_some_and(|t| t.contains(TAG_RISEN)) {
+        return;
+    }
+    let Some(at) = entity.position(&*host) else { return };
+    let worn = graves::equipment(host, entity);
+    event.drops.extend(worn.into_iter().map(|(_, stack)| ItemDrop::new(stack, at, [0.0, 0.2, 0.0], 10)));
+}
+
 fn settle_deaths(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) {
     let deaths = std::mem::take(&mut *DEATHS.lock().unwrap_or_else(|e| e.into_inner()));
     for Death { uuid, pos } in deaths {

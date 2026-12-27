@@ -173,6 +173,7 @@ pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>)
 }
 
 pub fn living_drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
+    risen::living_drops(host, event);
     beasts::living_drops(host, event)
 }
 
