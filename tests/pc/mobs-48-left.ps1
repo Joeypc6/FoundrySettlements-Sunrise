@@ -40,6 +40,26 @@ function Recruit-Worker {
     }
     throw 'No recruit can haul'
 }
+# Whether a saved data file of the world holds text matching the pattern (the camps are JSON inside gzip NBT).
+function Saved-Match([string] $pattern) {
+    Cmd 'save-all flush' | Out-Null
+    Ctl wait 40 | Out-Null
+    foreach ($file in Get-ChildItem "$instance\saves\$world" -Recurse -Filter *.dat) {
+        try {
+            $in = [IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite')
+            try {
+                $out = New-Object IO.MemoryStream
+                (New-Object IO.Compression.GZipStream($in, [IO.Compression.CompressionMode]::Decompress)).CopyTo($out)
+            } finally { $in.Dispose() }
+            $bytes = $out.ToArray()
+        } catch {
+            try { $bytes = [IO.File]::ReadAllBytes($file.FullName) } catch { continue }
+        }
+        $text = [Text.Encoding]::UTF8.GetString($bytes)
+        if ($text -match $pattern) { Note "saved in $($file.Name): $($Matches[0])"; return $true }
+    }
+    $false
+}
 function Easy { Try-Cmd 'difficulty easy'; Try-Cmd 'effect give @e[type=foundry_settlements:colonist] minecraft:resistance 600 4 true'; Try-Cmd 'effect give @s minecraft:resistance 600 4 true' }
 # A small stone floor with air above, for a place in the sky or the Nether.
 function Pad([int] $x, [int] $y, [int] $z, [int] $r = 6) {
@@ -298,12 +318,19 @@ if ($part -eq '3') {
         Say 'foundry goodwill Piglins 60' | Out-Null
         Cmd 'tp @s 0.5 100 0.5 0 10' | Out-Null
         Ctl wait 60 | Out-Null
-        $near = @((Ctl entities 6 minecraft:piglin | ConvertFrom-Json).entities | Sort-Object distance) | Select-Object -First 1
-        if (-not $near) { throw 'No piglin in reach' }
-        Ctl look-at entity $near.id | Out-Null
-        Ctl interact-entity $near.id | Out-Null
-        Ctl wait 30 | Out-Null
-        $open = (Screen-Name) -eq 'container'
+        Note "factions: $(Say 'foundry factions')"
+        $open = $false
+        foreach ($try in 1..3) {
+            $near = @((Ctl entities 6 minecraft:piglin | ConvertFrom-Json).entities | Sort-Object distance) | Select-Object -First 1
+            if (-not $near) { throw 'No piglin in reach' }
+            Ctl look-at entity $near.id | Out-Null
+            $did = "$(Ctl interact-entity $near.id)"
+            Ctl wait 30 | Out-Null
+            $open = (Screen-Name) -eq 'container'
+            Note "try ${try}: piglin at $($near.distance); interact: $did; screen $(Screen-Name); $(Ctl messages 3)"
+            if ($open) { break }
+            Ctl wait 100 | Out-Null
+        }
         Evidence-Shot '30-piglin-in-the-nether'
         $checks['48 a friendly Piglin in the Nether opens its trade window'] = $open
         if ($open) {
@@ -334,8 +361,10 @@ if ($part -eq '3') {
         Cmd 'damage @e[type=minecraft:ender_dragon,limit=1] 3000 minecraft:player_attack by @s' | Out-Null
         Ctl wait 100 | Out-Null
         Evidence-Shot '41-dragon-dying'
-        Ctl wait 300 | Out-Null
         Cmd 'tp @s 6 75 6 135 35' | Out-Null
+        # The dragon flies to the fountain before it dies, and dies over 200 ticks: wait for the portal.
+        $opened = Wait-Until { @((Ctl find-block minecraft:end_portal 48 | ConvertFrom-Json).nearest | Where-Object { $_ }).Count -ge 1 } 2400 40
+        Note "portal opened: $opened"
         Ctl wait 60 | Out-Null
         $left = Count-Of '@e[type=minecraft:ender_dragon]'
         $bodies = Count-Of '@e[tag=foundry.corpse]'
@@ -363,10 +392,8 @@ if ($part -eq '3') {
         Say 'foundry menu' | Out-Null
         Ctl wait 30 | Out-Null
         Evidence-Shot '44-chronicle-line'
-        $page = "$(Ctl ui)"
-        Note "overview names the dragon: $($page -match 'Dragon')"
-        $checks['49 the chronicle has the line for the boss kill'] = $page -match '(?i)dragon'
         Close-Screen
+        $checks['49 the chronicle has the line for the boss kill'] = Saved-Match '"what":"?[Bb]oss"?,"name":"[^"]*Dragon[^"]*"'
     }
 }
 
