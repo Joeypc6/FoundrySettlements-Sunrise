@@ -61,8 +61,8 @@ function Fresh-Husk($lane) {
     Summon-Husk $lane
 }
 
-# A backstory can rule Guard out (run x-bow93-2 drew a Temple Novice): such a recruit is shut in a glass pen.
-Cmd 'fill -8 99 12 -4 102 16 minecraft:glass hollow' | Out-Null
+# A backstory can rule Guard out (run x-bow93-2 drew a Temple Novice): such a recruit is stood still in a far corner.
+# (A glass pen did not hold one: the mod frees a trapped colonist, who then walked through a lane, run x-bow93-12.)
 function Join-Guard {
     foreach ($try in 1..6) {
         $joined = Say 'foundry recruit'
@@ -70,8 +70,9 @@ function Join-Guard {
         $who = $Matches[1]
         try { Say "foundry priority $who guard 1" | Out-Null } catch {
             if ("$_" -notmatch 'will never work as') { throw }
-            Note "setup: $who cannot be a guard and goes in the pen"
-            Cmd "tp @e[type=foundry_settlements:colonist,name=$who,limit=1] -5.5 100 14.5" | Out-Null
+            Note "setup: $who cannot be a guard and waits in the corner"
+            Cmd "tp @e[type=foundry_settlements:colonist,name=$who,limit=1] -18.5 100 -6.5" | Out-Null
+            Cmd "data merge entity @e[type=foundry_settlements:colonist,name=$who,limit=1] {NoAI:1b}" | Out-Null
             continue
         }
         Say "foundry priority $who guard 0" | Out-Null
@@ -133,6 +134,7 @@ while ((Seconds-Left) -gt 45 -and @($lanes | Where-Object { $_.hits + $_.misses 
         $stuck = Count-Of "@e[type=minecraft:arrow,$box,nbt={inGround:1b}]"
         if ($stuck) {
             $lane.misses += $stuck
+            Note "$($lane.name) miss $($lane.misses), $(Game-Time)"
             Cmd "kill @e[type=minecraft:arrow,$box,nbt={inGround:1b}]" | Out-Null
         }
     }
