@@ -46,11 +46,12 @@ BOW_COLOURS = {
     "recurve_bow": (ramp("2a1410 522b1d 804b30 ad7048"), ramp("14251f 23443a 38695a 55907c")),
     "greatbow": (ramp("1b130e 3a281c 573d2a 775639"), ramp("41291a 6d482e 9c7046 c89a66")),
 }
-# Where the hand sits when vanilla's own pose is wrong: a spear and an ikwa are held along the shaft, not by its end, and the
-# greatbow is larger than a bow. Rotation stays vanilla's: (view, rotation, translation, scale), right hand.
+# Where the hand sits when vanilla's own pose is wrong: a spear and an ikwa are held along the shaft, not by its end, with the
+# whole head in the player's own view, and the
+# greatbow is larger than a bow: (view, rotation, translation, scale), right hand.
 POSES = {
-    "spear": (("thirdperson", (0, -90, 55), (0, 2, 0.5), 1.2),),
-    "ikwa": (("thirdperson", (0, -90, 55), (0, 3.2, 0.5), 1),),
+    "spear": (("thirdperson", (0, -90, 55), (0, 2, 0.5), 1.2), ("firstperson", (0, -90, 30), (1.5, 2.9, -3), 0.85)),
+    "ikwa": (("thirdperson", (0, -90, 55), (0, 3.2, 0.5), 1), ("firstperson", (0, -90, 30), (1.5, 2.8, -2.5), 0.8)),
     "greatbow": (("thirdperson", (-80, 260, -40), (-1, -2, 2.5), 1.1), ("firstperson", (0, -90, 25), (1.13, 3.2, 1.13), 0.8)),
 }
 HORN_AND_STRING = dict(zip("hHs", ramp("c2ad84 efe3c4 4b4845")))
