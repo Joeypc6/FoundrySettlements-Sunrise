@@ -201,7 +201,7 @@ fn run_event(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: 
                 affected += 1;
             }
             events::record_fired(&mut state.camps[ci], kind, now, format!("{affected} {species}"), &settings);
-            tell(host, &state.camps[ci], || trx!("message.foundry_settlements.mobs_event_insanity", "A %s has gone mad!", lang::entity(&species)));
+            tell(host, &state.camps[ci], || trx!("message.foundry_settlements.mobs_event_insanity", "The %s has gone mad!", lang::entity(&species)));
             state.dirty = true;
             Ok(affected)
         }

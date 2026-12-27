@@ -163,7 +163,10 @@ function Build-Colony {
     Say "foundry zone stockpile $(At -4 100 -6) $(At 2 100 -6)" | Out-Null
     Say "foundry zone farm $(At 8 99 -18) $(At 16 99 -14)" | Out-Null
     Say 'foundry learn masonry' | Out-Null
-    Say "foundry priority $($names[0]) guard 1" | Out-Null
+    # Traits are rolled: the first recruit who will fight stands guard.
+    $guard = $null
+    foreach ($n in $names) { try { Say "foundry priority $n guard 1" | Out-Null; $guard = $n; break } catch { Note "no guard: $_" } }
+    if (-not $guard) { throw 'Nobody will stand guard' }
 
     # One workplace standing, so that there is something to upgrade, then one house order and the upgrade.
     $hut = Say "foundry build farm_hut $(At -22 100 -20) 0"
