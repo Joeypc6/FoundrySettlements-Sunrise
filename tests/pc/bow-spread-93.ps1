@@ -69,6 +69,8 @@ function Join-Guard {
 
 Go 0.5 100 20.5 0 0
 Say 'foundry found BowTest' | Out-Null
+# Husks count as animals the mod can knock out (run x-bow93-5): a knocked-out one is finished by hand, not shot.
+Say 'foundry config animal_downed false' | Out-Null
 foreach ($lane in $lanes) {
     $who = Join-Guard
     $lane.who = $who
@@ -95,6 +97,9 @@ while ((Seconds-Left) -gt 45 -and @($lanes | Where-Object { $_.hits + $_.misses 
     Ctl wait 40 | Out-Null
     $polls++
     foreach ($lane in $lanes) {
+        # Thirty arrows a lane: what is shot after that is not counted.
+        if ($lane.hits + $lane.misses -ge 30) { continue }
+        if ($polls % 20 -eq 0) { Cmd "item replace entity @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] weapon.offhand with minecraft:arrow 64" | Out-Null }
         if ($polls % 5 -eq 1) {
             $now = Archer-Of $lane.who
             $off = [math]::Round([math]::Abs($now.x - $lane.x - 0.5) + [math]::Abs($now.z - $lane.z - 0.5), 1)
@@ -126,12 +131,21 @@ foreach ($lane in $lanes) {
     Note "SPREAD93 $($lane.name) held: $(($lane.hands.GetEnumerator() | ForEach-Object { "'$($_.Key)' x$($_.Value)" }) -join ', '); furthest from the mark $($lane.moved)"
 }
 $near, $far = $lanes
-# #93: the overlay draws no box for a lost limb (pictures 03 and 03a of run r-injuries-5 still showed them).
-Say "foundry body set $($near.who) left_arm missing" | Out-Null
+# #93: the overlay draws no box for a lost limb (pictures 03 and 03a of run r-injuries-5 still showed them). The
+# archer stands still, facing the camera, with both arms first and then without the left one.
+Say "foundry priority $($near.who) guard 0" | Out-Null
+Try-Cmd 'kill @e[type=minecraft:husk]'
+Try-Cmd 'kill @e[type=minecraft:arrow]'
+$archer = "@e[type=foundry_settlements:colonist,name=$($near.who),limit=1]"
+Go 0.5 100 -5.5 0 15
+Cmd "data merge entity $archer {NoAI:1b}" | Out-Null
+Cmd "tp $archer 0.5 100 -2.5 180 0" | Out-Null
 Say 'foundry debug hitboxes' | Out-Null
-$at = Archer-Of $near.who
-Go $at.x 100 ($at.z - 3) 0 15
-Ctl wait 30 | Out-Null
+Ctl wait 60 | Out-Null
+Evidence-Shot 'both-arms-outline'
+Say "foundry body set $($near.who) left_arm missing" | Out-Null
+Cmd "tp $archer 0.5 100 -2.5 180 0" | Out-Null
+Ctl wait 60 | Out-Null
 Evidence-Shot 'lost-arm-outline'
 $enough = ($near.hits + $near.misses) -ge 30 -and ($far.hits + $far.misses) -ge 30
 $nearShare = if ($enough) { $near.hits / ($near.hits + $near.misses) } else { -1 }
