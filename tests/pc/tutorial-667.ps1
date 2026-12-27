@@ -318,7 +318,8 @@ if ($part -eq '2') {
 
     Step 'health_mood.wounds' { Window "foundry menu $($names[0]) body"; Pic 'health'; Close-Screen }
     Step 'health_mood.doctor' { Hut 'hospital' -8 -16; Hire 'hospital' }
-    Step 'health_mood.sickbed' { Order-At 2 "block__$ns`__hospital_bed" -6 6; Complete } 200
+    # The Hospital has beds of its own, so the step for a hospital bed holds as soon as the Hospital stands.
+    Check "the Hospital's own bed meets the sickbed step, shown: $(Shown-Title)" ((Shown-Title) -eq (Title 'health_mood.medicine'))
     Step 'health_mood.medicine' { Stock "$ns`:herbal_medicine" 4 }
     Step 'health_mood.mood' { Window "foundry menu $($names[0]) mood"; Pic 'mood'; Close-Screen }
     Step 'health_mood.fun' { Order-At 2 "block__$ns`__game_of_ur_board" -2 6; Complete } 500
@@ -362,16 +363,17 @@ if ($part -eq '2') {
         for ($i = 0; $i -lt 10 -and -not (Ticked-Line 'materials_power.smelt'); $i++) { Cmd 'tick sprint 600' | Out-Null; Start-Sleep 3 }
     } 200
     Try-Cmd 'clear @s'
-    Step 'materials_power.generator' { Order-At 1 "block__$ns`__solar_panel_ulv" -10 -6; Complete } 200
+    # West of the beds: the Hospital's plot, with room for its upgrades, reaches far south.
+    Step 'materials_power.generator' { Order-At 1 "block__$ns`__solar_panel_ulv" -14 0; Complete } 200
     Step 'materials_power.machine' {
         Cmd "give @s $ns`:electric_light 1" | Out-Null
         Cmd "give @s $ns`:copper_cable_1x 8" | Out-Null
-        Go -7.5 100 -8.5 0 40
+        Go -10.5 100 -2.5 0 40
         Ctl wait 10 | Out-Null
-        Ctl place -7 100 -6 --item "$ns`:electric_light" | Out-Null
+        Ctl place -11 100 0 --item "$ns`:electric_light" | Out-Null
         Still-Open 'materials_power.machine' 'with a lamp and no cable'
-        Ctl place -9 100 -6 --item "$ns`:copper_cable_1x" | Out-Null
-        Ctl place -8 100 -6 --item "$ns`:copper_cable_1x" | Out-Null
+        Ctl place -13 100 0 --item "$ns`:copper_cable_1x" | Out-Null
+        Ctl place -12 100 0 --item "$ns`:copper_cable_1x" | Out-Null
     } 300
     Try-Cmd 'clear @s'
 
