@@ -233,7 +233,8 @@ Part 'bow' {
     Note "bow: after $(Say "foundry info $archer")"
     $checks['5 shoots a bow with arrows from stock'] = $shot -and (Held $a) -match 'minecraft:bow' -and $left -lt 64
     Try-Cmd "kill $foe"
-    Try-Cmd "kill $(Sel $archer)"
+    # Kept alive, so no later recruit takes its name; without the bow it shoots nothing more.
+    Try-Cmd "item replace entity $a weapon.mainhand with minecraft:air"
     Try-Cmd "setblock $near minecraft:air"
 }
 
