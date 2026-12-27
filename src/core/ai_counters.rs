@@ -221,7 +221,9 @@ impl Camp {
                 watch.counts.held_up_ticks += u64::from(held_up.is_some());
             }
             if let Some((_, Some(what))) = &seen.idle {
-                *ai.held.entry(what.clone()).or_default() += 1;
+                if ai.held.len() < NOTE_CAP || ai.held.contains_key(what) {
+                    *ai.held.entry(what.clone()).or_default() += 1;
+                }
             }
             let watch = ai.entry(id);
             watch.idle_run = match seen.idle {
