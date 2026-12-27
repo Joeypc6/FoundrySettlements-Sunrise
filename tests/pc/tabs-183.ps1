@@ -337,7 +337,7 @@ if ($part -eq '2') {
             Say "foundry menu $n body" | Out-Null
             Ctl wait 20 | Out-Null
             Evidence-Shot "40-self-tend-$kind"
-            Scroll-Shot -9 "41-self-tend-$kind-wounds"
+            Scroll-Shot -3 "41-self-tend-$kind-wounds"
             Close-Screen
             Say "foundry body heal $n" | Out-Null
         }
