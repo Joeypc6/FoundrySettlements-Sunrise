@@ -385,8 +385,14 @@ if ($part -eq '3') {
         -1
     }
 
+    # A colonist keeps armour and swords it picks up and stores other tools, so stripped gear can be in four places.
+    function Worn([string] $name) { try { Text "data get entity $(Selector $name) equipment" } catch { '' } }
+    function Gear-Taken {
+        "$(Worn $hauler) $(Pack-Line $hauler) $(Text "data get block $chest Items") $((Ctl entities 32 minecraft:item) -join ' ')" -match 'iron_chestplate|iron_pickaxe'
+    }
+
     Run-Group '338 strip' {
-        Cmd "item replace entity $(Selector $victim) weapon.mainhand with minecraft:iron_sword" | Out-Null
+        Cmd "item replace entity $(Selector $victim) weapon.mainhand with minecraft:iron_pickaxe" | Out-Null
         Cmd "item replace entity $(Selector $victim) armor.chest with minecraft:iron_chestplate" | Out-Null
         Cmd "tp $(Selector $victim) 9 100 9" | Out-Null
         Ctl wait 20 | Out-Null
@@ -398,10 +404,10 @@ if ($part -eq '3') {
         Evidence-Shot '50-body-dressed'
         Say "foundry priority $hauler haul 1" | Out-Null
         Ctl wait 200 | Out-Null
-        $checks['338 with stripping off nothing is taken'] = (Slot-Of 'minecraft:iron_chestplate') -lt 0
+        $checks['338 with stripping off nothing is taken'] = -not (Gear-Taken)
         Say 'foundry corpse stripping on' | Out-Null
         Ctl wait 400 | Out-Null
-        $checks['338 a colonist body is left dressed while marked Don''t strip'] = (Slot-Of 'minecraft:iron_chestplate') -lt 0
+        $checks['338 a colonist body is left dressed while marked Don''t strip'] = -not (Gear-Taken)
         # A colonist's own body starts marked to keep its clothes; the player switches "Keep this one dressed" off in its window.
         if ((Say 'foundry corpses') -notmatch "$victim \([^)]*\) at (-?\d+) (-?\d+) (-?\d+)") { throw "No body for $victim" }
         $body = @([int] $Matches[1], [int] $Matches[2], [int] $Matches[3])
@@ -430,8 +436,11 @@ if ($part -eq '3') {
         Say 'foundry stock' | Out-Null
         Say 'foundry jobs' | Out-Null
         try { Note "player: $(Text 'data get entity @s Inventory')" } catch { Note "player: $_" }
-        $done = Wait-Until { (Slot-Of 'minecraft:iron_chestplate') -ge 0 -and (Slot-Of 'minecraft:iron_sword') -ge 0 } 2400 40
-        $checks['338 a colonist strips the body and stores the gear'] = $done
+        Wait-Until { (Slot-Of 'minecraft:iron_pickaxe') -ge 0 -and (Worn $hauler) -match 'iron_chestplate' } 2400 40 | Out-Null
+        $mark = '"foundry_settlements:tainted": \{[^}]*from: "' + $victim + '"'
+        $checks['338 a colonist strips the body and stores the tool, marked tainted'] = (Slot-Of 'minecraft:iron_pickaxe') -ge 0 -and (Text "data get block $chest Items") -match $mark
+        $worn = Worn $hauler
+        $checks['338 and wears the stripped armour, marked tainted'] = $worn -match 'iron_chestplate' -and $worn -match $mark
         # Where the gear is now, whatever the answer above.
         Note "chest: $(Text "data get block $chest Items")"
         Note "ground: $((Ctl entities 32 minecraft:item) -join ' ')"
@@ -450,19 +459,16 @@ if ($part -eq '3') {
     }
 
     Run-Group '338 taint' {
-        $slot = Slot-Of 'minecraft:iron_chestplate'
-        if ($slot -lt 0) { throw 'No stripped chestplate in stock' }
-        Say "foundry menu $hauler mood" | Out-Null
-        Ctl wait 20 | Out-Null
-        Evidence-Shot '60-mood-before'
-        Close-Screen
+        if ((Worn $hauler) -notmatch 'iron_chestplate') { throw 'The hauler wears no stripped chestplate' }
         Cmd 'gamemode survival' | Out-Null
         try {
             try { Cmd 'clear @s' | Out-Null } catch { }
             Cmd 'item replace entity @s armor.chest with minecraft:iron_chestplate' | Out-Null
             Ctl wait 20 | Out-Null
             $clean = Armor
-            Cmd "item replace entity @s armor.chest from block $chest container.$slot" | Out-Null
+            # The stripped piece moves from the colonist to the player and back.
+            Cmd "item replace entity @s armor.chest from entity $(Selector $hauler) armor.chest" | Out-Null
+            Cmd "item replace entity $(Selector $hauler) armor.chest with minecraft:air" | Out-Null
             Ctl wait 20 | Out-Null
             $tainted = Armor
             $worn = Text 'data get entity @s equipment'
@@ -477,6 +483,11 @@ if ($part -eq '3') {
             Ctl click-at 248 131 | Out-Null
             Ctl wait 20 | Out-Null
             Evidence-Shot '61-tainted-tooltip'
+            Close-Screen
+            Ctl wait 300 | Out-Null
+            Say "foundry menu $hauler mood" | Out-Null
+            Ctl wait 20 | Out-Null
+            Evidence-Shot '60-mood-without-the-armour'
             Close-Screen
             Cmd "item replace entity $(Selector $hauler) armor.chest from entity @s armor.chest" | Out-Null
             Cmd 'clear @s' | Out-Null
