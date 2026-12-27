@@ -448,8 +448,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
 
 /// Whether the server takes `click` from `uuid` in this window: membership, the butcher table's claim and the rank it needs.
 pub(crate) fn press_allowed(s: &State, uuid: u128, camp_id: &CampKey, screen: Screen, click: &Click) -> bool {
+    // A trader's window belongs to no camp; `seller::press` checks the deal itself.
     if is_campless(camp_id) {
-        return matches!(click, Click::Open(_) | Click::Close | Click::ReactivateCreate { .. });
+        return matches!(click, Click::Open(_) | Click::Close | Click::ReactivateCreate { .. }) || matches!((screen, click), (Screen::Seller { .. }, Click::Seller(_)));
     }
     s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1).is_some_and(|camp| refusal(camp, uuid, screen, click).is_none())
 }
@@ -1681,6 +1682,11 @@ mod window_tests {
         assert!(gear_matches(Slot::MainHand, "minecraft:bow"));
         assert!(gear_matches(Slot::MainHand, "minecraft:iron_axe"));
         assert!(!gear_matches(Slot::MainHand, "minecraft:iron_helmet"));
+        // A player may put on what colonists never take themselves.
+        assert!(gear_matches(Slot::Head, "minecraft:carved_pumpkin"));
+        assert!(gear_matches(Slot::Head, "minecraft:wither_skeleton_skull"));
+        assert!(gear_matches(Slot::Chest, "minecraft:elytra"));
+        assert!(!gear_matches(Slot::Legs, "minecraft:carved_pumpkin"));
         assert!(keeps("minecraft:iron_sword", None, false));
         assert!(keeps("minecraft:bow", None, false));
         assert!(keeps("minecraft:iron_helmet", None, false));
