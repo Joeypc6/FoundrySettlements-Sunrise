@@ -391,6 +391,9 @@ if ($part -eq '3') {
         if ((Say 'foundry corpses') -notmatch "$victim \([^)]*\) at (-?\d+) (-?\d+) (-?\d+)") { throw "No body for $victim" }
         $body = @([int] $Matches[1], [int] $Matches[2], [int] $Matches[3])
         try { Cmd 'clear @s' | Out-Null } catch { }
+        # The hauler waits elsewhere, or the use lands on it instead of the body.
+        Say "foundry priority $hauler haul 0" | Out-Null
+        Cmd "tp $(Selector $hauler) -10 100 -10" | Out-Null
         Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
         Ctl interact $body[0] $body[1] $body[2] | Out-Null
         Ctl wait 20 | Out-Null
@@ -402,6 +405,7 @@ if ($part -eq '3') {
         Ctl wait 10 | Out-Null
         Evidence-Shot '53-body-window-armour'
         Close-Screen
+        Say "foundry priority $hauler haul 1" | Out-Null
         # Where the gear goes, second by second.
         $last = ''
         foreach ($i in 1..30) {
@@ -422,6 +426,9 @@ if ($part -eq '3') {
         Say 'foundry jobs' | Out-Null
         Say 'foundry roster' | Out-Null
         Say 'foundry corpses' | Out-Null
+        Say "foundry priority $hauler haul 0" | Out-Null
+        Cmd "tp $(Selector $hauler) -10 100 -10" | Out-Null
+        Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
         Ctl interact $body[0] $body[1] $body[2] | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '54-body-window-after'
