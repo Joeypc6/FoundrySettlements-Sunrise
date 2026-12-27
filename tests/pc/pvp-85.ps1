@@ -60,7 +60,7 @@ function Send-Party([int] $guards, [string] $label) {
 }
 
 foreach ($c in 'difficulty normal', 'gamerule spawn_mobs false', 'gamerule advance_time false', 'time set 1000', 'weather clear', 'gamemode creative') { Try-Cmd $c }
-foreach ($rule in 'pvp_raids_enabled true', 'initial_colony_size 1', 'min_colony_distance 4', 'raid_break_blocks false', 'raid_break_doors true') {
+foreach ($rule in 'pvp_raids_enabled true', 'initial_colony_size 1', 'min_colony_distance 4', 'raid_break_blocks false', 'raid_break_doors true', 'events_enabled false') {
     Note (Say "foundry config $rule")
 }
 Go 0 -60 0
@@ -134,7 +134,11 @@ if ($part -eq 1) {
     Ctl wait 100 | Out-Null
     $sheet = Say "foundry info $civilian"
     Check 'a civilian shelters at home during the attack' ($sheet -match 'Sheltering')
+    # The guard, let go before the party set out, is taken back on for the fight.
+    Note (Answer "foundry hire $guard guard")
     Note (Answer 'foundry rally')
+    $fights = Wait-Until { (Say "foundry info $guard") -match 'Fighting' } 600 20
+    Check 'a home guard goes to fight the attackers' $fights
     Go 0 -52 -14 0 30
     Evidence-Shot 'pvp85-boss-bar-and-flags'
 
@@ -152,7 +156,7 @@ if ($part -eq 1) {
 
     # Rival's owner is never online: with no grace left the colony is protected.
     Say 'foundry config pvp_offline_grace_minutes 0' | Out-Null
-    Say "foundry hire $guard guard" | Out-Null
+    Note (Answer "foundry hire $guard guard")
     Refused 'refused while the other owner is offline past the grace time' 'foundry pvpraid launch Rival' 'protected while its owner and officers are offline'
 } else {
     foreach ($rule in 'pvp_allow_kidnap true', 'pvp_allow_arson false', 'pvp_target_cooldown_hours 0', 'pvp_attacker_cooldown_hours 0') {
