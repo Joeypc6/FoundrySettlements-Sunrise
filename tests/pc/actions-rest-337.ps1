@@ -92,7 +92,7 @@ function Foe([string] $at) {
     $foe
 }
 $chest = '-8 100 -12'
-function Arrows { if ((Text "data get block $chest Items") -match 'count: (\d+), Slot: \d+b, id: "minecraft:arrow"') { [int] $Matches[1] } else { 0 } }
+function Arrows([string] $at) { if ((Text "data get block $at Items") -match 'count: (\d+), Slot: \d+b, id: "minecraft:arrow"') { [int] $Matches[1] } else { 0 } }
 
 foreach ($c in '1 opens the trapdoor over a ladder and goes up', '1 shuts the trapdoor behind', '2 climbs vines',
     '5 shoots a bow with arrows from stock',
@@ -203,9 +203,11 @@ Part 'armour' {
 }
 
 Part 'bow' {
-    Cmd "setblock $chest minecraft:chest" | Out-Null
-    Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
-    Say "foundry zone stockpile $chest $chest" | Out-Null
+    # Its own store beside the archer: from the other one, some thirty blocks off, no arrows were fetched.
+    $near = '-4 100 12'
+    Cmd "setblock $near minecraft:chest" | Out-Null
+    Cmd "item replace block $near container.0 with minecraft:arrow 16" | Out-Null
+    Say "foundry zone stockpile $near $near" | Out-Null
     # The camp must have scanned the new store before anyone is sent for its arrows.
     Ctl wait 200 | Out-Null
     $archer = Fighter -4.5 16.5
@@ -216,17 +218,20 @@ Part 'bow' {
     Camera 0.0 102 10.5 0 20
     $shot = Until 45 { (Health $foe) -lt 1000 }
     Evidence-Shot 'r5-bow'
-    $left = Arrows
+    $left = Arrows $near
     Note "bow: foe health $(Health $foe), holds $(Held $a), arrows left in stock $left"
     Note "bow: archer at $((At (Sel $archer)) -join ' '), foe at $((At $foe) -join ' '); $(Say "foundry debug pack $archer")"
     $checks['5 shoots a bow with arrows from stock'] = $shot -and (Held $a) -match 'minecraft:bow' -and $left -lt 16
     Try-Cmd "kill $foe"
     Try-Cmd "kill $(Sel $archer)"
+    Try-Cmd "setblock $near minecraft:air"
 }
 
 $fighter = $null
 Part 'switch' {
+    Cmd "setblock $chest minecraft:chest" | Out-Null
     Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
+    Say "foundry zone stockpile $chest $chest" | Out-Null
     $script:fighter = Fighter 14.5 -18.5
     $f = Uuid $fighter
     Cmd "item replace entity $f weapon.mainhand with minecraft:crossbow" | Out-Null
