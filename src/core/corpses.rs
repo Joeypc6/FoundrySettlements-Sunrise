@@ -563,6 +563,7 @@ impl Camp {
                 }
             }
         }
+        out.retain(|l| !self.cooking_for_order(crate::core::camp::block_of(l.pos), &l.item));
         out
     }
 

@@ -244,6 +244,7 @@ fn a_silent_powered_machine_marks_its_run() {
         ticks: 200,
         powered: true,
         reusable: Vec::new(),
+        fuel: None,
     });
     assert!(!camp.station_unpowered("ae2:inscriber"));
     assert!(run(&mut camp, &mut m, 3000, |c, _| c.station_unpowered("ae2:inscriber")));
@@ -661,6 +662,7 @@ fn a_large_orb_order_leaves_room_for_other_machine_work_and_still_finishes() {
     stock(&mut m, "test:ore", 4);
     stock(&mut m, "test:wire_raw", 4);
     stock(&mut m, "minecraft:sand", 1);
+    stock(&mut m, "minecraft:coal", 1);
     camp.request_craft_job(&m, "test:crystal", 5, Requester::Player(1))
         .unwrap();
     let glass = camp

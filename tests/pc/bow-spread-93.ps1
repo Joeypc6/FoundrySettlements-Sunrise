@@ -36,12 +36,29 @@ $lanes = @(
     @{ name = 'near'; z = 0; range = 8; tag = 't_near'; hits = 0; misses = 0; last = 1024.0; who = '' },
     @{ name = 'far'; z = 40; range = 29; tag = 't_far'; hits = 0; misses = 0; last = 1024.0; who = '' })
 
+# A backstory can rule Guard out (run x-bow93-2 drew a Temple Novice): such a recruit is shut in a glass pen.
+Cmd 'fill -8 99 12 -4 102 16 minecraft:glass hollow' | Out-Null
+function Join-Guard {
+    foreach ($try in 1..6) {
+        $joined = Say 'foundry recruit'
+        if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+        $who = $Matches[1]
+        try { Say "foundry priority $who guard 1" | Out-Null } catch {
+            if ("$_" -notmatch 'will never work as') { throw }
+            Note "setup: $who cannot be a guard and goes in the pen"
+            Cmd "tp @e[type=foundry_settlements:colonist,name=$who,limit=1] -5.5 100 14.5" | Out-Null
+            continue
+        }
+        Say "foundry priority $who guard 0" | Out-Null
+        return $who
+    }
+    throw 'No recruit can be a guard'
+}
+
 Go 0.5 100 20.5 0 0
 Say 'foundry found BowTest' | Out-Null
 foreach ($lane in $lanes) {
-    $joined = Say 'foundry recruit'
-    if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
-    $who = $Matches[1]
+    $who = Join-Guard
     $lane.who = $who
     foreach ($work in 'haul', 'ranch', 'farm') { Say "foundry priority $who $work 0" | Out-Null }
     Say "foundry needs $who 100 100" | Out-Null

@@ -22,6 +22,9 @@ pub struct Stray {
     pub name: String,
     pub what: StrayKind,
     pub dimension: String,
+    /// A player gave the name (a name tag): it stays even when a colony already has it.
+    #[serde(default)]
+    pub named: bool,
 }
 
 pub fn encode(strays: &[Stray]) -> String {
@@ -65,8 +68,8 @@ pub fn adopt(strays: &mut Vec<Stray>, camps: &mut [Camp], w: &mut dyn World, now
                     .map(|(i, _)| i);
                 if let Some(ci) = target {
                     let camp = &mut camps[ci];
-                    // It was named before any colony was known: another name if this one is taken here.
-                    let name = if camp.name_taken(&stray.name) {
+                    // It was named before any colony was known: a picked name gives way to one already taken here.
+                    let name = if !stray.named && camp.name_taken(&stray.name) {
                         let free = super::traders::pick_name(camp, stray.uuid as u64);
                         camp.rt.trade.renames.push((stray.uuid, free.clone()));
                         free
@@ -126,12 +129,14 @@ mod tests {
                 name: "Bob".into(),
                 what: StrayKind::Settler { skill: Work::Research, level: 6 },
                 dimension: "minecraft:overworld".into(),
+                named: false,
             },
             Stray {
                 uuid: 0xdead_beef_0000_0000_0000_0000_cafe_babe,
                 name: "Rowan".into(),
                 what: StrayKind::Trader,
                 dimension: "minecraft:the_nether".into(),
+                named: false,
             },
         ];
         assert_eq!(decode(&encode(&list)), Ok(list));
@@ -142,8 +147,8 @@ mod tests {
     #[test]
     fn removing_a_stray_by_uuid_succeeds_once() {
         let mut list = vec![
-            Stray { uuid: 1, name: "A".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into() },
-            Stray { uuid: 2, name: "B".into(), what: StrayKind::Settler { skill: Work::Farm, level: 2 }, dimension: "minecraft:overworld".into() },
+            Stray { uuid: 1, name: "A".into(), what: StrayKind::Trader, dimension: "minecraft:overworld".into(), named: false },
+            Stray { uuid: 2, name: "B".into(), what: StrayKind::Settler { skill: Work::Farm, level: 2 }, dimension: "minecraft:overworld".into(), named: false },
         ];
         assert!(remove(&mut list, 1));
         assert!(!remove(&mut list, 1));
