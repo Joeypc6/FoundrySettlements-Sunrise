@@ -155,7 +155,6 @@ Try-Cmd 'kill @e[type=minecraft:husk]'
 Try-Cmd 'kill @e[type=minecraft:arrow]'
 $archer = "@e[type=foundry_settlements:colonist,name=$($near.who),limit=1]"
 Go 0.5 100 -5.5 0 15
-Cmd "data merge entity $archer {NoAI:1b}" | Out-Null
 Cmd "tp $archer 0.5 100 -2.5 180 0" | Out-Null
 Say 'foundry debug hitboxes' | Out-Null
 Ctl wait 60 | Out-Null
