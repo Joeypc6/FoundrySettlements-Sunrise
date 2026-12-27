@@ -116,7 +116,7 @@ if ($part -eq '1') {
         Cmd 'fill 16 100 16 16 101 16 minecraft:air' | Out-Null
         Go 16.5 105 10.5 0 35
         Cmd 'summon minecraft:enderman 16 100 16 {PersistenceRequired:1b}' | Out-Null
-        $carrying = 'minecraft:enderman,nbt={carriedBlockState:{Name:"minecraft:dirt"}}'
+        $carrying = 'minecraft:enderman,nbt={carriedBlockState:"minecraft:dirt"}'
         $took = Wait-Until { (Count-Of "@e[type=$carrying]") -eq 1 } 1200 10
         if (-not $took) { throw 'the Enderman picked up no dirt' }
         Evidence-Shot '12-enderman-carries-dirt'
