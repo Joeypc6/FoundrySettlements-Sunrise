@@ -322,11 +322,17 @@ if ($part -eq '2') {
         $checks['rule off: the order is refused'] = $refused -match 'Nobody can make that'
         Say 'foundry menu bench' | Out-Null
         Ctl wait 20 | Out-Null
+        # The serum, if offered, is the last product in the list.
+        Ctl scroll-at 320 180 -40 | Out-Null
+        Ctl wait 10 | Out-Null
         Evidence-Shot '40-bench-rule-off'
         Ctl close | Out-Null
         Say 'foundry config revival_serum_craftable true' | Out-Null
         Say 'foundry menu bench' | Out-Null
         Ctl wait 20 | Out-Null
+        # The serum, if offered, is the last product in the list.
+        Ctl scroll-at 320 180 -40 | Out-Null
+        Ctl wait 10 | Out-Null
         Evidence-Shot '41-bench-rule-on'
         Ctl close | Out-Null
         $checks['rule on: the serum is ordered'] = (Say 'foundry fabricate revival_serum 1') -match 'on order: 1'
