@@ -3,7 +3,7 @@
 use super::camp::{Camp, TaskKind};
 use super::jobs::{Detail, Job, JobKey};
 use super::recipes::jobs::Requester;
-use super::{BlockView, BrewRecipe, Counts, EnchantRecipe, Pos, Recipe, RecipeExecution, World};
+use super::{BrewRecipe, Counts, EnchantRecipe, Pos, Recipe, RecipeExecution, World};
 use serde::{Deserialize, Serialize};
 
 /// Brews (of three bottles) or pieces of gear one order holds at most.
@@ -123,13 +123,9 @@ impl ArcanaBills {
 
 /// A water source or filled cauldron a bottle can be filled from near the stand.
 fn water_near(w: &dyn World, at: Pos) -> bool {
-    (-2..=2).any(|y| {
-        (-8..=8).any(|x| {
-            (-8..=8).any(|z| {
-                matches!(w.block([at[0] + x, at[1] + y, at[2] + z]), BlockView::Block { id, .. } if id == "minecraft:water" || id == "minecraft:water_cauldron")
-            })
-        })
-    })
+    // By id: real water reads as air in a block view.
+    let (lo, hi) = ([at[0] - 8, at[1] - 2, at[2] - 8], [at[0] + 8, at[1] + 2, at[2] + 8]);
+    !w.find_blocks(lo, hi, &|id| matches!(id, "minecraft:water" | "minecraft:water_cauldron")).is_empty()
 }
 
 /// Bookshelves in the ring two blocks out from the table, on its level and one above, as vanilla reads them.
