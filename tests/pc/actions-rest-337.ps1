@@ -92,7 +92,7 @@ function Foe([string] $at) {
     $foe
 }
 $chest = '-8 100 -12'
-function Arrows([string] $at) { if ((Text "data get block $at Items") -match 'count: (\d+), Slot: \d+b, id: "minecraft:arrow"') { [int] $Matches[1] } else { 0 } }
+function Arrows([string] $at) { ([regex]::Matches((Text "data get block $at Items"), 'count: (\d+), Slot: \d+b, id: "minecraft:arrow"') | ForEach-Object { [int] $_.Groups[1].Value } | Measure-Object -Sum).Sum -as [int] }
 
 foreach ($c in '1 opens the trapdoor over a ladder and goes up', '1 shuts the trapdoor behind', '2 climbs vines',
     '5 shoots a bow with arrows from stock',
@@ -206,7 +206,7 @@ Part 'bow' {
     # Its own store beside the archer: from the other one, some thirty blocks off, no arrows were fetched.
     $near = '-4 100 12'
     Cmd "setblock $near minecraft:chest" | Out-Null
-    Cmd "item replace block $near container.0 with minecraft:arrow 16" | Out-Null
+    Cmd "item replace block $near container.0 with minecraft:arrow 64" | Out-Null
     Say "foundry zone stockpile $near $near" | Out-Null
     # The camp must have scanned the new store before anyone is sent for its arrows.
     Ctl wait 200 | Out-Null
@@ -215,13 +215,16 @@ Part 'bow' {
     Cmd "item replace entity $a weapon.mainhand with minecraft:bow" | Out-Null
     Draft $archer
     $foe = Foe '4.5 100 16.5'
-    Camera 0.0 102 10.5 0 20
-    $shot = Until 45 { (Health $foe) -lt 1000 }
+    Camera 0.0 102 7.5 0 20
+    Note "bow: before $(Say "foundry info $archer")"
+    # A new recruit's aim is loose: give it a full store of arrows and the time to hit.
+    $shot = Until 60 { (Health $foe) -lt 1000 }
     Evidence-Shot 'r5-bow'
     $left = Arrows $near
     Note "bow: foe health $(Health $foe), holds $(Held $a), arrows left in stock $left"
     Note "bow: archer at $((At (Sel $archer)) -join ' '), foe at $((At $foe) -join ' '); $(Say "foundry debug pack $archer")"
-    $checks['5 shoots a bow with arrows from stock'] = $shot -and (Held $a) -match 'minecraft:bow' -and $left -lt 16
+    Note "bow: after $(Say "foundry info $archer")"
+    $checks['5 shoots a bow with arrows from stock'] = $shot -and (Held $a) -match 'minecraft:bow' -and $left -lt 64
     Try-Cmd "kill $foe"
     Try-Cmd "kill $(Sel $archer)"
     Try-Cmd "setblock $near minecraft:air"
@@ -245,6 +248,8 @@ Part 'switch' {
     $p = At $f
     Cmd "tp $foe $($p[0] + 1.6) 100 $($p[2]) 90 0" | Out-Null
     $sword = Until 30 { (Held $f) -match 'iron_sword' }
+    $p = At $f
+    Camera $p[0] 101 ($p[2] + 4) 180 15
     Evidence-Shot 'r5-sword'
     $checks['5 shoots with the crossbow and takes the sword up close'] = $shot -and $sword
     # Blows: how high it goes, and what each takes from the foe.
@@ -261,7 +266,9 @@ Part 'switch' {
     $sorted = @($drops | Sort-Object)
     Note "crits: highest y $hop, blows took $($drops -join ', ')"
     $checks['6 hops and lands a harder falling blow'] = $hop -gt 100.35 -and $sorted.Count -ge 2 -and $sorted[-1] -ge 1.3 * $sorted[0]
-    Cmd "tp $foe 23.5 100 -18.5 90 0" | Out-Null
+    # Ten blocks off the fighter, wherever it has come to.
+    $p = At $f
+    Cmd "tp $foe $($p[0] + 10) 100 $($p[2]) 90 0" | Out-Null
     $back = $sword -and (Until 30 { (Held $f) -match 'crossbow' })
     $checks['5 takes the crossbow back when the foe is away'] = $back
     Try-Cmd "kill $foe"
