@@ -294,8 +294,18 @@ if ($part -eq '2') {
             $rose = Wait-Until { (Count-Of $risen) -eq 1 } 600 20
         }
         if (-not $rose) { throw 'the second body did not rise' }
+        # An Enderman with stolen goods stands by: Peaceful has to give those back too.
+        Cmd "item replace block $chest container.0 with minecraft:bread 16" | Out-Null
+        Say 'foundry config enderman_theft_percent 100' | Out-Null
+        Cmd 'summon minecraft:enderman 10 100 10 {NoAI:1b,PersistenceRequired:1b}' | Out-Null
+        $stole = Wait-Until { (Chest-Count 'minecraft:bread') -lt 16 } 600 20
         Try-Cmd 'difficulty peaceful'
         $gone = Wait-Until { (Count-Of $risen) -eq 0 } 200 10
+        Ctl wait 40 | Out-Null
+        $loot = Count-Of '@e[type=minecraft:item,nbt={Item:{id:"minecraft:bread",count:8}}]'
+        $checks['47 on Peaceful a thieving Enderman gives its loot back'] = $stole -and $loot -eq 1
+        Say 'foundry config enderman_theft_percent 0' | Out-Null
+        Try-Cmd 'kill @e[type=minecraft:item]'
         Ctl wait 40 | Out-Null
         $list = Say 'foundry corpses'
         Go -9.5 100 7.5 0 40

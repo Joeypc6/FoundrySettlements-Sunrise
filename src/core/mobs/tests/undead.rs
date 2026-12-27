@@ -352,3 +352,9 @@ fn night_is_read_from_the_day_clock_after_a_slept_night() {
     run(&mut camp, &mut w, 0);
     assert!(camp.rt.rising.is_empty());
 }
+
+#[test]
+fn a_rescue_from_peaceful_runs_every_tick() {
+    assert!((0..40).all(|now| crate::core::mobs::peaceful_due(true, now, 20)));
+    assert_eq!((0..40).filter(|&now| crate::core::mobs::peaceful_due(false, now, 20)).count(), 2);
+}

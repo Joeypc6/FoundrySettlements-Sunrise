@@ -1,7 +1,7 @@
 use crate::core::animals::AnimalData;
 use crate::core::mobs::risen::{self, Rise, RisenPhase};
 use crate::core::mobs::traits::{MobTag, event_spawn_allowed};
-use crate::core::mobs::{Note, TAG_RISEN};
+use crate::core::mobs::{peaceful_due, Note, TAG_RISEN};
 use crate::core::{Pos, Slot};
 use crate::engine::animals::{self, table};
 use crate::engine::mobs::pack;
@@ -39,13 +39,19 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     }
     settle_deaths(host, level, state);
     rise_queued(host, level, state);
-    if now % CHECK_EVERY != 0 || state.camps.iter().all(|c| c.risen.is_empty()) {
+    if state.camps.iter().all(|c| c.risen.is_empty()) {
         return;
     }
-    if level.difficulty(&*host) == Some("peaceful") {
+    let peaceful = level.difficulty(&*host) == Some("peaceful");
+    if !peaceful_due(peaceful, now, CHECK_EVERY) {
+        return;
+    }
+    if peaceful {
         recover_all(host, level, state);
     }
-    show_to_friends(host, level, state, now);
+    if now % CHECK_EVERY == 0 {
+        show_to_friends(host, level, state, now);
+    }
 }
 
 fn dress(host: &mut dyn ServerHost, state: &mut State, ci: usize, ri: usize, entity: EntityRef, worn: Vec<(Slot, ItemStack)>) {
