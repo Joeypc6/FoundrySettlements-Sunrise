@@ -26,6 +26,14 @@ function Recruit {
     $n
 }
 function Fed { foreach ($n in $args) { Say "foundry needs $n 100 100" | Out-Null } }
+# A backstory may refuse a kind of work (a Mercenary never doctors): recruit until one takes it.
+function Recruit-For([string] $work) {
+    foreach ($try in 1..6) {
+        $n = Recruit
+        try { Cmd "foundry priority $n $work 1" | Out-Null; return $n } catch { Note "setup: $_" }
+    }
+    throw "No recruit takes $work work"
+}
 # A revived colonist may lie down, with that word in its name: count the colonists instead.
 function Colonists {
     try { $t = (Cmd "execute if entity @e[type=$ns`:colonist]").chat -join ' ' } catch {
@@ -77,12 +85,12 @@ Say 'foundry learn revival_serum' | Out-Null
 if ($part -eq '1') {
     Expect 'buried in the grave' 'breaking the grave digs the body up' 'the body lies as a corpse block' 'no second set of gear drops' 'not buried again on its own' `
         'serum in hand: the colonist is alive' 'serum in hand: the corpse is gone' 'doctor by order: the colonist is alive' 'doctor by order: the serum is used' `
+        'a dessicated body is refused' 'the refused serum is kept' `
         'deep chests hold 1 or 2 advanced medicine now and then' 'ordinary chests hold none' 'the crafting table shows planks (control)' 'the crafting table makes nothing of herbal medicine, cloth and glowstone'
     try {
-        $dead = Recruit; $hauler = Recruit
+        $dead = Recruit; $hauler = Recruit-For haul
         Fed $dead $hauler
         Try-Cmd "item replace entity $(Sel $dead) armor.head with minecraft:iron_helmet"
-        Say "foundry priority $hauler haul 1" | Out-Null
         Cmd 'setblock 4 100 4 foundry_settlements:grave' | Out-Null
         Cmd "tp $(Sel $dead) 0.5 100 6.5" | Out-Null
         Ctl wait 200 | Out-Null
@@ -129,6 +137,10 @@ if ($part -eq '1') {
         $checks['serum in hand: the colonist is alive'] = (Colonists) -eq $count + 1 -and (Say 'foundry roster') -match $dead
         $checks['serum in hand: the corpse is gone'] = $null -eq (Body-Of $dead)
         Note (Say "foundry body list $dead")
+        Say "foundry menu $dead health" | Out-Null
+        Ctl wait 30 | Out-Null
+        Evidence-Shot '15-revived-health'
+        Ctl close | Out-Null
     } catch { Note "grave and serum stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
 
     try {
@@ -136,9 +148,8 @@ if ($part -eq '1') {
         Go 0.5 100 -4.5 0 25
         Cmd "setblock $store minecraft:chest" | Out-Null
         Say "foundry zone stockpile $store $store" | Out-Null
-        $doctor = Recruit; $patient = Recruit
+        $doctor = Recruit-For doctor; $patient = Recruit
         Fed $doctor $patient
-        Say "foundry priority $doctor doctor 1" | Out-Null
         Cmd "item replace block $store container.0 with $serum" | Out-Null
         Cmd "tp $(Sel $patient) 4.5 100 -4.5" | Out-Null
         Ctl wait 200 | Out-Null
@@ -163,6 +174,28 @@ if ($part -eq '1') {
         $checks['doctor by order: the serum is used'] = $back -and (Items-Of $store $serum) -eq 0
         Note (Say 'foundry roster')
     } catch { Note "revival by order stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))"; try { Ctl close | Out-Null } catch { Note "close: $_" } }
+
+    # #84: a dessicated body is refused and the serum stays. The rot clock is run fast only until it is dry.
+    try {
+        Try-Cmd 'clear @s'
+        $old = Recruit
+        Cmd "tp $(Sel $old) -6.5 100 6.5" | Out-Null
+        Ctl wait 100 | Out-Null
+        Kill-Colonist $old
+        Say 'foundry rot set 1000' | Out-Null
+        $dry = Wait-Until { (Body-Of $old).stage -match 'dessicat' } 100 5
+        Say 'foundry rot set 1' | Out-Null
+        if (-not $dry) { throw "$old did not dry out: $((Body-Of $old).stage)" }
+        $body = Body-Of $old
+        Cmd "item replace entity @s weapon.mainhand with $serum" | Out-Null
+        Go ($body.at[0] + 0.5) 100 ($body.at[2] - 1.5) 0 35
+        $count = Colonists
+        Ctl interact $body.at[0] $body.at[1] $body.at[2] up | Out-Null
+        Ctl wait 40 | Out-Null
+        Evidence-Shot '23-dessicated-refused'
+        $checks['a dessicated body is refused'] = (Colonists) -eq $count -and $null -ne (Body-Of $old) -and (Chat) -match 'too dessicated'
+        $checks['the refused serum is kept'] = $checks['a dessicated body is refused'] -and (Held-By-Player $serum) -eq 1
+    } catch { Note "dessicated refusal stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
 
     try {
         Try-Cmd 'clear @s'
@@ -233,10 +266,9 @@ if ($part -eq '2') {
         Cmd "setblock $store minecraft:chest" | Out-Null
         Say "foundry zone stockpile $store $store" | Out-Null
         Cmd 'setblock 3 100 0 foundry_settlements:fabrication_bench' | Out-Null
-        $smith = Recruit
+        $smith = Recruit-For smith
         Fed $smith
         Say "foundry skill set $smith smith 10" | Out-Null
-        Say "foundry priority $smith smith 1" | Out-Null
         $slot = 0
         foreach ($stack in 'minecraft:nether_star 1', 'minecraft:enchanted_golden_apple 2', 'minecraft:echo_shard 8') { Cmd "item replace block $store container.$slot with $stack" | Out-Null; $slot++ }
         Ctl wait 200 | Out-Null
