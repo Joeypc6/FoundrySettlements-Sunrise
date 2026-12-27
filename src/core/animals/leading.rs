@@ -36,6 +36,8 @@ const WALK_EVERY: u64 = 10;
 const ASTRAY: f64 = 0.25;
 /// How long a gate is left open for whoever stands in it; then it shuts, as vanilla lets it.
 pub(crate) const LINGER_TICKS: u64 = 100;
+/// A shut gate is opened again only with the handler or the animal this near it, and both this near its line.
+const NEAR_DOORWAY: f64 = 3.0;
 /// Half a colonist's width.
 const BODY: f64 = 0.3;
 /// The most gates looked for on each side of the one opened.
@@ -65,6 +67,9 @@ pub struct HeldGate {
     /// Stood open already, by nobody's walk: it is left open.
     #[serde(default)]
     pub keep: bool,
+    /// A colonist shut it and it has not stood open since.
+    #[serde(skip)]
+    pub colonist_shut: bool,
 }
 
 /// Lining up before the middle of a gateway and walking straight on, for a body wider than one gate.
@@ -269,7 +274,7 @@ fn handler(camp: &Camp, lead: &Lead) -> Option<usize> {
 /// Whether another lead under way holds the gate too: that one shuts it.
 fn held_elsewhere(camp: &Camp, k: usize, at: Pos) -> bool {
     camp.leads.iter().enumerate().any(|(j, l)| {
-        j != k && !l.loose && l.gates.iter().any(|g| g.at == at) && handler(camp, l).is_some()
+        j != k && !l.loose && l.gates.iter().any(|g| g.at == at && !g.keep) && handler(camp, l).is_some()
     })
 }
 
@@ -540,10 +545,10 @@ fn hold(
             .flat_map(|l| l.gates.iter().filter(|g| !g.keep).map(|g| g.at))
             .filter(|&at| in_cell(pos, at, 0.0)),
     );
-    // A wide animal's handler also holds a gate found open underfoot, to widen it; it stays open.
+    // A gate found open underfoot is held too, and stays open: a wide animal needs it widened, and another
+    // colonist's delayed shut may fall on it behind the handler.
     let here = block_of(pos);
     let left = (!opened.contains(&here)
-        && width(w, animal) > 1.0
         && w.property(here, "in_wall").is_some()
         && w.property(here, "open").as_deref() == Some("true"))
     .then_some(here);
@@ -570,6 +575,7 @@ fn hold(
             entered: false,
             beside: None,
             keep: left == Some(at),
+            colonist_shut: false,
         };
         gate.from = side(offsets(&gate, pos).0, 0.5);
         camp.leads[k].gates.push(gate);
@@ -713,6 +719,22 @@ fn follow(camp: &mut Camp, i: usize, w: &mut dyn World, k: usize, now: u64) -> R
     let passing = camp.leads[k].via.is_some();
     let mut gates = std::mem::take(&mut camp.leads[k].gates);
     for g in &mut gates {
+        // Another colonist's delayed shut can fall between the two: opened again, and then this lead's to shut. A
+        // gate a player shut stays shut.
+        if w.property(g.at, "open").as_deref() == Some("false") {
+            g.colonist_shut |= w.shut_by_colonist(g.at);
+            let ((ours, our_line), (theirs, their_line)) = (offsets(g, at), offsets(g, beast));
+            if g.colonist_shut
+                && side(ours, 0.5) * side(theirs, 0.5) < 0
+                && our_line.abs().max(their_line.abs()) < NEAR_DOORWAY
+                && flat(at, g.at).min(flat(beast, g.at)) < NEAR_DOORWAY
+                && w.open_way(g.at)
+            {
+                (g.keep, g.colonist_shut) = (false, false);
+            }
+        } else {
+            g.colonist_shut = false;
+        }
         let (along, across) = offsets(g, beast);
         // Half the animal's width to the side still passes this gate of a row.
         g.entered |= along.abs() < margin && across.abs() < (margin - 0.2).max(0.75);

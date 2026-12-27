@@ -5,8 +5,10 @@ use super::jade_view::converter_line;
 use super::placement::block_blueprint;
 use super::research_effects::RF_CONVERTER_RESEARCH;
 use super::power_machines::{ConsumerKind, ConsumerState, GeneratorKind, GeneratorState};
+use super::battery::{BatteryBufferState, BatteryItem, BufferSize};
 use super::power::{
-    CableMaterial, CableSpec, CableThickness, Face, MachineNode, MeterReading, Packet, PowerEvent, PowerGrid, PowerNode, VoltageTier, chunk_of,
+    CableMaterial, CableSpec, CableThickness, Face, MachineNode, MeterReading, Packet, PowerEvent, PowerGrid, PowerNode, TransformerMode,
+    TransformerPair, TransformerState, VoltageTier, chunk_of,
 };
 use super::rf_converter::{
     self, BUFFER_CAPACITY_EU, MAX_WEAR_TICKS, RF_CONVERTER_BLOCK, RfConverterState, clamp_efficiency,
@@ -750,4 +752,168 @@ fn a_returning_source_is_used_beside_a_solar_panel() {
             assert!(tick < 1000 || shops.iter().all(|&p| runs(&grid, p)), "{second:?}, pause {pause}: a machine is off at tick {tick}");
         }
     }
+}
+
+#[test]
+fn a_machine_no_packet_gets_to_does_not_keep_the_others_off() {
+    // Behind another machine, and past so much bare cable that the whole packet is lost.
+    let behind: (Vec<Pos3>, Pos3, Pos3) = (vec![[1, 64, 0]], [2, 64, 0], [3, 64, 0]);
+    let far: (Vec<Pos3>, Pos3, Pos3) = ((1..=17).map(|x| [x, 64, 0]).collect(), [1, 64, 1], [18, 64, 0]);
+    for (cables, near, cut_off) in [behind, far] {
+        let conv = [0, 64, 0];
+        let mut all = cables.clone();
+        all.extend([conv, near, cut_off]);
+        let mut grid = loaded_grid(&all);
+        grid.set_node(conv, PowerNode::RfConverter(RfConverterState::new(Face::East)));
+        for &p in &cables {
+            grid.set_node(p, PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X1, false)));
+        }
+        grid.set_node(near, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricWorkshop)));
+        grid.set_node(cut_off, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+        let rules = Rules::default();
+        for _ in 0..100 {
+            feed_tick(&mut grid, &[conv], &[0], &rules);
+        }
+        // 100 RF/t is under the 20 EU/t both would draw, and plenty for the one that can be fed.
+        let mut off = 0;
+        for tick in 0..2000 {
+            feed_tick(&mut grid, &[conv], &[100], &rules);
+            off += u32::from(tick >= 500 && !matches!(grid.node(near), Some(PowerNode::Consumer(c)) if c.powered && !c.shed));
+        }
+        assert_eq!(off, 0, "{} cables: the machine in reach was off", cables.len());
+    }
+}
+
+/// A converter facing east into a tin cable at x 1, `relay` at x 2, a cable at x 3 and then the machines.
+fn behind_a_relay(relay: PowerNode, after: CableMaterial, machines: &[(Pos3, ConsumerKind)]) -> PowerGrid {
+    let mut all = vec![[0, 64, 0], [1, 64, 0], [2, 64, 0], [3, 64, 0]];
+    all.extend(machines.iter().map(|&(p, _)| p));
+    let mut grid = loaded_grid(&all);
+    grid.set_node([0, 64, 0], PowerNode::RfConverter(RfConverterState::new(Face::East)));
+    grid.set_node([1, 64, 0], PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X1, true)));
+    grid.set_node([2, 64, 0], relay);
+    grid.set_node([3, 64, 0], PowerNode::cable(CableSpec::new(after, CableThickness::X4, true)));
+    for &(p, kind) in machines {
+        grid.set_node(p, PowerNode::Consumer(ConsumerState::new(kind)));
+    }
+    grid
+}
+
+fn transformer(pair: TransformerPair, mode: TransformerMode, hv_face: Face) -> PowerNode {
+    let mut state = TransformerState::new(pair, hv_face);
+    state.mode = mode;
+    PowerNode::Transformer(state)
+}
+
+#[test]
+fn a_converters_packets_pass_the_relays_that_take_them() {
+    use TransformerMode::{StepDown, StepUp};
+    let buffer = |tier: VoltageTier, out: Face, battery: bool| {
+        let mut state = BatteryBufferState::new(tier, BufferSize::S1, out);
+        state.slots[0] = battery.then(|| BatteryItem::new_empty(tier));
+        PowerNode::BatteryBuffer(state)
+    };
+    let light = [4, 64, 0];
+    let cases = [
+        ("step down", transformer(TransformerPair::LvMv, StepDown, Face::West), CableMaterial::Tin, true),
+        ("wrong face", transformer(TransformerPair::LvMv, StepDown, Face::East), CableMaterial::Tin, false),
+        ("128 V into tin", transformer(TransformerPair::MvHv, StepDown, Face::West), CableMaterial::Tin, false),
+        ("128 V into copper", transformer(TransformerPair::MvHv, StepDown, Face::West), CableMaterial::Copper, true),
+        ("step up", transformer(TransformerPair::LvMv, StepUp, Face::East), CableMaterial::Copper, true),
+        ("32 V into an 8 V face", transformer(TransformerPair::UlvLv, StepUp, Face::East), CableMaterial::Tin, false),
+        ("buffer", buffer(VoltageTier::Lv, Face::East, true), CableMaterial::Tin, true),
+        ("buffer without a battery", buffer(VoltageTier::Lv, Face::East, false), CableMaterial::Tin, false),
+        ("MV buffer", buffer(VoltageTier::Mv, Face::East, true), CableMaterial::Copper, false),
+    ];
+    for (name, relay, after, reached) in cases {
+        let grid = behind_a_relay(relay, after, &[(light, ConsumerKind::ElectricLight)]);
+        assert_eq!(grid.rf_search([0, 64, 0], &Rules::default()).consumers.contains(&light), reached, "{name}");
+    }
+}
+
+#[test]
+fn a_shortage_behind_a_transformer_keeps_the_more_important_machine_running() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let conv = [0, 64, 0];
+    let (shop, freezer) = ([3, 64, 1], [5, 64, 0]);
+    let step_down = transformer(TransformerPair::LvMv, TransformerMode::StepDown, Face::West);
+    // The workshop is the nearer one behind the transformer, so only shedding feeds the freezer.
+    let mut grid = behind_a_relay(step_down, CableMaterial::Tin, &[(shop, ConsumerKind::ElectricWorkshop), (freezer, ConsumerKind::ElectricFreezer)]);
+    grid.set_node([4, 64, 0], PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
+    // Enough for the freezer's 8 EU/t, not for the workshop's 12 beside it.
+    let (mut freezer_off, mut shop_on) = (0, 0);
+    for tick in 0..8000 {
+        feed_tick(&mut grid, &[conv], &[70], &rules);
+        grid.step_transformers(&rules, &mut Vec::new());
+        if tick >= 3000 {
+            let runs = |p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if c.powered && !c.shed);
+            freezer_off += u32::from(!runs(freezer));
+            shop_on += u32::from(runs(shop));
+        }
+    }
+    assert_eq!(freezer_off, 0);
+    assert!(shop_on > 0, "the workshop never ran again");
+}
+
+#[test]
+fn a_full_transformer_spares_a_packet_only_when_its_converter_has_nowhere_for_one() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let (conv, relay, shop, freezer) = ([0, 64, 0], [2, 64, 0], [3, 64, 1], [1, 64, 2]);
+    let step_down = transformer(TransformerPair::LvMv, TransformerMode::StepDown, Face::West);
+    let mut grid = behind_a_relay(step_down, CableMaterial::Tin, &[(shop, ConsumerKind::ElectricWorkshop), (freezer, ConsumerKind::ElectricFreezer)]);
+    grid.set_node([1, 64, 1], PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
+    // A shortage, so the converter's reach is known.
+    for _ in 0..50 {
+        feed_tick(&mut grid, &[conv], &[20], &rules);
+    }
+    // The transformer full, the workshop shed and empty; the converter holds a packet or two.
+    let spared = |grid: &mut PowerGrid, freezer_full: bool| {
+        grid.begin_tick();
+        let Some(PowerNode::Transformer(t)) = grid.node_mut(relay) else { panic!("no transformer") };
+        t.stored_eu = t.capacity_eu();
+        let Some(PowerNode::Consumer(c)) = grid.node_mut(shop) else { panic!("no workshop") };
+        (c.shed, c.stored_eu) = (true, 0);
+        let Some(PowerNode::Consumer(c)) = grid.node_mut(freezer) else { panic!("no freezer") };
+        (c.shed, c.stored_eu) = (false, if freezer_full { c.capacity_eu() } else { 0 });
+        let Some(PowerNode::RfConverter(c)) = grid.node_mut(conv) else { panic!("no converter") };
+        c.stored_eu = BUFFER_CAPACITY_EU;
+        grid.step_rf_converters(&rules, &mut Vec::new());
+        grid.step_transformers(&rules, &mut Vec::new());
+        matches!(grid.node(shop), Some(PowerNode::Consumer(c)) if c.stored_eu > 0)
+    };
+    assert!(!spared(&mut grid, false), "the freezer before the transformer waits");
+    assert!(spared(&mut grid, true), "nobody else wants it");
+}
+
+#[test]
+fn the_reach_is_searched_only_in_a_shortage_and_again_when_the_grid_changes() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let conv = [0, 64, 0];
+    let relay = [2, 64, 0];
+    let step_down = transformer(TransformerPair::LvMv, TransformerMode::StepDown, Face::West);
+    let mut grid = behind_a_relay(step_down, CableMaterial::Tin, &[([4, 64, 0], ConsumerKind::ElectricWorkshop), ([3, 64, 1], ConsumerKind::ElectricFreezer)]);
+    let run = |grid: &mut PowerGrid, rf: u32, ticks: u32| {
+        for _ in 0..ticks {
+            feed_tick(grid, &[conv], &[rf], &rules);
+            grid.step_transformers(&rules, &mut Vec::new());
+        }
+        grid.rf_searches
+    };
+    let cable = |grid: &mut PowerGrid, y| grid.set_node([3, y, 0], PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
+    let warm = run(&mut grid, 1000, 100);
+    cable(&mut grid, 65);
+    assert_eq!(run(&mut grid, 1000, 100), warm, "searched with power to spare");
+    let short = run(&mut grid, 20, 100);
+    assert_eq!(short, warm + 1, "one search when the shortage starts");
+    assert_eq!(run(&mut grid, 20, 100), short, "searched again with nothing changed");
+    // Turned to step up it would push its charge at 128 V into the tin: it is not stepped until turned back.
+    grid.toggle_transformer(relay);
+    for _ in 0..10 {
+        feed_tick(&mut grid, &[conv], &[20], &rules);
+    }
+    assert_eq!(grid.rf_searches, short + 1, "a toggled transformer");
+    grid.toggle_transformer(relay);
+    assert_eq!(run(&mut grid, 20, 10), short + 2, "turned back");
+    cable(&mut grid, 66);
+    assert_eq!(run(&mut grid, 20, 10), short + 3, "a new cable");
 }

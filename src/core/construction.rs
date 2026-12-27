@@ -256,7 +256,7 @@ pub fn put_block<W: World + ?Sized>(w: &mut W, c: ColonistId, building: bool, p:
     match w.block(p.pos) {
         BlockView::Unloaded => return Err(Reason::Unloaded),
         BlockView::Air => {}
-        BlockView::Block { id, .. } if blueprint::same_block(&id, p.block) => return Ok(()),
+        BlockView::Block { id, .. } if blueprint::stands(w, p.pos, &id, p.block) => return Ok(()),
         // Filth gives way, as to a block a player puts there.
         BlockView::Block { id, .. } if !building && super::beauty::is_filth_block(&id) => {}
         BlockView::Block { id, .. } => {

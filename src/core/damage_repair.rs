@@ -304,6 +304,6 @@ impl Camp {
     /// Whether part `i` of `order` stands as the order wants it.
     pub fn part_done(&self, w: &dyn World, order: &BuildOrder, i: usize) -> bool {
         let pos = order.part_pos(i);
-        w.block(pos).id().is_some_and(|id| super::blueprint::same_block(id, &order.blueprint.parts[i].block) || self.cable_here(pos, id)) && !(order.ghosts && self.still_turned(w, pos))
+        w.block(pos).id().is_some_and(|id| super::blueprint::stands(w, pos, id, &order.blueprint.parts[i].block) || self.cable_here(pos, id)) && !(order.ghosts && self.still_turned(w, pos))
     }
 }
