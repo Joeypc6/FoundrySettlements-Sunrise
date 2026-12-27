@@ -792,7 +792,7 @@ fn behind_a_relay(relay: PowerNode, after: CableMaterial, machines: &[(Pos3, Con
     grid.set_node([0, 64, 0], PowerNode::RfConverter(RfConverterState::new(Face::East)));
     grid.set_node([1, 64, 0], PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X1, true)));
     grid.set_node([2, 64, 0], relay);
-    grid.set_node([3, 64, 0], PowerNode::cable(CableSpec::new(after, CableThickness::X1, true)));
+    grid.set_node([3, 64, 0], PowerNode::cable(CableSpec::new(after, CableThickness::X4, true)));
     for &(p, kind) in machines {
         grid.set_node(p, PowerNode::Consumer(ConsumerState::new(kind)));
     }
@@ -866,16 +866,19 @@ fn the_reach_is_searched_only_in_a_shortage_and_again_when_the_grid_changes() {
     let run = |grid: &mut PowerGrid, rf: u32, ticks: u32| {
         for _ in 0..ticks {
             feed_tick(grid, &[conv], &[rf], &rules);
+            grid.step_transformers(&rules, &mut Vec::new());
         }
         grid.rf_searches
     };
+    let cable = |grid: &mut PowerGrid, y| grid.set_node([3, y, 0], PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
     let warm = run(&mut grid, 1000, 100);
+    cable(&mut grid, 65);
     assert_eq!(run(&mut grid, 1000, 100), warm, "searched with power to spare");
     let short = run(&mut grid, 20, 100);
-    assert!(short > warm, "no search in a shortage");
+    assert_eq!(short, warm + 1, "one search when the shortage starts");
     assert_eq!(run(&mut grid, 20, 100), short, "searched again with nothing changed");
     grid.toggle_transformer(relay);
     assert_eq!(run(&mut grid, 20, 10), short + 1, "a toggled transformer");
-    grid.set_node([3, 65, 0], PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X1, true)));
+    cable(&mut grid, 66);
     assert_eq!(run(&mut grid, 20, 10), short + 2, "a new cable");
 }
