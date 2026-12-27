@@ -3689,8 +3689,8 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry wood").executes(|host, source, _| wood_cmd(host, source, None, None)),
         Command::new("foundry wood <scope:word> <answer:word>").executes(|host, source, cmd| wood_cmd(host, source, word(cmd, "scope"), word(cmd, "answer"))),
         Command::new("foundry craft").executes(|host, source, _| craft_cmd(host, source, None, None, None)),
-        Command::new("foundry craft <answer:word> <item:word>").executes(|host, source, cmd| craft_cmd(host, source, word(cmd, "answer"), word(cmd, "item"), None)),
-        Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::new("foundry craft <answer:word> <item:id>").executes(|host, source, cmd| craft_cmd(host, source, word(cmd, "answer"), id(cmd, "item"), None)),
+        Command::new("foundry craft keep <item:id> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), id(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry craft make <item:id> <count:integer(1,64)>").executes(|host, source, cmd| craft_cmd(host, source, Some("make"), id(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry area").executes(|host, source, _| area_commands::run(host, source, area_commands::Order::List)),
         Command::new("foundry area add <name:word>").executes(|host, source, cmd| area_commands::run(host, source, area_commands::Order::Add { name: word(cmd, "name").unwrap_or_default() })),
@@ -3745,7 +3745,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry ark board <colonist:word>").executes(|host, source, cmd| ark::run(host, source, ark::Order::Board(word(cmd, "colonist").unwrap_or_default()))),
         Command::new("foundry ark chronicle").executes(|host, source, _| ark::run(host, source, ark::Order::Chronicle)),
         Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
-        Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::new("foundry smelt <item:id> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, id(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::op("foundry machine run <recipe:id> <runs:integer(1,64)>", 2).executes(|host, source, cmd| {
             machine_run_cmd(host, source, id(cmd, "recipe").unwrap_or_default(), int(cmd, "runs").unwrap_or(1).max(1) as u64)
         }),
@@ -4746,6 +4746,15 @@ mod kidnap_k11_command_tests {
                     "KIDNAP command usage must not use optional arguments: {usage}"
                 );
             }
+        }
+    }
+
+    // A word argument ends at a colon, so a command that wants a namespaced item must take an id.
+    #[test]
+    fn commands_that_need_a_namespaced_item_take_an_id() {
+        let cmds = registered_commands();
+        for wanted in ["foundry smelt <item:id> <count:integer(0,4096)>", "foundry craft <answer:word> <item:id>", "foundry craft keep <item:id> <count:integer(0,100000)>"] {
+            assert!(cmds.iter().any(|(usage, _)| usage == wanted), "{wanted}");
         }
     }
 
