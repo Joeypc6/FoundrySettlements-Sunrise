@@ -69,14 +69,17 @@ if ($part -eq '1') {
         $llama = Say 'foundry animal info'
         Evidence-Shot '10-llama-info'
         $checks['48 a llama has five pack slots'] = $llama -match 'pack_slots 5'
+        Try-Cmd 'kill @e[type=minecraft:llama]'
         Easy
         Cmd 'summon minecraft:wither 14 -60 2 {NoAI:1b,Invul:0}' | Out-Null
         Go 14.5 -58 -3.5 0 15
-        $wither = Say 'foundry animal info'
-        Note "wither info: $wither"
-        $checks['48 a wither gets no taming, knock-out or corpse option'] = $wither -notmatch '(?i)pack_slots|tame|knock|butcher|corpse' -or $wither -match '(?i)no tam|cannot|refus'
+        # The command looks only for tameable animals within 8 blocks, so a refused wither is "No animal nearby".
+        $near = Count-Of '@e[type=minecraft:wither,distance=..8]'
+        $wither = Ask 'foundry animal info'
+        Note "withers within 8: $near; wither info: $wither"
+        Evidence-Shot '10b-wither-refused'
+        $checks['48 a wither gets no taming, knock-out or corpse option'] = $near -eq 1 -and $wither -match 'No animal nearby'
         Try-Cmd 'kill @e[type=minecraft:wither]'
-        Try-Cmd 'kill @e[type=minecraft:llama]'
         Try-Cmd 'kill @e[type=minecraft:item]'
         $mobs = Say 'foundry mobs'
         $awake = Say "foundry colonist awake $worker 3"
@@ -150,7 +153,8 @@ if ($part -eq '1') {
         Go 4.5 -59 12.5 180 25
         $built = Wait-Until { (Count-Of '@e[type=minecraft:snow_golem]') -eq 1 } 2400 40
         if (-not $built) { throw 'No snow golem was built' }
-        Cmd 'summon minecraft:snow_golem 0 -60 8 {Tags:["t_wild"],NoAI:1b}' | Out-Null
+        # With its AI: Sunrise runs no species step for a NoAI mob, so a NoAI golem never melts.
+        Cmd 'summon minecraft:snow_golem 0 -60 8 {Tags:["t_wild"]}' | Out-Null
         Ctl wait 300 | Out-Null
         $wild = Count-Of '@e[tag=t_wild]'
         $ours = '@e[type=minecraft:snow_golem,tag=foundry.tamed,limit=1]'
