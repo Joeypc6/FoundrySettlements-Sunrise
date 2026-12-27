@@ -191,6 +191,7 @@ impl Camp {
                 count(&mut out, &item, n);
             }
         }
+        self.count_furnaces(w, &mut out);
         for wp in self
             .workplaces
             .iter()
@@ -205,6 +206,25 @@ impl Camp {
             }
         }
         out
+    }
+
+    /// What the furnaces hold comes out on its own: finished items, and what an input turns into.
+    fn count_furnaces(&self, w: &dyn World, out: &mut BTreeMap<String, u32>) {
+        let ordered = |p: Pos| {
+            self.machine_runs
+                .iter()
+                .any(|r| r.occupies() && r.at == Some(p))
+        };
+        for &p in self.rt.smelters.iter().filter(|&&p| !ordered(p)) {
+            for (item, n) in w.container(p).unwrap_or_default() {
+                match crate::core::power_machines::smelt_recipe(&item) {
+                    Some(cooked) => count(out, cooked, n),
+                    // A fuel lying there burns away.
+                    None if w.burn_ticks(&item).is_none() => count(out, &item, n),
+                    None => {}
+                }
+            }
+        }
     }
 
     fn count_mines(&self, w: &dyn World, out: &mut BTreeMap<String, u32>) {

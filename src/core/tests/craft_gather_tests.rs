@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::core::recipes::jobs::{CraftError, Requester};
+use crate::core::recipes::run::MachineBatch;
 use crate::core::recipes::{
     BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
     RecipeRegistry, TagSnapshot,
@@ -268,4 +269,43 @@ fn an_order_waiting_for_logs_asks_to_cut_wild_trees() {
     assert!(!asked(&mut camp, &m), "nothing needs logs yet");
     order(&mut camp, &m, "test:planks", 1).unwrap();
     assert!(asked(&mut camp, &m));
+}
+
+#[test]
+fn what_the_furnaces_hold_is_waited_for_unless_a_craft_batch_owns_it() {
+    let ingot = "minecraft:iron_ingot";
+    let (mut m, mut camp) = setup(vec![recipe("test:plate", &[(ingot, 3)], "test:plate")]);
+    let furnace = [-3, 64, -5];
+    m.blocks.insert(
+        furnace,
+        BlockView::Block {
+            id: "minecraft:furnace".into(),
+            mature: false,
+        },
+    );
+    let held = [
+        ("minecraft:raw_iron".to_owned(), 2),
+        (ingot.to_owned(), 1),
+        ("minecraft:coal".to_owned(), 5),
+    ];
+    m.containers.insert(furnace, held.into_iter().collect());
+    camp.scan(&m);
+    camp.start_machine_run(MachineBatch {
+        machine: "minecraft:furnace".into(),
+        inputs: vec![("minecraft:raw_iron".into(), 2)],
+        outputs: vec![(ingot.into(), 2)],
+        ticks: 400,
+        powered: false,
+        reusable: Vec::new(),
+        fuel: None,
+    });
+    camp.machine_runs[0].at = Some(furnace);
+    camp.machine_runs[0].loaded = true;
+    assert_eq!(
+        order(&mut camp, &m, "test:plate", 1),
+        Err(CraftError::Missing(vec![(ingot.into(), 3)]))
+    );
+    camp.machine_runs.clear();
+    order(&mut camp, &m, "test:plate", 1).unwrap();
+    assert_eq!(wants(&camp), [(ingot, 3)]);
 }
