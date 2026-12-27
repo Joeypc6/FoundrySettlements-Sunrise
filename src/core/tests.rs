@@ -2515,8 +2515,36 @@ fn requested_stuck_recovery_uses_existing_guards() {
 fn ground_gained_along_the_path_is_not_stuck_though_no_closer() {
     let (mut camp, mut m, id) = frozen_builder();
     m.along.push(id);
-    assert!(!run(&mut camp, &mut m, 600, |c, m| !m.placed.is_empty() || c.colonists[0].status.to_english() == "No Path"));
+    let start = m.pos[&id];
+    // A limping walker on a long way round: a new cell every three seconds, each further from its goal.
+    for tick in 0..600 {
+        m.pos.insert(id, [start[0], start[1], start[2] - f64::from(tick / 60)]);
+        camp.tick(&mut m);
+        m.advance();
+        assert!(m.placed.is_empty() && camp.colonists[0].status.to_english() != "No Path", "tick {tick}");
+    }
     assert!(m.repaths.is_empty());
+}
+
+#[test]
+fn a_walker_that_jitters_in_place_while_reporting_progress_is_given_up() {
+    let (mut camp, mut m, id) = frozen_builder();
+    m.along.push(id);
+    let start = m.pos[&id];
+    // To and fro across a cell edge.
+    let jitter = |tick: u32| [start[0].floor() + if tick % 2 == 0 { 0.9 } else { 1.1 }, start[1], start[2]];
+    let mut moved_by_the_mod = false;
+    for tick in 0..400 {
+        m.pos.insert(id, jitter(tick));
+        camp.tick(&mut m);
+        m.advance();
+        moved_by_the_mod = !m.placed.is_empty() || camp.colonists[0].status.to_english() == "No Path";
+        if moved_by_the_mod {
+            break;
+        }
+    }
+    assert!(!m.repaths.is_empty(), "the path is searched again first");
+    assert!(moved_by_the_mod, "then it is helped or gives up");
 }
 
 #[test]
@@ -3704,6 +3732,10 @@ fn stand_spot_avoids_others_and_stays_in_reach() {
         extra: vec![],
         best: 0.0,
         since: 0,
+        trod: vec![],
+        trod_at: 0,
+        walked_at: 0,
+        rewalked: false,
         worked: 0,
         last_at: None,
         rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, stood_at: [0.0; 3], stood: 0, step_asides: 0,
@@ -5429,6 +5461,7 @@ mod hit_height_tests;
 mod raider_body_tests;
 mod medical_tests;
 mod disease_camp_tests;
+mod passing_meal_tests;
 mod medicine_policy_tests;
 mod loadout_tests;
 mod medicine_pack_tests;
