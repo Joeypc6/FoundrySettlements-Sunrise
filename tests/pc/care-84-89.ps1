@@ -330,6 +330,8 @@ if ($part -eq '2') {
         }
         Ctl close | Out-Null
         Say 'foundry config revival_serum_craftable true' | Out-Null
+        # The camp takes the changed rule at its next tick.
+        Ctl wait 40 | Out-Null
         Say 'foundry menu bench' | Out-Null
         Ctl wait 20 | Out-Null
         # The serum, if offered, stands after the medicines: the list is taken in steps.
