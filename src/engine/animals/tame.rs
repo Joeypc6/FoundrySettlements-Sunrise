@@ -195,12 +195,20 @@ fn untrack(id: u32) {
     }
 }
 
-fn spawn_particles(host: &mut dyn ServerHost, entity: EntityRef, key: Option<&ParticleKey>, count: i32) {
+/// Just above the body and as wide as it: at a fixed height a large animal's particles stay inside its model.
+fn over_body(p: [f64; 3], size: Option<[f64; 2]>) -> ([f64; 3], [f32; 3]) {
+    let [width, height] = size.unwrap_or([0.9, 1.4]);
+    let wide = (width as f32 * 0.35).max(0.25);
+    ([p[0], p[1] + height + 0.25, p[2]], [wide, 0.2, wide])
+}
+
+pub(super) fn spawn_particles(host: &mut dyn ServerHost, entity: EntityRef, key: Option<&ParticleKey>, count: i32) {
     let Some(&key) = key else { return };
     let Some(level) = host.level(crate::engine::DIMENSION) else { return };
     let Some(pos) = entity.position(&*host) else { return };
     let options = ParticleOptions::simple(key);
-    let _ = level.send_particles(host, &options, None, [pos[0], pos[1] + 0.8, pos[2]], [0.35, 0.35, 0.35], 0.02, count);
+    let (at, spread) = over_body(pos, entity.dimensions(&*host));
+    let _ = level.send_particles(host, &options, None, at, spread, 0.02, count);
 }
 
 pub(super) fn spawn_hearts(host: &mut dyn ServerHost, entity: EntityRef) {
@@ -1140,6 +1148,15 @@ mod tests {
         assert!(q.is_empty(), "one young per breeding");
         let mut q = born();
         assert!(take_born(&mut q, "minecraft:cow", [3.5, 64.0, 7.5], 101 + BORN_WAIT).is_none() && q.is_empty());
+    }
+
+    #[test]
+    fn a_large_mod_mobs_particles_show_above_its_body() {
+        for size in [[0.9, 1.4], [0.4, 0.3], [3.0, 4.0]] {
+            let (at, spread) = over_body([10.0, 64.0, -3.0], Some(size));
+            assert!(at[1] - f64::from(spread[1]) > 64.0 + size[1], "{size:?}: inside the body");
+            assert!(f64::from(spread[0]) <= size[0] / 2.0 + 0.1, "{size:?}: far off to the side");
+        }
     }
 
     #[test]
