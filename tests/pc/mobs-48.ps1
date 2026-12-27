@@ -395,13 +395,19 @@ if ($part -eq '4') {
     Cmd "fill $($mx - 4) 70 $($mz + 86) $($mx + 4) 70 $($mz + 94) minecraft:stone" | Out-Null
     Go ($mx + 0.5) 71 ($mz + 90.5) 180 15
 
+    function Active-Dangers([string] $status) {
+        if ($status -notmatch 'Known old dangers: (\d+) active') { throw "No old dangers line: $status" }
+        [int] $Matches[1]
+    }
+
     Run-Group '48 old danger' {
         Say 'foundry found SeaTest' | Out-Null
         Ctl wait 40 | Out-Null
         Say 'foundry debug mobs danger' | Out-Null
         Ctl wait 40 | Out-Null
         $status = Say 'foundry mobs'
-        $checks['48 an ocean monument by the colony is recorded as an old danger'] = $status -match 'Known old dangers: [1-9]\d* active'
+        $before = Active-Dangers $status
+        $checks['48 an ocean monument by the colony is recorded as an old danger'] = $before -ge 1
         Evidence-Shot '70-old-danger-found'
         Ctl key t tap | Out-Null
         Ctl wait 10 | Out-Null
@@ -409,14 +415,18 @@ if ($part -eq '4') {
         Close-Screen
         Go ($mx + 0.5) 80 ($mz + 0.5) 0 45
         Ctl wait 200 | Out-Null
-        foreach ($i in 0..2) { Cmd "summon minecraft:elder_guardian $($mx + $i * 2) 62 $mz {PersistenceRequired:1b,Tags:[`"t_elder`"]}" | Out-Null }
+        # Before the summon: elder guardians are monsters.
         Try-Cmd 'difficulty easy'
+        foreach ($i in 0..2) { Cmd "summon minecraft:elder_guardian $($mx + $i * 2) 62 $mz {PersistenceRequired:1b,Tags:[`"t_elder`"]}" | Out-Null }
         Ctl wait 40 | Out-Null
         Note "elder guardians loaded: $(Count-Of '@e[type=minecraft:elder_guardian]')"
         Try-Cmd 'kill @e[type=minecraft:elder_guardian]'
         Ctl wait 200 | Out-Null
         $status = Say 'foundry mobs'
-        $checks['48 three fallen elder guardians clear the monument'] = $status -match 'Known old dangers: 0 active \([1-9]'
+        # Another danger may be near the colony as well, so count what is left.
+        $after = Active-Dangers $status
+        Note "old dangers active: $before before, $after after; $status"
+        $checks['48 three fallen elder guardians clear the monument'] = $after -eq $before - 1
         Note "$(Ctl messages 8)"
         Ctl key t tap | Out-Null
         Ctl wait 10 | Out-Null
