@@ -686,3 +686,15 @@ fn stone_in_the_miners_packs_counts_toward_the_target() {
     add(m.cargo.entry(id).or_default(), "minecraft:cobblestone", 16);
     assert!(digs(&board(&mut camp, &m)).is_empty());
 }
+
+#[test]
+fn an_order_does_not_wait_for_a_shaft_whose_levels_all_rest() {
+    let (mut camp, m, _) = setup(1, 1);
+    camp.colonists[0].priorities.set(Work::Mine, 1);
+    camp.colonists[0].workplace = Some(camp.workplaces[0].id);
+    let stone = |camp: &Camp| camp.can_gather(&m).get("minecraft:cobblestone").copied().unwrap_or(0);
+    assert!(stone(&camp) > 1_000);
+    let workplace = camp.workplaces[0].id;
+    mine_site::store(&mut camp, mine_site::SiteState { workplace, resting: u8::MAX, ..Default::default() });
+    assert_eq!(stone(&camp), 0);
+}

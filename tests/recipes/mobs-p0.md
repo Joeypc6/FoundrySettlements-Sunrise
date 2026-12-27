@@ -24,7 +24,8 @@ PASS: step 2 shows `pack_slots 5`; step 3 shows no tame/knock-out/corpse option.
 1. `/foundry found Mob`, `/foundry recruit`. Call the colonist A (from `/foundry roster`).
 2. `/foundry mobs` answers without an error (G2 fills the status text; before it, a short empty status is fine).
 3. `/foundry colonist awake A 3`: answers "A has now been awake for 3 days."
-4. `/foundry colonist awake Nobody 3`: answers "No colonist named Nobody."
+4. `/foundry colonist awake Nobody 0`: answers "No colonist named Nobody."
+On a world under 3 days old, step 3 answers that the world is not 3 days old yet; let 3 days pass first.
 PASS: all three answers as written, no stack trace in the log.
 
 ## 3. Items and block

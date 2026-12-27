@@ -2,9 +2,13 @@
 
 use std::collections::HashMap;
 
+pub mod campfire;
+pub mod fuel;
+pub mod gather;
 pub mod jobs;
 pub mod mod_decode;
 pub mod plan;
+pub mod planning;
 pub mod reusable;
 pub mod run;
 

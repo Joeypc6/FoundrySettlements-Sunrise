@@ -70,6 +70,10 @@ struct Mock {
     registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
+    /// #706: fuels a mod adds, with their burn times.
+    burns: HashMap<String, u32>,
+    /// #706: the food lying on each campfire.
+    campfires: HashMap<Pos, Vec<String>>,
     traversal: HashMap<ColonistId, pathing::Traversal>,
     careful: HashMap<ColonistId, bool>,
     held: std::collections::HashSet<ColonistId>,
@@ -328,6 +332,8 @@ struct Mock {
     /// FILTH-FL1: the thickness of filth cells (1 when unset) and the plants or water that read as air.
     thickness: HashMap<Pos, u8>,
     soft: std::collections::HashSet<Pos>,
+    /// Water as the game shows it: a block with an id that reads as air.
+    wet: std::collections::HashSet<Pos>,
 }
 
 fn add(c: &mut Counts, item: &str, n: u32) {
@@ -768,7 +774,16 @@ impl World for Mock {
     fn sky_over(&self, p: Pos) -> Option<bool> {
         self.roofed.contains(&p).then_some(false)
     }
+    fn block_id(&self, p: Pos) -> Option<String> {
+        if self.wet.contains(&p) {
+            return Some("minecraft:water".into());
+        }
+        self.block(p).id().map(str::to_owned)
+    }
     fn block(&self, p: Pos) -> BlockView {
+        if self.wet.contains(&p) {
+            return BlockView::Air;
+        }
         self.block_reads.set(self.block_reads.get() + 1);
         self.blocks.get(&p).cloned().unwrap_or(if p[1] < 64 {
             BlockView::Block { id: "minecraft:dirt".into(), mature: false }
@@ -1110,6 +1125,13 @@ impl World for Mock {
             self.blocks.insert(pos, BlockView::Block { id: "minecraft:farmland".into(), mature: false });
             return Ok(());
         }
+        if self.block(pos).id() == Some("minecraft:campfire") {
+            let food = self.campfires.entry(pos).or_default();
+            if food.len() < 4 && sub(self.cargo.entry(c).or_default(), item, 1) > 0 {
+                food.push(item.to_owned());
+            }
+            return Ok(());
+        }
         if heating::fuel_ticks(item).is_some() && self.block(pos).id().is_some_and(|id| id.ends_with(":fireplace")) {
             sub(self.cargo.entry(c).or_default(), item, 1);
             return Ok(());
@@ -1381,6 +1403,9 @@ impl World for Mock {
     }
     fn furnace_slots(&self, p: Pos) -> Option<furnace_orders::FurnaceSlots> {
         self.furnace_slots.get(&p).cloned()
+    }
+    fn burn_ticks(&self, item: &str) -> Option<u32> {
+        self.burns.get(item).copied().or_else(|| recipes::fuel::vanilla_burn_ticks(item))
     }
     fn material_data(&self) -> std::sync::Arc<materials::MaterialData> {
         self.material_rows.clone()
@@ -5555,6 +5580,10 @@ mod build_supply_tests;
 mod cable_order_tests;
 mod store_route_tests;
 mod benefit_tests;
+mod craft_fuel_tests;
+mod craft_gather_tests;
+mod craft_planning_tests;
+mod craft_station_tests;
 mod craft_job_tests;
 mod craft_machine_tests;
 mod craft_pack_tests;

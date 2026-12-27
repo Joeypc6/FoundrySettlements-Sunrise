@@ -132,6 +132,28 @@ fn a_mob_event_fired_by_id_is_booked_once_for_the_mob_pass() {
 }
 
 #[test]
+fn a_due_pick_on_day_one_still_obeys_the_switches() {
+    let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+    camp.recruit(1, "Ann", 0).unwrap();
+    let mut w = EventWorld { night: false, peaceful: false };
+    camp.rt.rules.event_rampage = false;
+    camp.rt.rules.event_insanity = false;
+    camp.rt.rules.event_sniffer = false;
+    camp.rt.rules.event_undead = false;
+    events::tick(&mut camp, &mut w, 100);
+    camp.mob_events.pending = None;
+    camp.mob_events.due = true;
+    events::tick(&mut camp, &mut w, 100);
+    assert_eq!((camp.mob_events.due, camp.mob_events.pending), (false, Some(MobEventKind::Migration)));
+
+    camp.mob_events.pending = None;
+    camp.rt.rules.event_migration = false;
+    camp.mob_events.due = true;
+    events::tick(&mut camp, &mut w, 100);
+    assert_eq!((camp.mob_events.due, camp.mob_events.pending), (false, None));
+}
+
+#[test]
 fn switched_off_herds_and_undead_nights_are_never_scheduled_or_forced() {
     let mut camp = Camp::new(1, "Test", [0, 64, 0]);
     camp.recruit(1, "Ann", 0).unwrap(); // a threat needs someone to threaten
