@@ -109,6 +109,15 @@ if ($part -eq '1') {
         Try-Cmd 'kill @e[type=minecraft:item]'
     }
 
+    # The dirt patch from straight enough above to see its top.
+    function Above-Shot([string] $label) {
+        Cmd 'gamemode spectator' | Out-Null
+        Cmd 'tp @s 16.5 108 12.5 0 62' | Out-Null
+        Ctl wait 30 | Out-Null
+        Evidence-Shot $label
+        Cmd 'gamemode creative' | Out-Null
+    }
+
     Run-Group '47 Enderman block pickup and repair' {
         Say 'foundry config enderman_theft_percent 0' | Out-Null
         # Two blocks high: an Enderman that climbs onto the dirt never picks any, as it only reaches from its feet up.
@@ -122,13 +131,15 @@ if ($part -eq '1') {
         Evidence-Shot '12-enderman-carries-dirt'
         Try-Cmd 'kill @e[type=minecraft:enderman]'
         Ctl wait 40 | Out-Null
+        # A dead Enderman drops its block; take it away so the repair has to use stock.
+        Try-Cmd 'kill @e[type=minecraft:item]'
         $hole = $null
         foreach ($y in 100, 101) { foreach ($x in 15..17) { foreach ($z in 15..17) { if (-not ($x -eq 16 -and $z -eq 16) -and (Ask "execute if block $x $y $z minecraft:air") -match 'Test passed') { $hole = "$x $y $z" } } } }
         if (-not $hole) { throw 'no hole in the dirt' }
         $report = Say 'foundry repair'
         Note "hole at $hole"
         $checks['47 a block an Enderman takes in the claim is recorded as damage'] = $report -match '[1-9]\d*'
-        Evidence-Shot '13-hole-before-repair'
+        Above-Shot '13-hole-before-repair'
         Cmd "item replace block $chest container.1 with minecraft:dirt 8" | Out-Null
         Say "foundry priority $($names[0]) build 1" | Out-Null
         Say "foundry priority $($names[0]) haul 1" | Out-Null
@@ -136,12 +147,12 @@ if ($part -eq '1') {
         Say 'foundry repair now' | Out-Null
         $mended = Wait-Until { (Ask "execute if block $hole minecraft:dirt") -match 'Test passed' } 2400 40
         $checks['47 a builder puts the block back from stock'] = $mended -and (Chest-Count 'minecraft:dirt') -eq 7
-        Evidence-Shot '14-hole-repaired'
+        Above-Shot '14-hole-repaired'
         foreach ($n in $names) { Say "foundry priority $n build 0" | Out-Null; Say "foundry priority $n haul 0" | Out-Null }
     }
 
     Run-Group '47 witch' {
-        Cmd 'time set noon' | Out-Null
+        Try-Cmd 'time set noon'
         $guard = $names[1]
         Cmd "item replace entity $(Selector $guard) weapon.mainhand with minecraft:iron_sword" | Out-Null
         Try-Cmd "foundry priority $guard guard 1"
