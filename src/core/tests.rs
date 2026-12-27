@@ -4083,6 +4083,20 @@ fn imported_buildings_keep_block_states_turned_with_the_building() {
 }
 
 #[test]
+fn grass_gone_to_dirt_under_a_log_is_not_owed_again() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([0, 64, 0], BlockView::Block { id: "minecraft:dirt".into(), mature: false });
+    m.blocks.insert([0, 65, 0], BlockView::Block { id: "minecraft:oak_log".into(), mature: false });
+    let part = |at: Pos, id: &str| blueprint::Part { at, block: id.into(), item: id.into(), facing: None, props: Vec::new() };
+    let parts = vec![part([0, 0, 0], "minecraft:grass_block"), part([0, 1, 0], "minecraft:oak_log")];
+    let bp = Blueprint { name: "path".into(), parts, style: None, graves: Vec::new(), volume: None };
+    // No grass block in stock: the order finishes on what stands there.
+    let order = camp.add_order(bp, [0, 64, 0], 0, None).unwrap();
+    assert!(run(&mut camp, &mut m, 400, |c, _| c.orders.iter().any(|o| o.id == order && o.done)));
+}
+
+#[test]
 fn imported_buildings_clear_the_ground_they_replace() {
     use super::blueprint::same_block;
     assert!(same_block("minecraft:wall_torch", "minecraft:torch") && same_block("minecraft:oak_wall_sign", "minecraft:oak_sign"));

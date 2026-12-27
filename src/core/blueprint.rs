@@ -229,9 +229,11 @@ pub fn floor_form(id: &str) -> String {
 /// Whether a placed block counts as the blueprint's: the same block, or its wall form (a torch,
 /// sign, banner or head lands on a wall or the floor by what's beside it).
 pub fn same_block(placed: &str, want: &str) -> bool {
-    // Dirt grows grass (or is tilled or trodden into a path): still the building's dirt.
+    // Dirt grows grass (or is tilled or trodden into a path): still the building's dirt. Grass under a solid
+    // block turns to dirt by itself, and bare dirt grows it again, so dirt stands for wanted grass too.
     const DIRT: [&str; 6] = ["minecraft:dirt", "minecraft:grass_block", "minecraft:podzol", "minecraft:mycelium", "minecraft:dirt_path", "minecraft:farmland"];
     placed == want || floor_form(placed) == floor_form(want) || (want == "minecraft:dirt" && DIRT.contains(&placed))
+        || (want == "minecraft:grass_block" && placed == "minecraft:dirt")
 }
 
 /// Two-part beds (vanilla beds and the 1x2 prisoner's cot, excluding the 1x1 animal bed).
