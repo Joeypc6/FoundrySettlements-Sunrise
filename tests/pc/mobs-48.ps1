@@ -321,7 +321,13 @@ if ($part -eq '3') {
             $right = $false
             if ($here) { $right = (Ask "execute if block $($here[0].pos -join ' ') foundry_settlements:boss_remains[boss=$kind]") -match 'Test passed' }
             Note "$kind remains: $(if ($here) { $here[0].pos -join ' ' } else { 'none' }), of that kind: $right"
-            $checks["49 a slain $kind is announced and leaves its remains"] = (Count-Of "@e[type=minecraft:$kind]") -eq 0 -and $messages -match 'slew the' -and $right
+            $checks["49 a slain $kind is announced and leaves its remains"] = $messages -match 'slew the' -and $right
+            $drop = if ($kind -eq 'wither') { 'minecraft:nether_star' } else { 'minecraft:sculk_catalyst' }
+            $left = Count-Of "@e[type=minecraft:$kind]"
+            $bodies = Count-Of '@e[tag=foundry.corpse]'
+            $dropped = Count-Of "@e[type=minecraft:item,nbt={Item:{id:`"$drop`"}}]"
+            Note "$kind after the death: $left alive or lying, $bodies bodies, $dropped $drop on the ground"
+            $checks["49 a slain $kind drops its loot and leaves no body"] = $left -eq 0 -and $bodies -eq 0 -and $dropped -ge 1
             $thoughts = Say "foundry thoughts $colonist"
             $checks["49 the colonists think of the slain $kind"] = $thoughts -match '(?i)beast'
             if ($here) {
