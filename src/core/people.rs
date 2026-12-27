@@ -537,6 +537,30 @@ pub fn mood_line(m: i32) -> Line {
     Line::new(key, mood_word(m))
 }
 
+/// The words after "died of" for a cause the camp's own rules wrote down; `None` for a creature or a damage
+/// type. Older saves hold `generic_kill` where the body had ended the colonist: that cause is not known.
+pub fn cause_line(cause: &str) -> Option<Line> {
+    Some(match super::short(cause) {
+        "brain" => line!("message.foundry_settlements.cause_brain", "a brain injury"),
+        "torso" => line!("message.foundry_settlements.cause_torso", "a crushed torso"),
+        "neck" => line!("message.foundry_settlements.cause_neck", "a severed neck"),
+        "heart" => line!("message.foundry_settlements.cause_heart", "heart failure"),
+        "breathing" => line!("message.foundry_settlements.cause_breathing", "suffocation"),
+        "filtration" => line!("message.foundry_settlements.cause_filtration", "organ failure"),
+        "blood" => line!("message.foundry_settlements.cause_blood", "blood loss"),
+        "infection" => line!("message.foundry_settlements.cause_infection", "infection"),
+        "disease" => line!("message.foundry_settlements.cause_disease", "disease"),
+        "unknown" | "generic_kill" => line!("message.foundry_settlements.cause_unknown", "unknown causes"),
+        "hypothermia" => line!("message.foundry_settlements.cause_hypothermia", "hypothermia"),
+        "heatstroke" => line!("message.foundry_settlements.cause_heatstroke", "heatstroke"),
+        "ash_sickness" => line!("message.foundry_settlements.cause_ash_sickness", "ash sickness"),
+        "finished" => line!("message.foundry_settlements.cause_finished", "a finishing blow"),
+        "everflame" => line!("message.foundry_settlements.cause_everflame", "want of the Everflame Elixir"),
+        "taken" | "taken away" => line!("message.foundry_settlements.cause_taken", "being carried off"),
+        _ => return None,
+    })
+}
+
 /// A dead colonist, remembered by the camp.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Memorial {

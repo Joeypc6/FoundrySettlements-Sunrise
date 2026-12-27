@@ -602,7 +602,6 @@ pub fn truth_lines(camp: &Camp) -> Vec<Line> {
 }
 
 pub fn pick_recruit_name<'a>(camp: &Camp, names: &[&'a str]) -> &'a str {
-    let used = |n: &str| camp.colonists.iter().any(|c| c.name == n) || camp.kidnapped.iter().any(|k| k.info.name == n);
     let start = camp.colonists.len() % names.len().max(1);
-    (0..names.len()).map(|k| names[(start + k) % names.len()]).find(|n| !used(n)).unwrap_or(names[start])
+    camp.free_name(names, start).unwrap_or(names[start])
 }

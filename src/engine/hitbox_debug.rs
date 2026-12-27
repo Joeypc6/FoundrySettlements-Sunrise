@@ -1,5 +1,6 @@
 use crate::core::Line;
 use crate::core::armour_data::ArmourEntry;
+use crate::core::body::{Kind, Side};
 use crate::core::body_armour::{ArmourOutcome, HitReport};
 use crate::core::hitboxes::{self, HitPart, HitRay, TargetTransform};
 use mod_api::*;
@@ -57,9 +58,9 @@ fn snapshot(target: TargetTransform, hit: HitPart) -> Snapshot {
     Snapshot { boxes, hit: hit.label(), impact: None }
 }
 
-/// The boxes of a standing humanoid, those `armour` covers marked.
-fn humanoid_outlines(target: TargetTransform, armour: &[ArmourEntry]) -> Vec<BoxOutline> {
-    hitboxes::humanoid_boxes(target.pose).iter().map(|b| {
+/// The boxes of a standing humanoid, those `armour` covers marked and `lost` parts left out.
+fn humanoid_outlines(target: TargetTransform, armour: &[ArmourEntry], lost: &[(Kind, Side)]) -> Vec<BoxOutline> {
+    hitboxes::humanoid_boxes(target.pose).iter().filter(|b| !lost.contains(&(b.kind, b.side))).map(|b| {
         let corners = std::array::from_fn(|i| {
             let point = std::array::from_fn(|axis| if i & (1 << axis) == 0 { b.min[axis] } else { b.max[axis] });
             hitboxes::local_to_world(point, target)
@@ -192,8 +193,27 @@ fn worn(host: &dyn ServerHost, entity: EntityRef) -> Vec<ArmourEntry> {
         .collect()
 }
 
+/// The parts a colonist, faction resident or raid unit has lost; a camp's colonist shows none while the
+/// state is held.
+fn lost_parts(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) -> Vec<(Kind, Side)> {
+    if kind != crate::engine::COLONIST {
+        return crate::engine::raider_body::lost(entity.id().get());
+    }
+    let Some(uuid) = entity.uuid(host) else { return Vec::new() };
+    let colonist = crate::engine::state::try_with_state(|s| {
+        s.camps.iter().find_map(|c| c.by_uuid(uuid).and_then(|id| c.index(id)).map(|i| hitboxes::lost_parts(&c.colonists[i].body)))
+    })
+    .flatten();
+    // A faction resident is of the colonist's kind, but its body is a unit's (`raider_body`).
+    of_colonist_kind(colonist, || crate::engine::raider_body::lost(entity.id().get()))
+}
+
+fn of_colonist_kind(colonist: Option<Vec<(Kind, Side)>>, unit: impl FnOnce() -> Vec<(Kind, Side)>) -> Vec<(Kind, Side)> {
+    colonist.unwrap_or_else(unit)
+}
+
 /// The boxes of the bodies nearest `at`: colonists, raiders and animals.
-fn nearby(host: &dyn ServerHost, level: LevelRef, at: [f64; 3]) -> Vec<BoxOutline> {
+fn nearby(host: &mut dyn ServerHost, level: LevelRef, at: [f64; 3]) -> Vec<BoxOutline> {
     let (min, max) = (std::array::from_fn(|i| at[i] - NEAR), std::array::from_fn(|i| at[i] + NEAR));
     let mut found: Vec<(f64, EntityRef, String, [f64; 3])> = Vec::new();
     let _ = level.visit_entities_in(host, min, max, &mut |e| {
@@ -211,7 +231,8 @@ fn nearby(host: &dyn ServerHost, level: LevelRef, at: [f64; 3]) -> Vec<BoxOutlin
             break;
         }
         let drawn = if kind == crate::engine::COLONIST || crate::engine::raid_damage::is_raider(&kind) {
-            humanoid_outlines(super::target_transform(host, entity, pos), &worn(host, entity))
+            let lost = lost_parts(host, entity, &kind);
+            humanoid_outlines(super::target_transform(host, entity, pos), &worn(host, entity), &lost)
         } else if let Some((target, shape, size)) = crate::engine::animals::downed::animal_target(host, entity.id().get(), &kind, pos) {
             animal_snapshot(target, shape, size, "").boxes
         } else {
@@ -244,7 +265,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
             continue;
         }
         let Some(at) = player.body(&*host).and_then(|b| b.entity().position(&*host)) else { continue };
-        let packet = Packet { near: nearby(&*host, level, at), hit: hit.clone() };
+        let packet = Packet { near: nearby(host, level, at), hit: hit.clone() };
         let Ok(json) = ::serde_json::to_string(&packet) else { continue };
         if let Err(e) = token.send(host, player, &super::super::chunks(&json, 4000)) {
             log::warn!("foundry: hitbox debug sync wasn't sent: {e:?}");
@@ -342,6 +363,13 @@ mod tests {
     use crate::core::hitboxes::Pose;
 
     #[test]
+    fn a_resident_no_camp_knows_loses_the_boxes_its_unit_body_lost() {
+        let arm = vec![(Kind::Arm, Side::Left)];
+        assert_eq!(of_colonist_kind(None, || arm.clone()), arm);
+        assert_eq!(of_colonist_kind(Some(Vec::new()), || arm.clone()), Vec::new(), "a colonist's own body decides");
+    }
+
+    #[test]
     fn the_overlay_switch_sets_or_flips_one_op() {
         let mut enabled = HashSet::new();
         assert!(set(&mut enabled, 1, Some(true)) && set(&mut enabled, 1, Some(true)));
@@ -394,7 +422,7 @@ mod tests {
     fn nearby_boxes_show_which_parts_the_armour_covers() {
         let target = TargetTransform { pos: [0.0; 3], yaw_deg: 0.0, pose: Pose::Standing };
         let helmet = crate::core::armour_data::ArmourRegistry::shipped().get("minecraft:iron_helmet").unwrap();
-        let outlines = humanoid_outlines(target, &[helmet]);
+        let outlines = humanoid_outlines(target, &[helmet], &[]);
         let boxes = hitboxes::humanoid_boxes(Pose::Standing);
         assert_eq!(outlines.len(), boxes.len());
         for (outline, b) in outlines.iter().zip(boxes) {
