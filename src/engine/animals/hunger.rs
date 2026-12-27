@@ -590,9 +590,7 @@ fn try_eat_loose_item(
                 {
                     if let Ok(Some(new_e)) = level.spawn_item(host, ip[0], ip[1], ip[2], stack, 10) {
                         if on_spot {
-                            let mut nbt = Compound::new();
-                            nbt.insert(JavaString::from("Age"), Tag::Short(-32768));
-                            let _ = new_e.merge_nbt(host, nbt);
+                            let _ = new_e.merge_nbt(host, laid_feed());
                         }
                     }
                 }
@@ -830,6 +828,14 @@ pub fn feed(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, item
     Ok(())
 }
 
+/// Laid-out feed never despawns and lies still: thrown like a drop it slid off the spot, which then read as empty.
+fn laid_feed() -> Compound {
+    let mut nbt = Compound::new();
+    nbt.insert(JavaString::from("Age"), Tag::Short(-32768));
+    nbt.insert(JavaString::from("Motion"), Tag::List(vec![Tag::Double(0.0f64.to_bits()); 3]));
+    nbt
+}
+
 /// N1: colonist takes up to `count` of `item` from cargo for a feed trough or drops it on a feeding spot (`Age -32768`).
 pub fn stock(w: &mut SunriseWorld<'_, '_>, c: ColonistId, at: Pos, item: &str, count: u32) -> Result<u32, Reason> {
     if count == 0 {
@@ -873,9 +879,7 @@ pub fn stock(w: &mut SunriseWorld<'_, '_>, c: ColonistId, at: Pos, item: &str, c
             stack,
             10,
         ) {
-            let mut nbt = Compound::new();
-            nbt.insert(JavaString::from("Age"), Tag::Short(-32768));
-            let _ = item_e.merge_nbt(host, nbt);
+            let _ = item_e.merge_nbt(host, laid_feed());
         }
     }
     Ok(taken)
@@ -899,4 +903,17 @@ pub fn set_food(host: &mut dyn ServerHost, animal: EntityRef, permille: u32) -> 
         queue_pass(animal.id().get());
     }
     true
+}
+
+#[cfg(test)]
+mod feed_tests {
+    use super::*;
+
+    #[test]
+    fn laid_feed_neither_despawns_nor_moves() {
+        let nbt = laid_feed();
+        assert!(matches!(nbt.get(&JavaString::from("Age")), Some(Tag::Short(-32768))));
+        let Some(Tag::List(motion)) = nbt.get(&JavaString::from("Motion")) else { panic!("no motion") };
+        assert!(motion.len() == 3 && motion.iter().all(|v| matches!(v, Tag::Double(0))));
+    }
 }
