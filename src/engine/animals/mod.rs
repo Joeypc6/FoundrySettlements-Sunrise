@@ -151,7 +151,6 @@ pub fn register(r: &mut dyn Registrar) {
     lying_client::register(r);
     butcher::register(r);
     hunger::register(r);
-    bond::register(r);
     volatile_oil::register(r);
     creeper::register(r);
 }

@@ -1,0 +1,106 @@
+# Bow spread (#93): two colonists of one fixed skill (guard 5) shoot greatbows at once, one at a husk 8 blocks away,
+# one at a husk 29 blocks away (the greatbow reaches 29.9; the short bow of recipe step 8 only 22.9). A hit is a drop
+# in the husk's health, a miss is an arrow left stuck; each lane runs to 30 arrows. Flat world, op player.
+# Expected from the rules (src/core/ranged.rs: the weapon's accuracy curve, then up to 5.6 degrees of spread at skill 5,
+# simulated with vanilla arrow flight): 63 % of arrows hit at 8 blocks, 6.5 % at 29. The limits are about the 99 %
+# range of 30 arrows round those, set before the first run.
+
+$evidence = Join-Path $PSScriptRoot '../evidence/bow-spread-93'
+New-Item -ItemType Directory -Force $evidence | Out-Null
+function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
+function Text([string] $c) { (Cmd $c).chat -join ' ' }
+function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
+function Count-Of([string] $selector) {
+    try { $answer = Text "execute if entity $selector" } catch { if ("$_" -match 'Test failed') { return 0 }; throw }
+    if ($answer -notmatch 'count: (\d+)') { throw "No count in: $answer" }
+    [int] $Matches[1]
+}
+function Health-Of([string] $tag) {
+    $answer = Text "data get entity @e[tag=$tag,limit=1] Health"
+    if ($answer -notmatch 'data: ([\d.]+)f') { throw "No health: $answer" }
+    [double] $Matches[1]
+}
+
+foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'weather clear', 'difficulty easy', 'effect give @s minecraft:resistance 600 4', 'gamemode creative') { Try-Cmd $c }
+Cmd 'tp @s 0 101 20' | Out-Null
+Ctl wait 40 | Out-Null
+Try-Cmd 'fill -6 100 -8 40 107 48 minecraft:air'
+Try-Cmd 'fill -6 108 -8 40 114 48 minecraft:air'
+Cmd 'fill -6 99 -8 40 99 48 minecraft:grass_block' | Out-Null
+Try-Cmd 'kill @e[type=minecraft:arrow]'
+
+# The greatbow is the vanilla bow carrying the Foundry profile, as the recipe makes it.
+$greatbow = 'minecraft:bow[minecraft:item_model="foundry_settlements:greatbow",minecraft:custom_data={foundry_settlements:{weapon_profile:"foundry_settlements:greatbow"}}]'
+
+$lanes = @(
+    @{ name = 'near'; z = 0; range = 8; tag = 't_near'; hits = 0; misses = 0; last = 1024.0; who = '' },
+    @{ name = 'far'; z = 40; range = 29; tag = 't_far'; hits = 0; misses = 0; last = 1024.0; who = '' })
+
+Go 0.5 100 20.5 0 0
+Say 'foundry found BowTest' | Out-Null
+foreach ($lane in $lanes) {
+    $joined = Say 'foundry recruit'
+    if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+    $who = $Matches[1]
+    $lane.who = $who
+    foreach ($work in 'haul', 'ranch', 'farm') { Say "foundry priority $who $work 0" | Out-Null }
+    Say "foundry needs $who 100 100" | Out-Null
+    Say "foundry skill set $who guard 5" | Out-Null
+    Say "foundry skill set $who hunt 0" | Out-Null
+}
+foreach ($lane in $lanes) {
+    $z = $lane.z
+    Cmd "tp @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] 0.5 100 $z.5" | Out-Null
+    # Arrows in the off hand, so the archer never walks to a store and the distance stays.
+    Cmd "item replace entity @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] weapon.offhand with minecraft:arrow 64" | Out-Null
+    Cmd "item replace entity @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] weapon.mainhand with $greatbow" | Out-Null
+    # A wall close behind the husk catches what misses it.
+    $wall = $lane.range + 4
+    Cmd "fill $wall 100 $($z - 8) $wall 114 $($z + 8) minecraft:oak_planks" | Out-Null
+    Cmd "summon minecraft:husk $($lane.range).5 100 $z.5 {Tags:[`"$($lane.tag)`"],NoAI:1b,PersistenceRequired:1b,attributes:[{id:`"minecraft:max_health`",base:1024}],Health:1024f}" | Out-Null
+    Say "foundry priority $($lane.who) guard 1" | Out-Null
+}
+$pictured = $false
+while ((Seconds-Left) -gt 45 -and @($lanes | Where-Object { $_.hits + $_.misses -lt 30 }).Count) {
+    Ctl wait 40 | Out-Null
+    foreach ($lane in $lanes) {
+        $health = Health-Of $lane.tag
+        if ($health -lt $lane.last) { $lane.hits++; Note "$($lane.name) hit $($lane.hits): health $($lane.last) -> $health" }
+        $lane.last = $health
+        $box = "x=-6,y=99,z=$($lane.z - 10),dx=60,dy=30,dz=20"
+        $stuck = Count-Of "@e[type=minecraft:arrow,$box,nbt={inGround:1b}]"
+        if ($stuck) {
+            $lane.misses += $stuck
+            Cmd "kill @e[type=minecraft:arrow,$box,nbt={inGround:1b}]" | Out-Null
+        }
+    }
+    if (-not $pictured -and ($lanes[1].hits + $lanes[1].misses) -ge 2) {
+        $pictured = $true
+        Go 14 107 20 0 35
+        Evidence-Shot 'look-lanes'
+        Go 0.5 100 20.5 0 0
+    }
+}
+Say 'foundry roster' | Out-Null
+foreach ($lane in $lanes) {
+    $shots = $lane.hits + $lane.misses
+    Note "SPREAD93 $($lane.name) $($lane.range) blocks: $($lane.hits) hits of $shots arrows"
+}
+$near, $far = $lanes
+# #93: the overlay draws no box for a lost limb (pictures 03 and 03a of run r-injuries-5 still showed them).
+Say "foundry body set $($near.who) left_arm missing" | Out-Null
+Say 'foundry debug hitboxes' | Out-Null
+Go 0.5 100 -2.5 0 20
+Ctl wait 30 | Out-Null
+Evidence-Shot 'lost-arm-outline'
+$enough = ($near.hits + $near.misses) -ge 30 -and ($far.hits + $far.misses) -ge 30
+$nearShare = if ($enough) { $near.hits / ($near.hits + $near.misses) } else { -1 }
+$farShare = if ($enough) { $far.hits / ($far.hits + $far.misses) } else { -1 }
+$closer = $enough -and $nearShare -gt $farShare
+$nearRight = $enough -and $nearShare -ge 0.40 -and $nearShare -le 0.86
+$farRight = $enough -and $farShare -le 0.20
+Note ("SPREAD93 30 arrows at each distance " + $(if ($enough) { 'PASS' } else { 'FAIL' }))
+Note ("SPREAD93 a greater share hits at 8 than at 29 blocks " + $(if ($closer) { 'PASS' } else { 'FAIL' }))
+Note ("SPREAD93 the share at 8 blocks is near the rules' 63 % " + $(if ($nearRight) { 'PASS' } else { 'FAIL' }))
+Note ("SPREAD93 the share at 29 blocks is near the rules' 6.5 % " + $(if ($farRight) { 'PASS' } else { 'FAIL' }))
+$ok = $enough -and $closer -and $nearRight -and $farRight

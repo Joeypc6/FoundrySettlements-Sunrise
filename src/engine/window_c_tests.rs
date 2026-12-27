@@ -147,3 +147,12 @@ fn a_debug_press_tells_a_refused_press_from_a_taken_one() {
     assert!(!press_allowed(&s, FRIEND, &camp, screen, &click));
     assert!(!press_allowed(&s, STRANGER, &camp, screen, &click));
 }
+
+#[test]
+fn a_traders_buttons_are_not_reported_as_refused() {
+    let s = State::default();
+    let none = (0, String::new());
+    let buy = crate::core::screens::Click::Seller(crate::core::traders::Act::Accept);
+    assert!(press_allowed(&s, STRANGER, &none, Screen::Seller { mob: 1 }, &buy));
+    assert!(!press_allowed(&s, STRANGER, &none, Screen::Camp, &buy));
+}

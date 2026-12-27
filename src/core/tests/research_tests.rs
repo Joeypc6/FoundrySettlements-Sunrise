@@ -53,6 +53,13 @@ fn the_extraction_report_counts() {
 }
 
 #[test]
+fn every_topic_shows_an_item_that_exists() {
+    let items = format!("{}/assets/foundry_settlements/items", env!("CARGO_MANIFEST_DIR"));
+    let gone: Vec<_> = rt::tree().nodes.iter().filter(|n| n.icon.strip_prefix("foundry_settlements:").is_some_and(|i| !std::path::Path::new(&format!("{items}/{i}.json")).exists())).map(|n| (&n.id, &n.icon)).collect();
+    assert!(gone.is_empty(), "{gone:?}");
+}
+
+#[test]
 fn node_time_follows_72_times_two_pow_depth_minus_one() {
     let t = rt::tree();
     // civilian: stamina (1), bandaid (2), healingcream (3), bandages (4), compress (5), cast (6).

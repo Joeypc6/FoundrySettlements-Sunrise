@@ -221,6 +221,12 @@ pub fn death_keeps_body(damage_type: &str) -> bool {
     !is_forced_damage_type(damage_type) && crate::core::short(damage_type) != "lava"
 }
 
+/// Whether a death may leave a body. A boss dies as the game has it, with its drops and no lingering boss
+/// bar (MOBS 12), whatever other mobs do; a boss body an old save holds stays one (`is_corpse_eligible_kind`).
+pub fn leaves_body(kind: &str) -> bool {
+    is_corpse_eligible_kind(kind) && !crate::core::mobs::traits::HARD_BOSSES.contains(&kind)
+}
+
 /// Whether this entity kind uses the mob corpse system (players die normally; colonists have their own; a construct falls apart into its husk).
 pub fn is_corpse_eligible_kind(kind: &str) -> bool {
     !matches!(kind, "minecraft:player" | "foundry_settlements:colonist") && !crate::core::mobs::constructs::is_construct(kind)

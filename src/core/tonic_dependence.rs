@@ -6,7 +6,7 @@
 use super::people::Trait;
 use super::recreation::roll;
 use super::timing::{MC_DAY, Shift, WAKE_LEAD, WITHDRAWAL};
-use super::tonics::{Class, Dose, Effects, Tonic, TonicState};
+use super::tonics::{Class, Dose, Effects, MoodFrom, Tonic, TonicState};
 use super::camp::SOCIAL_EVERY;
 use serde::{Deserialize, Serialize};
 
@@ -90,16 +90,20 @@ pub fn recovery(kind: Tonic, seed: u64) -> u64 {
     WITHDRAWAL.at(roll(seed ^ kind as u64))
 }
 
-/// Adds what withdrawal and an overdose cost.
+pub(super) fn low_moods(state: &TonicState, now: u64) -> impl Iterator<Item = (MoodFrom, i32)> + '_ {
+    let withdrawn = state.habits.iter().filter(move |h| h.withdrawn(now));
+    let sick = state.overdose.filter(|o| now < o.until).map(|_| (MoodFrom::Overdose, -10));
+    withdrawn.map(|h| (MoodFrom::Withdrawal(h.kind), if h.kind.class() == Class::Hard { -35 } else { -20 })).chain(sick)
+}
+
+/// Adds what withdrawal and an overdose cost at work and on foot.
 pub(super) fn burden(state: &TonicState, now: u64, out: &mut Effects) {
     for h in state.habits.iter().filter(|h| h.withdrawn(now)) {
-        let (mood, work, step) = if h.kind.class() == Class::Hard { (-35, 0.7, 0.85) } else { (-20, 0.85, 0.95) };
-        out.mood += mood;
+        let (work, step) = if h.kind.class() == Class::Hard { (0.7, 0.85) } else { (0.85, 0.95) };
         out.work *= work;
         out.step *= step;
     }
     if state.overdose.is_some_and(|o| now < o.until) {
-        out.mood -= 10;
         out.work *= 0.5;
         out.step *= 0.6;
         out.aim *= 0.6;

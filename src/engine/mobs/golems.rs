@@ -72,13 +72,13 @@ fn player_created_of(nbt: &Compound) -> Option<bool> {
 
 fn record_pumpkin(player: u128, pos: Pos, tick: u64) {
     let mut notes = PUMPKINS.lock().unwrap_or_else(|e| e.into_inner());
-    notes.retain(|n| tick.saturating_sub(n.tick) <= 2);
+    notes.retain(|n| tick.saturating_sub(n.tick) <= core::PUMPKIN_TICKS);
     notes.push(PumpkinNote { player, pos, tick });
 }
 
 fn match_pumpkin(golem_pos: [f64; 3], now: u64) -> Option<u128> {
     let mut notes = PUMPKINS.lock().unwrap_or_else(|e| e.into_inner());
-    notes.retain(|n| now.saturating_sub(n.tick) <= 2);
+    notes.retain(|n| now.saturating_sub(n.tick) <= core::PUMPKIN_TICKS);
     let idx = notes.iter().rposition(|n| core::pumpkin_matches(n.pos, n.tick, golem_pos, now))?;
     Some(notes.remove(idx).player)
 }
@@ -345,7 +345,9 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     }
     let Some(pos) = entity.position(&*host).filter(|p| p.iter().all(|v| v.is_finite())) else { return };
     let now = overworld.game_time(&*host).unwrap_or(0).max(0) as u64;
-    let Some(player) = match_pumpkin(pos, now) else { return };
+    let builder = match_pumpkin(pos, now);
+    log::info!("foundry: a player-made golem joined at tick {now}, builder known: {}", builder.is_some());
+    let Some(player) = builder else { return };
     let Some((colony_id, claim)) = claim_for_builder(player, block_of(pos)) else { return };
     adopt_colony_golem(host, entity, colony_id, &claim);
 }

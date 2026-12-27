@@ -353,6 +353,20 @@ fn area_box(area: &AllowedArea, p: Pos) -> Option<Cuboid> {
     boxes.iter().find(|b| b.contains(p)).or_else(|| boxes.iter().find(|b| b.contains([p[0], p[1] - 1, p[2]]))).copied()
 }
 
+/// Where to walk an animal at `from` back into `area`: a mob stops one block short, so that block has to be inside too.
+/// In a one-block-wide area approached from the side no cell satisfies that check, so the fallback can still stop one block short.
+fn way_in(area: &AllowedArea, w: &dyn World, from: Pos) -> Option<Pos> {
+    let short_of = |p: Pos| {
+        [0, 2].into_iter().filter(move |&k| p[k] != from[k]).map(move |k| {
+            let mut stop = p;
+            stop[k] += (from[k] - p[k]).signum();
+            stop
+        })
+    };
+    let cells = &area.cells.0;
+    areas::nearest_stand(cells, w, from, |p| short_of(p).all(|stop| area_box(area, stop).is_some())).or_else(|| areas::nearest_stand(cells, w, from, |_| true))
+}
+
 /// Holds the free tamed animals in their allowed areas, and walks back the ones outside.
 fn keep_in_areas(camp: &mut Camp, w: &mut dyn World) {
     let placed: Vec<(u128, Creature)> = camp
@@ -379,7 +393,7 @@ fn keep_in_areas(camp: &mut Camp, w: &mut dyn World) {
             let within = |k: usize| if min[k] + reach <= max[k] - reach { here[k].clamp(min[k] + reach, max[k] - reach) } else { (min[k] + max[k]) / 2 };
             w.restrict_animal(animal.handle, Some(([within(0), here[1], within(2)], reach)));
             camp.rt.area_held.insert(uuid);
-        } else if let Some(spot) = areas::nearest_stand(&area.cells.0, w, here, |_| true) {
+        } else if let Some(spot) = way_in(area, w, here) {
             w.restrict_animal(animal.handle, None);
             w.walk_animal(animal.handle, spot);
         }

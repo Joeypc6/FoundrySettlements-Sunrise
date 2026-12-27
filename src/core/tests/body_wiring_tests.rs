@@ -362,11 +362,30 @@ fn death_kills_entity() {
 }
 
 #[test]
+fn the_memorial_keeps_what_the_body_died_of_not_the_kill_that_ended_the_entity() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    m.health.insert(id, (20.0, 20.0));
+    let heart = camp.colonists[0].body.find(Kind::Heart, Side::Center).unwrap();
+    camp.colonists[0].body.hurt(heart, 1000.0, Damage::Cut);
+    m.hits.insert(id, vec![blow("minecraft:mob_attack", None, 1.0)]);
+    camp.tick(&mut m);
+    camp.died(id, "minecraft:generic_kill", [0, 64, 0], m.time);
+    let cause = &camp.memorials[0].cause;
+    assert_eq!(crate::core::people::cause_line(cause).map(|l| l.to_english()).as_deref(), Some("heart failure"), "{cause}");
+    // A save written before this names the kill itself.
+    let old = crate::core::people::cause_line("minecraft:generic_kill").map(|l| l.to_english());
+    assert_eq!(old.as_deref(), Some("unknown causes"));
+    assert!(crate::core::people::cause_line("minecraft:fall").is_none());
+}
+
+#[test]
 fn an_instant_killer_slays_without_a_wound() {
     let mut b = Body::new();
     let landed = apply_hit(&mut b, &mut Rng::new(1), &blow("minecraft:out_of_world", None, 4.0), None);
     assert_eq!(landed.death, Some(Death::Other));
-    assert_eq!(Death::Other.name(), "unknown causes");
+    assert_eq!(Death::Other.line().to_english(), "unknown causes");
 }
 
 #[test]

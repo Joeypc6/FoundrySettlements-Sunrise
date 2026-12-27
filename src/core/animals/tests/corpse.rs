@@ -4,7 +4,7 @@ use crate::core::thoughts::DAY;
 use crate::core::animals::corpse::{
     BONES_MAX, BONES_MIN, CorpseHitKind, DAMAGED_YIELD_MULT, ROT_DETERIORATE_PER_DAY, ROT_STEP, Stack, Stage,
     advance, apply_damage, bones_for, classify_damage, corpse_damage_passes, death_keeps_body, deteriorate, fresh,
-    fresh_with, is_corpse_eligible_kind, keeps_corpse, over_cap, parts_yield_factor, rot_of_permille, scale_drops,
+    fresh_with, is_corpse_eligible_kind, keeps_corpse, leaves_body, over_cap, parts_yield_factor, rot_of_permille, scale_drops,
     scaled, stage, yield_factor,
 };
 use crate::core::health::{CreatureBody, HealthData, QUADRUPED};
@@ -225,6 +225,18 @@ fn every_mob_kind_except_player_and_colonist_is_corpse_eligible() {
     }
     assert!(!is_corpse_eligible_kind("minecraft:player"));
     assert!(!is_corpse_eligible_kind("foundry_settlements:colonist"));
+}
+
+#[test]
+fn a_boss_leaves_no_body() {
+    for boss in ["minecraft:ender_dragon", "minecraft:wither", "minecraft:warden"] {
+        assert!(!leaves_body(boss), "{boss}");
+        assert!(is_corpse_eligible_kind(boss), "a saved {boss} body stays one");
+    }
+    for other in ["minecraft:cow", "minecraft:zombie", "minecraft:elder_guardian", "minecraft:ravager"] {
+        assert!(leaves_body(other), "{other}");
+    }
+    assert!(!leaves_body("minecraft:player"));
 }
 
 #[test]
