@@ -271,6 +271,9 @@ if ($part -eq '2') {
     }
 
     Run-Group '48 Illager raid' {
+        # Back to the hall: a raid needs the colony loaded, and the pack may have led us 150 blocks away.
+        Go 0.5 -60 0.5 0 0
+        Ctl wait 40 | Out-Null
         $said = Say 'foundry raid illager 8'
         [void] (Wait-Until { (Count-Of '@e[type=minecraft:pillager]') + (Count-Of '@e[type=minecraft:vindicator]') -ge 3 } 600 20)
         $pillagers = Count-Of '@e[type=minecraft:pillager]'
