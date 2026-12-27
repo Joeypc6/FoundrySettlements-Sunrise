@@ -474,11 +474,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
 
 fn release_stale_pair(host: &mut dyn ServerHost, horses: &mut HorseTrips, trip: Trip) -> (ExitOutcome, bool) {
     let level = trip.level;
-    if trip.persisted && !horse_recovery::finish(host, level, trip.rider, trip.horse) {
-        let absent = horse_recovery::read_for_arbitration(host, level)
-            .is_some_and(|records| records.iter().all(|r| r.rider_uuid != trip.rider || r.horse_uuid != trip.horse));
-        if !absent { return (ExitOutcome::Retry, false); }
-    }
+    if trip.persisted && !horse_recovery::finish(host, level, trip.rider, trip.horse) { return (ExitOutcome::Retry, false); }
     horses.abandon_expected(level, trip.rider, trip.horse);
     (ExitOutcome::Finished, false)
 }

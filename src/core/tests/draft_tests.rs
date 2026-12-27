@@ -1016,3 +1016,39 @@ fn an_archer_shoots_with_its_bows_accuracy() {
     };
     assert!(loosed(0.0) > loosed(1.0) + 0.1);
 }
+
+#[test]
+fn only_a_colonist_in_no_rush_and_not_building_may_crouch() {
+    use crate::core::camp::may_crouch;
+    use crate::core::jobs::Stage;
+    let (mut camp, _) = camp(1);
+    let mut with = |kind: TaskKind, action: Action| {
+        camp.colonists[0].task = Some(Task::new(kind, vec![Stage::new([0, 64, 0], action)], vec![], 0));
+        may_crouch(&camp.colonists[0])
+    };
+    assert!(with(TaskKind::Order, Action::Hold));
+    assert!(with(TaskKind::Job(JobKey::Collect { handle: 1 }), Action::PickUp { handle: 1 }));
+    assert!(!with(TaskKind::Flee, Action::Watch));
+    assert!(!with(TaskKind::Draft, Action::Hold));
+    assert!(!with(TaskKind::Job(JobKey::Place { order: 1, part: 0 }), Action::Hold));
+    assert!(!with(TaskKind::Order, Action::Attack { target: 9 }));
+    camp.colonists[0].task = None;
+    assert!(may_crouch(&camp.colonists[0]));
+    let leave = |escape| Some(crate::core::jail::Leave { to: [0, 64, 0], escape, armed: false, since: 0 });
+    camp.colonists[0].leaving = leave(true);
+    assert!(!may_crouch(&camp.colonists[0]), "a prisoner running away");
+    camp.colonists[0].leaving = leave(false);
+    assert!(may_crouch(&camp.colonists[0]), "one released walks out");
+}
+
+#[test]
+fn the_camp_tells_the_world_who_may_crouch() {
+    let (mut camp, mut m) = camp(3);
+    let ids: Vec<_> = camp.colonists.iter().map(|c| c.id).collect();
+    draft(&mut camp, 0);
+    camp.rt.downed_seen = true;
+    camp.rt.downed.push(ids[1]);
+    // The draft's task is taken up in the first tick, after the world was told.
+    step(&mut camp, &mut m, 2);
+    assert_eq!(ids.iter().map(|id| m.careful.get(id).copied()).collect::<Vec<_>>(), [Some(false), Some(false), Some(true)]);
+}

@@ -356,7 +356,7 @@ impl Hooks for Mod {
         }
         if event.kind == engine::COLONIST {
             if let Some(entity) = host.entity(event.entity) {
-                if engine::colonist_death_vetoed(host, entity) {
+                if engine::colonist_death_vetoed(host, entity, event.source.damage_type) {
                     return Flow::Cancel;
                 }
                 let killer = (event.source.causing > 0).then(|| host.entity(event.source.causing as u32)).flatten();
@@ -478,7 +478,7 @@ impl Hooks for Mod {
     fn living_damage_pre(&self, level: &mut dyn HitHost, event: &mut LivingDamagePreEvent<'_>) {
         if event.kind == engine::COLONIST {
             let health = level.victim().and_then(|v| v.health());
-            engine::colonist_damage(event.entity, health, &mut event.container);
+            engine::colonist_damage(event.entity, event.source.damage_type, health, &mut event.container);
         }
         engine::raid_damage::armour_roll(level, event);
     }
@@ -1013,6 +1013,7 @@ impl Hooks for Mod {
         engine::potion_execution::reset();
         engine::burns::reset();
         engine::world::reset_colonist_hits();
+        engine::reset_protected();
         engine::filth::reset();
         engine::raid_world::reset();
         engine::raiders::reset();
