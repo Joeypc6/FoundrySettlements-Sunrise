@@ -135,7 +135,7 @@ pub fn hire(camp: &mut Camp, guest_uuid: u128, now: u64) -> Option<ColonistId> {
     let mut rec = camp.infected.remove(index);
     camp.trade.guests.retain(|g| g.uuid != guest_uuid);
     rec.colonist.uuid = guest_uuid;
-    rec.colonist.memory.record(now, EventKind::Welcomed);
+    rec.colonist.memory.record(now, EventKind::Cured);
     rec.colonist.tonics.renew(now);
     let id = rec.colonist.id;
     if let Some(key) = rec.gear_key {

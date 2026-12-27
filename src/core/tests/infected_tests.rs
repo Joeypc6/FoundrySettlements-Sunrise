@@ -290,3 +290,16 @@ fn zombie_kill_leaves_corpse_and_no_zombie_by_default() {
     assert_eq!(camp.corpses.len(), 1);
     assert!(camp.infected.is_empty());
 }
+
+#[test]
+fn a_cured_colonist_remembers_the_cure_and_not_coming_as_a_traveller() {
+    let mut camp = Camp::new(1, "Oak", [0, 64, 0]);
+    let id = camp.enlist(0xA11CE, "Ada", 0);
+    assert!(infected::turn(&mut camp, id, "minecraft:overworld", [1.0, 64.0, 1.0], None));
+    assert!(infected::zombie_spawned(&mut camp, 0xA11CE, 0x3000));
+    assert!(infected::cured(&mut camp, 0x3000, 0x4000, 600));
+    assert_eq!(camp.join_guest(0x4000, 630), Some(id));
+    let memory = &camp.colonists[0].memory;
+    assert_eq!(memory.recent.back().map(|e| e.kind.describe().to_english()).as_deref(), Some("was cured and came back"));
+    assert_eq!(memory.count("welcomes"), 0);
+}

@@ -296,6 +296,7 @@
   "event.foundry_settlements.treated": "was treated by %s",
   "event.foundry_settlements.welcomed": "came as a traveller and stayed",
   "event.foundry_settlements.revived": "was brought back from the dead",
+  "event.foundry_settlements.cured": "was cured and came back",
   "event.foundry_settlements.defended": "fought off the %s",
   "event.foundry_settlements.suspended": "waited while the site was unloaded",
   "event.foundry_settlements.resumed": "picked up work again",
