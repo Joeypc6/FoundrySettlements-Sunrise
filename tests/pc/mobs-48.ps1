@@ -50,6 +50,7 @@ function Face([string] $selector, [double] $back = 4) {
 # What Jade shows for the mob in front, read with the narrator key.
 function Jade-Box([string] $type, [string] $want) {
     $box = ''
+    Face "@e[type=$type,limit=1,sort=nearest]" 3
     foreach ($try in 1..5) {
         $near = @((Ctl entities 12 $type | ConvertFrom-Json).entities | Sort-Object distance) | Select-Object -First 1
         if (-not $near) { Note "no $type near for the Jade box"; break }
@@ -299,7 +300,8 @@ if ($part -eq '3') {
     Try-Cmd 'difficulty easy'
     Go 0.5 100 0.5 0 0
     Say 'foundry found MobTest' | Out-Null
-    $name = @(Recruit 1)[0]
+    # Not $name: Run-Group has a parameter of that name.
+    $colonist = @(Recruit 1)[0]
     Try-Cmd 'effect give @e[type=foundry_settlements:colonist] minecraft:resistance 600 4 true'
     Try-Cmd 'effect give @s minecraft:resistance 600 4 true'
 
@@ -320,7 +322,7 @@ if ($part -eq '3') {
             if ($here) { $right = (Ask "execute if block $($here[0].pos -join ' ') foundry_settlements:boss_remains[boss=$kind]") -match 'Test passed' }
             Note "$kind remains: $(if ($here) { $here[0].pos -join ' ' } else { 'none' }), of that kind: $right"
             $checks["49 a slain $kind is announced and leaves its remains"] = (Count-Of "@e[type=minecraft:$kind]") -eq 0 -and $messages -match 'slew the' -and $right
-            $thoughts = Say "foundry thoughts $name"
+            $thoughts = Say "foundry thoughts $colonist"
             $checks["49 the colonists think of the slain $kind"] = $thoughts -match '(?i)beast'
             if ($here) {
                 $p = $here[0].pos
