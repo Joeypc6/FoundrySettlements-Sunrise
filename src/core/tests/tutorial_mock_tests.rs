@@ -81,7 +81,7 @@ fn supply(camp: &mut Camp, m: &mut Mock, item: &str, n: u32) {
 }
 
 /// Sends the colony's power grid through one bright tick.
-fn power(camp: &mut Camp, lamp: bool) {
+fn power(camp: &mut Camp, lamp: bool, wired: bool) {
     let rules = crate::core::rules::Rules::default();
     let mut grid = PowerGrid::default();
     let (panel, cable, light) = ([0, 65, 0], [1, 65, 0], [2, 65, 0]);
@@ -92,7 +92,7 @@ fn power(camp: &mut Camp, lamp: bool) {
             Face::East,
         )),
     );
-    if lamp {
+    if wired {
         grid.set_node(
             cable,
             PowerNode::cable(CableSpec::new(
@@ -101,6 +101,8 @@ fn power(camp: &mut Camp, lamp: bool) {
                 true,
             )),
         );
+    }
+    if lamp {
         grid.set_node(
             light,
             PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricLight)),
@@ -218,8 +220,12 @@ fn act(
         Condition::Prisoners { .. } => {
             camp.add_prisoner(900, "Rex", crate::core::prison::Kind::Raider, [4, 64, 4], 0);
         }
-        Condition::PowerGeneration { .. } => power(camp, false),
-        Condition::PowerDemand { .. } => power(camp, true),
+        Condition::Desks { .. } => {
+            block(m, [6, 64, -7], "minecraft:lectern");
+            replan(camp, m);
+        }
+        Condition::PowerGeneration { .. } => power(camp, false, false),
+        Condition::PowerDemand { .. } | Condition::PoweredMachines { .. } => power(camp, true, true),
         other => panic!("{}: this test cannot reach {other:?}", entry.key),
     }
 }
@@ -337,4 +343,40 @@ fn the_ten_chapters_load_in_the_issue_order_and_a_missing_mod_hides_its_step() {
         shown(&["carryon", "jade", "travelerstitles", "frontier"]),
         ["carryon", "jade", "travelerstitles", "frontier"]
     );
+}
+
+#[test]
+fn a_study_place_and_a_connected_machine_are_what_tick() {
+    let book = shipped();
+    let mods = Mods::default();
+    let steps = book.steps(&mods);
+    let step = |key: &str| steps.iter().find(|e| e.key == format!("foundry_settlements:{key}")).expect("shipped step");
+    let holds = |camp: &Camp, m: &Mock, key: &str| {
+        let entry = step(key);
+        facts(camp, m).met(&entry.step.done_when, &entry.key, &Progress::default())
+    };
+
+    let mut m = Mock::default();
+    let mut camp = Camp::new(7, "Test", CENTER);
+    supply(&mut camp, &mut m, "minecraft:paper", 8);
+    assert!(!holds(&camp, &m, "research/desk"), "paper without a lectern");
+    block(&mut m, [6, 64, -7], "minecraft:lectern");
+    replan(&mut camp, &mut m);
+    assert!(holds(&camp, &m, "research/desk"));
+
+    power(&mut camp, true, false);
+    assert!(!holds(&camp, &m, "materials_power/machine"), "a lamp with no cable to it");
+    power(&mut camp, true, true);
+    assert!(holds(&camp, &m, "materials_power/machine"));
+}
+
+#[test]
+fn what_the_deconstruct_step_names_can_be_ordered() {
+    use crate::core::build_menu::{Category, catalogue};
+    let lang: serde_json::Value = serde_json::from_str(include_str!("../../../assets/foundry_settlements/lang/en_us.json")).expect("lang");
+    let text = lang["tutorial.foundry_settlements.building.deconstruct.text"].as_str().expect("text").to_lowercase();
+    let camp = Camp::new(7, "Test", CENTER);
+    let offered = catalogue(&camp, |_| false).into_iter().filter(|e| e.palette_pickable() && e.locked.is_none() && e.category == Category::Defence);
+    let named: Vec<_> = offered.filter(|e| e.id.rsplit(':').next().is_some_and(|block| text.contains(&block.replace('_', " ")))).collect();
+    assert_eq!(named.len(), 1, "{text}");
 }
