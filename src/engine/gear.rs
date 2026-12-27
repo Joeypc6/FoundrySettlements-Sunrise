@@ -206,10 +206,10 @@ pub(super) fn reset() {
 #[cfg(test)]
 const PROBE: Blast = Blast { at: [0.0; 3], radius: 2.0, shooter: 1, colony: 2, hostile: false };
 
-/// What the damage hook and the rocket queue do, as the re-entrancy test runs it with the state held.
+/// What the damage hook and the rocket queue do, as the re-entrancy test runs it with the state held. The caller
+/// takes `QUEUE_TEST_LOCK` before the state, as every other test does: the other way round two tests hang.
 #[cfg(test)]
 pub(crate) fn held_probe(id: u32) {
-    let _lock = super::state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     reset();
     assert!(!frenzied(id));
     forget(id);

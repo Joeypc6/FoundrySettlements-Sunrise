@@ -1115,6 +1115,7 @@ impl EntityRenderLayer for CitizenLayer {
         // MB2: a break may lie it down (catatonic), crouch it (hiding) and swing its limbs its own way.
         let brk = BreakVisual::from_u8(look.brk);
         let body_pose = forced_pose(brk).unwrap_or(look.pose);
+        let body_pose = downed_pose(body_pose, living.pose, living.is_in_water);
         pose(root, body_pose, act, entity.age);
         if matches!(body_pose, 0 | 8) && look.brk == 0 {
             if let Some(action) = ActionPose::from_code(look.action).filter(|a| *a != ActionPose::DrawBow || cue_at.elapsed().as_secs_f32() < 0.5) {
@@ -1538,6 +1539,12 @@ fn live_draw_cue(body: &crate::core::body::Body, pose: u8, hand: &str, crossbow:
     use crate::core::hand_use::{working_hands, Requirement};
     if !matches!(pose, 0 | 8) || hand.is_empty() || crossbow || !working_hands(body, min_efficiency).supports(Requirement::TwoHanded) { return None; }
     super::action_poses::bow_draw_cue(draw.map(|cue| (cue.started_at, cue.duration_ticks)), time)
+}
+
+/// #93: a faction colony's resident is sent no pose of its own: one the server laid down is drawn on its back.
+fn downed_pose(pose: u8, engine_pose: mod_api::Pose, in_water: bool) -> u8 {
+    let lies = pose == 0 && !in_water && matches!(engine_pose, mod_api::Pose::Swimming);
+    if lies { Pose::Lie as u8 } else { pose }
 }
 
 fn movement_pose(pose: u8, engine_pose: Option<&str>, crouching: bool, swimming: bool) -> u8 {
@@ -2017,6 +2024,14 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_downed_body_with_no_pose_of_its_own_is_drawn_lying() {
+        assert_eq!(downed_pose(0, mod_api::Pose::Swimming, false), Pose::Lie as u8);
+        assert_eq!(downed_pose(0, mod_api::Pose::Swimming, true), 0, "swimming in water is not lying");
+        assert_eq!(downed_pose(0, mod_api::Pose::Standing, false), 0);
+        assert_eq!(downed_pose(9, mod_api::Pose::Swimming, false), 9, "a pose that was sent stands");
+    }
 
     #[test]
     fn a_sleeper_lies_along_its_bed_with_the_head_on_the_pillow() {

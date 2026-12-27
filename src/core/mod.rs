@@ -2673,6 +2673,8 @@ pub trait World {
     fn animal_busy(&self, _handle: u64) -> bool { false }
     /// Shuts a door or gate; false while it is not loaded.
     fn shut_way(&mut self, _p: Pos) -> bool { true }
+    /// Whether a colonist, and no player, shut the way at `p` within the last few ticks.
+    fn shut_by_colonist(&self, _p: Pos) -> bool { false }
     /// Opens a gate; false while it is not loaded.
     fn open_way(&mut self, _p: Pos) -> bool { false }
     fn slaughter_animal(&mut self, _c: ColonistId, _handle: u64) -> Result<(), Reason> {
