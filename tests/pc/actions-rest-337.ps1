@@ -237,7 +237,8 @@ Part 'bow' {
     Camera ($p[0] + 4.5) 102 ($p[2] - 9) 0 20
     Note "bow: before $(Say "foundry info $archer")"
     # A new recruit's aim is loose: give it a full store of arrows and the time to hit.
-    $shot = Until 60 { (Health $foe) -lt 1000 }
+    # A blow with the bow also hurts: only the wear on it shows it was shot.
+    $shot = Until 60 { (Health $foe) -lt 1000 -and (Held $a) -match 'minecraft:damage' }
     Evidence-Shot 'r5-bow'
     $left = Arrows $near
     Note "bow: foe health $(Health $foe), holds $(Held $a), arrows left in stock $left"
@@ -255,13 +256,18 @@ Part 'switch' {
     Cmd "setblock $chest minecraft:chest" | Out-Null
     Cmd "item replace block $chest container.0 with minecraft:arrow 16" | Out-Null
     Say "foundry zone stockpile $chest $chest" | Out-Null
+    # The camp must have scanned the store: with no arrows to be had it strikes with the crossbow instead.
+    Ctl wait 200 | Out-Null
     $script:fighter = Soldier 14.5 -18.5 'crossbow'
     $f = Uuid $fighter
     $p = At $f
     $foe = Foe "$($p[0] + 9) 100 $($p[2])"
     Camera ($p[0] + 4.5) 101 ($p[2] + 6) 180 20
-    $shot = Until 45 { (Health $foe) -lt 1000 }
-    Note "crossbow: fighter at $((At $f) -join ' '), foe health $(Health $foe), holds $(Held $f)"
+    # A blow with the crossbow also hurts: only its wear and the arrows gone show a shot.
+    $shot = Until 45 { (Health $foe) -lt 1000 -and (Held $f) -match 'minecraft:damage' }
+    $left = Arrows $chest
+    $shot = $shot -and $left -lt 16
+    Note "crossbow: fighter at $((At $f) -join ' '), foe health $(Health $foe), holds $(Held $f), arrows left in stock $left"
     # Sixty-three short of a full stack is one sword; the rest of the pack fills with cobblestone.
     Note (Say "foundry debug fillpack $fighter iron_sword 63")
     $p = At $f
