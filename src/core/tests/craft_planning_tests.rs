@@ -122,11 +122,12 @@ fn what_can_be_gathered_is_not_counted_in_a_slice_already_used_up() {
     quarried(&mut m, &mut camp, 6);
     let mut planner = Planner::new(&camp, &m, SLAB, 1, true, false).unwrap();
     let mut spent = Slice { steps: 0, until: None };
+    let before = m.block_searches.get();
     assert!(camp.run_planner(&m, &mut planner, &mut spent).is_none());
-    assert_eq!(m.block_searches.get(), 0);
+    assert_eq!(m.block_searches.get(), before);
     let mut fresh = Slice::UNLIMITED;
     assert!(matches!(camp.run_planner(&m, &mut planner, &mut fresh), Some(Ok(_))));
-    assert!(m.block_searches.get() > 0);
+    assert!(m.block_searches.get() > before);
 }
 
 #[test]
