@@ -180,9 +180,13 @@ fn what_was_made_goes_only_to_a_chest_it_may_be_put_in() {
         let id = camp.colonists[0].id;
         camp.rt.acting = Some(id);
         m.full.push(near);
+        let mut item = COBBLE;
         match barred {
-            // A freezer keeps everything but food out.
-            "a filter" => camp.freezer.boxes.push(crate::core::icebox::IceBox { pos: second, kind: Some(crate::core::icebox::IceKind::Packed), left: 10_000, queued: 0 }),
+            // Only a freezer takes a corpse.
+            "a filter" => {
+                item = "foundry_settlements:corpse";
+                camp.freezer.boxes.push(crate::core::icebox::IceBox { pos: third, kind: Some(crate::core::icebox::IceKind::Packed), left: 10_000, queued: 0 });
+            }
             "another claim" => {
                 m.blocks.insert(second, BlockView::Block { id: "minecraft:chest".into(), mature: false });
                 m.foreign_storage.push(second);
@@ -191,7 +195,7 @@ fn what_was_made_goes_only_to_a_chest_it_may_be_put_in() {
                 camp.rt.no_path.insert((id, second), m.time + 100);
             }
         }
-        assert_eq!(camp.product_store(&m, id, COBBLE, near), Some(third), "{barred}");
+        assert_eq!(camp.product_store(&m, id, item, near), Some(third), "{barred}");
     }
 }
 
