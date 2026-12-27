@@ -52,7 +52,7 @@ $selector = '@e[tag=foundry_faction_npc,type=foundry_settlements:colonist]'
 $up = Wait-Until { $now = Site-Named $key; $now -and $now.built -ge 1 -and $now.state -eq 'Inhabited' } 1500 40
 Note "the town hall is up and the site inhabited: $up"
 $there = $up -and (Wait-Until { (Count-Entity $selector) -ge 1 } 600 20)
-$checks = [ordered]@{ 'a resident stands in the built colony' = $there; 'a blow lands on a resident''s leg' = $false; 'the hurt resident lives' = $false; 'the hurt resident lies down after more blows' = $false }
+$checks = [ordered]@{ 'a resident stands in the built colony' = $there; 'a blow lands on a resident''s leg' = $false; 'the hurt resident lives' = $false; 'the hurt resident walks on for the pictures' = $false; 'the hurt resident lies down after more blows' = $false }
 if ($there) {
     Cmd "tag @e[tag=foundry_faction_npc,type=foundry_settlements:colonist,limit=1,sort=nearest] add fs_res" | Out-Null
     Try-Cmd 'kill @e[tag=foundry_faction_npc,tag=!fs_res]'
@@ -66,18 +66,28 @@ if ($there) {
     $checks['a blow lands on a resident''s leg'] = (Leg-Hits) -ge 1
     Note "blows told on legs or feet: $(Leg-Hits); $(Chat-Text | Select-String -Pattern 'Hit [^,]*' -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -Last 4)"
     $checks['the hurt resident lives'] = (Count-Entity $res) -eq 1
-    # Stand off to the side: a few pictures while it moves about or stands.
-    $p = Entity-Pos $res
-    if ($p) {
-        Aim ($p[0] - 4.5) ([math]::Floor($p[1])) $p[2] @($p[0], ($p[1] + 0.8), $p[2])
-        foreach ($i in 1..4) {
-            Ctl wait 7 | Out-Null
-            Evidence-Shot "limp-$i"
-            Note "resident at $(Entity-Pos $res)"
-        }
+    # A limp is a way of walking: photograph it from the side only while it is on the move.
+    $walked = 0
+    foreach ($look in 1..60) {
+        $from = Entity-Pos $res
+        Ctl wait 6 | Out-Null
+        $to = Entity-Pos $res
+        if (-not $from -or -not $to) { continue }
+        $dx = $to[0] - $from[0]; $dz = $to[2] - $from[2]
+        if ([math]::Sqrt($dx * $dx + $dz * $dz) -lt 0.3) { continue }
+        $walked++
+        $eye = if ([math]::Abs($dx) -gt [math]::Abs($dz)) { @($to[0], ($to[2] - 4)) } else { @(($to[0] - 4), $to[2]) }
+        Aim $eye[0] ([math]::Floor($to[1])) $eye[1] @($to[0], ($to[1] + 0.8), $to[2])
+        Evidence-Shot "limp-$walked"
+        Note "walking from $from to $to"
+        if ($walked -ge 4) { break }
     }
-    foreach ($i in 1..16) {
+    $checks['the hurt resident walks on for the pictures'] = $walked -ge 1
+    # Harder blows of the same stick, with its health topped up: the body must put it down, not the loss of health.
+    Cmd 'attribute @s minecraft:attack_damage base set 6' | Out-Null
+    foreach ($i in 1..30) {
         if ((Count-Entity $res) -ne 1 -or (Lies)) { break }
+        Try-Cmd "data merge entity $res {Health:20f}"
         Strike-Legs $(if ($i % 2) { -0.11 } else { 0.11 })
     }
     $p = Entity-Pos $res
