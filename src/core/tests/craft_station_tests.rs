@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::core::arcana_orders::{BOTTLE, POWDER, SUPPLY};
-use crate::core::jobs::Action;
+use crate::core::camp::TaskKind;
+use crate::core::jobs::{Action, JobKey};
 use crate::core::recipes::jobs::{CraftError, Requester};
 use crate::core::recipes::{
     BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
@@ -249,6 +250,15 @@ fn a_full_campfire_takes_nothing_and_counts_nothing_as_laid() {
 fn food_is_not_laid_on_a_campfire_that_went_out() {
     let (mut m, mut camp) = setup("minecraft:campfire", vec![steak()], &[(BEEF, 1)]);
     order(&mut camp, &m, STEAK, 1).unwrap();
+    // The fire goes out after the cook has the job and before the food is laid.
+    assert!(run(&mut camp, &mut m, 600, |c, _| c.colonists[0]
+        .task
+        .as_ref()
+        .is_some_and(|t| matches!(
+            t.kind,
+            TaskKind::Job(JobKey::MachineRun { .. })
+        ))));
+    assert_eq!(on_fire(&m), 0);
     m.props.insert((AT, "lit".into()), "false".into());
     run(&mut camp, &mut m, 600, |_, _| false);
     assert_eq!(on_fire(&m), 0);
