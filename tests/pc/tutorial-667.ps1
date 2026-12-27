@@ -180,7 +180,7 @@ if ($part -eq '1') {
     Step 'jobs.priorities' {
         Window 'foundry menu work'
         Pic 'work-before'
-        Click-Gui 245 180 # the first work box of the first colonist
+        Click-Gui 261 180 # first colonist, Farmer: the Builder box is fixed if that one got hired
         Pic 'work-after'
         Close-Screen
     }
