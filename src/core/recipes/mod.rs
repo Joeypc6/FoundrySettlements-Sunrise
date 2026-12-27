@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+pub mod campfire;
 pub mod fuel;
 pub mod gather;
 pub mod jobs;

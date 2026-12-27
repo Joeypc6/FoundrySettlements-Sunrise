@@ -432,6 +432,7 @@ impl Camp {
         self.plan_permitted_crafts(w);
         self.plan_craft_jobs(w, board);
         self.plan_loom_orders(w, board);
+        self.request_brew_supplies(w);
         self.plan_arcana_orders(w, board);
         self.plan_smith_orders(w, board);
         self.plan_armour_orders(w, board);
@@ -1272,7 +1273,7 @@ impl Camp {
             }
             Detail::MachineRun { run } => {
                 self.rt.craft_acting = self.craft_job_of_run(*run);
-                let staged = self.stage_machine_run(w, *run, at, cargo, stages, reserved);
+                let staged = self.stage_machine_run(w, (i, *run), at, cargo, stages, reserved);
                 self.rt.craft_acting = None;
                 staged?;
             }

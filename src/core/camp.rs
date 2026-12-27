@@ -774,6 +774,8 @@ pub struct Runtime {
     pub craft_holds: HashMap<(Pos, String), Vec<(u32, u32)>>,
     pub craft_acting: Option<u32>,
     pub craft_retry: HashMap<String, u64>,
+    /// #706: bottles or powder of potion orders that could not be ordered, and why.
+    pub brew_short: Vec<(String, super::recipes::jobs::CraftError)>,
     pub asks: super::colonist_requests::RequestRt,
     /// #683: when the colony next looks at its meals.
     pub diet_next: u64,

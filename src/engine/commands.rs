@@ -1522,6 +1522,22 @@ fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(Stri
     })
 }
 
+/// Why potion orders wait for bottles or powder.
+fn brew_supply_lines(camp: &Camp) -> Vec<Text> {
+    use crate::core::recipes::gather::amounts_line;
+    use crate::core::recipes::jobs::CraftError;
+    let coming = camp
+        .craft_jobs
+        .iter()
+        .filter(|j| j.requester == crate::core::arcana_orders::SUPPLY)
+        .map(|j| crate::trx!("message.foundry_settlements.brew_waits_craft", "First the colony crafts %s.", Text::literal(j.item.clone())));
+    let lacking = camp.rt.brew_short.iter().map(|(item, why)| match why {
+        CraftError::Missing(list) => crate::trx!("message.foundry_settlements.brew_lacks", "Cannot make %s: nobody can get %s.", Text::literal(item.clone()), super::lang::text(&amounts_line(list.iter().map(|(item, n)| (item, n))))),
+        _ => crate::trx!("message.foundry_settlements.brew_cannot", "Cannot make %s here: it needs a recipe and its workplace.", Text::literal(item.clone())),
+    });
+    coming.chain(lacking).collect()
+}
+
 /// `/foundry brew [potion [count]]`: the potion orders; a count of 0 withdraws one.
 fn brew(host: &mut dyn ServerHost, source: &CommandSource, potion: Option<String>, count: u32) -> Answer {
     use crate::core::arcana_orders::{POTIONS, reagent};
@@ -1540,6 +1556,9 @@ fn brew(host: &mut dyn ServerHost, source: &CommandSource, potion: Option<String
         }
         for o in &camp.arcana.brews {
             say(host, tr!("message.foundry_settlements.brew_set", "Brewing order: %s x%s.", short(&o.potion).to_owned(), o.left));
+        }
+        for line in brew_supply_lines(camp) {
+            say(host, line);
         }
         Ok(camp.arcana.brews.len() as i32)
     })

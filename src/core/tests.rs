@@ -72,6 +72,8 @@ struct Mock {
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
     /// #706: fuels a mod adds, with their burn times.
     burns: HashMap<String, u32>,
+    /// #706: the food lying on each campfire.
+    campfires: HashMap<Pos, Vec<String>>,
     traversal: HashMap<ColonistId, pathing::Traversal>,
     totem_events: Vec<ColonistId>,
     /// What a test fixes for a colonist, whatever its body says.
@@ -1105,6 +1107,14 @@ impl World for Mock {
                 return Err(Reason::Refused("not tillable".into()));
             }
             self.blocks.insert(pos, BlockView::Block { id: "minecraft:farmland".into(), mature: false });
+            return Ok(());
+        }
+        if self.block(pos).id() == Some("minecraft:campfire") {
+            let food = self.campfires.entry(pos).or_default();
+            if food.len() >= 4 || sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
+                return Err(Reason::Refused("the campfire takes no more".into()));
+            }
+            food.push(item.to_owned());
             return Ok(());
         }
         if heating::fuel_ticks(item).is_some() && self.block(pos).id().is_some_and(|id| id.ends_with(":fireplace")) {
@@ -5484,6 +5494,7 @@ mod store_route_tests;
 mod benefit_tests;
 mod craft_fuel_tests;
 mod craft_gather_tests;
+mod craft_station_tests;
 mod craft_job_tests;
 mod craft_machine_tests;
 mod craft_pack_tests;

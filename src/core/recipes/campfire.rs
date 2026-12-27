@@ -1,0 +1,137 @@
+//! #706: campfire cooking. A campfire has no container: food is laid on it by use and pops off cooked.
+
+use super::run::MachineRun;
+use crate::core::camp::Camp;
+use crate::core::jobs::{Action, Stage};
+use crate::core::{Counts, Face, Pos, Reason, World};
+
+pub(crate) const CAMPFIRE: &str = "minecraft:campfire";
+/// Food slots of one campfire.
+pub(super) const SLOTS: u64 = 4;
+const POLL_TICKS: u32 = 20;
+/// How far from the fire its cooked food is looked for.
+const REACH: i32 = 2;
+
+pub(crate) fn lit(w: &dyn World, at: Pos) -> bool {
+    w.block(at).id() == Some(CAMPFIRE) && w.property(at, "lit").as_deref() != Some("false")
+}
+
+impl MachineRun {
+    /// Whether everything the batch cooks or smelts is in its machine.
+    pub(super) fn all_in(&self) -> bool {
+        self.batch.machine != CAMPFIRE || self.batch.inputs.iter().all(|(_, n)| self.laid >= *n)
+    }
+}
+
+impl Camp {
+    pub(super) fn stage_campfire(
+        &mut self,
+        w: &dyn World,
+        (i, k): (usize, usize),
+        dest: Pos,
+        cargo: &Counts,
+        stages: &mut Vec<Stage>,
+        reserved: &mut Vec<(Pos, String, u32)>,
+    ) -> Result<(), Reason> {
+        let run = self.machine_runs[k].clone();
+        let at = run.at.ok_or(Reason::NoStation)?;
+        if !run.cancelled {
+            for (item, n) in &run.batch.inputs {
+                let raw = n.saturating_sub(run.laid);
+                if raw > 0 {
+                    self.fetch(w, item, raw, at, cargo, stages, reserved)?;
+                }
+            }
+        }
+        // Beside the fire, never in it.
+        let stand = self.stand_spot(w, at, [at[0] + 2, at[1], at[2]], i);
+        stages.push(Stage::timed(
+            stand,
+            Action::MachineRun { run: run.id },
+            POLL_TICKS,
+        ));
+        for (item, n) in run.batch.outputs.iter().chain(run.batch.inputs.iter()) {
+            let put = Action::Put {
+                to: dest,
+                face: Face::Up,
+                item: item.clone(),
+                count: *n,
+            };
+            stages.push(Stage::new(dest, put));
+        }
+        Ok(())
+    }
+
+    /// One visit to the fire: collect what popped off, lay what is still raw, else wait.
+    pub(super) fn work_campfire(
+        &mut self,
+        i: usize,
+        w: &mut dyn World,
+        k: usize,
+        now: u64,
+    ) -> Result<bool, Reason> {
+        let who = self.colonists[i].id;
+        let mut run = self.machine_runs[k].clone();
+        let first = |list: &[(String, u32)]| list.first().map(|(item, _)| item.clone());
+        let (Some(raw), Some(cooked)) = (first(&run.batch.inputs), first(&run.batch.outputs))
+        else {
+            self.machine_runs.remove(k);
+            return Ok(true);
+        };
+        // What is already on the fire pops off and is collected like any dropped food.
+        if run.cancelled {
+            self.machine_runs.remove(k);
+            return Ok(true);
+        }
+        let at = run.at.ok_or(Reason::NoStation)?;
+        let mut taken = 0;
+        for loose in w.items(at, REACH) {
+            if loose.item == cooked && taken < run.laid {
+                match w.pick_up(who, loose.handle) {
+                    Ok(got) => taken += got,
+                    // Out of reach or gone: a collector gets it.
+                    Err(Reason::NoPath | Reason::Refused(_)) => {}
+                    Err(reason) => return Err(reason),
+                }
+            }
+        }
+        // Long past its time with nothing to show: someone else picked the food up.
+        if taken == 0 && now.saturating_sub(run.since) >= run.batch.patience() {
+            taken = run.laid;
+        }
+        let done = taken.min(run.laid);
+        if done > 0 {
+            run.laid -= done;
+            run.since = now;
+            for (_, n) in run
+                .batch
+                .inputs
+                .iter_mut()
+                .chain(run.batch.outputs.iter_mut())
+            {
+                *n = n.saturating_sub(done);
+            }
+            if run.batch.outputs.iter().all(|(_, n)| *n == 0) {
+                self.machine_runs.remove(k);
+                return Ok(true);
+            }
+        }
+        let to_cook = run.batch.inputs.first().map_or(0, |(_, n)| *n);
+        let mut refused = None;
+        while run.laid < to_cook && w.cargo(who).get(&raw).is_some_and(|&n| n > 0) {
+            if let Err(reason) = w.use_on(who, at, &raw) {
+                refused = Some(reason);
+                break;
+            }
+            run.laid += 1;
+            run.since = now;
+        }
+        run.loaded = run.laid > 0;
+        let idle = !run.loaded;
+        self.machine_runs[k] = run;
+        if idle {
+            return Err(refused.unwrap_or(Reason::WaitingFor(raw)));
+        }
+        Ok(false)
+    }
+}
