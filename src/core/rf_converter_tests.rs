@@ -835,27 +835,54 @@ fn a_converters_packets_pass_the_relays_that_take_them() {
 fn a_shortage_behind_a_transformer_keeps_the_more_important_machine_running() {
     let rules = Rules { power_cable_loss: false, ..Rules::default() };
     let conv = [0, 64, 0];
-    let shop = [3, 64, 1];
-    // The freezer behind the transformer with the workshop, or before it on the converter's own cable; either way
-    // farther off than what takes power first, so only shedding feeds it.
-    for (freezer, cable) in [([5, 64, 0], [4, 64, 0]), ([1, 64, 2], [1, 64, 1])] {
-        let step_down = transformer(TransformerPair::LvMv, TransformerMode::StepDown, Face::West);
-        let mut grid = behind_a_relay(step_down, CableMaterial::Tin, &[(shop, ConsumerKind::ElectricWorkshop), (freezer, ConsumerKind::ElectricFreezer)]);
-        grid.set_node(cable, PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
-        // Enough for the freezer's 8 EU/t, not for the workshop's 12 beside it.
-        let (mut freezer_off, mut shop_on) = (0, 0);
-        for tick in 0..8000 {
-            feed_tick(&mut grid, &[conv], &[70], &rules);
-            grid.step_transformers(&rules, &mut Vec::new());
-            if tick >= 3000 {
-                let runs = |p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if c.powered && !c.shed);
-                freezer_off += u32::from(!runs(freezer));
-                shop_on += u32::from(runs(shop));
-            }
+    let (shop, freezer) = ([3, 64, 1], [5, 64, 0]);
+    let step_down = transformer(TransformerPair::LvMv, TransformerMode::StepDown, Face::West);
+    // The workshop is the nearer one behind the transformer, so only shedding feeds the freezer.
+    let mut grid = behind_a_relay(step_down, CableMaterial::Tin, &[(shop, ConsumerKind::ElectricWorkshop), (freezer, ConsumerKind::ElectricFreezer)]);
+    grid.set_node([4, 64, 0], PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
+    // Enough for the freezer's 8 EU/t, not for the workshop's 12 beside it.
+    let (mut freezer_off, mut shop_on) = (0, 0);
+    for tick in 0..8000 {
+        feed_tick(&mut grid, &[conv], &[70], &rules);
+        grid.step_transformers(&rules, &mut Vec::new());
+        if tick >= 3000 {
+            let runs = |p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if c.powered && !c.shed);
+            freezer_off += u32::from(!runs(freezer));
+            shop_on += u32::from(runs(shop));
         }
-        assert_eq!(freezer_off, 0, "freezer at {freezer:?}");
-        assert!(shop_on > 0, "freezer at {freezer:?}: the workshop never ran again");
     }
+    assert_eq!(freezer_off, 0);
+    assert!(shop_on > 0, "the workshop never ran again");
+}
+
+#[test]
+fn a_full_transformer_spares_a_packet_only_when_its_converter_has_nowhere_for_one() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let (conv, relay, shop, freezer) = ([0, 64, 0], [2, 64, 0], [3, 64, 1], [1, 64, 2]);
+    let step_down = transformer(TransformerPair::LvMv, TransformerMode::StepDown, Face::West);
+    let mut grid = behind_a_relay(step_down, CableMaterial::Tin, &[(shop, ConsumerKind::ElectricWorkshop), (freezer, ConsumerKind::ElectricFreezer)]);
+    grid.set_node([1, 64, 1], PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X4, true)));
+    // A shortage, so the converter's reach is known.
+    for _ in 0..50 {
+        feed_tick(&mut grid, &[conv], &[20], &rules);
+    }
+    // The transformer full, the workshop shed and empty; the converter holds a packet or two.
+    let spared = |grid: &mut PowerGrid, freezer_full: bool| {
+        grid.begin_tick();
+        let Some(PowerNode::Transformer(t)) = grid.node_mut(relay) else { panic!("no transformer") };
+        t.stored_eu = t.capacity_eu();
+        let Some(PowerNode::Consumer(c)) = grid.node_mut(shop) else { panic!("no workshop") };
+        (c.shed, c.stored_eu) = (true, 0);
+        let Some(PowerNode::Consumer(c)) = grid.node_mut(freezer) else { panic!("no freezer") };
+        (c.shed, c.stored_eu) = (false, if freezer_full { c.capacity_eu() } else { 0 });
+        let Some(PowerNode::RfConverter(c)) = grid.node_mut(conv) else { panic!("no converter") };
+        c.stored_eu = BUFFER_CAPACITY_EU;
+        grid.step_rf_converters(&rules, &mut Vec::new());
+        grid.step_transformers(&rules, &mut Vec::new());
+        matches!(grid.node(shop), Some(PowerNode::Consumer(c)) if c.stored_eu > 0)
+    };
+    assert!(!spared(&mut grid, false), "the freezer before the transformer waits");
+    assert!(spared(&mut grid, true), "nobody else wants it");
 }
 
 #[test]
