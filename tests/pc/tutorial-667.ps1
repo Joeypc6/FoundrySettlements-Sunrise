@@ -375,6 +375,9 @@ if ($part -eq '2') {
         Ctl place -13 100 0 --item "$ns`:copper_cable_1x" | Out-Null
         Ctl place -12 100 0 --item "$ns`:copper_cable_1x" | Out-Null
     } 300
+    # Says whether a missed tick was a dark lamp or a lit one the tutorial did not see.
+    Note "power row: $((-14, -13, -12, -11 | ForEach-Object { (Block $_ 100 0).state }) -join ' | ')"
+    Shot 'power-row'
     Try-Cmd 'clear @s'
 
     Step 'wider_world.trade' { Window 'foundry tutorial'; Press 'Custom 0'; Close-Screen }
