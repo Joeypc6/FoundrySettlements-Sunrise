@@ -320,7 +320,38 @@ impl Slice {
     pub const UNLIMITED: Slice = Slice { steps: usize::MAX, until: None };
 
     pub fn over(&self) -> bool {
-        self.steps == 0 || self.until.is_some_and(|t| Instant::now() >= t)
+        self.steps == 0 || self.until.is_some_and(|t| now() >= t)
+    }
+}
+
+/// The planner's clock; tests move it by hand, so no budget depends on the machine.
+#[cfg(not(test))]
+pub(crate) fn now() -> Instant {
+    Instant::now()
+}
+
+#[cfg(test)]
+pub(crate) use test_clock::now;
+
+#[cfg(test)]
+pub(crate) mod test_clock {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    thread_local! {
+        static NOW: Cell<Option<Instant>> = const { Cell::new(None) };
+        static STEP: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    }
+
+    /// Every reading moves the clock on by `step`; it stands still unless a test sets one.
+    pub(crate) fn set_step(step: Duration) {
+        STEP.set(step);
+    }
+
+    pub(crate) fn now() -> Instant {
+        let now = NOW.get().unwrap_or_else(Instant::now) + STEP.get();
+        NOW.set(Some(now));
+        now
     }
 }
 
@@ -818,10 +849,10 @@ impl Searching {
             *producers = Producers { generation: registry.graph().generation, found: Vec::new() };
         }
         std::mem::swap(&mut self.search.producers, producers);
-        let started = Instant::now();
+        let started = now();
         self.search.deadline = self.budget.and_then(|b| started.checked_add(b.saturating_sub(self.spent)));
         let done = self.passes_in(registry, stations, slice);
-        self.spent += started.elapsed();
+        self.spent += now().saturating_duration_since(started);
         std::mem::swap(&mut self.search.producers, producers);
         done
     }
@@ -921,7 +952,7 @@ fn satisfy(
     active: &mut Vec<Ingredient>,
     search: &mut Search,
 ) -> Result<TreeNode, Blocker> {
-    if search.work >= MAX_SEARCH_WORK || search.deadline.is_some_and(|d| Instant::now() >= d) {
+    if search.work >= MAX_SEARCH_WORK || search.deadline.is_some_and(|d| now() >= d) {
         search.exhausted = true;
         return Err(Blocker::SearchLimit);
     }

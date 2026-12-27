@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::gather::{GATHER_CAP, amounts_line, gatherables, natural};
 use super::jobs::{CraftError, Planned, Requester, counted_as_stock, job_steps};
-use super::plan::{self, Machine, Producers, Searching, Slice, Stack};
+use super::plan::{self, Machine, Producers, Searching, Slice, Stack, now};
 use super::{Ingredient, Metadata, RecipeRegistry};
 use crate::core::arcana_orders::{SUPPLY, SUPPLY_RETRY};
 use crate::core::camp::Camp;
@@ -14,13 +14,9 @@ use crate::core::line::Line;
 use crate::core::work::is_ore;
 use crate::core::{Counts, Work, World};
 
-/// The planner's work and time in one tick.
+/// The planner's work and time in one tick, shared by all colonies.
 const SLICE_STEPS: usize = 2_000;
-const SLICE_TIME: Duration = if cfg!(test) {
-    Duration::from_secs(10)
-} else {
-    Duration::from_millis(4)
-};
+const SLICE_TIME: Duration = Duration::from_millis(4);
 /// A player has an answer within this many ticks.
 pub(crate) const ANSWER_TICKS: u64 = 100;
 /// The time one search, and naming what an order lacks, may take over all their ticks.
@@ -54,6 +50,8 @@ pub struct CraftPlans {
     /// Searches started.
     pub started: u32,
     pub step_limit: Option<usize>,
+    /// The colonies planning this tick, which share one tick's slice.
+    pub share: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -77,6 +75,8 @@ pub(crate) struct Planner {
     found: BTreeMap<String, u32>,
     /// A count of what can be gathered taken a moment ago, used instead of a new one.
     cached: Option<BTreeMap<String, u32>>,
+    /// A count taken fresh by this search, for others to use.
+    counted: Option<BTreeMap<String, u32>>,
     search: Option<Searching>,
     stage: Stage,
     /// Why the stock alone did not do, where that says more than "cannot".
@@ -168,9 +168,9 @@ impl Explain {
         producers: &mut Producers,
         slice: &mut Slice,
     ) -> Option<Option<BTreeMap<String, u32>>> {
-        let started = Instant::now();
+        let started = now();
         let done = self.plans_in(registry, order, (stock, found, stations), producers, slice);
-        self.spent += started.elapsed();
+        self.spent += now().saturating_duration_since(started);
         // Half-narrowed stand-ins would name things the order does not lack.
         match done {
             None if self.spent >= EXPLAIN_BUDGET => Some(None),
@@ -298,6 +298,7 @@ impl Planner {
             stock,
             found: BTreeMap::new(),
             cached: None,
+            counted: None,
             search: None,
             stage: Stage::Stock,
             first: None,
@@ -347,7 +348,14 @@ impl Planner {
                 (Some(Ok(planned)), _) => return Some(Ok(planned)),
                 (planned, Stage::Stock) if self.gather => {
                     self.first = planned.and_then(Result::err);
-                    self.found = self.cached.clone().unwrap_or_else(|| camp.can_gather(w));
+                    self.found = match &self.cached {
+                        Some(cached) => cached.clone(),
+                        None => {
+                            let fresh = camp.can_gather(w);
+                            self.counted = Some(fresh.clone());
+                            fresh
+                        }
+                    };
                     self.found.remove(&self.item);
                     self.stage = Stage::Gather;
                 }
@@ -364,6 +372,11 @@ impl Planner {
         }
     }
 
+    /// Whether only the name of what is missing is still being searched for.
+    fn explaining(&self) -> bool {
+        matches!(self.stage, Stage::Explain(_))
+    }
+
     /// Whether what the planned order holds has meanwhile left the stores.
     fn outdated(&self, camp: &Camp, w: &dyn World, planned: &Planned) -> bool {
         let stock = camp.craft_stock(w);
@@ -376,9 +389,14 @@ impl Planner {
 
 impl Camp {
     pub(crate) fn craft_slice(&self) -> Slice {
+        let share = self.rt.craft_plans.share.max(1);
         Slice {
-            steps: self.rt.craft_plans.step_limit.unwrap_or(SLICE_STEPS),
-            until: Instant::now().checked_add(SLICE_TIME),
+            steps: self
+                .rt
+                .craft_plans
+                .step_limit
+                .unwrap_or(SLICE_STEPS / share as usize),
+            until: now().checked_add(SLICE_TIME / share),
         }
     }
 
@@ -392,6 +410,9 @@ impl Camp {
         let mut producers = std::mem::take(&mut self.rt.craft_plans.producers);
         let done = planner.step(self, w, &mut producers, slice);
         self.rt.craft_plans.producers = producers;
+        if let Some(counted) = planner.counted.take() {
+            self.rt.craft_plans.found = Some((w.time(), self.gather_signature(), counted));
+        }
         done
     }
 
@@ -408,14 +429,13 @@ impl Camp {
     }
 
     /// Takes over a player's order the first slice did not finish.
-    pub(crate) fn work_out_later(&mut self, id: u32, planner: Planner, now: u64) {
+    pub(crate) fn work_out_later(&mut self, id: u32, planner: Planner) {
         self.rt.craft_plans.open.insert(id, planner);
-        self.rt.craft_plans.deadlines.insert(id, now + ANSWER_TICKS);
     }
 
     /// Records how long one tick's planning took.
     pub(crate) fn planned_for(&mut self, started: Instant, item: &str) {
-        let took = started.elapsed();
+        let took = now().saturating_duration_since(started);
         if took > self.rt.craft_plans.longest {
             self.rt.craft_plans.longest = took;
             log::info!(
@@ -531,7 +551,7 @@ impl Camp {
             .retain(|id, _| ids.contains(id));
         self.rt.craft_plans.seen.retain(|id, _| ids.contains(id));
         let now = w.time();
-        let started = Instant::now();
+        let started = now();
         let asked = self.craft_jobs.iter().find(|j| j.working).map(|j| j.id);
         let Some(id) = asked
             .or_else(|| self.rt.craft_plans.open.keys().next().copied())
@@ -551,8 +571,14 @@ impl Camp {
                 .entry(id)
                 .or_insert(now + ANSWER_TICKS);
             if now >= until {
-                self.rt.craft_plans.open.remove(&id);
-                self.refuse_craft(w, id, None);
+                // Still naming what is missing means it is already known not to be had.
+                let known = self
+                    .rt
+                    .craft_plans
+                    .open
+                    .remove(&id)
+                    .is_some_and(|p| p.explaining());
+                self.refuse_craft(w, id, known.then_some(CraftError::NoPlan));
                 return;
             }
         }
@@ -561,9 +587,7 @@ impl Camp {
             Some(planner) => Ok(planner),
             None => {
                 self.rt.craft_plans.started += 1;
-                let cached = (!working)
-                    .then(|| self.recently_found(now).cloned())
-                    .flatten();
+                let cached = self.recently_found(now).cloned();
                 Planner::new(self, w, &item, count, true, working).map(|mut planner| {
                     planner.cached = cached;
                     planner
@@ -601,13 +625,7 @@ impl Camp {
                 self.rt.craft_plans.seen.remove(&id);
                 self.rt.craft_retry.remove(&wait_key(id));
             }
-            Some(result) => {
-                if !planner.found.is_empty() && planner.cached.is_none() {
-                    self.rt.craft_plans.found =
-                        Some((now, self.gather_signature(), planner.found.clone()));
-                }
-                self.apply_craft_plan(w, id, result);
-            }
+            Some(result) => self.apply_craft_plan(w, id, result),
         }
     }
 

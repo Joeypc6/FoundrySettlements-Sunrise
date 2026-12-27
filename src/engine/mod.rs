@@ -707,6 +707,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let mut quest_places: Vec<crate::core::quest_sites::Places> = camps.iter().map(crate::core::quest_sites::Places::of).collect();
         quest_places.push(crate::core::quest_sites::Places::faction_sites(discovery::site_spots()));
         laps.lap(Part::Other);
+        // #706: colonies planning craft orders share one tick's slice.
+        let planning = camps.iter().filter(|c| !c.clock.paused() && !c.craft_jobs.is_empty()).count() as u32;
         for mut camp in camps {
             if camp.clock.paused() {
                 // Its share of what the hooks queued is dropped: nothing burns or gets hurt meanwhile.
@@ -727,6 +729,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.crypt_elsewhere = (crypt_found || !state.world_loaded) && camp.trade.events.crypt.is_none();
             camp.rt.politics_ready = politics_ready;
             camp.rt.ae2 = ae2_net::installed(&*host);
+            camp.rt.craft_plans.share = planning;
             camp.rt.craft_plans.online = Some(host.players().server_players().into_iter().map(|p| p.uuid()).collect());
             camp.rt.caravan.allies = allies.next().unwrap_or_default();
             camp.rt.caravan.friends = friends.next().unwrap_or_default();

@@ -16,6 +16,8 @@ use crate::core::{CROPS, Pos, Work, World, mine_shaft, mine_site, quarry};
 pub(super) const GATHER_CAP: u32 = 16_384;
 /// What a mine shaft's tunnels are trusted to give; they are dug as far as they go, not counted ahead.
 const SHAFT_STONE: u32 = 2_048;
+/// Past this many of one drop, the cells that give more are not checked.
+const ENOUGH: u32 = 2_048;
 
 /// Things the world gives, which an order may name as lacking even where a recipe could also make them.
 const NATURAL: [&str; 30] = [
@@ -263,15 +265,15 @@ impl Camp {
                         .or_insert_with(|| takes(id))
             })
         };
-        let dug = |p: Pos, out: &mut BTreeMap<String, u32>| {
-            if let Some(drop) = w.block(p).id().filter(|id| wanted(id)).and_then(block_drop) {
-                count(out, &drop, 1);
-            }
-        };
         for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Mine) {
             for p in w.find_blocks(z.min, z.max, &wanted) {
-                if self.mine_skips(w, z, p).is_none() {
-                    dug(p, out);
+                let Some(drop) = w.block(p).id().filter(|id| wanted(id)).and_then(block_drop)
+                else {
+                    continue;
+                };
+                if out.get(&drop).is_none_or(|&n| n < ENOUGH) && self.mine_skips(w, z, p).is_none()
+                {
+                    count(out, &drop, 1);
                 }
             }
         }
@@ -326,6 +328,9 @@ impl Camp {
                 else {
                     continue;
                 };
+                if out.get(&drop).is_some_and(|&n| n >= ENOUGH) {
+                    continue;
+                }
                 if mine_site::fluid_hazard(w, p).is_none()
                     && mine_site::blocked(self, w, p, wp.origin, pit.top + 1, &ours).is_none()
                 {

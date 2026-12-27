@@ -1,8 +1,10 @@
 //! #706: planning spread over ticks, the late answer to a player, and planning again only on change.
 
+use std::time::Duration;
+
 use super::*;
 use crate::core::recipes::jobs::{CraftError, Requester};
-use crate::core::recipes::plan::{Machine, Producers, Searching, Slice, Stack};
+use crate::core::recipes::plan::{Machine, Producers, Searching, Slice, Stack, now, test_clock};
 use crate::core::recipes::planning::{ANSWER_TICKS, IDLE_TICKS};
 use crate::core::recipes::{
     BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
@@ -214,6 +216,8 @@ fn a_reload_while_working_out_searches_again() {
 #[test]
 fn an_order_not_worked_out_in_time_says_so() {
     let (mut m, mut camp, _) = asked_slowly(3);
+    // The clock starts when the search first goes on.
+    step(&mut camp, &mut m, 1);
     step(&mut camp, &mut m, ANSWER_TICKS - 1);
     assert!(camp.craft_jobs[0].working);
     step(&mut camp, &mut m, 1);
@@ -362,4 +366,111 @@ fn an_ore_no_pickaxe_of_the_colonys_takes_is_not_counted() {
     );
     stock(&mut m, "minecraft:iron_pickaxe", 1);
     order(&mut camp, &m, "test:gem", 1).unwrap();
+}
+
+#[test]
+fn a_second_slow_order_gets_its_own_time() {
+    let (mut m, mut camp) = setup(vec![
+        recipe(SLAB, &[(COBBLE, 3)], SLAB),
+        recipe("test:wall", &[(COBBLE, 1)], "test:wall"),
+    ]);
+    stock(&mut m, COBBLE, 4);
+    camp.rt.craft_plans.step_limit = Some(0);
+    order(&mut camp, &m, SLAB, 1).unwrap();
+    order(&mut camp, &m, "test:wall", 1).unwrap();
+    for _ in 0..ANSWER_TICKS - 2 {
+        step(&mut camp, &mut m, 1);
+    }
+    camp.rt.craft_plans.step_limit = None;
+    for _ in 0..3 {
+        step(&mut camp, &mut m, 1);
+    }
+    assert_eq!(
+        answers(&camp),
+        [(1, "message.foundry_settlements.craft_job_started"); 2]
+    );
+}
+
+#[test]
+fn an_order_already_known_to_be_impossible_is_not_called_too_slow() {
+    let (mut m, mut camp, _) = asked_slowly(0);
+    // The stock and the gatherables are tried; naming what is missing gets no step.
+    camp.rt.craft_plans.step_limit = Some(1);
+    step(&mut camp, &mut m, 1);
+    camp.rt.craft_plans.step_limit = Some(0);
+    step(&mut camp, &mut m, ANSWER_TICKS);
+    assert_eq!(
+        answers(&camp),
+        [(1, "message.foundry_settlements.craft_job_impossible")]
+    );
+}
+
+#[test]
+fn a_slice_ends_when_its_time_is_up() {
+    let (m, _) = setup(vec![
+        recipe("test:a", &[("test:dead", 1)], "test:out"),
+        recipe("test:b", &[("test:raw", 1)], "test:out"),
+    ]);
+    let registry = m.registry.clone().unwrap();
+    let stock = [Stack {
+        ingredient: exact("test:raw"),
+        amount: 1,
+    }];
+    let stations = [Machine {
+        id: "table".into(),
+        kind: BlockId("minecraft:crafting_table".into()),
+    }];
+    let target = Ingredient::Item {
+        id: "test:out".into(),
+        metadata: Metadata::IdOnly,
+    };
+    let mut search = Searching::new(&registry, 1, target, 1, &stock, &[], &stations, None).unwrap();
+    test_clock::set_step(Duration::from_millis(1));
+    let mut slice = Slice {
+        steps: usize::MAX,
+        until: now().checked_add(Duration::from_millis(1)),
+    };
+    let done = search.run(&registry, &stations, &mut Producers::default(), &mut slice);
+    test_clock::set_step(Duration::ZERO);
+    assert!(done.is_none());
+}
+
+#[test]
+fn colonies_planning_at_once_share_one_slice() {
+    let (_, mut camp) = slab();
+    let alone = camp.craft_slice().steps;
+    camp.rt.craft_plans.share = 4;
+    assert_eq!(camp.craft_slice().steps, alone / 4);
+}
+
+#[test]
+fn an_order_worked_out_later_uses_the_count_taken_a_moment_ago() {
+    let (mut m, mut camp) = setup(vec![
+        recipe(SLAB, &[(COBBLE, 3)], SLAB),
+        recipe("test:wall", &[(COBBLE, 1)], "test:wall"),
+    ]);
+    quarried(&mut m, &mut camp, 6);
+    order(&mut camp, &m, SLAB, 1).unwrap();
+    camp.rt.craft_plans.step_limit = Some(0);
+    order(&mut camp, &m, "test:wall", 1).unwrap();
+    for x in 0..6 {
+        m.blocks.remove(&[2 + x, 63, 2]);
+    }
+    camp.rt.craft_plans.step_limit = None;
+    step(&mut camp, &mut m, 1);
+    assert_eq!(camp.craft_jobs[1].wants.get(COBBLE), Some(&1));
+}
+
+#[test]
+fn counting_stops_checking_cells_once_a_drop_has_enough() {
+    let reads = |rows: i32| {
+        let (mut m, mut camp) = slab();
+        camp.add_zone(ZoneKind::Mine, [2, 63, 2], [65, 63, 1 + rows])
+            .unwrap();
+        m.block_reads.set(0);
+        assert_eq!(camp.can_gather(&m).get("minecraft:dirt"), Some(&2_048));
+        m.block_reads.get()
+    };
+    // Twice the cells cost the look for them, not the check of whether they may be dug.
+    assert!(reads(64) - reads(32) <= 2 * 2_048);
 }

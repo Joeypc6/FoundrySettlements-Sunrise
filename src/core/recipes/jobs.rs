@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Range;
-use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
@@ -571,7 +570,7 @@ impl Camp {
         // Only a player's order sends the colony gathering; its own wants wait for what is stored.
         let mut later = None;
         let Planned { mut steps, held, wants } = if matches!(requester, Requester::Player(_)) {
-            let started = Instant::now();
+            let started = plan::now();
             let mut planner = Planner::new(self, w, item, count, true, true)?;
             self.rt.craft_plans.started += 1;
             let mut slice = self.craft_slice();
@@ -631,7 +630,7 @@ impl Camp {
         self.craft_jobs.push(job);
         self.hold_craft_stock(w);
         if let Some(planner) = later {
-            self.work_out_later(id, planner, w.time());
+            self.work_out_later(id, planner);
         } else if waits {
             self.note_planned(w, id);
         }
