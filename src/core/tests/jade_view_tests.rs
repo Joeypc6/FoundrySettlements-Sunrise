@@ -167,6 +167,23 @@ fn animal_jade_gives_no_card_to_pets_or_excluded_kinds_with_nothing_saved() {
     assert!(card_data(None, Some(&own_mods), false, true).is_some(), "but its madness shows");
 }
 
+#[test]
+fn animal_jade_shows_no_wildness_for_a_kind_only_its_own_mod_tames_but_keeps_the_other_lines() {
+    use crate::core::animals::CorpseState;
+    let def = crate::core::animals::data::AnimalDef { tameable: Some(false), wildness: Some(0.35), ..Default::default() };
+    let text = |flags: Flags, data: &AnimalData, owner: Option<&str>| animal_lines(flags, data, Some(&def), owner, None, false, false, 100).iter().map(crate::core::line::Line::to_english).collect::<Vec<_>>();
+    let mad = Flags { mad: true, ..Flags::default() };
+    let untouched = card_data(None, Some(&def), false, true).unwrap();
+    assert_eq!(text(mad, &untouched, None), ["Provoked"]);
+    let downed = AnimalData { down_until: 140, ..Default::default() };
+    assert_eq!(text(Flags { downed: true, ..Flags::default() }, &downed, None), ["Downed, wakes in 2 s"]);
+    let dead = AnimalData { corpse: Some(CorpseState::default()), ..Default::default() };
+    let lines = text(Flags { corpse: true, ..Flags::default() }, &dead, None);
+    assert!(lines.len() == 1 && lines[0].starts_with("Corpse ("), "{lines:?}");
+    let tamed = AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() };
+    assert_eq!(text(Flags::default(), &tamed, Some("Dawn")), ["Tamed: Dawn"]);
+}
+
 fn test_animal_body() -> crate::core::health::CreatureBody {
     use crate::core::health::{CreatureBody, HealthData, QUADRUPED};
     let source = std::fs::read_to_string(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements/foundry_health/body/quadruped.json")).unwrap();

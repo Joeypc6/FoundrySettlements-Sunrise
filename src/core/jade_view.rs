@@ -80,7 +80,7 @@ pub fn lines(flags: Flags, data: &AnimalData, def: Option<&super::animals::data:
         _ => {}
     }
     if data.owner.is_none() {
-        if let Some(def) = def {
+        if let Some(def) = def.filter(|d| d.tameable()) {
             out.push(crate::line!("message.foundry_settlements.jade_animal_wildness", "Wildness %s%%, handling %s", format!("{:.0}", def.wildness() * 100.0), def.min_handling()));
         }
     }
