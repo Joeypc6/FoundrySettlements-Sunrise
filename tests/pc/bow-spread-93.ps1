@@ -93,6 +93,8 @@ foreach ($lane in $lanes) {
 foreach ($lane in $lanes) {
     $z = $lane.z
     Cmd "tp @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] $($lane.x + 0.5) 100 $($z + 0.5)" | Out-Null
+    # Held on the mark: a free guard walked up to 38 blocks between shots (run x-bow93-7), so no distance was fixed.
+    Cmd "data merge entity @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] {NoAI:1b}" | Out-Null
     # Arrows in the off hand, so the archer never walks to a store and the distance stays.
     Cmd "item replace entity @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] weapon.offhand with minecraft:arrow 64" | Out-Null
     Cmd "item replace entity @e[type=foundry_settlements:colonist,name=$($lane.who),limit=1] weapon.mainhand with $greatbow" | Out-Null
@@ -168,8 +170,10 @@ $farShare = if ($enough) { $far.hits / ($far.hits + $far.misses) } else { -1 }
 $closer = $enough -and $nearShare -gt $farShare
 $nearRight = $enough -and $nearShare -ge 0.40 -and $nearShare -le 0.86
 $farRight = $enough -and $farShare -le 0.20
+$stood = $near.moved -le 1 -and $far.moved -le 1
+Note ("SPREAD93 both archers stood on their marks " + $(if ($stood) { 'PASS' } else { 'FAIL' }))
 Note ("SPREAD93 30 arrows at each distance " + $(if ($enough) { 'PASS' } else { 'FAIL' }))
 Note ("SPREAD93 a greater share hits at 8 than at 29 blocks " + $(if ($closer) { 'PASS' } else { 'FAIL' }))
 Note ("SPREAD93 the share at 8 blocks is near the rules' 63 % " + $(if ($nearRight) { 'PASS' } else { 'FAIL' }))
 Note ("SPREAD93 the share at 29 blocks is near the rules' 6.5 % " + $(if ($farRight) { 'PASS' } else { 'FAIL' }))
-$ok = $enough -and $closer -and $nearRight -and $farRight
+$ok = $stood -and $enough -and $closer -and $nearRight -and $farRight
