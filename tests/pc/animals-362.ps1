@@ -1,10 +1,11 @@
 # Animals (#362 rows 116-127, 134, 135; hunger #42; the replay of the #830 egg and shorn-sheep fixes; the animal window
 # items left from #364; miners and nests from #395; the reload, cooldown and mob-rule cases of the A1, T1 and M1
 # recipes), dot-sourced by the maintainer's game driver in -Mode scenario. Fresh flat world, op player.
-# Seven runs, one per part, each within 10 minutes: $env:ANIMALS_PART = 1 (by hand and the window, the default),
+# Eight runs, one per part, each within 10 minutes: $env:ANIMALS_PART = 1 (by hand and the window, the default),
 # 2 (colonist work), 3 (reload, taming rules, mob rules), 4 (refused taming, revenge, mooshroom shears),
 # 5 (leading through a fence gate: 3x3 pen, llama, blocked gate, pack llama), 6 (a pen zoned on its ground blocks, two
-# handlers at once), 7 (shear, trough, grazing and hunting in a pen zoned on its ground blocks). Screenshots named `look-*` must be looked at.
+# handlers at once), 7 (shear, trough, grazing and hunting in a pen zoned on its ground blocks), 8 (the A1 recipe's blows,
+# species and hostile cases, and the neutral creeper). Screenshots named `look-*` must be looked at.
 # The game is muted: taming, window, shearing and zombie sounds are not checked here.
 
 $part = if ($env:ANIMALS_PART) { $env:ANIMALS_PART } else { '1' }
@@ -26,10 +27,10 @@ $names = @{
         '135 an animal grazes', '135 the handler fills the trough', '42 the starved animal eats again', '395 the miner digs the mine', '395 and leaves the nest'
     '3' = 'M1 the creeper default is neutral', 'M1 a player rule is refused', 'M1 natural zombies stop', 'M1 summon and egg still spawn',
         'T1 a hand-tamed cow', 'T1 a wolf tamed by bone is adopted', 'T1 a calf of tamed cows is born tame', 'T1 the cooldown refuses and keeps the food',
-        'T1 lightning does not convert a tamed pig', 'T1 a tamed zombie does not burn', 'T1 tamed_undead_burn lets it burn',
+        'T1 lightning does not convert a tamed pig', 'T1 a tamed zombie does not burn', 'T1 a tamed zombie is not hurt by the sun', 'T1 tamed_undead_burn lets it burn',
         'T1 release drops the tame', 'A1 kill bypasses the knock-out', 'A1 an animal bed wakes twice as fast', 'M1 a neutral zombie does not attack',
         'M1 a hit provokes it', 'M1 the provocation expires', 'M1 a harmless zombie does not attack', 'A1 downed survives a reload',
-        'T1 tamed survives a reload', 'M1 the rule survives a reload', 'M1 default restores vanilla'
+        'A1 downed still lies after a reload', 'A2 a body still lies after a reload', 'T1 tamed survives a reload', 'M1 the rule survives a reload', 'M1 default restores vanilla'
     '4' = 'T1 a standing hostile mob is not tamed', 'T1 a failed taming turns the animal on the player', 'T1 a tamed mooshroom is not sheared into a cow'
     '5' = '123 3x3: three cows led in, gate shut, lead off', '123 3x3: a llama led in, gate shut, lead off',
         '123 a blocked gate: the gate shut, the lead off, "No Path" and no retry', '150 the pack llama is back in the pen, gate shut, lead off'
@@ -37,8 +38,13 @@ $names = @{
         '123 two handlers: both cows in, gate shut, lead off'
     '7' = '123 ground pen: the handler shears the sheep', '123 ground pen: the sheep grazes inside and never outside',
         '123 ground pen: the handler fills the trough', '123 ground pen: the wild cow outside is hunted, the one inside is not'
+    '8' = 'A1 a sword blow that would kill knocks a cow out', 'A1 a downed cow is not milked or bred', 'A1 it wakes with health and stands',
+        'A1 a blow on a downed animal kills it', 'A1 at 0 percent a sword kills and a shovel knocks out', 'A1 young, sheep, mooshroom, horse and chicken lie low',
+        'A1 a downed chicken lays no egg until it wakes', 'A1 a downed camel sits and stands again', 'A1 a downed spider does not attack',
+        'A1 a downed zombie does not burn', 'A1 a wolf leaves a downed sheep alone', 'A1 a lethal fall knocks out in its own tick',
+        'A1 a lethal fire knocks out in its own tick', 'M1 a neutral creeper stays quiet beside the player'
 }
-if (-not $names.ContainsKey($part)) { throw "ANIMALS_PART must be 1, 2, 3, 4, 5, 6 or 7, not $part" }
+if (-not $names.ContainsKey($part)) { throw "ANIMALS_PART must be 1 to 8, not $part" }
 $checks = [ordered]@{}
 foreach ($n in $names[$part]) { $checks[$n] = $false }
 
@@ -91,8 +97,8 @@ function Use-On([string] $type, [switch] $Sneak) {
     Ctl wait 10 | Out-Null
     if ($Sneak) { Ctl key shift up | Out-Null }
 }
-function Hold([string] $item) {
-    if ($item) { Cmd "item replace entity @s weapon.mainhand with minecraft:$item 16" | Out-Null }
+function Hold([string] $item, [int] $count = 16) {
+    if ($item) { Cmd "item replace entity @s weapon.mainhand with minecraft:$item $count" | Out-Null }
     else { try { Cmd 'clear @s' | Out-Null } catch { if ("$_" -notmatch 'No items were found') { throw } } }
     Ctl wait 5 | Out-Null
 }
@@ -361,7 +367,7 @@ if ($part -eq '2') {
             $quiet = $true
             foreach ($poll in 1..5) {
                 $roster = Roster
-                if ($roster -match 'Lead a ') { Note "still leading: $roster"; $quiet = $false; break }
+                if ($roster -match 'Lead the ') { Note "still leading: $roster"; $quiet = $false; break }
                 Ctl wait 20 | Out-Null
             }
             $checks['123 the lead job is over'] = $quiet
@@ -552,7 +558,7 @@ if ($part -eq '5') {
         foreach ($poll in 1..15) {
             if (-not $rested) { break }
             Ctl wait 20 | Out-Null
-            if ((Leashed 'stray') -or (Roster) -match 'Lead a ') { Note "retried after $($poll * 20) ticks: $(Roster)"; $rested = $false }
+            if ((Leashed 'stray') -or (Roster) -match 'Lead the ') { Note "retried after $($poll * 20) ticks: $(Roster)"; $rested = $false }
         }
         Evidence-Shot 'look-123-blocked'
         $checks['123 a blocked gate: the gate shut, the lead off, "No Path" and no retry'] = $gaveUp -and $rested
@@ -647,7 +653,7 @@ if ($part -eq '6') {
             if (-not $quiet) { break }
             Ctl wait 20 | Out-Null
             $roster = Roster
-            if ($roster -match 'Lead a |No Path' -or (Leashed 'g1')) { Note "after $($poll * 20) ticks: $roster"; $quiet = $false }
+            if ($roster -match 'Lead the |No Path' -or (Leashed 'g1')) { Note "after $($poll * 20) ticks: $roster"; $quiet = $false }
         }
         $checks['123 ground-zoned pen: no second lead job and no "No Path" for 60 s'] = $quiet
     }
@@ -662,7 +668,7 @@ if ($part -eq '6') {
         $both = 0
         foreach ($poll in 1..240) {
             Ctl wait 10 | Out-Null
-            $leading = [regex]::Matches((Roster), 'Lead a cow').Count
+            $leading = [regex]::Matches((Roster), 'Lead the cow').Count
             if ($leading -gt $both) { $both = $leading; Note "+$($poll * 10): $leading handlers leading" }
             if ((In-Pen 'h1' -14 -3 1) -and (In-Pen 'h2' -14 -3 1) -and -not (Leashed 'h1') -and -not (Leashed 'h2')) { break }
         }
@@ -772,7 +778,10 @@ if ($part -eq '3') {
     function Game-Time { [long] (Cmd 'time query gametime').result }
     function Beside-Mob {
         if ((Tagged 't_mob' 'Pos') -notmatch '\[(-?[0-9.]+)d, (-?[0-9.]+)d, (-?[0-9.]+)d\]') { throw 'No zombie position' }
-        Cmd "tp @s $($Matches[1]) 100 $([double] $Matches[3] - 1.5)" | Out-Null
+        $z = [double] $Matches[3] - 1.5
+        # The platform ends at z -30.
+        if ($z -lt -29) { $z += 3 }
+        Cmd "tp @s $($Matches[1]) 100 $z" | Out-Null
         Ctl wait 5 | Out-Null
     }
     function Punch {
@@ -897,6 +906,9 @@ if ($part -eq '3') {
             Summon 'zombie' 20 -22 't_sun' ',NoAI:1b'
             Ctl wait 80 | Out-Null
             $checks['T1 a tamed zombie does not burn'] = (Fire 't_sun') -gt 0 -and (Fire 't_dead') -le 0
+            Ctl wait 120 | Out-Null
+            Note "tamed zombie after 200 ticks in the sun: $(Tagged 't_dead' 'Health')"
+            $checks['T1 a tamed zombie is not hurt by the sun'] = (Fire 't_sun') -gt 0 -and (Tagged 't_dead' 'Health') -match ': 20\.0f'
             Say 'foundry config tamed_undead_burn true' | Out-Null
             Ctl wait 80 | Out-Null
             $checks['T1 tamed_undead_burn lets it burn'] = (Fire 't_dead') -gt 0
@@ -904,7 +916,8 @@ if ($part -eq '3') {
             # Sunrise's AI tick repeats the despawn check without the MobDespawn hook, so the mod's Deny is lost on Peaceful.
             Note 'ANIMALS T1 a tamed zombie does not despawn: NOT RUN, named as a Sunrise bug (MISSING-APIS)'
         } finally {
-            Cmd 'difficulty easy' | Out-Null
+            # "Already set to Easy" is an error too.
+            Try-Cmd 'difficulty easy'
             Try-Cmd 'kill @e[type=minecraft:zombie]'
             Try-Cmd 'time set 1000'
         }
@@ -964,9 +977,11 @@ if ($part -eq '3') {
             Note "punch: $before -> $(Tagged 't_mob' 'Health')"
             $checks['M1 a hit provokes it'] = (Lowest 100) -lt 20
             Note "after the punch: player $(Health), zombie $(Tagged 't_mob' 'Pos'), difficulty $((Cmd 'difficulty').chat -join ' ')"
-            Cmd 'setblock 0 104 -26 minecraft:stone' | Out-Null
-            Cmd 'tp @s 0.5 105 -25.5' | Out-Null
+            # Out of reach for the wait: a zombie does not target a creative player, and on a pillar the
+            # player was knocked off and died. The provocation itself runs on.
+            Cmd 'gamemode creative' | Out-Null
             Ctl wait 700 | Out-Null
+            Cmd 'gamemode survival' | Out-Null
             Cmd 'effect give @s minecraft:instant_health 1 4' | Out-Null
             Beside-Mob
             $checks['M1 the provocation expires'] = $checks['M1 a hit provokes it'] -and (Lowest 200) -ge 20
@@ -991,6 +1006,14 @@ if ($part -eq '3') {
         Animal 'down' | Out-Null
         Ctl wait 20 | Out-Null
         if (-not (Downed 't_reload') -or (Owner-Of 't_keep') -ne 'Colony') { throw 'Nothing to reload' }
+        Summon 'cow' -26 18 't_body' ',NoAI:1b'
+        Cmd 'damage @e[tag=t_body,limit=1] 100' | Out-Null
+        Ctl wait 40 | Out-Null
+        # A downed or dead cow's box is 0.5 high, a standing one's 1.4: only a standing one reaches y 100.7.
+        function Over([string] $tag, [int] $z) { Count-Of "@e[tag=$tag,x=-26,y=100.7,z=$z,dx=0,dy=0,dz=0]" }
+        function Lies([string] $tag, [int] $z) { (Count-Of "@e[tag=$tag]") -eq 1 -and (Over $tag $z) -eq 0 }
+        $laid = (Over 't_keep' 12) -eq 1 -and (Lies 't_reload' 24) -and (Tagged 't_body' 'Tags') -match 'foundry\.corpse' -and (Lies 't_body' 18)
+        Note "before the reload: standing cow over 100.7 $(Over 't_keep' 12), downed $(Over 't_reload' 24), body $(Over 't_body' 18)"
         $lay = (Tagged 't_reload' 'Pos') -replace '^.*data: '
         Note "lying at $lay before the reload"
         Ctl pause | Out-Null
@@ -999,10 +1022,19 @@ if ($part -eq '3') {
         Ctl open $world | Out-Null
         Ctl wait-ready 90 | Out-Null
         Note "after the reload +0: $(Tagged 't_reload' 'Pos')"
+        function Held { "tags $(Tagged 't_reload' 'Tags') | saved $(Tagged 't_reload' '"sunrise:attachments".sunrise')" }
+        try { Note "after the reload +0: $(Held)" } catch { Note "after the reload +0: $_" }
         Cmd 'tp @s -26 100 21 0 30' | Out-Null
         foreach ($i in 1..5) { Ctl wait 40 | Out-Null; Note "after the reload +$($i * 40): $(Tagged 't_reload' 'Pos')" }
+        try { Note "after the reload +200: $(Held)" } catch { Note "after the reload +200: $_" }
         Evidence-Shot 'look-117-downed-after-reload'
+        Cmd 'tp @s -26 100 21 180 30' | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot 'look-118-body-after-reload'
         $checks['A1 downed survives a reload'] = (Downed 't_reload') -and ((Tagged 't_reload' 'Pos') -replace '^.*data: ') -eq $lay
+        Note "after the reload: standing cow over 100.7 $(Over 't_keep' 12), downed $(Over 't_reload' 24), body $(Over 't_body' 18)"
+        $checks['A1 downed still lies after a reload'] = $laid -and (Over 't_keep' 12) -eq 1 -and (Lies 't_reload' 24)
+        $checks['A2 a body still lies after a reload'] = $laid -and (Over 't_keep' 12) -eq 1 -and (Lies 't_body' 18)
         $checks['T1 tamed survives a reload'] = (Tagged 't_keep' 'Tags') -match 'foundry\.tamed' -and (Owner-Of 't_keep') -eq 'Colony'
         $checks['M1 the rule survives a reload'] = (Say 'foundry config mob minecraft:zombie') -match 'behaviour=harmless, spawn: natural=on, spawner=on, event=on'
         Say 'foundry config mob minecraft:zombie behaviour default' | Out-Null
@@ -1012,7 +1044,7 @@ if ($part -eq '3') {
 
 if ($part -eq '4') {
     Run-Group 'T1 hostile refusal' 45 {
-        Cmd 'difficulty easy' | Out-Null
+        Try-Cmd 'difficulty easy'
         Summon 'spider' 2 0 't_spider' ',NoAI:1b'
         Beside 2 0
         Hold 'spider_eye'
@@ -1047,6 +1079,7 @@ if ($part -eq '4') {
             Use-On 'pig' -Sneak
             $said = "$(Ctl messages 8)"
             Note $said
+            Note "game time $((Cmd 'time query gametime').result); the pig after the attempt: $(Say 'foundry debug animal t_wild')"
             $low = $before
             foreach ($i in 1..40) {
                 Ctl wait 10 | Out-Null
@@ -1069,11 +1102,216 @@ if ($part -eq '4') {
         Beside 10 10
         Animal 'tame' | Out-Null
         if ((Tagged 't_moo' 'Tags') -notmatch 'foundry\.tamed') { throw 'The mooshroom was not tamed' }
-        Hold 'shears'
+        Hold 'shears' 1
         Use-On 'mooshroom'
         Ctl wait 20 | Out-Null
         Evidence-Shot 'look-120-mooshroom'
         $checks['T1 a tamed mooshroom is not sheared into a cow'] = (Count-Of '@e[type=minecraft:mooshroom,tag=t_moo]') -eq 1 -and (Count-Of '@e[type=minecraft:cow,distance=..12]') -eq 0
+    }
+}
+
+if ($part -eq '8') {
+    function Downed([string] $tag) { (Tagged $tag 'Tags') -match 'foundry\.downed' }
+    function Alive([string] $tag) { (Count-Of "@e[tag=$tag]") -eq 1 -and (Tagged $tag 'Tags') -notmatch 'foundry\.corpse' }
+    function Health-Of([string] $selector) {
+        if ((Text "data get entity $selector Health") -notmatch 'data: ([0-9.]+)f') { throw "No health of $selector" }
+        [double] $Matches[1]
+    }
+    # A box from `y` up over the animal's square: only a body that reaches that high is counted.
+    function Reaches([string] $tag, [double] $x, [double] $z, [double] $y) { Count-Of "@e[tag=$tag,x=$($x - 1),y=$y,z=$($z - 1),dx=1,dy=0,dz=1]" }
+    function Blow([string] $tag, [string] $type) {
+        $near = @((Ctl entities 6 "minecraft:$type" | ConvertFrom-Json).entities | Sort-Object distance)
+        if (-not $near.Count) { throw "No $type within reach" }
+        Ctl look-at entity $near[0].id | Out-Null
+        Ctl wait 3 | Out-Null
+        Ctl attack $near[0].id | Out-Null
+        Ctl wait 25 | Out-Null
+    }
+    function Strike([string] $tag, [string] $type) {
+        foreach ($i in 1..6) {
+            Blow $tag $type
+            if (-not (Alive $tag) -or (Downed $tag)) { return }
+        }
+    }
+    foreach ($rule in 'animal_death_down_percent 100', 'animal_downed_seconds 20') { Say "foundry config $rule" | Out-Null }
+
+    Run-Group 'A1 a blow, the block and waking' 90 {
+        Summon 'cow' 2 0 't_blow' ',NoAI:1b'
+        Beside 2 0
+        Hold 'bucket' 1
+        Use-On 'cow'
+        $control = (Item-Count 'milk_bucket') -eq 1
+        Hold ''
+        Hold 'diamond_sword' 1
+        Strike 't_blow' 'cow'
+        $down = (Alive 't_blow') -and (Downed 't_blow') -and (Health-Of '@e[tag=t_blow,limit=1]') -eq 1
+        $checks['A1 a sword blow that would kill knocks a cow out'] = $down
+        Evidence-Shot 'look-a1-sword-down'
+        Hold ''
+        Hold 'bucket' 1
+        Use-On 'cow'
+        $milk = Item-Count 'milk_bucket'
+        Hold 'wheat'
+        Use-On 'cow'
+        $love = Tagged 't_blow' 'InLove'
+        Note "control milked $control, downed milk buckets $milk, $love"
+        $checks['A1 a downed cow is not milked or bred'] = $down -and $control -and $milk -eq 0 -and $love -match 'data: 0$'
+        $woke = $down -and (Wait-Until { -not (Downed 't_blow') } 600 20)
+        Ctl wait 20 | Out-Null
+        $checks['A1 it wakes with health and stands'] = $woke -and (Health-Of '@e[tag=t_blow,limit=1]') -ge 3 -and (Reaches 't_blow' 2.5 0.5 100.7) -eq 1
+        Cmd 'kill @e[tag=t_blow]' | Out-Null
+    }
+    Run-Group 'A1 already downed, and blunt at 0 percent' 90 {
+        Summon 'cow' 8 0 't_fin' ',NoAI:1b'
+        Beside 8 0
+        Animal 'down' | Out-Null
+        Ctl wait 20 | Out-Null
+        $was = Downed 't_fin'
+        Hold ''
+        Hold 'diamond_sword' 1
+        Blow 't_fin' 'cow'
+        $checks['A1 a blow on a downed animal kills it'] = $was -and -not (Alive 't_fin')
+        Try-Cmd 'kill @e[tag=t_fin]'
+        foreach ($rule in 'animal_death_down_percent 0', 'animal_low_health_down_percent 0') { Say "foundry config $rule" | Out-Null }
+        try {
+            Summon 'cow' 14 0 't_sharp' ',NoAI:1b'
+            Beside 14 0
+            Strike 't_sharp' 'cow'
+            $killed = -not (Alive 't_sharp') -and ((Count-Of '@e[tag=t_sharp]') -eq 0 -or -not (Downed 't_sharp'))
+            Summon 'cow' 20 0 't_blunt' ',NoAI:1b'
+            Beside 20 0
+            Hold ''
+            Hold 'iron_shovel' 1
+            Strike 't_blunt' 'cow'
+            Note "sword killed $killed, shovel: alive $(Alive 't_blunt') downed $(Downed 't_blunt')"
+            $checks['A1 at 0 percent a sword kills and a shovel knocks out'] = $killed -and (Alive 't_blunt') -and (Downed 't_blunt')
+        } finally {
+            Say 'foundry config animal_death_down_percent 100' | Out-Null
+        }
+        Try-Cmd 'kill @e[tag=t_blunt]'
+    }
+    Hold ''
+    Run-Group 'A1 species' 150 {
+        Say 'foundry config animal_downed_seconds 300' | Out-Null
+        $probe = @(
+            @('cow', -20, 't_calf', ',NoAI:1b,Age:-24000', 100.6), @('sheep', -14, 't_wool', ',NoAI:1b,Color:14', 100.7),
+            @('mooshroom', -8, 't_shroom', ',NoAI:1b', 100.7), @('horse', -2, 't_horse', ',NoAI:1b,Tame:1b', 100.9),
+            @('chicken', 4, 't_hen', ',NoAI:1b', 100.6))
+        $low = $true
+        foreach ($one in $probe) {
+            $kind, $x, $tag, $extra, $top = $one
+            Summon $kind $x 8 $tag $extra
+            if ($kind -eq 'horse') { Cmd "item replace entity @e[tag=$tag] saddle with minecraft:saddle" | Out-Null }
+            Beside $x 8
+            $before = Reaches $tag ($x + 0.5) 8.5 $top
+            if ($kind -eq 'chicken') { $egg = Tagged $tag 'EggLayTime' }
+            Animal 'down' | Out-Null
+            Ctl wait 30 | Out-Null
+            $after = Reaches $tag ($x + 0.5) 8.5 $top
+            Note "$kind : stood over $top $before, downed $(Downed $tag), over it downed $after"
+            $low = $low -and $before -eq 1 -and (Downed $tag) -and $after -eq 0
+            Evidence-Shot "look-a1-$kind"
+            Cmd "tp @s $($x - 2) 100 8.5 -90 30" | Out-Null
+            Ctl wait 10 | Out-Null
+            Evidence-Shot "look-a1-$kind-side"
+        }
+        $checks['A1 young, sheep, mooshroom, horse and chicken lie low'] = $low
+        $held = Tagged 't_hen' 'EggLayTime'
+        Beside 4 8
+        Animal 'wake' | Out-Null
+        Ctl wait 20 | Out-Null
+        $freed = Tagged 't_hen' 'EggLayTime'
+        Note "egg timer before $egg, downed $held, woken $freed"
+        $checks['A1 a downed chicken lays no egg until it wakes'] = $held -match 'data: 2147483647$' -and $freed -match 'data: (\d+)$' -and [long] $Matches[1] -le 12000 -and -not (Downed 't_hen')
+        Summon 'camel' 12 8 't_camel' ',NoAI:1b'
+        Beside 12 8
+        Animal 'down' | Out-Null
+        Ctl wait 60 | Out-Null
+        $sat = Tagged 't_camel' 'LastPoseTick'
+        $was = Downed 't_camel'
+        Evidence-Shot 'look-a1-camel'
+        Animal 'wake' | Out-Null
+        Ctl wait 80 | Out-Null
+        $stood = Tagged 't_camel' 'LastPoseTick'
+        Note "camel downed $was, pose tick $sat, woken $stood"
+        $checks['A1 a downed camel sits and stands again'] = $was -and $sat -match 'data: -\d+L$' -and $stood -match 'data: \d+L$'
+        Try-Cmd 'kill @e[tag=t_calf]'
+    }
+    Run-Group 'A1 downed hostiles and the fall' 150 {
+        Say 'foundry config animal_downed_seconds 120' | Out-Null
+        Try-Cmd 'difficulty easy'
+        Try-Cmd 'effect clear @s'
+        Cmd 'effect give @s minecraft:resistance 600 2 true' | Out-Null
+        try {
+            Cmd 'time set 18000' | Out-Null
+            Summon 'spider' -20 -10 't_web' ',PersistenceRequired:1b'
+            Beside -20 -10
+            Animal 'down' | Out-Null
+            $lay = (Tagged 't_web' 'Pos') -replace '^.*data: '
+            Cmd 'gamemode survival' | Out-Null
+            $mine = Health-Of '@s'
+            Ctl wait 200 | Out-Null
+            $now = Health-Of '@s'
+            Note "spider downed $(Downed 't_web') at $lay then $((Tagged 't_web' 'Pos') -replace '^.*data: '), my health $mine -> $now"
+            $checks['A1 a downed spider does not attack'] = (Downed 't_web') -and $now -ge $mine -and ((Tagged 't_web' 'Pos') -replace '^.*data: ') -eq $lay
+            Evidence-Shot 'look-a1-spider'
+        } finally {
+            Cmd 'gamemode creative' | Out-Null
+            Try-Cmd 'kill @e[type=minecraft:spider]'
+            Cmd 'time set 1000' | Out-Null
+        }
+        Summon 'zombie' -10 -10 't_dead' ',PersistenceRequired:1b,IsBaby:0b'
+        Beside -10 -10
+        Animal 'down' | Out-Null
+        Summon 'zombie' -10 -20 't_burns' ',NoAI:1b,PersistenceRequired:1b,IsBaby:0b'
+        $had = Health-Of '@e[tag=t_dead,limit=1]'
+        Ctl wait 200 | Out-Null
+        $burns = Tagged 't_burns' 'Fire'
+        Note "downed zombie health $had -> $(Health-Of '@e[tag=t_dead,limit=1]'), $(Tagged 't_dead' 'Fire'); standing one $burns"
+        $checks['A1 a downed zombie does not burn'] = (Downed 't_dead') -and (Health-Of '@e[tag=t_dead,limit=1]') -ge $had -and (Tagged 't_dead' 'Fire') -match 'data: (0|-\d+)s$' -and $burns -match 'data: [1-9]\d*s$'
+        Evidence-Shot 'look-a1-zombie'
+        Try-Cmd 'kill @e[type=minecraft:zombie]'
+        Summon 'sheep' 6 -10 't_prey' ',NoAI:1b'
+        Beside 6 -10
+        Animal 'down' | Out-Null
+        Summon 'sheep' 13 -10 't_other' ',NoAI:1b'
+        $prey = Health-Of '@e[tag=t_prey,limit=1]'
+        $other = Health-Of '@e[tag=t_other,limit=1]'
+        Summon 'wolf' 8 -10 't_hunter' ',PersistenceRequired:1b'
+        $bit = Wait-Until { (Count-Of '@e[tag=t_other]') -eq 0 -or (Health-Of '@e[tag=t_other,limit=1]') -lt $other } 600 20
+        Note "the wolf bit the standing sheep $bit, downed sheep health $prey -> $(Health-Of '@e[tag=t_prey,limit=1]')"
+        $checks['A1 a wolf leaves a downed sheep alone'] = $bit -and (Alive 't_prey') -and (Downed 't_prey') -and (Health-Of '@e[tag=t_prey,limit=1]') -eq $prey
+        Try-Cmd 'kill @e[tag=t_hunter]'
+        Cmd 'summon minecraft:cow 20 125 -10 {Tags:["t_fall"]}' | Out-Null
+        Ctl wait 100 | Out-Null
+        Beside 20 -10
+        $checks['A1 a lethal fall knocks out in its own tick'] = (Alive 't_fall') -and (Downed 't_fall') -and (Health-Of '@e[tag=t_fall,limit=1]') -eq 1
+        Note "fallen cow: alive $(Alive 't_fall'), at $((Tagged 't_fall' 'Pos') -replace '^.*data: ')"
+        Evidence-Shot 'look-a1-fall'
+        Cmd 'setblock 26 100 -10 minecraft:fire' | Out-Null
+        Cmd 'summon minecraft:cow 26.5 100 -9.5 {Tags:["t_fire"],NoAI:1b,Health:2f}' | Out-Null
+        $burnt = Wait-Until { -not (Alive 't_fire') -or (Downed 't_fire') } 200 2
+        Try-Cmd 'setblock 26 100 -10 minecraft:air'
+        Try-Cmd 'data merge entity @e[tag=t_fire,limit=1] {Fire:0s}'
+        Ctl wait 40 | Out-Null
+        $checks['A1 a lethal fire knocks out in its own tick'] = $burnt -and (Alive 't_fire') -and (Downed 't_fire')
+        Note "burnt cow: alive $(Alive 't_fire')"
+    }
+    Run-Group 'M1 neutral creeper' 45 {
+        Try-Cmd 'effect clear @s'
+        Summon 'creeper' -20 20 't_hiss' ',PersistenceRequired:1b'
+        Beside -20 20
+        try {
+            Cmd 'gamemode survival' | Out-Null
+            $mine = Health-Of '@s'
+            Ctl wait 200 | Out-Null
+            $now = Health-Of '@s'
+            Note "creeper $(Count-Of '@e[tag=t_hiss]'), my health $mine -> $now, $(Say 'foundry config mob minecraft:creeper')"
+            $checks['M1 a neutral creeper stays quiet beside the player'] = (Count-Of '@e[tag=t_hiss]') -eq 1 -and $now -ge $mine -and $mine -gt 0
+        } finally {
+            Cmd 'gamemode creative' | Out-Null
+            Try-Cmd 'kill @e[type=minecraft:creeper]'
+        }
     }
 }
 

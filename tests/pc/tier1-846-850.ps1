@@ -11,147 +11,7 @@
 $part = $env:TIER1_PART
 $evidence = Join-Path $PSScriptRoot "../evidence/tier1-$part"
 New-Item -ItemType Directory -Force $evidence | Out-Null
-$checks = [ordered]@{}
-. (Join-Path $PSScriptRoot 'events-common.ps1')
-$ok = $true
-$works = 'build', 'farm', 'mine', 'haul', 'smith', 'cook', 'guard', 'doctor', 'lumber', 'research', 'ranch', 'operate', 'firefight', 'hunt', 'clean', 'tailor', 'craft', 'art', 'warden', 'fish', 'electrician'
-$store = '4 -60 4'
-
-function Expect([string] $label, $passed, [string] $seen = '') {
-    Note "$(if ($passed) { 'PASS' } else { 'FAIL' }): $label$(if ($seen) { " ($seen)" })"
-    if (-not $passed) { $script:ok = $false }
-}
-# A block of checks that must not take the later ones down with it.
-function Block-Of([string] $name, [scriptblock] $body) {
-    Note "--- $name ($([int] (Seconds-Left)) s left)"
-    try { & $body } catch { Note "FAIL: $name stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:ok = $false }
-    try { Close-Windows } catch { Note "close after ${name}: $_" }
-}
-# A command that may be refused; its answer either way.
-function Ask([string] $command) {
-    $reply = Ctl command $command | ConvertFrom-Json
-    $text = $reply.chat -join ' | '
-    Note "/$command -> $text"
-    $text
-}
-function Setup([string] $difficulty = 'peaceful') {
-    foreach ($c in "difficulty $difficulty", 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'time set 1000', 'weather clear', 'gamemode creative') { Try-Cmd $c }
-    foreach ($rule in 'events_enabled false', 'min_colony_distance 4', 'max_sites_per_owner 100') { Say "foundry config $rule" | Out-Null }
-}
-function Recruit([int] $count) {
-    foreach ($n in 1..$count) {
-        $joined = Say 'foundry recruit'
-        if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
-        $Matches[1]
-    }
-}
-function Info([string] $name) { (Cmd "foundry info $name").chat -join ' | ' }
-function Ruled-Out([string] $name) { if ((Info $name) -match 'Incapable of: ([^|]+)') { $Matches[1].Trim() } else { '' } }
-# Only these works, and no needs in the way. False when their past rules one out.
-function Only([string] $name, [string[]] $wanted) {
-    foreach ($w in $works) { if ($w -notin $wanted) { Cmd "foundry priority $name $w 0" | Out-Null } }
-    foreach ($w in $wanted) {
-        $reply = Ctl command "foundry priority $name $w 1" | ConvertFrom-Json
-        if ($reply.success -eq $false) { return $false }
-    }
-    Cmd "foundry needs $name 100 100" | Out-Null
-    Cmd "foundry recreation $name 100" | Out-Null
-    $true
-}
-# Gives each work of the list to somebody of $names whose past allows it: a table work -> name.
-function Assign([string[]] $names, [string[]] $list) {
-    $free = [System.Collections.ArrayList]@($names); $table = @{}
-    foreach ($w in $list) {
-        foreach ($n in @($free)) { if (Only $n $w) { $table[$w] = $n; $free.Remove($n); break } }
-        if (-not $table[$w]) { throw "Nobody can $w" }
-    }
-    foreach ($n in $free) { Only $n @() | Out-Null }
-    Note "crew: $(($table.Keys | ForEach-Object { "$_ $($table[$_])" }) -join ', '); idle: $free"
-    $table
-}
-function Refresh([string[]] $names) { foreach ($n in $names) { Try-Cmd "foundry needs $n 100 100"; Try-Cmd "foundry recreation $n 100" } }
-function Items([string] $at) { try { (Cmd "data get block $at Items").chat -join ' ' } catch { '' } }
-function Held([string] $item, [string] $at = $store) {
-    $sum = 0
-    foreach ($m in [regex]::Matches((Items $at), "(?:count: (\d+)[^{}]*id: `"$item`"|id: `"$item`"[^{}]*?count: (\d+))")) { $sum += [int] "$($m.Groups[1].Value)$($m.Groups[2].Value)" }
-    $sum
-}
-# One stack into the first free slot below the one Set-Held uses.
-function Stock([string] $item, [int] $count, [string] $at = $store) {
-    $used = @([regex]::Matches((Items $at), 'Slot: (\d+)b') | ForEach-Object { [int] $_.Groups[1].Value })
-    $free = 0..25 | Where-Object { $_ -notin $used } | Select-Object -First 1
-    if ($null -eq $free) { throw "No free slot for $item" }
-    Cmd "item replace block $at container.$free with $item $count" | Out-Null
-}
-# Leaves exactly $count of an item in the store.
-function Set-Held([string] $item, [int] $count) {
-    foreach ($m in [regex]::Matches((Items $store), "Slot: (\d+)b[^{}]*id: `"$item`"|id: `"$item`"[^{}]*Slot: (\d+)b")) { Cmd "item replace block $store container.$($m.Groups[1].Value)$($m.Groups[2].Value) with minecraft:air" | Out-Null }
-    if ($count) { Cmd "item replace block $store container.26 with $item $count" | Out-Null }
-}
-function Store-Here {
-    Cmd "setblock $store minecraft:chest" | Out-Null
-    Say "foundry zone stockpile $store $store" | Out-Null
-}
-function Save-And-Quit {
-    Ctl pause | Out-Null
-    Ctl click-button 'Save and Quit' | Out-Null
-    Ctl wait-for screen title --timeout 60 | Out-Null
-    Ctl open $world | Out-Null
-    Ctl wait-for loaded --timeout 120 | Out-Null
-    Ctl wait-ready 120 | Out-Null
-    Ctl wait 200 | Out-Null
-}
-# What the guest or the player was told since a mark.
-function Since([string] $mark) { $chat = Chat-Text; $chat.Substring([math]::Max($chat.LastIndexOf($mark), 0)) }
-function Click([double] $x, [double] $y, [switch] $right) { if ($right) { Ctl click-at $x $y right | Out-Null } else { Ctl click-at $x $y | Out-Null }; Ctl wait 12 | Out-Null }
-# The settlement window: 420x244 at 110 58 of the 640x360 GUI, its strip of $n tabs from y 10 (compose/paper.rs).
-function Colony-Tab([int] $i, [int] $n = 14) { Click 124 (58 + 10 + [math]::Min(28, [math]::Floor(208 / ($n - 1))) * $i + 7) }
-
-# --- a second client that joins over LAN, no operator ---
-$gctl = "$lab/$key.guest.control.json"
-$guest = $null
-$marks = 0
-function G { $r = & "$build/sunrise-ctl.exe" --socket $gctl --timeout 60 @args; if ($LASTEXITCODE) { throw "Guest command failed: $args : $r" }; $r }
-function Guest-Joins {
-    if ((Ctl lan open 0) -notmatch '"port"\s*:\s*(\d+)') { throw 'No LAN port' }
-    $port = $Matches[1]
-    $gdir = "$lab/$key-guest"
-    New-Item -ItemType Directory -Force $gdir | Out-Null
-    Copy-Item "$instance/options.txt" "$gdir/options.txt" -Force
-    $script:guest = Start-Process -FilePath "$build/sunrise-client.exe" -WorkingDirectory $instance -ArgumentList @('--resources', $resources, '--game-dir', $instance, '--player-dir', $gdir, '--name', 'Guest', '--control', '--control-socket', $gctl, '--width', '1280', '--height', '720', '--offscreen') -WindowStyle Hidden -PassThru -RedirectStandardOutput "$log.guest.stdout" -RedirectStandardError "$log.guest.stderr"
-    for ($n = 0; $n -lt 90 -and -not (Test-Path $gctl); $n++) { if ($guest.HasExited) { throw "The guest exited ($($guest.ExitCode))" }; Start-Sleep 1 }
-    G hello | Out-Null
-    G connect "localhost:$port" | Out-Null
-    G wait-ready | Out-Null
-    Note "the guest has joined; $([int] (Seconds-Left)) s left"
-}
-function Guest-Leaves {
-    if ($guest -and -not $guest.HasExited) {
-        try { G quit | Out-Null } catch { Note "guest quit: $_" }
-        if (-not $guest.WaitForExit(30000)) { Stop-Process -Id $guest.Id -Force }
-    }
-}
-function GSay([string] $command) {
-    $script:marks++
-    $mark = "guest-mark-$marks"
-    Cmd "tellraw Guest `"$mark`"" | Out-Null
-    foreach ($try in 1..20) { if ((@((G messages 5 | ConvertFrom-Json).chat) -join ' ') -match "$mark\b") { break }; G wait 2 | Out-Null }
-    try { G command $command | Out-Null } catch { Note "guest command: $_" }
-    foreach ($try in 1..20) {
-        G wait 4 | Out-Null
-        $new = @()
-        foreach ($line in (G messages 30 | ConvertFrom-Json).chat) { if ("$line" -match "$mark\b") { break }; $new += "$line" }
-        if ($new.Count) { break }
-    }
-    [array]::Reverse($new)
-    $text = $new -join ' | '
-    Note "/$command (guest) -> $text"
-    $text
-}
-function G-Shot([string] $label) {
-    G screenshot "$log.$label.png" | Out-Null
-    Copy-Item "$log.$label.png" "$evidence/$label.png" -Force
-}
+. (Join-Path $PSScriptRoot 'tier-common.ps1')
 
 # ---------------------------------------------------------------------------------------------------------- #880
 $benches = 'cook', 'smith', 'tailor', 'fabrication', 'craft'
@@ -166,7 +26,6 @@ function Bill-Reaches([int] $id, [string] $state, [int] $ticks = 1200) {
     Note "bill #$id is '$(Bill-State $id)'"
     $got
 }
-function Press([string] $button) { Say "foundry debug press $button" | Out-Null; Ctl wait 10 | Out-Null }
 function Bills-Window { Close-Windows; Open-Window 'foundry menu zones'; Press 'Bills' }
 # The bill's own page: the list has the benches in their order, each with its bills.
 function Bill-Page([int] $id) {
@@ -538,23 +397,6 @@ function Hats([int] $count) {
     if (-not (Bill-Reaches $b '^Done$' 2400)) { throw 'no hat' }
     @(Garments (Read-Camp) | Where-Object { $_.id -notin $known } | Sort-Object { $_.id } | ForEach-Object { $_.quality })
 }
-function Walk-Time([string] $name, [int] $x) {
-    # Counted from the start line to the finish line, so waiting for the order does not count.
-    $sel = "@e[type=foundry_settlements:colonist,name=`"$name`",limit=1]"
-    $to = if ($x -gt 0) { 24 } else { -24 }
-    Cmd "foundry move $name $to -60 -12" | Out-Null
-    $t0 = 0; $t1 = 0
-    foreach ($k in 1..400) {
-        $p = Entity-Pos $sel; $now = Game-Time
-        if (-not $p) { throw "no $name" }
-        $gone = if ($to -gt 0) { $p[0] + 20 } else { 20 - $p[0] }
-        if (-not $t0 -and $gone -gt 0) { $t0 = $now }
-        if ($gone -ge 36) { $t1 = $now; break }
-        Ctl wait 1 | Out-Null
-    }
-    if (-not $t1) { throw "$name did not get there" }
-    $t1 - $t0
-}
 function Muse([int] $people, [string[]] $list) {
     Setup
     Go 0.5 -60 -4.5 0 20
@@ -703,7 +545,7 @@ function Part-Insp2 {
         Expect 'one who keeps no animals can''t use taming' ($said -match "can't make use") $said
         $entries = @((Read-Camp).trade.events.log | Where-Object { $_.id -eq 'foundry_settlements:inspiration' })
         Expect 'every inspiration is in the event log' ($entries.Count -ge 2) "$($entries.Count) entries"
-        Open-Window 'foundry menu roster'; Colony-Tab 12
+        Open-Window 'foundry menu roster'; Hall-Tab 'Events'
         Evidence-Shot 'insp-7-events-tab'
         Ctl scroll-at 300 180 -8 | Out-Null; Ctl wait 10 | Out-Null
         Evidence-Shot 'insp-8-events-tab-below'
@@ -734,7 +576,7 @@ function Part-Sched {
 
     Block-Of 'the Day plans tab, by mouse' {
         Open-Window 'foundry menu roster'
-        Colony-Tab 9
+        Hall-Tab 'Day plans'
         Evidence-Shot 'sched-1-tab'
         Brush 2
         Ctl drag-at (Hour-X 2) (Row-Y 0) (Hour-X 5) (Row-Y 0) (Hour-X 9) (Row-Y 0) | Out-Null
@@ -895,7 +737,7 @@ function Part-Story {
         $script:rich = $rich
     }
     Block-Of 'the Events tab' {
-        Open-Window 'foundry menu roster'; Colony-Tab 12
+        Open-Window 'foundry menu roster'; Hall-Tab 'Events'
         Evidence-Shot 'story-1-threats'
         Ctl scroll-at 300 180 -7 | Out-Null; Ctl wait 10 | Out-Null
         Evidence-Shot 'story-2-tellers'
@@ -909,7 +751,7 @@ function Part-Story {
             Expect "$($t[1]) takes over" ($st.teller -eq $t[1] -and $gap -ge $t[2] -and $gap -le $t[3]) "saved $($s.teller), next $($s.next.kind) after $gap days, strength $($s.next.strength)"
         }
         Note "gaps in days: $(Json $gaps)"
-        Press 'Custom 3'
+        Press 'Custom 6'
         $hard = Status
         Expect 'a step up in difficulty raises the points by half' ($hard.level -eq 'Hard' -and [math]::Abs($hard.points / $rich.points - 1.5) -lt 0.03) "$($rich.points) to $($hard.points)"
         Evidence-Shot 'story-3-hard'
@@ -921,7 +763,7 @@ function Part-Story {
         Ctl wait 1300 | Out-Null
         $brook = Status
         Expect 'Brook keeps its own storyteller, difficulty, wealth and points' ($brook.level -eq 'Fair fight' -and $brook.wealth -lt $home1.wealth -and $brook.points -lt $home1.points) "Home $(Json $home1); Brook $(Json $brook)"
-        Open-Window 'foundry menu roster'; Colony-Tab 12; Press 'Custom 1'; Close-Windows
+        Open-Window 'foundry menu roster'; Hall-Tab 'Events'; Press 'Custom 1'; Close-Windows
         $all = Read-Camps
         $t = @($all | ForEach-Object { "$($_.name) $($_.story.teller)" }) -join ', '
         Expect 'a choice at Brook is not Home''s' ($t -match 'Brook steward' -and $t -match 'Home chronicler') $t
@@ -958,7 +800,7 @@ function Part-Story {
         $brook = Town 'Brook'
         Expect 'Brook felt none of it' ($brook.story.adaptation -ge 1 -and -not $brook.raids.active) "adaptation $($brook.story.adaptation)"
         Cmd 'gamemode creative' | Out-Null
-        Open-Window 'foundry menu roster'; Colony-Tab 12; Evidence-Shot 'story-5-after'; Close-Windows
+        Open-Window 'foundry menu roster'; Hall-Tab 'Events'; Evidence-Shot 'story-5-after'; Close-Windows
     }
 }
 

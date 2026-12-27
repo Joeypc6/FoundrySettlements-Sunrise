@@ -1754,10 +1754,30 @@ fn crate_rest_key(at: Pos) -> u128 {
     0xF0C4_A7E5_u128 << 96 | u128::from(at[0] as u32) << 64 | u128::from(at[1] as u32) << 32 | u128::from(at[2] as u32)
 }
 
+/// One tick's walk straight at `at`, past the mob's own navigation.
+fn push(host: &mut dyn ServerHost, e: EntityRef, at: Vec3) {
+    const STEP: f64 = 0.12;
+    if let Some(mob) = host.mob(e) {
+        mob.stop(host);
+    }
+    let Some(pos) = e.position(&*host) else { return };
+    let fall = e.delta_movement(&*host).map_or(0.0, |v| v[1]);
+    let (x, z) = (at[0] - pos[0], at[2] - pos[2]);
+    let k = STEP / x.hypot(z).max(STEP);
+    if let Err(err) = e.set_delta_movement(host, [x * k, fall, z * k]) {
+        log::debug!("foundry: stepping velocity refused: {err:?}");
+    }
+}
+
 impl World for SunriseWorld<'_, '_> {
     fn material_data(&self) -> std::sync::Arc<crate::core::materials::MaterialData> { super::materials::data() }
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
         self.traversal.insert(c, traversal);
+    }
+    fn set_careful(&mut self, c: ColonistId, careful: bool) {
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::set_careful(e, careful);
+        }
     }
     fn set_bounds(&mut self, c: ColonistId, cells: Option<std::sync::Arc<crate::core::areas::Cells>>) {
         if let Some(&e) = self.entities.get(&c) {
@@ -1859,6 +1879,19 @@ impl World for SunriseWorld<'_, '_> {
         super::horse_nav::progressing_horse_approach(&**self.host.borrow(), self.level, rider, uuid, goal, self.time)
     }
 
+    // Navigation goes to whole blocks only; a point between two is walked at by velocity.
+    fn step_to(&mut self, c: ColonistId, at: Vec3) {
+        let Some(&e) = self.entities.get(&c) else { return };
+        super::pathing::stop(&mut **self.host.get_mut(), self.level, e);
+        push(&mut **self.host.get_mut(), e, at);
+    }
+
+    fn step_animal(&mut self, handle: u64, at: Vec3) {
+        if let Some(e) = self.creature(handle) {
+            push(&mut **self.host.get_mut(), e, at);
+        }
+    }
+
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
             if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
@@ -1868,7 +1901,7 @@ impl World for SunriseWorld<'_, '_> {
             }
             let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
             let target = self.uuids.get(&c).and_then(|&uuid| super::horse_nav::approach_target(self.level, uuid, target, self.time)).unwrap_or(target);
-            super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false), traversal);
+            super::pathing::walk_with_caution(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false), super::pathing::careful(e), traversal);
         }
     }
 
@@ -3036,11 +3069,15 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn animal_busy(&self, handle: u64) -> bool {
-        self.creature(handle).is_some_and(|e| super::animals::trained::is_busy(e.id().get()) || e.leash_holder(&**self.host.borrow()).is_some())
+        self.creature(handle).is_some_and(|e| super::animals::trained::is_busy(e.id().get()) || super::animals::pens::on_lead(e.leash_holder(&**self.host.borrow())))
     }
 
     fn shut_way(&mut self, p: Pos) -> bool {
         super::pathing::shut(&mut **self.host.get_mut(), self.level, p)
+    }
+
+    fn open_way(&mut self, p: Pos) -> bool {
+        super::pathing::open(&mut **self.host.get_mut(), self.level, p)
     }
 
     fn slaughter_animal(&mut self, c: ColonistId, handle: u64) -> Result<(), Reason> {
@@ -3386,9 +3423,13 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
+        let me = self.colonist_pos(c).ok_or(Reason::Unloaded)?;
+        self.pick_up_from(c, handle, me)
+    }
+
+    fn pick_up_from(&mut self, c: ColonistId, handle: u64, me: Vec3) -> Result<u32, Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let e = self.creature(handle).ok_or(Reason::Refused("gone".into()))?;
-        let me = self.colonist_pos(c).ok_or(Reason::Unloaded)?;
         let stack = {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
@@ -4318,6 +4359,7 @@ impl World for SunriseWorld<'_, '_> {
         if kind.is_empty() || !entity.discard(host) {
             return false;
         }
+        super::set_protected(entity.id().get() as i32, false);
         self.cargo.entry(uuid).or_default().entity = Some(saved);
         self.entities.retain(|c, _| self.uuids.get(c) != Some(&uuid));
         self.save_soon();
@@ -4542,6 +4584,7 @@ impl World for SunriseWorld<'_, '_> {
     fn execute(&mut self, c: ColonistId) {
         let Some(e) = self.entities.get(&c).copied() else { return };
         let host = &mut **self.host.get_mut();
+        super::set_protected(e.id().get() as i32, false);
         let _ = e.kill(host);
     }
 
@@ -4550,6 +4593,7 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         super::pathing::leave(host, level, e);
+        super::set_protected(e.id().get() as i32, false);
         let _ = e.discard(host);
     }
 

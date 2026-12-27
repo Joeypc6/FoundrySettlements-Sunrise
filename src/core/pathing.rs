@@ -30,7 +30,7 @@ const RETRY_TICKS: u64 = 40;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Plain,
-    /// A door or fence gate a colonist opens by hand.
+    /// A door a colonist opens by hand.
     Door,
     /// A trapdoor it opens when it caps a ladder.
     Hatch,
@@ -41,6 +41,8 @@ pub enum Kind {
     Danger,
     /// A bare wire carrying power.
     Live,
+    /// A fence gate: unlike a door, a handler leads animals through it.
+    Gate,
 }
 
 /// One block as a walker meets it.
@@ -78,10 +80,38 @@ impl Cell {
             "iron_trapdoor" if open => cell(Kind::Hatch, solid, false),
             "iron_trapdoor" => cell(Kind::Plain, solid, false),
             n if n.ends_with("_trapdoor") => cell(Kind::Hatch, solid, !open),
-            n if n.ends_with("_door") || n.ends_with("_fence_gate") => cell(Kind::Door, None, !open),
+            n if n.ends_with("_fence_gate") => cell(Kind::Gate, None, !open),
+            n if n.ends_with("_door") => cell(Kind::Door, None, !open),
             _ => cell(Kind::Plain, solid, false),
         }
     }
+}
+
+/// How far a walker may fall unhurt.
+const SAFE_FALL: i32 = 3;
+
+/// Whether a side of the cell `feet` is a drop to crouch beside: a fall past [`SAFE_FALL`], or into
+/// lava, fire or deep water. A wall or fence closes the side, and what is not loaded is no drop.
+pub fn drop_beside(read: &dyn Fn(Pos) -> Cell, loaded: &dyn Fn(Pos) -> bool, [x, y, z]: Pos) -> bool {
+    [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]].into_iter().any(|[x, z]| {
+        if !loaded([x, y, z]) || read([x, y, z]).solid.is_some() {
+            return false;
+        }
+        for below in 1..=SAFE_FALL + 1 {
+            let p = [x, y - below, z];
+            if !loaded(p) {
+                return false;
+            }
+            let cell = read(p);
+            match cell.kind {
+                Kind::Danger => return true,
+                Kind::Water => return read([x, y - below - 1, z]).kind == Kind::Water,
+                _ if cell.solid.is_some() => return false,
+                _ => {}
+            }
+        }
+        true
+    })
 }
 
 /// A found path: the cells to walk, start first; `complete` when it ends at the goal.
@@ -232,7 +262,7 @@ impl<'a> Grid<'a> {
             }
             cost += match cell.kind {
                 Kind::Water => 8.0,
-                Kind::Door => 1.0,
+                Kind::Door | Kind::Gate => 1.0,
                 Kind::Iron => 4.0,
                 _ => 0.0,
             };
@@ -389,6 +419,21 @@ const PICKUP_RANGE2: f64 = 9.0;
 const SAFE_PICKUP_RANGE2: f64 = 4.41;
 /// More than the worst detour plus heuristic slack (1.5 + 2.1 + 3.0), so open ground always reaches the safe core first.
 const RIM_PICKUP_PENALTY: f32 = 8.0;
+
+/// Whether no wall, floor, fence or shut door lies between the hand of a colonist at `at` and the item.
+pub(super) fn clear_reach(read: &dyn Fn(Pos) -> Cell, at: Vec3, loose: Vec3) -> bool {
+    let (from, to) = ([at[0], at[1] + 0.5, at[2]], [loose[0], loose[1] + 0.125, loose[2]]);
+    (0..=32).all(|i| {
+        let t = f64::from(i) / 32.0;
+        let p: Vec3 = std::array::from_fn(|k| from[k] + (to[k] - from[k]) * t);
+        let [x, y, z] = p.map(|v| v.floor() as i32);
+        // The block below counts too: a fence stands half a block into the cell above.
+        [y - 1, y].iter().all(|&y| {
+            let c = read([x, y, z]);
+            !(matches!(c.kind, Kind::Door | Kind::Gate | Kind::Iron) && c.shut) &&c.solid.is_none_or(|(lo, hi)| p[1] < f64::from(y) + lo || p[1] >= f64::from(y) + hi)
+        })
+    })
+}
 
 fn pickup_dist2(grid: &mut Grid<'_>, p: Pos, loose: Vec3) -> Option<f64> {
     grid.feet(p).map(|y| {
@@ -645,7 +690,7 @@ impl Walker {
 
     /// The doors and gates it opened and has not shut: the caller shuts them from now on.
     pub fn hand_over(&mut self, read: &dyn Fn(Pos) -> Cell) -> Vec<Pos> {
-        let (ways, kept) = std::mem::take(&mut self.opened).into_iter().partition(|&p| read(p).kind == Kind::Door);
+        let (ways, kept) = std::mem::take(&mut self.opened).into_iter().partition(|&p| matches!(read(p).kind, Kind::Door | Kind::Gate));
         self.opened = kept;
         ways
     }
@@ -771,7 +816,7 @@ impl Walker {
                 self.knocks.push(*p);
             }
             let wanted = match cell.kind {
-                Kind::Door => true,
+                Kind::Door | Kind::Gate => true,
                 Kind::Hatch => read(up(*p, -1)).kind == Kind::Climb,
                 _ => false,
             };
@@ -781,6 +826,11 @@ impl Walker {
                     self.opened.push(*p);
                 }
             }
+        }
+        // A door it passes through is its to shut too (the villager brain may open it first), not a gate.
+        let here = [at[0].floor() as i32, (at[1] + 0.01).floor() as i32, at[2].floor() as i32];
+        if read(here).kind == Kind::Door && !self.opened.contains(&here) {
+            self.opened.push(here);
         }
         self.opened.retain(|p| {
             let (dx, dz) = (at[0] - f64::from(p[0]) - 0.5, at[2] - f64::from(p[2]) - 0.5);

@@ -51,7 +51,7 @@ fn fixture() -> (Camp, Live) {
         760,
     ));
     set(&mut camp, dave).status = line!("status.foundry_settlements.eating", "Eating");
-    set(&mut camp, eve).status = line!("status.foundry_settlements.fleeing", "Fleeing a %s", "zombie");
+    set(&mut camp, eve).status = line!("status.foundry_settlements.fleeing", "Fleeing the %s", "zombie");
     set(&mut camp, finn).status = Line::default();
     camp.rt.downed.push(finn);
     set(&mut camp, gina).status = Line::default();
@@ -105,7 +105,7 @@ fn activity_tab_lists_colonists_in_order_with_activity_where_stuck_and_click() {
     assert_eq!(rendered[1], ("Bram: Sleeping".into(), "in Farmer hut".into(), Tone::Muted));
     assert_eq!(rendered[2], ("Cora: Dig 10 64 -40".into(), "at 0, 64, -30 (N) (stuck 12 s)".into(), Tone::Bad));
     assert_eq!(rendered[3], ("Dave: Eating".into(), "in Town Hall".into(), Tone::Muted));
-    assert_eq!(rendered[4], ("Eve: Fleeing a zombie".into(), "at -20, 64, 20 (SW)".into(), Tone::Bad));
+    assert_eq!(rendered[4], ("Eve: Fleeing the zombie".into(), "at -20, 64, 20 (SW)".into(), Tone::Bad));
     assert_eq!(rendered[5], ("Finn: Downed".into(), "at -30, 64, 0 (W)".into(), Tone::Bad));
     assert_eq!(rendered[6], ("Gina: Drafted".into(), "at 30, 64, 30 (SE)".into(), Tone::Muted));
     assert_eq!(rendered[7], ("Zed: Idle".into(), "unloaded".into(), Tone::Off));

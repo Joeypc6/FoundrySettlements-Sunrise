@@ -2,6 +2,7 @@
 //! changes. Every screen is a drawn window (`ui`); there are no chest menus.
 
 use super::camp::Camp;
+use super::line::Arg;
 use super::permissions::{Action, Permissions, Rank};
 use super::schedule::HourKind;
 use super::{ColonistId, Counts, Line, Slot, Work};
@@ -783,7 +784,7 @@ pub(crate) fn asker(camp: &Camp, from: super::modules::RequestSource) -> Line {
     use super::modules::RequestSource;
     match from {
         RequestSource::Hut(wp) => match camp.workplaces.iter().find(|w| w.id == wp) {
-            Some(w) => line!("screen.foundry_settlements.req_from_hut", "From %s (#%s)", super::building::title(w.building_id()), w.id),
+            Some(w) => line!("screen.foundry_settlements.req_from_hut", "From %s (#%s)", Arg::Item(super::hall::hut_block(w.building_id())), w.id),
             None => line!("screen.foundry_settlements.req_from_gone", "From a hut that is gone"),
         },
         RequestSource::Station(pos) => super::icebox::station_line(pos),

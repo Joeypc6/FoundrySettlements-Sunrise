@@ -1,0 +1,14 @@
+[
+    {
+        "entity": "scorpions:scorpion",
+        "profile": "foundry_settlements:natural_melee_sting"
+    },
+    {
+        "entity": "crocodile:crocodile",
+        "profile": "foundry_settlements:natural_melee_bite"
+    },
+    {
+        "entity": "snow_leopard:snow_leopard",
+        "profile": "foundry_settlements:natural_melee_bite"
+    }
+]
