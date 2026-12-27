@@ -6407,5 +6407,6 @@
   "area.foundry_settlements.keeps_to": "يبقى داخل",
   "area.foundry_settlements.keeps_to_sub": "تنشأ المناطق في تبويب المناطق.",
   "ui.foundry_settlements.ark_empty": "لا توجد سفينة بعد.",
-  "ui.foundry_settlements.ark_empty_hint": "تفتح الأبحاث المتأخرة أجزاءها."
+  "ui.foundry_settlements.ark_empty_hint": "تفتح الأبحاث المتأخرة أجزاءها.",
+  "status.foundry_settlements.gate_too_narrow": "البوابة أضيق من أن يمر منها %s"
 }
