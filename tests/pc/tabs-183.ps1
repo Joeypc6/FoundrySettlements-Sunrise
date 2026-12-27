@@ -21,26 +21,55 @@ function Pixel([string] $label, [int] $gx, [int] $gy) {
     try { $c = $image.GetPixel(2 * $gx, 2 * $gy); , @([int] $c.R, [int] $c.G, [int] $c.B) } finally { $image.Dispose() }
 }
 function Colour-Gap($a, $b) { [math]::Max([math]::Max([math]::Abs($a[0] - $b[0]), [math]::Abs($a[1] - $b[1])), [math]::Abs($a[2] - $b[2])) }
-# The paper's own area of the 640x360 GUI, sampled: two pages with the same words and rows give the same string.
+# The page below the header, sampled: two pages with the same words and rows give the same string.
 function Page-Print([string] $label) {
     $image = [System.Drawing.Bitmap]::new("$log.$label.png")
     try {
         $sum = [System.Text.StringBuilder]::new()
-        for ($y = 70; $y -lt 270; $y += 3) { for ($x = 156; $x -lt 500; $x += 3) { [void] $sum.Append([int] ($image.GetPixel(2 * $x, 2 * $y).GetBrightness() -lt 0.35)) } }
+        for ($y = 100; $y -lt 268; $y += 3) { for ($x = 156; $x -lt 500; $x += 3) { [void] $sum.Append([int] ($image.GetPixel(2 * $x, 2 * $y).GetBrightness() -lt 0.35)) } }
         $sum.ToString()
     } finally { $image.Dispose() }
 }
-# compose/paper.rs: a 420x244 window centred on 640x360, tabs from y 10, at most 28 apart and 26 high.
-function Tab-Y([int] $i, [int] $n) {
-    $step = [math]::Min(28, [math]::Floor(208 / ($n - 1)))
+# The open rail entry and the open chip carry a gold edge (compose/nav.rs).
+function Gold([string] $label, [int] $gx, [int] $gy) { (Colour-Gap (Pixel $label $gx $gy) @(184, 134, 11)) -lt 30 }
+# compose/nav.rs: the rail, one entry per group of tabs, in a 420x244 window centred on 640x360.
+function Rail-Y([int] $i, [int] $n) {
+    $step = [math]::Min(28, [math]::Floor(208 / [math]::Max($n - 1, 1)))
     [int] [math]::Floor(58 + 10 + $step * $i + [math]::Min($step, 26) / 2)
 }
-# Clicks tab $i of the $n a window shows. The window is reopened first, because some tabs open a page without a strip.
-function Click-Tab([string] $open, [int] $i, [int] $n) {
+# The default font's advance widths of the characters tab names use.
+function Text-Width([string] $text) {
+    $width = 0
+    foreach ($c in $text.ToCharArray()) {
+        $width += if ('i!.,:;|'.IndexOf($c) -ge 0) { 2 } elseif ("l'".IndexOf($c) -ge 0) { 3 } elseif (' It[]()'.IndexOf($c) -ge 0) { 4 } elseif ('fk<>'.IndexOf($c) -ge 0) { 5 } else { 6 }
+    }
+    $width
+}
+# compose/nav.rs chips: the header's chips of one group, with chip $open open; the middle of chip $i.
+function Chip-X([string[]] $names, [int] $i, [int] $open) {
+    $n = $names.Count
+    $widths = @($names | ForEach-Object { Text-Width $_ })
+    $bare = ($widths | Measure-Object -Sum).Sum + $n * 10 + ($n - 1) * 2
+    $look = if ($bare + $n * 15 -le 348) { 'both' } elseif ($bare -le 348) { 'name' } else { 'open' }
+    $x = 156
+    foreach ($j in 0..($n - 1)) {
+        $label = $look -ne 'open' -or $j -eq $open
+        $before = if ($look -ne 'name' -and $label) { 20 } else { 5 }
+        $w = if ($label) { $before + $widths[$j] + 5 } else { 18 }
+        if ($j -eq $i) { return [int] [math]::Floor($x + $w / 2) }
+        $x += $w + 2
+    }
+}
+# Opens the window, presses rail entry $g of $count and then, in a group of several tabs, its chip $i.
+function Open-Tab([string] $open, [int] $g, [int] $count, [string[]] $names, [int] $i) {
     Say $open | Out-Null
     Ctl wait 15 | Out-Null
-    Ctl click-at 119 (Tab-Y $i $n) | Out-Null
+    Ctl click-at 119 (Rail-Y $g $count) | Out-Null
     Ctl wait 20 | Out-Null
+    if ($i -gt 0) {
+        Ctl click-at (Chip-X $names $i 0) 77 | Out-Null
+        Ctl wait 20 | Out-Null
+    }
 }
 function Recruit([int] $count) {
     $names = @()
@@ -111,39 +140,57 @@ if ($part -eq '1') {
     $warned | ForEach-Object { Note "log: $_" }
     $checks['183 the loader names the bad tab file and only it'] = $warned.Count -eq 1 -and $warned[0] -match 't183:broken'
 
+    # Each window: its rail, top to bottom; each entry the chips of its group, as "file name" = "label shown".
     $windows = @(
-        @{ id = 'hut'; open = "foundry menu hut_$hut"; tabs = 'home', 'workers', 'build', 'settings', 'pack-tab', 'requests' },
-        @{ id = 'colonist'; open = "foundry menu $name"; tabs = 'overview', 'body', 'issues', 'operations', 'mood', 'skills', 'gear', 'inventory', 'pack-tab', 'social' },
-        @{ id = 'town'; open = 'foundry menu roster'; tabs = 'roster', 'citizens', 'orders', 'stock', 'requests', 'research', 'rooms', 'permissions', 'work', 'pack-tab', 'activity', 'animals', 'events', 'tutorial' }
+        @{ id = 'hut'; open = "foundry menu hut_$hut"; rail = @(
+            [ordered]@{ home = 'Hut' }, [ordered]@{ workers = 'Workers' }, [ordered]@{ build = 'Build and repair' }, [ordered]@{ settings = 'Settings' },
+            [ordered]@{ requests = 'Orders and requests' }, [ordered]@{ 'pack-tab' = 'Pack hut tab' }) },
+        @{ id = 'colonist'; open = "foundry menu $name"; rail = @(
+            [ordered]@{ overview = 'Overview' }, [ordered]@{ body = 'Health'; issues = 'Issues'; operations = 'Operations' },
+            [ordered]@{ mood = 'Mood'; social = 'Social' }, [ordered]@{ skills = 'Skills' }, [ordered]@{ gear = 'Gear and rooms'; inventory = 'Inventory' },
+            [ordered]@{ 'pack-tab' = 'Pack colonist tab' }) },
+        @{ id = 'town'; open = 'foundry menu roster'; rail = @(
+            [ordered]@{ roster = 'Overview'; permissions = 'Permissions'; activity = 'Activity'; events = 'Events'; tutorial = 'Tutorial' },
+            [ordered]@{ citizens = 'Citizens'; work = 'Work'; schedule = 'Day plans'; asks = 'Wishes'; prison = 'Prison' },
+            [ordered]@{ orders = 'Orders and zones'; work_orders = 'Work orders'; requests = 'Requests'; rooms = 'Rooms'; areas = 'Areas' },
+            [ordered]@{ stock = 'Stock'; trade = 'Trade'; bills = 'Production'; tonics = 'Tonics'; animals = 'Animals' },
+            [ordered]@{ research = 'Research' }, [ordered]@{ factions = 'Factions'; caravans = 'Caravans'; quests = 'Quests' },
+            [ordered]@{ 'pack-tab' = 'Pack town tab' }) }
     )
+    $only = $env:TABS_WINDOW
     foreach ($window in $windows) {
+        if ($only -and $window.id -ne $only) { continue }
         Run-Group "183 $($window.id)" {
-            $tabs = @($window.tabs)
-            $n = $tabs.Count
+            $rail = @($window.rail)
             $labels = @()
-            $opened = @()
-            foreach ($i in 0..($n - 1)) {
-                $label = '{0}-{1:00}-{2}' -f $window.id, $i, $tabs[$i]
-                Click-Tab $window.open $i $n
-                if ((Screen-Name) -eq 'container') { $opened += $i } else { Note "$label screen: $(Screen-Name)" }
-                Evidence-Shot $label
-                $labels += $label
-                Close-Screen
+            $tabs = @()
+            $closed = @()
+            $unmarked = @()
+            foreach ($g in 0..($rail.Count - 1)) {
+                $files = @($rail[$g].Keys)
+                $names = [string[]] @($rail[$g].Values)
+                foreach ($i in 0..($files.Count - 1)) {
+                    $tab = $files[$i]
+                    $label = '{0}-{1}{2}-{3}' -f $window.id, $g, $i, $tab
+                    Open-Tab $window.open $g $rail.Count $names $i
+                    if ((Screen-Name) -ne 'container') { $closed += $tab; Note "$label screen: $(Screen-Name)" }
+                    Evidence-Shot $label
+                    $labels += $label
+                    $tabs += $tab
+                    # The research tree is a full-screen page without the rail.
+                    if ($tab -ne 'research') {
+                        if (-not (Gold $label 116 (Rail-Y $g $rail.Count))) { $unmarked += "$tab (rail)" }
+                        if ($files.Count -gt 1 -and -not (Gold $label (Chip-X $names $i $i) 84)) { $unmarked += "$tab (chip)" }
+                    }
+                    Close-Screen
+                }
             }
-            $checks["183 $($window.id): a window stays open after each of the $n tab clicks"] = $opened.Count -eq $n
-            # The open tab is drawn pushed in, so 3 GUI pixels from the window's left edge it is missing.
-            $pushed = @()
-            foreach ($i in 0..($n - 1)) {
-                $y = Tab-Y $i $n
-                $other = if ($i -eq 0) { 1 } else { 0 }
-                $gap = Colour-Gap (Pixel $labels[$i] 113 $y) (Pixel $labels[$other] 113 $y)
-                Note "$($labels[$i]): edge colour differs by $gap"
-                if ($gap -gt 24) { $pushed += $i }
-            }
-            $checks["183 $($window.id): every clicked tab becomes the pushed-in one"] = $pushed.Count -eq $n
+            $checks["183 $($window.id): a window stays open after each of the $($tabs.Count) tabs is pressed"] = $closed.Count -eq 0
+            if ($unmarked) { Note "$($window.id) not marked open: $($unmarked -join ', ')" }
+            $checks["183 $($window.id): every pressed tab is the one marked open"] = $unmarked.Count -eq 0
             $prints = @($labels | ForEach-Object { Page-Print $_ })
             $same = @()
-            foreach ($i in 0..($n - 1)) { for ($j = $i + 1; $j -lt $n; $j++) { if ($prints[$i] -ceq $prints[$j]) { $same += "$($tabs[$i])=$($tabs[$j])" } } }
+            foreach ($i in 0..($prints.Count - 1)) { for ($j = $i + 1; $j -lt $prints.Count; $j++) { if ($prints[$i] -ceq $prints[$j]) { $same += "$($tabs[$i])=$($tabs[$j])" } } }
             if ($same) { Note "$($window.id) pages that look alike: $($same -join ', ')" }
             $checks["183 $($window.id): every tab shows its own page"] = $same.Count -eq 0
         }
@@ -178,7 +225,10 @@ if ($part -eq '2') {
     }
 
     Run-Group '338 window' {
-        Click-Tab "foundry menu $keeper" 7 9
+        Say "foundry menu $keeper gear" | Out-Null
+        Ctl wait 15 | Out-Null
+        Ctl click-at (Chip-X @('Gear and rooms', 'Inventory') 1 0) 77 | Out-Null
+        Ctl wait 20 | Out-Null
         Note "window shows: $(Pack-Line $keeper)"
         Evidence-Shot '20-pack-window'
         Scroll-Shot -7 '21-pack-window-slots'
