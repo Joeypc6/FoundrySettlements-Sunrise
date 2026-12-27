@@ -64,8 +64,9 @@ A recipe type the colony does not know is read by the common field names: `ingre
 - One block per machine. Multiblocks (the Sunny Evolution fusion core and its injectors) cannot be a row.
 - In-world recipes (`ae2:transform`, `ae2:entropy`) stay unmade.
 - Fluids are not read or filled.
-- A machine that takes its input when work starts and runs longer than its recipe's `time` (200 ticks where the
-  recipe says none) is given up as emptied. Ender IO's machines do this, so no rows ship for them.
+- A machine that takes its input when work starts and runs longer than twice its recipe's `time` plus 200 ticks
+  is given up as emptied (`time` is 200 where the recipe says none). Ender IO's machines take their input at the
+  start and state no time, so no rows ship for them.
 - An Iron Furnaces furnace switched to factory or generator mode refuses a batch.
 
 ## Storage mods
