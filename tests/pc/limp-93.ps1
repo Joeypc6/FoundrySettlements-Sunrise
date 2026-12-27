@@ -1,0 +1,87 @@
+# A faction colony's resident with hurt legs (#93, recipe injuries-93-218 step 9): a colony site is built on the flat
+# world, one of its residents is hit on the legs with a stick, limps, and at last lies down. The limp is only a way of
+# drawing the body, so the pictures are the evidence for it; the wounds are read from the overlay's chat lines.
+$evidence = Join-Path $PSScriptRoot '../evidence/limp-93'
+New-Item -ItemType Directory -Force $evidence | Out-Null
+. (Join-Path $PSScriptRoot 'events-common.ps1')
+
+function Sites {
+    try { Ctl save-all | Out-Null } catch { Note "save-all: $($_.Exception.Message)" }
+    Ctl wait 20 | Out-Null
+    $files = @(Get-ChildItem "$instance\saves\$world\foundry_settlements\regions\*.json" -ErrorAction SilentlyContinue)
+    foreach ($f in $files) { try { @((Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json).sites) } catch { } }
+}
+function Key-Of($site) { "$($site.name) $(ConvertTo-Json $site.key -Compress)" }
+function Site-Named($key) { @(Sites | Where-Object { (Key-Of $_) -eq $key }) | Select-Object -First 1 }
+# How often the overlay has told of a blow on a leg or foot (the whole chat: nothing else here strikes).
+function Leg-Hits { [regex]::Matches((Chat-Text), '(?i)Hit (left|right) (leg|foot)[^(]*\(organ:').Count }
+$res = '@e[tag=fs_res,limit=1]'
+# A downed unit loses its AI and lies (engine/raid_damage.rs pose).
+function Lies { try { ((Cmd "data get entity $res NoAI").chat -join ' ') -match '1b' } catch { $false } }
+# The resident is turned north, so its left side is west of its centre; the player strikes from two blocks north.
+function Strike-Legs([double] $west) {
+    $at = Entity-Pos $res
+    if (-not $at) { return }
+    Try-Cmd "tp $res $($at[0]) $($at[1]) $($at[2]) 180 0"
+    Go $at[0] $at[1] ($at[2] - 2) 0 30
+    Ctl look-at ($at[0] - $west) ($at[1] + 0.45) $at[2] | Out-Null
+    # The server reads the aim from the last movement packet: an attack in the same tick lands where the old aim pointed.
+    Ctl wait 3 | Out-Null
+    Ctl attack | Out-Null
+    Ctl wait 25 | Out-Null
+}
+
+foreach ($c in 'gamerule spawn_mobs false', 'difficulty peaceful', 'gamemode creative', 'foundry config events_enabled false', 'time set 6000', 'gamerule advance_time false') { Try-Cmd $c }
+Camera 0 -59 0 0 0
+foreach ($c in 'foundry config faction_expansion_percent 100', 'foundry config faction_expansion_days 1', 'foundry config debug_faction_speed 1000') { Say $c | Out-Null }
+Ctl wait 100 | Out-Null
+Say 'foundry config debug_faction_speed 1' | Out-Null
+Say 'foundry config factions_enabled false' | Out-Null
+Say 'foundry sites founded' | Out-Null
+$colony = 'medieval_birch', 'medieval_oak', 'medieval_spruce', 'medieval_dark_oak', 'asian', 'caledonia', 'lostmesacity', 'desertoasis', 'shire', 'incan', 'colonial', 'warpednetherlands'
+$planned = @(Sites | Where-Object { $_.state -eq 'Planned' -and $_.style -in $colony -and $_.built -eq 0 } | Sort-Object { $_.pos[0] * $_.pos[0] + $_.pos[1] * $_.pos[1] })
+if (-not $planned.Count) { throw 'No planned colony site' }
+$s = $planned[0]; $key = Key-Of $s; $x = [int] $s.pos[0]; $z = [int] $s.pos[1]
+Note "site: $($s.name), $($s.style), at $x $z, population $($s.population)"
+Say "forceload add $($x - 56) $($z - 56) $($x + 56) $($z + 56)" | Out-Null
+Camera ($x - 24) -40 ($z - 24) -45 25
+Say 'foundry config factions_enabled true' | Out-Null
+$selector = '@e[tag=foundry_faction_npc,type=foundry_settlements:colonist]'
+$there = Wait-Until { (Count-Entity $selector) -ge 1 } 1500 40
+$checks = [ordered]@{ 'a resident stands in the built colony' = $there; 'a blow lands on a resident''s leg' = $false; 'the hurt resident lives' = $false; 'the hurt resident lies down after more blows' = $false }
+if ($there) {
+    Cmd "tag @e[tag=foundry_faction_npc,type=foundry_settlements:colonist,limit=1,sort=nearest] add fs_res" | Out-Null
+    Try-Cmd 'kill @e[tag=foundry_faction_npc,tag=!fs_res]'
+    Say 'foundry debug hitboxes' | Out-Null
+    Cmd 'item replace entity @s weapon.mainhand with minecraft:stick' | Out-Null
+    Note "resident at $(Entity-Pos $res)"
+    foreach ($west in 0.11, -0.11, 0.11) { Strike-Legs $west; if ((Leg-Hits) -ge 2) { break } }
+    $checks['a blow lands on a resident''s leg'] = (Leg-Hits) -ge 1
+    Note "blows told on legs or feet: $(Leg-Hits); $(Chat-Text | Select-String -Pattern 'Hit [^,]*' -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -Last 4)"
+    $checks['the hurt resident lives'] = (Count-Entity $res) -eq 1
+    # Stand off to the side: a few pictures while it moves about or stands.
+    $p = Entity-Pos $res
+    if ($p) {
+        Aim ($p[0] - 4.5) ([math]::Floor($p[1])) $p[2] @($p[0], ($p[1] + 0.8), $p[2])
+        foreach ($i in 1..4) {
+            Ctl wait 7 | Out-Null
+            Evidence-Shot "limp-$i"
+            Note "resident at $(Entity-Pos $res)"
+        }
+    }
+    foreach ($i in 1..16) {
+        if ((Count-Entity $res) -ne 1 -or (Lies)) { break }
+        Strike-Legs $(if ($i % 2) { -0.11 } else { 0.11 })
+    }
+    $p = Entity-Pos $res
+    if ($p) {
+        Aim ($p[0] - 3.5) ([math]::Floor($p[1]) + 1) $p[2] @($p[0], ($p[1] + 0.2), $p[2])
+        Ctl wait 20 | Out-Null
+        Evidence-Shot 'down'
+    }
+    $down = (Count-Entity $res) -eq 1 -and (Lies)
+    Note "after the blows: lying $down; blows on legs or feet $(Leg-Hits)"
+    $checks['the hurt resident lies down after more blows'] = $down
+}
+foreach ($k in $checks.Keys) { Note ("LIMP93 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)
