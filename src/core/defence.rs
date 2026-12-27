@@ -237,7 +237,7 @@ fn fight(camp: &mut Camp, i: usize, threat: &Creature, now: u64) {
     // A target somebody already holds keeps its one claim: this guard doubles up beside them.
     camp.rt.claims.entry(key.clone()).or_insert(camp.colonists[i].id);
     camp.colonists[i].task = Some(Task::new(TaskKind::Job(key), vec![Stage::new(block_of(threat.pos), Step::Attack { target: threat.handle })], vec![], now));
-    camp.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting a %s", super::Arg::entity(&threat.kind));
+    camp.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting the %s", super::Arg::entity(&threat.kind));
 }
 
 /// The nearest to `from` of the threats `pick` takes, a downed raider the prison wants left out.

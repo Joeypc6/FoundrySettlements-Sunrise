@@ -1,5 +1,5 @@
-# #157, one real attack of a scorpion and of a vanilla spider on a held colonist: the body sheet must show the same kind
-# of wound for both. Dot-sourced by the maintainer's game driver in -Mode scenario with Scorpions installed. A mob that
+# #157, one real attack of a scorpion and of a vanilla spider on a held colonist: the body sheet must show a stab for the
+# sting and a bite for the spider. Dot-sourced by the maintainer's game driver in -Mode scenario with Scorpions installed. A mob that
 # does not start by itself is hit once by the colonist and then answers with its own attack.
 
 function Text([string] $c) { (Cmd $c).chat -join ' ' }
@@ -19,17 +19,31 @@ function Attack([string] $mob, [string] $name, [int] $x) {
     Cmd "tp @e[type=foundry_settlements:colonist,name=$name] $x 100 10" | Out-Null
     Ctl wait 20 | Out-Null
     $before = Health-Of $name
-    Cmd "summon $mob $($x + 1.6) 100 10 {Tags:[`"t_hit`"],PersistenceRequired:1b}" | Out-Null
+    # Its own tag: a killed attacker stays in the world as a body and keeps its tags.
+    $tag = "t_$($mob -replace '.*:')"
+    Cmd "summon $mob $($x + 1.6) 100 10 {Tags:[`"$tag`"],PersistenceRequired:1b}" | Out-Null
     $hit = Wait-Until { (Health-Of $name) -lt $before } 200 5
     if (-not $hit) {
         Note "$mob did not start by itself; the colonist hits it once"
-        Cmd "damage @e[tag=t_hit,limit=1] 1 minecraft:mob_attack by @e[type=foundry_settlements:colonist,name=$name,limit=1]" | Out-Null
-        $hit = Wait-Until { (Health-Of $name) -lt $before } 400 5
+        foreach ($try in 1..5) {
+            # What the game says about the mob, for a poke it refuses or does not answer.
+            foreach ($field in 'Health', 'Pos') {
+                try { Note (Text "data get entity @e[tag=$tag,limit=1] $field") } catch { Note "$field : $_" }
+            }
+            try {
+                Cmd "damage @e[tag=$tag,limit=1] 1 minecraft:mob_attack by @e[type=foundry_settlements:colonist,name=$name,limit=1]" | Out-Null
+                Note "$mob was hit on try $try"
+                $hit = Wait-Until { (Health-Of $name) -lt $before } 300 5
+                break
+            } catch { Note "poke $try refused: $_" }
+            Ctl wait 40 | Out-Null
+            if ((Health-Of $name) -lt $before) { $hit = $true; break }
+        }
     }
     Cmd "tp @s $($x + 0.8) 101.5 13.5 180 25" | Out-Null
     Ctl wait 5 | Out-Null
     Shot "look-sting-$($mob -replace '.*:')"
-    Cmd 'kill @e[tag=t_hit]' | Out-Null
+    Cmd "kill @e[tag=$tag]" | Out-Null
     Ctl wait 20 | Out-Null
     Note "$mob against $name : hit $hit, health $before -> $(Health-Of $name)"
     if ($hit) { Kinds $name } else { '' }
@@ -54,7 +68,7 @@ Note "kinds: spider '$spider', scorpion '$sting'"
 $checks = [ordered]@{
     'the spider lands a real attack' = $spider -ne ''
     'the scorpion lands a real attack' = $sting -ne ''
-    'the sting is recorded as the same kind as the bite' = $sting -ne '' -and $sting -eq $spider
+    'the spider bite is recorded as a bite and the sting as a stab' = $spider -eq 'bite' -and $sting -eq 'stab'
 }
 foreach ($k in $checks.Keys) { Note ("STING157 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = @($checks.Values | Where-Object { -not $_ }).Count -eq 0
