@@ -175,18 +175,21 @@ Part 'totem' {
     $d = New-Colonist 0 12
     Camera -3.5 12.5
     # The body takes each blow cut to what leaves the entity alive, so it may take several; iframes between.
-    function Blow([string] $n) { Try-Cmd "damage $(Sel $n) 100 minecraft:generic"; Ctl wait 30 | Out-Null }
-    Blow $c
-    $first = Alive $c
+    # A downed colonist's name tag changes, so both are held by UUID.
+    $u = Uuid $c; $v = Uuid $d
+    function Blow([string] $id) { Try-Cmd "damage $id 100 minecraft:generic"; Ctl wait 30 | Out-Null }
+    function Up([string] $id) { (Text "execute if entity $id") -match 'Test passed' }
+    Blow $u
+    $first = Up $u
     Evidence-Shot 'd5-totem'
     $blows = 1
-    while ($blows -lt 30 -and (Alive $c) -and (Pack $c) -match 'totem_of_undying') { Blow $c; $blows++ }
-    $saved = (Alive $c) -and (Pack $c) -notmatch 'totem_of_undying'
+    while ($blows -lt 30 -and (Up $u) -and (Pack $c) -match 'totem_of_undying') { Blow $u; $blows++ }
+    $saved = (Up $u) -and (Pack $c) -notmatch 'totem_of_undying'
     Note "totem picked up $got, alive after one blow $first, alive and totem gone after $blows blows $saved : $(Say "foundry info $c")"
     $others = 0
-    while ($others -lt 40 -and (Alive $d)) { Blow $d; $others++ }
+    while ($others -lt 40 -and (Up $v)) { Blow $v; $others++ }
     $said = "$(Ctl messages 30)"
-    $byBody = -not (Alive $d) -and $said -match "$d (died of|was finished off)"
+    $byBody = -not (Up $v) -and $said -match "$d (died of|was finished off)"
     Note "without a totem: dead after $others blows, the body's death line $byBody"
     Evidence-Shot 'd5-without'
     $checks['10 an unhurt colonist with a totem survives deadly blows and the totem is used'] = $got -and $first -and $saved
@@ -243,6 +246,8 @@ Part 'crossbow' {
 }
 
 Part 'shield' {
+    # The colonists of the parts before are done with: left alive they draw the chief's blows.
+    Try-Cmd 'kill @e[type=foundry_settlements:colonist]'
     # A dying raider still draws a brawler to it, and idle colonists run to fetch what lies about.
     Ctl wait 60 | Out-Null
     foreach ($kind in 'item', 'arrow', 'experience_orb') { Try-Cmd "kill @e[type=minecraft:$kind]" }
