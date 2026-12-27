@@ -3,6 +3,7 @@
 use super::*;
 use crate::core::arcana_orders::{BOTTLE, POWDER, SUPPLY};
 use crate::core::recipes::jobs::{CraftError, Requester};
+use crate::core::{RecipeExecution, SmithRecipe};
 use crate::core::recipes::{
     BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
     RecipeRegistry, TagSnapshot,
@@ -144,8 +145,17 @@ fn a_netherite_upgrade_uses_up_the_template_at_the_smithing_table() {
     let stocked = [(TEMPLATE, 1), (SWORD, 1), (INGOT, 1)];
     let (mut m, mut camp) = setup("minecraft:smithing_table", vec![upgrade()], &stocked);
     order(&mut camp, &m, UPGRADED, 1).unwrap();
-    assert!(run(&mut camp, &mut m, 6000, |c, m| c.craft_jobs.is_empty()
-        && in_stock(m, UPGRADED) == 1));
+    // The game's own upgrade keeps enchantments and wear, so the stage must ask for it.
+    let upgraded = std::cell::Cell::new(false);
+    assert!(run(&mut camp, &mut m, 6000, |c, m| {
+        let kept = Some(RecipeExecution::Smithing(SmithRecipe { upgrade: true, station: Some(AT) }));
+        let mut stages = c.colonists[0].task.iter().flat_map(|t| &t.stages);
+        if stages.any(|s| matches!(&s.action, Action::Craft { recipe } if recipe.execution == kept)) {
+            upgraded.set(true);
+        }
+        c.craft_jobs.is_empty() && in_stock(m, UPGRADED) == 1
+    }));
+    assert!(upgraded.get());
     for used in [TEMPLATE, SWORD, INGOT] {
         assert_eq!(total(&m, used), 0, "{used}");
     }
@@ -215,4 +225,78 @@ fn a_potion_order_says_which_raw_material_keeps_its_bottles() {
             CraftError::Missing(vec![("minecraft:glass".into(), 3)])
         )]
     );
+}
+
+#[test]
+fn a_full_campfire_takes_nothing_and_counts_nothing_as_laid() {
+    let (mut m, mut camp) = setup("minecraft:campfire", vec![steak()], &[(BEEF, 2)]);
+    order(&mut camp, &m, STEAK, 2).unwrap();
+    m.campfires.insert(AT, vec![BEEF.to_owned(); 4]);
+    assert!(!run(&mut camp, &mut m, 600, |c, _| c.machine_runs.iter().any(|r| r.laid > 0)));
+    assert_eq!(total(&m, BEEF), 2);
+    assert_eq!(camp.craft_jobs.len(), 1);
+}
+
+#[test]
+fn food_is_not_laid_on_a_campfire_that_went_out() {
+    let (mut m, mut camp) = setup("minecraft:campfire", vec![steak()], &[(BEEF, 1)]);
+    order(&mut camp, &m, STEAK, 1).unwrap();
+    m.props.insert((AT, "lit".into()), "false".into());
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert_eq!(on_fire(&m), 0);
+    assert_eq!(total(&m, BEEF), 1);
+}
+
+#[test]
+fn cooked_food_that_never_shows_up_cancels_the_order_and_says_so() {
+    let (mut m, mut camp) = setup("minecraft:campfire", vec![steak()], &[(BEEF, 1)]);
+    order(&mut camp, &m, STEAK, 1).unwrap();
+    assert!(run(&mut camp, &mut m, 6000, |_, m| on_fire(m) == 1));
+    m.campfires.remove(&AT);
+    assert!(run(&mut camp, &mut m, 6000, |c, _| c.craft_jobs.is_empty()));
+    assert!(camp.machine_runs.is_empty());
+    let told: Vec<_> = camp.rt.craft_answers.iter().map(|(who, line)| (*who, line.key)).collect();
+    assert_eq!(told, [(1, "message.foundry_settlements.craft_job_lost")]);
+}
+
+#[test]
+fn collectors_leave_the_cooked_food_to_the_cook_who_waits_for_it() {
+    let (mut m, mut camp) = setup("minecraft:campfire", vec![steak()], &[(BEEF, 1)]);
+    order(&mut camp, &m, STEAK, 1).unwrap();
+    assert!(run(&mut camp, &mut m, 6000, |_, m| on_fire(m) == 1));
+    pop(&mut m);
+    m.loose.push(Loose {
+        handle: 7,
+        item: "minecraft:stick".into(),
+        count: 1,
+        pos: [f64::from(AT[0]) + 0.5, 64.5, f64::from(AT[2]) + 0.5],
+    });
+    let collected: Vec<String> = camp.collectable(&m).into_iter().map(|l| l.item).collect();
+    assert_eq!(collected, ["minecraft:stick"]);
+}
+
+#[test]
+fn potion_supplies_are_dropped_once_no_brews_are_left() {
+    let (m, mut camp) = brewing(&[("minecraft:glass", 6), ("minecraft:blaze_rod", 1)]);
+    camp.order_brew("healing", 2);
+    camp.request_brew_supplies(&m);
+    assert!(!supplies(&camp).is_empty());
+    camp.arcana.brews.clear();
+    camp.request_brew_supplies(&m);
+    assert!(supplies(&camp).is_empty());
+}
+
+#[test]
+fn a_potion_shortage_is_not_worked_out_again_while_nothing_changes() {
+    let (mut m, mut camp) = brewing(&[("minecraft:blaze_powder", 1)]);
+    camp.order_brew("healing", 1);
+    camp.request_brew_supplies(&m);
+    let searched = camp.rt.craft_plans.started;
+    m.time += 2400;
+    camp.request_brew_supplies(&m);
+    assert_eq!(camp.rt.craft_plans.started, searched);
+    stock(&mut m, "minecraft:glass", 6);
+    m.time += 2400;
+    camp.request_brew_supplies(&m);
+    assert_eq!(supplies(&camp), [(BOTTLE, 3)]);
 }

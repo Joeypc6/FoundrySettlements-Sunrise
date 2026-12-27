@@ -170,6 +170,7 @@ fn an_ore_counts_only_while_the_miners_take_ores() {
         "test:ingot",
     )]);
     quarried(&mut m, &mut camp, 2, "minecraft:iron_ore");
+    stock(&mut m, "minecraft:stone_pickaxe", 1);
     camp.mining.skip_ores = true;
     assert_eq!(
         order(&mut camp, &m, "test:ingot", 1),
@@ -290,6 +291,7 @@ fn what_the_furnaces_hold_is_waited_for_unless_a_craft_batch_owns_it() {
     ];
     m.containers.insert(furnace, held.into_iter().collect());
     camp.scan(&m);
+    camp.colonists[0].priorities.set(Work::Smith, 1);
     camp.start_machine_run(MachineBatch {
         machine: "minecraft:furnace".into(),
         inputs: vec![("minecraft:raw_iron".into(), 2)],

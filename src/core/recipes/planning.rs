@@ -392,7 +392,6 @@ impl Camp {
     pub(crate) fn work_out_later(&mut self, id: u32, planner: Planner, now: u64) {
         self.rt.craft_plans.open.insert(id, planner);
         self.rt.craft_plans.deadlines.insert(id, now + ANSWER_TICKS);
-        self.rt.craft_plans.started += 1;
     }
 
     /// Records how long one tick's planning took.

@@ -573,6 +573,7 @@ impl Camp {
         let Planned { mut steps, held, wants } = if matches!(requester, Requester::Player(_)) {
             let started = Instant::now();
             let mut planner = Planner::new(self, w, item, count, true, true)?;
+            self.rt.craft_plans.started += 1;
             let mut slice = self.craft_slice();
             let done = self.run_planner(w, &mut planner, &mut slice);
             self.planned_for(started, item);

@@ -5541,6 +5541,7 @@ mod store_route_tests;
 mod benefit_tests;
 mod craft_fuel_tests;
 mod craft_gather_tests;
+mod craft_planning_tests;
 mod craft_station_tests;
 mod craft_job_tests;
 mod craft_machine_tests;
