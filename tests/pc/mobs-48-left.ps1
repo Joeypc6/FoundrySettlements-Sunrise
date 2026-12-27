@@ -308,6 +308,9 @@ if ($part -eq '3') {
     Note "mobs: $mobs | nobody: $nobody"
     $checks['48 foundry mobs answers and an unknown colonist is refused'] = $mobs -match 'mob event' -and $nobody -match 'No colonist named Nobody'
 
+    # The same click on an overworld Piglin, so a failure in the Nether can be told from a broken click. It also has
+    # to come first: Sunrise gives mods no tick for a level with nobody in it, and the mod hands goodwill to the
+    # Piglins from the overworld's tick, so goodwill raised only after leaving would not reach them.
     Run-Group '48 a Piglin in the overworld (control)' {
         Easy
         Say 'foundry goodwill Piglins 60' | Out-Null
