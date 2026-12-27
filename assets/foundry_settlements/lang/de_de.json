@@ -3289,7 +3289,7 @@
   "message.foundry_settlements.mobs_risen_name": "Wiedergänger: %s",
   "message.foundry_settlements.mobs_unburied": "%s Leichen sind unbestattet. Begrabt sie, bevor sie sich erheben.",
   "message.foundry_settlements.mobs_parrot_restless": "Dein Papagei ist unruhig. Etwas kommt.",
-  "message.foundry_settlements.mobs_predator_hunt": "Ein %s jagt eure Tiere!",
+  "message.foundry_settlements.mobs_predator_hunt": "%s jagt eure Tiere!",
   "message.foundry_settlements.mobs_enderman_took": "Ein Enderman hat %s x%s mitgenommen.",
   "message.foundry_settlements.damage_land": "Koloniegelände",
   "message.foundry_settlements.mobs_witch_refused": "Die Hexe handelt nicht mit dir.",
@@ -3298,7 +3298,7 @@
   "message.foundry_settlements.mobs_cure_no_doctor": "Kein Arzt kann heilen",
   "message.foundry_settlements.mobs_no_beehive": "Kein Bienenstock",
   "message.foundry_settlements.mobs_event_rampage": "Ein rasendes Rudel %s nähert sich aus %s!",
-  "message.foundry_settlements.mobs_event_insanity": "Ein %s ist rasend geworden!",
+  "message.foundry_settlements.mobs_event_insanity": "%s ist rasend geworden!",
   "message.foundry_settlements.mobs_event_migration": "Eine %s-Herde zieht vorbei.",
   "message.foundry_settlements.mobs_event_sniffer": "Ein Schnüffler zieht vorbei, aus %s.",
   "message.foundry_settlements.mobs_event_undead": "Heute Nacht gehen die Toten um.",
@@ -6407,5 +6407,6 @@
   "area.foundry_settlements.keeps_to": "Bleibt innerhalb",
   "area.foundry_settlements.keeps_to_sub": "Bereiche entstehen im Reiter Bereiche.",
   "ui.foundry_settlements.ark_empty": "Noch keine Arche.",
-  "ui.foundry_settlements.ark_empty_hint": "Späte Forschung schaltet ihre Teile frei."
+  "ui.foundry_settlements.ark_empty_hint": "Späte Forschung schaltet ihre Teile frei.",
+  "status.foundry_settlements.gate_too_narrow": "Das Tor ist zu schmal für: %s"
 }

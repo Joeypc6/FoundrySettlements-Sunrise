@@ -46,6 +46,19 @@ pub const SOCIAL_EVERY: u64 = 200;
 const BODY_HOUR: f32 = 1000.0;
 /// Most assignments one dispatch pass makes (keeps path requests per tick bounded).
 pub const ASSIGN_PER_PASS: usize = 3;
+
+/// Not while fleeing, fighting, drafted, escaping or fighting a fire, nor a builder at its building.
+pub(crate) fn may_crouch(c: &Colonist) -> bool {
+    if c.leaving.as_ref().is_some_and(|l| l.escape) {
+        return false;
+    }
+    let Some(task) = &c.task else { return true };
+    match &task.kind {
+        TaskKind::Draft | TaskKind::Flee => false,
+        TaskKind::Job(k) if k.work() == Work::Build || super::fire_fighting::is_fire_work(k) => false,
+        _ => !task.stages.front().is_some_and(|s| matches!(s.action, Action::Attack { .. })),
+    }
+}
 /// The starting cap (MineColonies' `CITIZEN_LIMIT_DEFAULT`); research raises it up to [`MAX_CAP`] (`CITIZEN_LIMIT_MAX`).
 pub const MAX_COLONISTS: usize = 25;
 pub const MAX_CAP: usize = 500;
@@ -1999,6 +2012,15 @@ impl Camp {
         id
     }
 
+    fn body_lives(&self, c: &Colonist) -> bool {
+        !self.rt.body_dead.contains(&c.id) && !c.body.slain && !c.body.is_dead()
+    }
+
+    /// Whether the colonist entity `uuid` is one whose death its body decides.
+    pub(crate) fn protects(&self, uuid: u128) -> bool {
+        self.colonists.iter().any(|c| c.uuid == uuid && self.body_lives(c))
+    }
+
     /// Removes a colonist (dismissal), releasing everything it held.
     pub fn remove(&mut self, id: ColonistId) {
         if let Some(i) = self.index(id) {
@@ -2859,6 +2881,12 @@ impl Camp {
         self.fade_pass(dt as u64, fade, now);
         for colonist in &self.colonists {
             w.set_traversal(colonist.id, colonist.body.traversal());
+            // A downed crawler is in a hurry too.
+            w.set_careful(colonist.id, may_crouch(colonist) && !self.rt.downed.contains(&colonist.id));
+            // From its first tick: only the body ends a colonist, so no blow may before it is asked.
+            if self.body_lives(colonist) {
+                w.protect_from_death(colonist.id, true);
+            }
             w.set_bounds(colonist.id, super::areas::of(self, colonist).map(|a| a.cells.0.clone()));
         }
         self.lap(Part::Upkeep);
@@ -4803,7 +4831,7 @@ impl Camp {
                     let open = self.shelters(i).filter(|&p| !super::infest::keeps_out(self, &self.colonists[i], p));
                     let safe = hostility::refuge(open, pos, threat.pos).unwrap_or_else(|| self.safe_spot(&threat, pos));
                     self.colonists[i].task = Some(Task::new(TaskKind::Flee, vec![Stage::new(safe, Action::Watch)], vec![], now));
-                    self.colonists[i].status = line!("status.foundry_settlements.fleeing", "Fleeing a %s", super::Arg::entity(&threat.kind));
+                    self.colonists[i].status = line!("status.foundry_settlements.fleeing", "Fleeing the %s", super::Arg::entity(&threat.kind));
                 }
             }
             _ if fleeing => {
@@ -4825,7 +4853,7 @@ impl Camp {
         let mut task = Task::new(TaskKind::Job(key), vec![Stage::new(block_of(threat.pos), Action::Attack { target: threat.handle })], vec![], now);
         task.worked = HIT_EVERY * 100;
         self.colonists[i].task = Some(task);
-        self.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting a %s", super::Arg::entity(&threat.kind));
+        self.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting the %s", super::Arg::entity(&threat.kind));
     }
 
     /// Somewhere away from a threat: ten blocks straight away from it, kept inside the camp, and
@@ -8149,7 +8177,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", Arg::item(ore)),
         Detail::SmeltUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", Arg::item(output)),
         Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&recipe.output)),
-        Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight a %s", super::Arg::entity(kind)),
+        Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight the %s", super::Arg::entity(kind)),
         Detail::Patrol => line!("job.foundry_settlements.patrol", "Patrol"),
         Detail::Revive => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Treat { .. } => line!("job.foundry_settlements.treat", "Treat a patient"),
@@ -8168,7 +8196,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::MachineUnload { item, .. } => line!("job.foundry_settlements.unload", "Unload %s", Arg::item(item)),
         Detail::CraftStep { item, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(item)),
         Detail::MachineRun { .. } => line!("job.foundry_settlements.machine_run", "Run a machine at %s", at(job.at)),
-        Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt a %s", super::Arg::entity(kind)),
+        Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt the %s", super::Arg::entity(kind)),
         Detail::Tidy { block, .. } if super::beauty::is_filth_block(block) => {
             let name = super::filth::Kind::of_block(block).map_or_else(|| Arg::item(block), |k| k.line().into());
             line!("job.foundry_settlements.clean_filth", "Clean up %s at %s", name, at(job.at))

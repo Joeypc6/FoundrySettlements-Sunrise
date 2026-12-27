@@ -1040,6 +1040,8 @@ pub enum Reason {
     NoPathToHive,
     InsectsInRock,
     HiveNearby,
+    /// The gateway on the way holds too few gates for this animal's width.
+    GateTooNarrow(String),
     OutsideArea,
 }
 
@@ -1047,6 +1049,7 @@ impl Reason {
     /// The reason as a translatable line.
     pub fn line(&self) -> Line {
         match self {
+            Reason::GateTooNarrow(kind) => Line::new("status.foundry_settlements.gate_too_narrow", "The gate is too narrow for the %s").with(Arg::entity(kind.clone())),
             Reason::NoPath => Line::new("status.foundry_settlements.no_path", "No Path"),
             Reason::NoTool(t) => Line::new("status.foundry_settlements.no_tool", "No Tool (%s)").with(short(t)),
             Reason::WaitingFor(i) => Line::new("status.foundry_settlements.waiting_for", "Waiting for %s").with(Arg::item(i)),
@@ -1138,6 +1141,8 @@ pub fn short(id: &str) -> &str {
 pub trait World {
     fn material_data(&self) -> std::sync::Arc<materials::MaterialData> { std::sync::Arc::new(materials::MaterialData::default()) }
     fn set_traversal(&mut self, _c: ColonistId, _traversal: pathing::Traversal) {}
+    /// Whether the colonist may slow to a crouch beside a drop; see `camp::may_crouch`.
+    fn set_careful(&mut self, _c: ColonistId, _careful: bool) {}
     /// The cells the colonist's walks stay in while a way inside them exists.
     fn set_bounds(&mut self, _c: ColonistId, _cells: Option<std::sync::Arc<areas::Cells>>) {}
     /// What the colonist's walk may cross: water, climbable blocks.
@@ -1194,6 +1199,14 @@ pub trait World {
     fn progressing_horse_approach(&self, _c: ColonistId, _goal: Pos) -> bool { false }
     /// Steer the colonist's own navigation toward `target` (it opens doors itself).
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64);
+    /// Walk straight at a point, which may lie between blocks; for the last few blocks of open floor.
+    fn step_to(&mut self, c: ColonistId, at: Vec3) {
+        self.walk_to(c, camp::block_of(at), camp::SPEED);
+    }
+    /// Moves an animal straight at a point, where its own path finder finds no way.
+    fn step_animal(&mut self, animal: u64, at: Vec3) {
+        self.walk_animal(animal, camp::block_of(at));
+    }
     /// Walk urgently, using the entity's sprint state where available.
     fn sprint_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         self.walk_to(c, target, speed);
@@ -2636,6 +2649,8 @@ pub trait World {
     fn animal_busy(&self, _handle: u64) -> bool { false }
     /// Shuts a door or gate; false while it is not loaded.
     fn shut_way(&mut self, _p: Pos) -> bool { true }
+    /// Opens a gate; false while it is not loaded.
+    fn open_way(&mut self, _p: Pos) -> bool { false }
     fn slaughter_animal(&mut self, _c: ColonistId, _handle: u64) -> Result<(), Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }

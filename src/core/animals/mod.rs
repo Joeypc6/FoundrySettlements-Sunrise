@@ -432,16 +432,16 @@ pub(crate) fn permitted(camp: &Camp, c: &Colonist, job: &Job) -> bool {
 pub(crate) fn describe(job: &Job) -> Line {
     let name = |k: &str| Arg::entity(k);
     match &job.detail {
-        Detail::Tame { kind, .. } => line!("job.foundry_settlements.animal_tame", "Tame a %s", name(kind)),
-        Detail::Train { kind, .. } => line!("job.foundry_settlements.animal_train", "Train a %s", name(kind)),
-        Detail::FeedAnimal { kind, .. } => line!("job.foundry_settlements.animal_feed", "Feed a %s", name(kind)),
+        Detail::Tame { kind, .. } => line!("job.foundry_settlements.animal_tame", "Tame the %s", name(kind)),
+        Detail::Train { kind, .. } => line!("job.foundry_settlements.animal_train", "Train the %s", name(kind)),
+        Detail::FeedAnimal { kind, .. } => line!("job.foundry_settlements.animal_feed", "Feed the %s", name(kind)),
         Detail::FillTrough { item, .. } => line!("job.foundry_settlements.animal_fill_trough", "Fill a trough with %s", Arg::item(item)),
         Detail::DropFeed { item, .. } => line!("job.foundry_settlements.animal_drop_feed", "Lay out %s", Arg::item(item)),
-        Detail::Gather { kind, .. } => line!("job.foundry_settlements.animal_gather", "Gather from a %s", name(kind)),
-        Detail::Rope { kind, .. } => line!("job.foundry_settlements.animal_rope", "Lead a %s to its pen", name(kind)),
-        Detail::Slaughter { kind } => line!("job.foundry_settlements.animal_slaughter", "Slaughter a %s", name(kind)),
-        Detail::RescueAnimal { kind, .. } => line!("job.foundry_settlements.animal_rescue", "Carry a %s to an animal bed", name(kind)),
-        Detail::Butcher { kind, .. } => line!("job.foundry_settlements.animal_butcher", "Butcher a %s", name(kind)),
+        Detail::Gather { kind, .. } => line!("job.foundry_settlements.animal_gather", "Gather from the %s", name(kind)),
+        Detail::Rope { kind, .. } => line!("job.foundry_settlements.animal_rope", "Lead the %s to its pen", name(kind)),
+        Detail::Slaughter { kind } => line!("job.foundry_settlements.animal_slaughter", "Slaughter the %s", name(kind)),
+        Detail::RescueAnimal { kind, .. } => line!("job.foundry_settlements.animal_rescue", "Carry the %s to an animal bed", name(kind)),
+        Detail::Butcher { kind, .. } => line!("job.foundry_settlements.animal_butcher", "Butcher the %s", name(kind)),
         _ => Line::lit("?"),
     }
 }

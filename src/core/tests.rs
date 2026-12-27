@@ -71,6 +71,8 @@ struct Mock {
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
     traversal: HashMap<ColonistId, pathing::Traversal>,
+    careful: HashMap<ColonistId, bool>,
+    held: std::collections::HashSet<ColonistId>,
     totem_events: Vec<ColonistId>,
     /// What a test fixes for a colonist, whatever its body says.
     pinned_traversal: HashMap<ColonistId, pathing::Traversal>,
@@ -746,6 +748,9 @@ impl World for Mock {
     fn set_traversal(&mut self, c: ColonistId, traversal: pathing::Traversal) {
         self.traversal.insert(c, traversal);
     }
+    fn set_careful(&mut self, c: ColonistId, careful: bool) {
+        self.careful.insert(c, careful);
+    }
     fn traversal(&self, c: ColonistId) -> pathing::Traversal {
         self.pinned_traversal.get(&c).or_else(|| self.traversal.get(&c)).copied().unwrap_or_default()
     }
@@ -1288,7 +1293,8 @@ impl World for Mock {
         self.killed.push((c, cause.to_english()));
         Ok(())
     }
-    fn protect_from_death(&mut self, _c: ColonistId, _on: bool) -> bool {
+    fn protect_from_death(&mut self, c: ColonistId, on: bool) -> bool {
+        if on && !self.no_protect { self.held.insert(c); } else { self.held.remove(&c); }
         !self.no_protect
     }
     fn lay_in_bed(&mut self, c: ColonistId, bed: Pos) -> Result<(), Reason> {

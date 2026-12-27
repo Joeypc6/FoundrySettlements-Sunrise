@@ -2096,6 +2096,9 @@ fn no_reach_from_the_edge_through_a_wall_floor_fence_or_shut_door() {
     assert!(!through(full, [4, 100, 23]), "a wall");
     assert!(!through(fence, [4, 99, 23]), "a fence reaching up from below");
     assert!(!through(pathing::Cell::CONTROLLED_IRON_DOOR, [4, 100, 23]), "a shut door");
+    let gate = |open| pathing::Cell::of("minecraft:oak_fence_gate", open, &[]);
+    assert!(through(gate(true), [4, 100, 23]), "an open gate");
+    assert!(!through(gate(false), [4, 100, 23]), "a shut gate");
     assert!(!pathing::clear_reach(&|q| if q[1] == 100 { full } else { pathing::Cell::AIR }, [3.3, 101.0, 23.5], item), "a floor");
 }
 
