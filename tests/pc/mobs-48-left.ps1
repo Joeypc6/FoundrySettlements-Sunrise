@@ -393,7 +393,12 @@ if ($part -eq '3') {
         Note "after the kill: $left dragons, $bodies bodies, egg $egg, portal blocks $portal, xp orbs $orbs; $(Ctl messages 8)"
         $checks['49 a slain dragon leaves no body'] = $left -eq 0 -and $bodies -eq 0
         $checks['49 the dragon drops its loot and the portal opens'] = $egg -ge 1 -and $portal -ge 1
+        # From above, as a spectator so as not to fall: the egg sits on the fountain's pillar.
+        Cmd 'gamemode spectator' | Out-Null
+        Cmd 'tp @s 6 72 6 135 45' | Out-Null
+        Ctl wait 40 | Out-Null
         Evidence-Shot '42-portal-and-egg'
+        Cmd 'gamemode creative' | Out-Null
         Cmd 'execute in minecraft:overworld run tp @s 0 -59 0' | Out-Null
         Ctl wait 120 | Out-Null
         $remains = @((Ctl find-block foundry_settlements:boss_remains 48 | ConvertFrom-Json).nearest | Where-Object { $_ })
