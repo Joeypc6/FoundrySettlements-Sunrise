@@ -430,7 +430,7 @@ pub(super) fn clear_reach(read: &dyn Fn(Pos) -> Cell, at: Vec3, loose: Vec3) -> 
         // The block below counts too: a fence stands half a block into the cell above.
         [y - 1, y].iter().all(|&y| {
             let c = read([x, y, z]);
-            !(matches!(c.kind, Kind::Door | Kind::Iron) && c.shut) && c.solid.is_none_or(|(lo, hi)| p[1] < f64::from(y) + lo || p[1] >= f64::from(y) + hi)
+            !(matches!(c.kind, Kind::Door | Kind::Gate | Kind::Iron) && c.shut) &&c.solid.is_none_or(|(lo, hi)| p[1] < f64::from(y) + lo || p[1] >= f64::from(y) + hi)
         })
     })
 }
