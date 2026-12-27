@@ -2,8 +2,10 @@
 # one at a husk 29 blocks away (the greatbow reaches 29.9; the short bow of recipe step 8 only 22.9). A hit is a drop
 # in the husk's health, a miss is an arrow left stuck; each lane runs to 30 arrows. Flat world, op player.
 # Expected from the rules (src/core/ranged.rs: the weapon's accuracy curve, then up to 5.6 degrees of spread at skill 5,
-# simulated with vanilla arrow flight): 63 % of arrows hit at 8 blocks, 6.5 % at 29. The limits are about the 99 %
-# range of 30 arrows round those, set before the first run.
+# simulated with vanilla arrow flight): 36 % of arrows hit at 8 blocks, 7 % at 29. The limits are about the 99 % range
+# of 30 arrows round those. The first runs expected 63 % at 8: that gave an arrow 0.3 block of slack from the start, the
+# engine gives none until its second tick. Those runs (40 to 43 % at 8, 0 of 60 at 29) showed that the two spread errors
+# went together (fixed in ranged.rs aim_at); with them apart, hits at 29 happen.
 
 $evidence = Join-Path $PSScriptRoot '../evidence/bow-spread-93'
 New-Item -ItemType Directory -Force $evidence | Out-Null
@@ -167,12 +169,12 @@ $enough = ($near.hits + $near.misses) -ge 30 -and ($far.hits + $far.misses) -ge 
 $nearShare = if ($enough) { $near.hits / ($near.hits + $near.misses) } else { -1 }
 $farShare = if ($enough) { $far.hits / ($far.hits + $far.misses) } else { -1 }
 $closer = $enough -and $nearShare -gt $farShare
-$nearRight = $enough -and $nearShare -ge 0.40 -and $nearShare -le 0.86
+$nearRight = $enough -and $nearShare -ge 0.13 -and $nearShare -le 0.59
 $farRight = $enough -and $farShare -le 0.20
 $stood = $near.moved -le 1 -and $far.moved -le 1
 Note ("SPREAD93 both archers stood on their marks " + $(if ($stood) { 'PASS' } else { 'FAIL' }))
 Note ("SPREAD93 30 arrows at each distance " + $(if ($enough) { 'PASS' } else { 'FAIL' }))
 Note ("SPREAD93 a greater share hits at 8 than at 29 blocks " + $(if ($closer) { 'PASS' } else { 'FAIL' }))
-Note ("SPREAD93 the share at 8 blocks is near the rules' 63 % " + $(if ($nearRight) { 'PASS' } else { 'FAIL' }))
-Note ("SPREAD93 the share at 29 blocks is near the rules' 6.5 % " + $(if ($farRight) { 'PASS' } else { 'FAIL' }))
+Note ("SPREAD93 the share at 8 blocks is near the rules' 36 % " + $(if ($nearRight) { 'PASS' } else { 'FAIL' }))
+Note ("SPREAD93 the share at 29 blocks is near the rules' 7 % " + $(if ($farRight) { 'PASS' } else { 'FAIL' }))
 $ok = $stood -and $enough -and $closer -and $nearRight -and $farRight
