@@ -36,6 +36,8 @@ const WALK_EVERY: u64 = 10;
 const ASTRAY: f64 = 0.25;
 /// How long a gate is left open for whoever stands in it; then it shuts, as vanilla lets it.
 pub(crate) const LINGER_TICKS: u64 = 100;
+/// A shut gate is opened again only with the handler or the animal this near it, and both this near its line.
+const NEAR_DOORWAY: f64 = 3.0;
 /// Half a colonist's width.
 const BODY: f64 = 0.3;
 /// The most gates looked for on each side of the one opened.
@@ -65,6 +67,9 @@ pub struct HeldGate {
     /// Stood open already, by nobody's walk: it is left open.
     #[serde(default)]
     pub keep: bool,
+    /// A colonist shut it and it has not stood open since.
+    #[serde(skip)]
+    pub colonist_shut: bool,
 }
 
 /// Lining up before the middle of a gateway and walking straight on, for a body wider than one gate.
@@ -570,6 +575,7 @@ fn hold(
             entered: false,
             beside: None,
             keep: left == Some(at),
+            colonist_shut: false,
         };
         gate.from = side(offsets(&gate, pos).0, 0.5);
         camp.leads[k].gates.push(gate);
@@ -713,12 +719,21 @@ fn follow(camp: &mut Camp, i: usize, w: &mut dyn World, k: usize, now: u64) -> R
     let passing = camp.leads[k].via.is_some();
     let mut gates = std::mem::take(&mut camp.leads[k].gates);
     for g in &mut gates {
-        // Shut between the two by somebody else: opened again, and then this lead's to shut.
-        if w.property(g.at, "open").as_deref() == Some("false")
-            && side(offsets(g, at).0, 0.5) * side(offsets(g, beast).0, 0.5) < 0
-            && w.open_way(g.at)
-        {
-            g.keep = false;
+        // Another colonist's delayed shut can fall between the two: opened again, and then this lead's to shut. A
+        // gate a player shut stays shut.
+        if w.property(g.at, "open").as_deref() == Some("false") {
+            g.colonist_shut |= w.shut_by_colonist(g.at);
+            let ((ours, our_line), (theirs, their_line)) = (offsets(g, at), offsets(g, beast));
+            if g.colonist_shut
+                && side(ours, 0.5) * side(theirs, 0.5) < 0
+                && our_line.abs().max(their_line.abs()) < NEAR_DOORWAY
+                && flat(at, g.at).min(flat(beast, g.at)) < NEAR_DOORWAY
+                && w.open_way(g.at)
+            {
+                (g.keep, g.colonist_shut) = (false, false);
+            }
+        } else {
+            g.colonist_shut = false;
         }
         let (along, across) = offsets(g, beast);
         // Half the animal's width to the side still passes this gate of a row.
