@@ -208,7 +208,23 @@ if ($part -eq '1') {
 }
 
 if ($part -eq '2') {
-    $names = @(Recruit 3)
+    # A recruit's past can rule a job out, so recruit until three can both haul and doctor.
+    $names = @()
+    foreach ($i in 1..12) {
+        $name = @(Recruit 1)[0]
+        try {
+            Say "foundry priority $name haul 1" | Out-Null
+            Say "foundry priority $name doctor 1" | Out-Null
+            $names += $name
+        } catch {
+            Note "setup: $_"
+            Cmd "tp @e[type=foundry_settlements:colonist,name=$name,limit=1] -20 100 -20" | Out-Null
+        }
+        Say "foundry priority $name haul 0" | Out-Null
+        Say "foundry priority $name doctor 0" | Out-Null
+        if ($names.Count -eq 3) { break }
+    }
+    if ($names.Count -ne 3) { throw 'No three recruits can haul and doctor' }
     $keeper, $doctor, $hand = $names
     Cmd "setblock $chest minecraft:chest" | Out-Null
     Cmd "item replace block $chest container.1 with foundry_settlements:herbal_medicine 16" | Out-Null
