@@ -300,7 +300,7 @@ if ($part -eq '2') {
         $checks['a rotting body is revived'] = (Colonists) -eq $count + 1 -and $null -eq (Body-Of $old)
         Say "foundry menu $old health" | Out-Null
         Ctl wait 30 | Out-Null
-        Ctl scroll-at 320 180 -8 | Out-Null
+        Ctl scroll-at 320 180 -2 | Out-Null
         Ctl wait 10 | Out-Null
         Evidence-Shot '39-rotting-revived-health'
         Ctl close | Out-Null
@@ -322,18 +322,22 @@ if ($part -eq '2') {
         $checks['rule off: the order is refused'] = $refused -match 'Nobody can make that'
         Say 'foundry menu bench' | Out-Null
         Ctl wait 20 | Out-Null
-        # The serum, if offered, is the last product in the list.
-        Ctl scroll-at 320 180 -40 | Out-Null
-        Ctl wait 10 | Out-Null
-        Evidence-Shot '40-bench-rule-off'
+        # The serum, if offered, stands after the medicines: the list is taken in steps.
+        foreach ($step in 1..6) {
+            Ctl scroll-at 320 180 -4 | Out-Null
+            Ctl wait 5 | Out-Null
+            Shot "40-bench-rule-off-$step"
+        }
         Ctl close | Out-Null
         Say 'foundry config revival_serum_craftable true' | Out-Null
         Say 'foundry menu bench' | Out-Null
         Ctl wait 20 | Out-Null
-        # The serum, if offered, is the last product in the list.
-        Ctl scroll-at 320 180 -40 | Out-Null
-        Ctl wait 10 | Out-Null
-        Evidence-Shot '41-bench-rule-on'
+        # The serum, if offered, stands after the medicines: the list is taken in steps.
+        foreach ($step in 1..6) {
+            Ctl scroll-at 320 180 -4 | Out-Null
+            Ctl wait 5 | Out-Null
+            Shot "41-bench-rule-on-$step"
+        }
         Ctl close | Out-Null
         $checks['rule on: the serum is ordered'] = (Say 'foundry fabricate revival_serum 1') -match 'on order: 1'
         Ctl wait 200 | Out-Null
