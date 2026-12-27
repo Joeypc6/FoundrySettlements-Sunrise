@@ -570,7 +570,7 @@ impl Camp {
         // Only a player's order sends the colony gathering; its own wants wait for what is stored.
         let mut later = None;
         let Planned { mut steps, held, wants } = if matches!(requester, Requester::Player(_)) {
-            let started = plan::now();
+            let started = plan::clock();
             let mut planner = Planner::new(self, w, item, count, true, true)?;
             self.rt.craft_plans.started += 1;
             let mut slice = self.craft_slice();

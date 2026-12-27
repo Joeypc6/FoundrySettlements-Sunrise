@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::core::recipes::jobs::{CraftError, Requester};
-use crate::core::recipes::plan::{Machine, Producers, Searching, Slice, Stack, now, test_clock};
+use crate::core::recipes::plan::{Machine, Producers, Searching, Slice, Stack, clock, test_clock};
 use crate::core::recipes::planning::{ANSWER_TICKS, IDLE_TICKS};
 use crate::core::recipes::{
     BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
@@ -428,7 +428,7 @@ fn a_slice_ends_when_its_time_is_up() {
     test_clock::set_step(Duration::from_millis(1));
     let mut slice = Slice {
         steps: usize::MAX,
-        until: now().checked_add(Duration::from_millis(1)),
+        until: clock().checked_add(Duration::from_millis(1)),
     };
     let done = search.run(&registry, &stations, &mut Producers::default(), &mut slice);
     test_clock::set_step(Duration::ZERO);

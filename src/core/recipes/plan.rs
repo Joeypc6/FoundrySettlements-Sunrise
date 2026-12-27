@@ -320,18 +320,18 @@ impl Slice {
     pub const UNLIMITED: Slice = Slice { steps: usize::MAX, until: None };
 
     pub fn over(&self) -> bool {
-        self.steps == 0 || self.until.is_some_and(|t| now() >= t)
+        self.steps == 0 || self.until.is_some_and(|t| clock() >= t)
     }
 }
 
 /// The planner's clock; tests move it by hand, so no budget depends on the machine.
 #[cfg(not(test))]
-pub(crate) fn now() -> Instant {
+pub(crate) fn clock() -> Instant {
     Instant::now()
 }
 
 #[cfg(test)]
-pub(crate) use test_clock::now;
+pub(crate) use test_clock::clock;
 
 #[cfg(test)]
 pub(crate) mod test_clock {
@@ -348,7 +348,7 @@ pub(crate) mod test_clock {
         STEP.set(step);
     }
 
-    pub(crate) fn now() -> Instant {
+    pub(crate) fn clock() -> Instant {
         let now = NOW.get().unwrap_or_else(Instant::now) + STEP.get();
         NOW.set(Some(now));
         now
@@ -734,7 +734,8 @@ fn plan_internal(
     let registry = registry.ok_or(Blocker::PendingGeneration)?;
     let mut searching = Searching::new(registry, generation, target, amount, stock, gatherables, stations, budget)?;
     searching.search.capture_partial = capture_partial;
-    let done = searching.run(registry, stations, &mut Producers::default(), &mut Slice::UNLIMITED);
+    let mut unlimited = Slice::UNLIMITED;
+    let done = searching.run(registry, stations, &mut Producers::default(), &mut unlimited);
     *partial = searching.search.partial.take();
     done.unwrap_or(Err(Blocker::SearchLimit))
 }
@@ -849,10 +850,10 @@ impl Searching {
             *producers = Producers { generation: registry.graph().generation, found: Vec::new() };
         }
         std::mem::swap(&mut self.search.producers, producers);
-        let started = now();
+        let started = clock();
         self.search.deadline = self.budget.and_then(|b| started.checked_add(b.saturating_sub(self.spent)));
         let done = self.passes_in(registry, stations, slice);
-        self.spent += now().saturating_duration_since(started);
+        self.spent += clock().saturating_duration_since(started);
         std::mem::swap(&mut self.search.producers, producers);
         done
     }
@@ -952,7 +953,7 @@ fn satisfy(
     active: &mut Vec<Ingredient>,
     search: &mut Search,
 ) -> Result<TreeNode, Blocker> {
-    if search.work >= MAX_SEARCH_WORK || search.deadline.is_some_and(|d| now() >= d) {
+    if search.work >= MAX_SEARCH_WORK || search.deadline.is_some_and(|d| clock() >= d) {
         search.exhausted = true;
         return Err(Blocker::SearchLimit);
     }

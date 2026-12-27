@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::gather::{GATHER_CAP, amounts_line, gatherables, natural};
 use super::jobs::{CraftError, Planned, Requester, counted_as_stock, job_steps};
-use super::plan::{self, Machine, Producers, Searching, Slice, Stack, now};
+use super::plan::{self, Machine, Producers, Searching, Slice, Stack, clock};
 use super::{Ingredient, Metadata, RecipeRegistry};
 use crate::core::arcana_orders::{SUPPLY, SUPPLY_RETRY};
 use crate::core::camp::Camp;
@@ -168,9 +168,9 @@ impl Explain {
         producers: &mut Producers,
         slice: &mut Slice,
     ) -> Option<Option<BTreeMap<String, u32>>> {
-        let started = now();
+        let started = clock();
         let done = self.plans_in(registry, order, (stock, found, stations), producers, slice);
-        self.spent += now().saturating_duration_since(started);
+        self.spent += clock().saturating_duration_since(started);
         // Half-narrowed stand-ins would name things the order does not lack.
         match done {
             None if self.spent >= EXPLAIN_BUDGET => Some(None),
@@ -396,7 +396,7 @@ impl Camp {
                 .craft_plans
                 .step_limit
                 .unwrap_or(SLICE_STEPS / share as usize),
-            until: now().checked_add(SLICE_TIME / share),
+            until: clock().checked_add(SLICE_TIME / share),
         }
     }
 
@@ -424,7 +424,8 @@ impl Camp {
         count: u32,
     ) -> Result<Planned, CraftError> {
         let mut planner = Planner::new(self, w, item, count, false, false)?;
-        self.run_planner(w, &mut planner, &mut Slice::UNLIMITED)
+        let mut unlimited = Slice::UNLIMITED;
+        self.run_planner(w, &mut planner, &mut unlimited)
             .unwrap_or(Err(CraftError::NoPlan))
     }
 
@@ -435,7 +436,7 @@ impl Camp {
 
     /// Records how long one tick's planning took.
     pub(crate) fn planned_for(&mut self, started: Instant, item: &str) {
-        let took = now().saturating_duration_since(started);
+        let took = clock().saturating_duration_since(started);
         if took > self.rt.craft_plans.longest {
             self.rt.craft_plans.longest = took;
             log::info!(
@@ -551,7 +552,7 @@ impl Camp {
             .retain(|id, _| ids.contains(id));
         self.rt.craft_plans.seen.retain(|id, _| ids.contains(id));
         let now = w.time();
-        let started = now();
+        let started = clock();
         let asked = self.craft_jobs.iter().find(|j| j.working).map(|j| j.id);
         let Some(id) = asked
             .or_else(|| self.rt.craft_plans.open.keys().next().copied())
