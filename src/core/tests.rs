@@ -328,6 +328,8 @@ struct Mock {
     /// FILTH-FL1: the thickness of filth cells (1 when unset) and the plants or water that read as air.
     thickness: HashMap<Pos, u8>,
     soft: std::collections::HashSet<Pos>,
+    /// Water as the game shows it: a block with an id that reads as air.
+    wet: std::collections::HashSet<Pos>,
 }
 
 fn add(c: &mut Counts, item: &str, n: u32) {
@@ -768,7 +770,16 @@ impl World for Mock {
     fn sky_over(&self, p: Pos) -> Option<bool> {
         self.roofed.contains(&p).then_some(false)
     }
+    fn block_id(&self, p: Pos) -> Option<String> {
+        if self.wet.contains(&p) {
+            return Some("minecraft:water".into());
+        }
+        self.block(p).id().map(str::to_owned)
+    }
     fn block(&self, p: Pos) -> BlockView {
+        if self.wet.contains(&p) {
+            return BlockView::Air;
+        }
         self.block_reads.set(self.block_reads.get() + 1);
         self.blocks.get(&p).cloned().unwrap_or(if p[1] < 64 {
             BlockView::Block { id: "minecraft:dirt".into(), mature: false }
