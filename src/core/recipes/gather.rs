@@ -254,6 +254,10 @@ impl Camp {
                 .drop_tier
                 .is_none_or(|t| t <= ToolTier::Wood)
                 || mine_shaft::pick_for(self, w, id)
+                // One a miner has claimed and is walking to fetch is still the colony's.
+                || self.supply_containers(w).into_iter().any(|p| {
+                    self.contents(w, p).unwrap_or_default().keys().any(|item| mine_shaft::good_pick(w, id, item))
+                })
         };
         let known = std::cell::RefCell::new(BTreeMap::<String, bool>::new());
         let listed = |id: &str| {
