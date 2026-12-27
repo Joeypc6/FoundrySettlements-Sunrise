@@ -425,6 +425,8 @@ if ($part -eq '3') {
         Ctl wait 10 | Out-Null
         Evidence-Shot '53-body-window-armour'
         Close-Screen
+        # The player steps away, or it picks up what comes off the body.
+        Go 0.5 101 -6 0 20
         Say "foundry priority $hauler haul 1" | Out-Null
         # Where the gear goes, second by second.
         $last = ''
