@@ -200,3 +200,13 @@ fn a_furnace_step_saved_before_fuel_was_planned_still_loads() {
     .unwrap();
     assert_eq!(batch.fuel, None);
 }
+
+#[test]
+fn a_players_own_fuel_in_a_furnace_keeps_it_taken() {
+    let (mut m, mut camp) = setup(&[(SAND, 1), (COAL, 1)]);
+    m.burns.insert("test:coke".into(), 3200);
+    add(m.containers.get_mut(&AT).unwrap(), "test:coke", 1);
+    order(&mut camp, &m, 1).unwrap();
+    assert!(!loaded(&mut camp, &mut m, 1));
+    assert_eq!(inside(&m, "test:coke"), 1);
+}
