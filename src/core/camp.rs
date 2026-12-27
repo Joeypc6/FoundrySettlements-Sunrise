@@ -980,6 +980,8 @@ pub struct Runtime {
     pub(crate) hive_lacks: HashMap<ColonistId, HashMap<String, u64>>,
     /// When a colonist outside its allowed area may next be walked back.
     pub(crate) area_back: HashMap<ColonistId, u64>,
+    /// Per-tick cache of cells already occupied or claimed by colonists returning to an allowed area.
+    pub(crate) area_taken: Option<(u64, HashSet<Pos>)>,
     /// Herd animals starving with nothing to eat in their allowed area: they may leave it.
     pub(crate) area_starved: HashSet<u128>,
     pub(crate) home: super::areas::HomeCache,

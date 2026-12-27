@@ -459,16 +459,21 @@ fn a_destroyed_turret_blows_up_and_takes_its_neighbour_along() {
         ready(&mut camps[0], &mut m, p, Device::Turret(TurretKind::Sentry));
     }
     let near = [AT[0] as f64 + 0.5, 64.0, AT[2] as f64 + 2.0];
-    m.bodies = vec![body(50, Who::Foe, near), body(100, Who::Colonist, near), body(33, Who::Player, near)];
+    let behind = [beside[0] as f64 + 3.0, 64.0, beside[2] as f64 + 0.5];
+    m.bodies = vec![body(50, Who::Foe, near), body(100, Who::Colonist, near), body(33, Who::Player, near), body(51, Who::Foe, behind)];
+    m.opaque = vec![beside];
     let mut down = camps.clone();
     let out = defences::step(&mut down, &mut m, vec![Note::Gone { pos: AT, taken_down: true }], 3);
     assert!(!boomed(&out, Charge::Blast), "its own people took it down");
     assert_eq!(down[0].defences.turrets.len(), 2);
 
     let out = defences::step(&mut camps, &mut m, vec![Note::Gone { pos: AT, taken_down: false }], 3);
-    assert_eq!(out.iter().filter(|e| matches!(e, Effect::Boom { .. })).count(), 2);
-    assert!(out.contains(&Effect::Remove { pos: beside }));
+    assert!(boomed(&out, Charge::Blast) && out.contains(&Effect::Remove { pos: beside }));
     assert!(!struck(&out, 50).is_empty() && !struck(&out, 100).is_empty(), "whoever stands beside it");
+    assert!(struck(&out, 51).is_empty(), "out of its reach");
+    m.opaque.clear();
+    let out = defences::step(&mut camps, &mut m, vec![Note::Gone { pos: beside, taken_down: false }], 4);
+    assert!(boomed(&out, Charge::Blast) && !struck(&out, 51).is_empty(), "the neighbour's own blast");
     assert!(struck(&out, 33).is_empty(), "never a neutral player");
     assert_eq!(camps[0].defences.turrets.iter().map(|t| t.pos).collect::<Vec<_>>(), [apart]);
 }
@@ -751,8 +756,11 @@ fn a_popper_bursts_by_itself_near_a_fire_and_is_loaded_again() {
         put(&mut m, p, "minecraft:bookshelf");
         assert!(camps[0].ignite_at(&mut m, p, 1.0, Cause::Debug));
     }
+    let loose = [AT[0] + 2, 65, AT[2] - 4];
+    put(&mut m, loose, "minecraft:fire");
     let out = steps(&mut camps, &mut m, 1);
     assert!(boomed(&out, Charge::Foam));
+    assert!(camps[0].fires.clears.contains(&loose), "a flame no record owned goes out too");
     assert_eq!(camps[0].fires.fires.iter().map(|f| f.at).collect::<Vec<_>>(), [far], "only what it reaches");
     assert!(!camps[0].rt.filth.queue.is_empty(), "foam lies about");
     assert!(!camps[0].defences.traps[0].armed);
