@@ -2,6 +2,7 @@
 
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe, RecipeRegistry, TagMembership};
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -298,6 +299,8 @@ struct Search {
     work: usize,
     deadline: Option<Instant>,
     exhausted: bool,
+    /// The recipes that make each requirement, found once: every retry asks again.
+    producers: Vec<(Ingredient, Rc<[usize]>)>,
 }
 
 // Windows test threads have a small native stack; count dependencies and split
@@ -306,6 +309,30 @@ const MAX_SEARCH_FRAMES: usize = 24;
 const MAX_SEARCH_WORK: usize = 16_384;
 
 impl Search {
+    fn producers(&mut self, registry: &RecipeRegistry, requirement: &Ingredient) -> Rc<[usize]> {
+        if let Some((_, found)) = self.producers.iter().find(|(wanted, _)| wanted == requirement) {
+            return found.clone();
+        }
+        let found: Rc<[usize]> = registry
+            .graph()
+            .recipes
+            .iter()
+            .enumerate()
+            .filter(|(_, recipe)| {
+                recipe.outputs.as_ref().is_some_and(|outputs| {
+                    outputs.iter().any(|output| {
+                        output.chance == Some(1.0)
+                            && identified_output(&output.ingredient)
+                            && matches(registry, requirement, &output.ingredient).unwrap_or(false)
+                    })
+                })
+            })
+            .map(|(i, _)| i)
+            .collect();
+        self.producers.push((requirement.clone(), found.clone()));
+        found
+    }
+
     fn choose(&mut self, width: usize) -> usize {
         let index = self.widths.len();
         self.widths.push(width);
@@ -646,6 +673,7 @@ fn plan_internal(
         work: 0,
         deadline,
         exhausted: false,
+        producers: Vec::new(),
     };
     let mut best: Option<(Plan, bool, BTreeMap<String, u64>, u64)> = None;
     let mut failure = Blocker::NoKnownProducer(target.clone());
@@ -852,15 +880,8 @@ fn satisfy_inner(
         children: Vec::new(),
     };
     let mut remaining = amount;
-    let possible_producer = registry.graph().recipes.iter().any(|recipe| {
-        recipe.outputs.as_ref().is_some_and(|outputs| {
-            outputs.iter().any(|output| {
-                output.chance == Some(1.0)
-                    && identified_output(&output.ingredient)
-                    && matches(registry, requirement, &output.ingredient).unwrap_or(false)
-            })
-        })
-    });
+    let producing = search.producers(registry, requirement);
+    let possible_producer = !producing.is_empty();
     for lot_index in 0..state.lots.len() {
         if remaining == 0 {
             break;
@@ -916,19 +937,9 @@ fn satisfy_inner(
         return Err(Blocker::SearchLimit);
     }
     active.push(requirement.clone());
-    let mut candidates = registry
-        .graph()
-        .recipes
+    let mut candidates = producing
         .iter()
-        .filter(|recipe| {
-            recipe.outputs.as_ref().is_some_and(|outputs| {
-                outputs.iter().any(|output| {
-                    output.chance == Some(1.0)
-                        && identified_output(&output.ingredient)
-                        && matches(registry, requirement, &output.ingredient).unwrap_or(false)
-                })
-            })
-        })
+        .map(|&i| &registry.graph().recipes[i])
         .collect::<Vec<_>>();
     // Stocked recipes first: a storage block's uncrafting tree can eat the whole search budget (#713).
     candidates.sort_by_cached_key(|recipe| (unstocked(registry, state, recipe), recipe.id.clone()));
