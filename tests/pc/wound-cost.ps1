@@ -26,7 +26,11 @@ $done = 0
 foreach ($i in 0..($n - 1)) {
     $x, $z = Spot $i
     Cmd "tp @s $($x + 0.5) 100 $($z - 0.4)" | Out-Null
-    try { Say "foundry debug wound mob $($wounds[$i % 3])" | Out-Null; $done++ } catch { Note "wound $($i): $_" }
+    try {
+        # A bandage on a part with no wound draws nothing.
+        if ($i % 3 -eq 2) { Say 'foundry debug wound mob cut torso' | Out-Null }
+        Say "foundry debug wound mob $($wounds[$i % 3])" | Out-Null; $done++
+    } catch { Note "wound $($i): $_" }
 }
 Check "wounded $done of $n" ($done -ge 55)
 Note (Say 'foundry debug wound show')
