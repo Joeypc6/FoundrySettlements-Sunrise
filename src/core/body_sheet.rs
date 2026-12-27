@@ -118,6 +118,7 @@ fn flow_line(flow: Flow) -> Line {
         Flow::Bleeding => line!("screen.foundry_settlements.flow_bleeding", "Bleeding"),
         Flow::Clotting => line!("screen.foundry_settlements.flow_clotting", "Clotting"),
         Flow::Clotted => line!("screen.foundry_settlements.flow_clotted", "Clotted"),
+        Flow::Bandaged => line!("screen.foundry_settlements.flow_bandaged", "Bandaged"),
         Flow::Tended => line!("screen.foundry_settlements.flow_tended", "Tended"),
         Flow::Dry => line!("screen.foundry_settlements.flow_dry", "No blood"),
     }

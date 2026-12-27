@@ -453,6 +453,9 @@ pub struct Colonist {
     pub health: Option<(f32, f32)>,
     #[serde(skip)]
     pub mood: i32,
+    /// Tainted pieces worn at the last mood pass, for the line that explains it.
+    #[serde(skip)]
+    pub(crate) tainted_on: u8,
     #[serde(skip)]
     pub last_work: Option<Work>,
     /// The recreation meter, breakdown, play-skill training and reading policy.
@@ -1969,6 +1972,7 @@ impl Camp {
             asleep: false,
             health: None,
             mood: 0,
+            tainted_on: 0,
             last_work: None,
             recreation: Default::default(),
             stripped: false,
@@ -6562,6 +6566,7 @@ impl Camp {
                 now,
                 memory: &c.memory,
             };
+            c.tainted_on = super::garments::tainted_count(c.apparel.worn(), w.tainted_worn(c.id).len()).min(u8::MAX.into()) as u8;
             c.mood = (people::mood(c.hunger, c.rest, frac, bonds, owner) + traits::mood_offset(&c.traits, &cx) + c.room_mood.mood + super::recreation::mood_input(&c.recreation) + guilt + c.mind.mood_effect(now) + c.thoughts.total(now, &c.traits) + super::garments::mood_offset(c.apparel.worn(), w.tainted_worn(c.id).len()) + research_mood + c.tonics.effects(now).mood).clamp(-100, 100);
         }
     }

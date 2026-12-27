@@ -163,3 +163,16 @@ fn a_full_store_is_not_tried_forever() {
     m.full.clear();
     assert!(run(&mut camp, &mut m, 3000, |_, m| stored(m, PLATE) == 1), "stored once there is room");
 }
+
+#[test]
+fn tainted_clothes_are_a_line_on_the_mood_page_with_their_number() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    let line = |c: &Camp| c.colonists[0].mood_lines(0).into_iter().find(|(l, _)| l.to_english() == "Tainted clothes").map(|(_, v)| v);
+    wear(&mut m, &camp, 0, Slot::Chest, PLATE);
+    m.tainted_slots.insert((id, Slot::Chest));
+    assert!(run(&mut camp, &mut m, 200, |c, _| line(c) == Some(crate::core::garments::TAINTED_MOOD)), "{:?}", line(&camp));
+    m.tainted_slots.clear();
+    assert!(run(&mut camp, &mut m, 200, |c, _| line(c).is_none()), "{:?}", line(&camp));
+}
