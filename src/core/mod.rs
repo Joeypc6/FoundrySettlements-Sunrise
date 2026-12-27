@@ -762,6 +762,21 @@ impl Slot {
         }
     }
 
+    /// The slot a player may put `item` on by hand: armour, and the game's other wearables.
+    pub fn of_worn(item: &str) -> Option<Slot> {
+        Slot::of_armour(item).or_else(|| Slot::of_curio(item))
+    }
+
+    /// The game's wearables that are not armour. Colonists never take one from stock, and keep on
+    /// one a player put on them.
+    pub fn of_curio(item: &str) -> Option<Slot> {
+        match item.strip_prefix("minecraft:")? {
+            "carved_pumpkin" | "player_head" | "zombie_head" | "creeper_head" | "skeleton_skull" | "wither_skeleton_skull" | "dragon_head" | "piglin_head" => Some(Slot::Head),
+            "elytra" => Some(Slot::Chest),
+            _ => None,
+        }
+    }
+
     /// Records the armour slot of an item named otherwise (a mod's armour, by its `equippable`
     /// component, as the adapter reads it), so colonists wear it too. The game's own armour is all
     /// known by name; its other wearables (pumpkins, heads, the elytra) stay goods in stock.

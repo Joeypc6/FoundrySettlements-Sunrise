@@ -7672,6 +7672,10 @@ impl Camp {
             if !super::body_look::can_wear(&self.colonists[i].body, slot) {
                 continue;
             }
+            // A pumpkin, head or elytra is on by a player's hand: no armour from stock replaces it.
+            if worn.get(&slot).is_some_and(|a| Slot::of_curio(a).is_some()) {
+                continue;
+            }
             let have = worn.get(&slot).map(|a| (!tainted_worn.contains(&slot), w.armour_rank(a)));
             let carried = cargo
                 .iter()
@@ -7899,7 +7903,7 @@ pub fn is_combat_weapon(item: &str) -> bool {
 
 pub fn gear_matches(slot: Slot, item: &str) -> bool {
     match slot {
-        Slot::Head | Slot::Chest | Slot::Legs | Slot::Feet => Slot::of_armour(item) == Some(slot),
+        Slot::Head | Slot::Chest | Slot::Legs | Slot::Feet => Slot::of_worn(item) == Some(slot),
         Slot::MainHand => is_combat_weapon(item),
         Slot::OffHand => false,
     }

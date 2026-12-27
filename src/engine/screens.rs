@@ -1659,6 +1659,11 @@ mod window_tests {
         assert!(gear_matches(Slot::MainHand, "minecraft:bow"));
         assert!(gear_matches(Slot::MainHand, "minecraft:iron_axe"));
         assert!(!gear_matches(Slot::MainHand, "minecraft:iron_helmet"));
+        // A player may put on what colonists never take themselves.
+        assert!(gear_matches(Slot::Head, "minecraft:carved_pumpkin"));
+        assert!(gear_matches(Slot::Head, "minecraft:wither_skeleton_skull"));
+        assert!(gear_matches(Slot::Chest, "minecraft:elytra"));
+        assert!(!gear_matches(Slot::Legs, "minecraft:carved_pumpkin"));
         assert!(keeps("minecraft:iron_sword", None, false));
         assert!(keeps("minecraft:bow", None, false));
         assert!(keeps("minecraft:iron_helmet", None, false));
