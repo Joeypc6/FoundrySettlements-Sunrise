@@ -303,3 +303,12 @@ fn a_cured_colonist_remembers_the_cure_and_not_coming_as_a_traveller() {
     assert_eq!(memory.recent.back().map(|e| e.kind.describe().to_english()).as_deref(), Some("was cured and came back"));
     assert_eq!(memory.count("welcomes"), 0);
 }
+
+#[test]
+fn turning_forgets_what_ended_the_old_body() {
+    let mut camp = Camp::new(1, "Oak", [0, 64, 0]);
+    let id = camp.enlist(0xA11CE, "Ada", 0);
+    camp.rt.death_causes.insert(id, "blood");
+    assert!(infected::turn(&mut camp, id, "minecraft:overworld", [1.0, 64.0, 1.0], None));
+    assert!(!camp.rt.death_causes.contains_key(&id));
+}

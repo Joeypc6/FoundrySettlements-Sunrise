@@ -74,6 +74,8 @@ pub fn turn(camp: &mut Camp, id: ColonistId, dimension: &str, pos: Vec3, gear_ke
     camp.remove(id);
     camp.rt.turning.retain(|t| *t != id);
     camp.rt.body_dead.retain(|d| *d != id);
+    // What ended the old body is not what ends the colonist later, cured or as a zombie.
+    camp.rt.death_causes.remove(&id);
     camp.rt.downed.retain(|d| *d != id);
     camp.rt.carrying.retain(|(p, c)| *p != id && *c != id);
     camp.rt.crawl.remove(&id);
