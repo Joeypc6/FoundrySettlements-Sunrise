@@ -100,40 +100,26 @@ def add_bindings(folder, wanted):
     path.write_text(f"{kept}{'' if kept == '[' else ','}\n{added}\n]\n", encoding="utf-8", newline="\n")
 
 
-def colours(image):
-    raw = image.convert("RGBA").tobytes()
-    return [tuple(raw[i:i + 4]) for i in range(0, len(raw), 4)]
-
-
-def recolour(base, ingot, out):
-    """Draws the steel sprite `base` in the colours of `ingot`, dark to light."""
-    from PIL import Image
-    sys.path.insert(0, str(ROOT / "tools"))
-    from make_weapon_sprites import MATERIALS
-    light = lambda c: 299 * c[0] + 587 * c[1] + 114 * c[2]
-    ramp = sorted({p[:3] for p in colours(Image.open(ingot)) if p[3]}, key=light)
-    steel = MATERIALS["steel"]
-    swap = {colour: ramp[round(i * (len(ramp) - 1) / (len(steel) - 1))] for i, colour in enumerate(steel)}
-    image = Image.open(base).convert("RGBA")
-    image.putdata([(*swap.get(p[:3], p[:3]), p[3]) for p in colours(image)])
-    out.parent.mkdir(parents=True, exist_ok=True)
-    image.save(out)
-
-
 def texture(root, material, weapon, damage_type, ingredient):
-    """The sprite the pair uses: its own, or the nearest steel weapon's in the colours of the material's item."""
+    """The sprite the pair uses and the shape it is held as: its own, or the nearest drawn shape in the colours of the material's item."""
     folder = Path("assets") / NS / "textures/item"
     name = f"{material}_{weapon}"
-    if any((base / folder / f"{name}.png").is_file() for base in (root, ROOT)):
-        return name
+    drawn = any((base / folder / f"{name}.png").is_file() for base in (root, ROOT))
     shape = weapon if (ROOT / folder / f"steel_{weapon}.png").is_file() else SHAPES.get(damage_type.split(":", 1)[1], "mace")
+    if drawn:
+        return name, shape
     namespace, item = ingredient.split(":", 1)
     ingot = next((path for base in (root, ROOT) if (path := base / "assets" / namespace / "textures/item" / f"{item}.png").is_file()), None)
     if ingot is None:
         print(f"{name}: no sprite of {ingredient} to take colours from; it looks like the steel {shape}")
-        return f"steel_{shape}"
-    recolour(ROOT / folder / f"steel_{shape}.png", ingot, root / folder / f"{name}.png")
-    return name
+        return f"steel_{shape}", shape
+    from PIL import Image
+    sys.path.insert(0, str(ROOT / "tools"))
+    import make_weapon_sprites as sprites
+    out = root / folder / f"{name}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sprites.weapon(shape, sprites.palette_from(Image.open(ingot))).save(out)
+    return name, shape
 
 
 def generate(root, weapons=None, materials=None):
@@ -175,8 +161,10 @@ def generate(root, weapons=None, materials=None):
             if not (assets / "items" / f"{name}.json").is_file():
                 write(assets / "items" / f"{name}.json", {"model": {"type": "minecraft:model", "model": f"{NS}:item/{name}"}})
             if not (assets / "models/item" / f"{name}.json").is_file():
-                layer = texture(root, material, weapon, profile["damage_type"], ingredient)
-                write(assets / "models/item" / f"{name}.json", {"parent": "minecraft:item/handheld", "textures": {"layer0": f"{NS}:item/{layer}"}})
+                layer, shape = texture(root, material, weapon, profile["damage_type"], ingredient)
+                # Held as the steel weapon of its shape is.
+                held = read(ROOT / "assets" / NS / "models/item" / f"steel_{shape}.json")
+                write(assets / "models/item" / f"{name}.json", {**held, "textures": {"layer0": f"{NS}:item/{layer}"}})
             made[material, weapon] = (factor, profile)
             bindings[item_id] = f"{NS}:{weapon}"
             goods[item_id] = {"material": f"{NS}:{material}", "units": float(''.join(profile["recipe_pattern"]).count('M'))}
