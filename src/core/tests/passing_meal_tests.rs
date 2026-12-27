@@ -38,6 +38,26 @@ fn a_colonist_below_the_snack_level_eats_from_a_store_it_passes() {
 }
 
 #[test]
+fn passing_meals_go_on_to_the_snack_level_and_waste_nothing() {
+    let (mut camp, mut m) = passing(10.0, PAST, 64);
+    for _ in 0..5 {
+        left(&mut camp, &mut m, PAST);
+        m.time += 10;
+    }
+    let (hunger, bread) = (camp.colonists[0].hunger, left(&mut camp, &mut m, PAST));
+    assert!(hunger >= SNACK, "one bread was not enough, nor left at that: {hunger}");
+    assert!((2..64).contains(&(64 - bread)) && camp.colonists[0].hunger == hunger, "and no more: {bread}");
+    // At vanilla values a stew gives fifty: at 55 it would spill over, at 45 it fits.
+    for (food, taken) in [(55.0, 0), (45.0, 1)] {
+        let (mut camp, mut m) = passing(food, PAST, 0);
+        camp.rt.rules.food_rebalance = false;
+        m.containers.get_mut(&STOCK).unwrap().insert("minecraft:rabbit_stew".into(), 64);
+        left(&mut camp, &mut m, PAST);
+        assert_eq!(64 - m.containers[&STOCK]["minecraft:rabbit_stew"], taken, "at {food}");
+    }
+}
+
+#[test]
 fn passing_food_follows_the_rules_of_a_meal() {
     let (mut camp, mut m) = passing(SNACK, PAST, 64);
     assert_eq!(left(&mut camp, &mut m, PAST), 64, "not hungry enough");

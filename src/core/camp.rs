@@ -53,6 +53,8 @@ pub const MAX_CAP: usize = 500;
 pub const MAX_SITES: usize = 3;
 /// A walk that gets no closer for this long fails with "No Path".
 pub const STUCK_TICKS: u64 = 160;
+/// The cells a walk remembers: going round among these is not getting anywhere.
+const TROD_CELLS: usize = 8;
 /// Still ticks before a builder in its own way steps aside, then before it tries a second spot.
 const STILL_ASIDE: [u16; 2] = [2, 8];
 /// Still ticks in its own way, or short of an item at its pickup spot, after which the job is given up (#680).
@@ -675,11 +677,17 @@ pub struct Task {
     pub stood: u16,
     /// Times the current in-the-way stage moved its spot aside (runtime only).
     pub step_asides: u8,
+    /// Cells a walk was lately in, when it last reached a new one or got nearer, its last walking tick, and whether
+    /// it searched again since (runtime only).
+    pub trod: Vec<Pos>,
+    pub trod_at: u64,
+    pub walked_at: u64,
+    pub rewalked: bool,
 }
 
 impl Task {
     pub(crate) fn new(kind: TaskKind, stages: Vec<Stage>, reserved: Vec<(Pos, String, u32)>, now: u64) -> Task {
-        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, stood_at: [f64::MAX; 3], stood: 0, step_asides: 0 }
+        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, stood_at: [f64::MAX; 3], stood: 0, step_asides: 0, trod: Vec::new(), trod_at: now, walked_at: now, rewalked: false }
     }
 }
 
@@ -4701,6 +4709,12 @@ impl Camp {
         }
     }
 
+    /// The food points one `item` gives.
+    fn meal_value(&self, item: &str) -> f32 {
+        let food = super::food::portion(item, self.rt.rules.food_rebalance).map_or_else(|| nutrition(item).unwrap_or(0) as f32, |p| p.0);
+        food * 5.0 * super::research_effects::saturation_mult(self)
+    }
+
     /// The best plain meal in a store colonist `i` at `pos` reaches, nothing between them.
     fn passing_food(&self, i: usize, w: &dyn World, pos: Vec3) -> Option<(Pos, String)> {
         let c = &self.colonists[i];
@@ -4714,7 +4728,7 @@ impl Camp {
             self.contents(w, p).unwrap_or_default().into_keys()
                 .filter(|k| super::food::pack_rank(k) == Some(0) && super::diet::takes(self, k, c.hunger)
                     && !super::food::def(k).is_some_and(|f| f.raw && !f.raw_safe)
-                    && self.available(w, p, k) > 0 && self.seed_spare(w, k) > 0)
+                    && self.available(w, p, k) > 0 && self.seed_spare(w, k) > 0 && c.hunger + self.meal_value(k) <= 100.0)
                 .max_by_key(|k| nutrition(k))
                 .map(|k| (p, k))
         })
@@ -4999,6 +5013,24 @@ impl Camp {
                 task.since = at;
                 task.repathed = false;
             }
+            // A walker may report ground gained while its colonist jitters in place: the cells it walks tell.
+            if now > task.walked_at + 10 {
+                task.trod.clear();
+                task.trod_at = now;
+            }
+            task.walked_at = now;
+            let cell = block_of(pos);
+            let new_cell = !task.trod.contains(&cell);
+            if new_cell {
+                if task.trod.len() == TROD_CELLS {
+                    task.trod.remove(0);
+                }
+                task.trod.push(cell);
+            }
+            if new_cell || closer {
+                task.trod_at = now;
+                task.rewalked = false;
+            }
             let (since, asides) = (task.since, task.step_asides);
             // In reach, and only its own body or footing is in the way (#680): it takes a quicker way out at once,
             // and waits little when it does not move. One walking off the block is left to walk.
@@ -5032,6 +5064,7 @@ impl Camp {
                     task.since = now;
                     task.best = f64::INFINITY;
                     task.repathed = false;
+                    task.trod_at = now;
                     // The walker keeps its old path to a goal this near for a second otherwise (#680).
                     w.repath(id);
                 }
@@ -5043,7 +5076,7 @@ impl Camp {
                 self.give_up_stage(i, w, pos, stage.at, now);
                 return;
             }
-            let timed_out = gained.is_none() && now > task.since + STUCK_TICKS;
+            let timed_out = gained.is_none() && now > task.since + STUCK_TICKS || now > task.trod_at + STUCK_TICKS;
             if let Action::Attack { target } = stage.action {
                 if gained.is_none() && now > task.since + super::reach::GIVE_UP_TICKS {
                     let at = [f64::from(stage.at[0]) + 0.5, f64::from(stage.at[1]), f64::from(stage.at[2]) + 0.5];
@@ -5068,6 +5101,7 @@ impl Camp {
                         task.rescued = true;
                         task.best = f64::INFINITY;
                         task.since = now;
+                        task.trod_at = now;
                         w.stop(id);
                         w.place_colonist(id, spot);
                         if let Some(ai) = &mut self.ai { ai.rescue(id); }
@@ -5098,6 +5132,10 @@ impl Camp {
             let task = self.colonists[i].task.as_mut().expect("task checked above");
             if gained.is_none() && now > task.since + STUCK_TICKS / 2 && !task.repathed {
                 task.repathed = true;
+                w.repath(id);
+            }
+            if now > task.trod_at + STUCK_TICKS / 2 && !task.rewalked {
+                task.rewalked = true;
                 w.repath(id);
             }
             let task = self.colonists[i].task.as_ref().expect("task checked above");
