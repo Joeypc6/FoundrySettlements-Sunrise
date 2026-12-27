@@ -202,10 +202,14 @@ if ($part -eq '1') {
         Cmd "item replace entity @s weapon.mainhand with $serum" | Out-Null
         Go ($body.at[0] + 0.5) 100 ($body.at[2] - 1.5) 0 35
         $count = Colonists
-        Ctl interact $body.at[0] $body.at[1] $body.at[2] | Out-Null
-        Ctl wait 40 | Out-Null
+        Note "interact: $(Ctl interact $body.at[0] $body.at[1] $body.at[2])"
+        Ctl wait 5 | Out-Null
+        # The refusal is told on the action bar, which is gone after three seconds.
+        $bar = "$((Ctl messages 1 | ConvertFrom-Json).actionbar)"
+        Note "action bar: $bar"
         Evidence-Shot '23-dessicated-refused'
-        $checks['a dessicated body is refused'] = (Colonists) -eq $count -and $null -ne (Body-Of $old) -and (Chat) -match 'too dessicated'
+        Ctl wait 35 | Out-Null
+        $checks['a dessicated body is refused'] = (Colonists) -eq $count -and $null -ne (Body-Of $old) -and $bar -match 'too dessicated'
         $checks['the refused serum is kept'] = $checks['a dessicated body is refused'] -and (Held-By-Player $serum) -eq 1
     } catch { Note "dessicated refusal stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
 
