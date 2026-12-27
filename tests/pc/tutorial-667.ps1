@@ -395,6 +395,17 @@ if ($part -eq '2') {
     Pic "finished$(if ($mods.Count) { '-mods' })"
     Close-Screen
     Note "colony: $((Say 'foundry roster'))"
+    # A closed window stays closed when its tab is drawn again, closed by Esc or by the socket.
+    foreach ($how in 'escape', 'close') {
+        Window 'foundry tutorial'
+        if ($how -eq 'escape') { Ctl key escape tap | Out-Null } else { Ctl close | Out-Null }
+        Ctl wait 30 | Out-Null
+        Tut 'restart' | Out-Null
+        Ctl wait 40 | Out-Null
+        $now = Screen-Name
+        Check "closed by $how, then drawn again: stays closed, screen $now" ($now -eq 'playing')
+        Close-Screen
+    }
 }
 
 if ($part -eq '3') {
