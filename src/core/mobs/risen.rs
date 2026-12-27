@@ -67,7 +67,8 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     if !camp.rt.rules.undead_rise || w.peaceful() {
         return;
     }
-    let (day, day_time) = (now / 24_000 + 1, now % 24_000);
+    // The sun's clock: it jumps over a slept-through night, the age of the world (`now`) does not.
+    let (day, day_time) = (w.day_clock() / 24_000 + 1, w.day_time());
     if !(DUSK..DAWN).contains(&day_time) {
         return;
     }

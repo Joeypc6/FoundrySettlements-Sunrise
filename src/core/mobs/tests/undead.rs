@@ -7,6 +7,8 @@ use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Slot, Vec3, 
 
 struct Night {
     time: u64,
+    /// How far slept-through nights put the day clock ahead of the world's age.
+    slept: u64,
     peaceful: bool,
     biome_t: f32,
     water: Vec<Pos>,
@@ -15,12 +17,14 @@ struct Night {
 
 impl Night {
     fn at(day_time: u64) -> Night {
-        Night { time: 3 * 24_000 + day_time, peaceful: false, biome_t: 0.8, water: Vec::new(), cleared: Vec::new() }
+        Night { time: 3 * 24_000 + day_time, slept: 0, peaceful: false, biome_t: 0.8, water: Vec::new(), cleared: Vec::new() }
     }
 }
 
 impl World for Night {
     fn time(&self) -> u64 { self.time }
+    fn day_time(&self) -> u64 { (self.time + self.slept) % 24_000 }
+    fn day_clock(&self) -> u64 { self.time + self.slept }
     fn is_night(&self) -> bool { false }
     fn peaceful(&self) -> bool { self.peaceful }
     fn is_water(&self, p: Pos) -> bool { self.water.contains(&p) }
@@ -333,4 +337,18 @@ fn only_friends_lovers_and_kin_who_see_it_are_shaken() {
     assert!(!shaken(&camp, far));
     camp.risen_seen(dead.0, [0, 64, 0], 200);
     assert_eq!(camp.colonists[camp.index(friend).unwrap()].thoughts.list.iter().filter(|t| t.key == SAW_RISEN_FRIEND.key).count(), 1);
+}
+
+#[test]
+fn night_is_read_from_the_day_clock_after_a_slept_night() {
+    // The world's age says noon, the sun says midnight: they rise.
+    let mut camp = camp_with_bodies(1);
+    let mut w = Night { slept: 8_000, ..Night::at(6_000) };
+    run(&mut camp, &mut w, 0);
+    assert_eq!(camp.rt.rising.len(), 1);
+    // The world's age says midnight, the sun says morning: they lie still.
+    let mut camp = camp_with_bodies(1);
+    let mut w = Night { slept: 9_000, ..Night::at(18_000) };
+    run(&mut camp, &mut w, 0);
+    assert!(camp.rt.rising.is_empty());
 }
