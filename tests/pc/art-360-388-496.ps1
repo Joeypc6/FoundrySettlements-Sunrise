@@ -134,11 +134,12 @@ for ($m = 0; $m -lt $materials.Count; $m++) {
 Expect '#496 every shape and the vanilla weapons are held'
 $held = @(for ($i = 0; $i -lt $weapons.Count; $i++) { "${ns}:$($materials[$i % $materials.Count])_$($weapons[$i])" }) + 'minecraft:iron_sword', 'minecraft:iron_axe', 'minecraft:iron_spear', 'minecraft:mace'
 try {
-    Go 0 100 8 0 0
+    # Facing east the light falls on the side of the item that shows. A slow weapon takes over a second to come up.
+    Go 0 100 8 -90 0
     $wrong = 0
     foreach ($item in $held) {
         Cmd "item replace entity @s weapon.mainhand with $item" | Out-Null
-        Ctl wait 15 | Out-Null
+        Ctl wait 35 | Out-Null
         if (-not (Holds 'entity @s SelectedItem.id' $item)) { $wrong++ }
         Evidence-Shot "20-hand-$($item.Split(':')[1])"
     }
@@ -308,27 +309,37 @@ try {
         Ctl wait 20 | Out-Null
     }
     # Frozen, facing south, after the look (with the item) reached the client; from four sides, so the hand is not behind the body.
-    Cmd "data merge entity @e[type=${ns}:colonist,limit=1] {NoAI:1b,Rotation:[0f,0f]}" | Out-Null
-    Ctl wait 120 | Out-Null
-    $at = (Cmd "data get entity @e[type=${ns}:colonist,limit=1] Pos").chat -join ' '
-    if ($at -match '\[(-?[\d.]+)d?, (-?[\d.]+)d?, (-?[\d.]+)d?\]') {
-        $gx = [double] $Matches[1]; $gy = [double] $Matches[2]; $gz = [double] $Matches[3]
-        Look-At $gx $gy ($gz + 2.2) 180 10 '80-guard-front'
-        Look-At ($gx - 2.2) $gy $gz -90 10 '81-guard-right-side'
-        Look-At ($gx + 2.2) $gy $gz 90 10 '82-guard-left-side'
-        Look-At ($gx - 1.6) $gy ($gz + 1.6) -135 10 '83-guard-front-right'
-        # #496: the same colonist, frozen, with every shape and the bows in the hand.
-        $row = @($held) + 'minecraft:bow' + @($bows | ForEach-Object { Bow-Item $_ })
-        $names = @($held | ForEach-Object { $_.Split(':')[1] }) + 'bow' + $bows
-        $wrong = 0
-        for ($i = 0; $i -lt $row.Count; $i++) {
-            Cmd "item replace entity @e[type=${ns}:colonist,limit=1] weapon.mainhand with $($row[$i])" | Out-Null
-            Ctl wait 10 | Out-Null
-            if (-not (Holds "entity @e[type=${ns}:colonist,limit=1] equipment.mainhand.id" $row[$i].Split('[')[0])) { $wrong++ }
-            Look-At ($gx - 2.2) $gy $gz -90 10 "84-colonist-$($names[$i])"
-        }
-        $checks['#496 a colonist holds every shape'] = $wrong -eq 0
+    # A colonist with somewhere to go is moved there even so, so its place is read again for every picture.
+    $colonist = "@e[type=${ns}:colonist,limit=1]"
+    function Look-Colonist([double] $dx, [double] $dz, [double] $yaw, [string] $label) {
+        # Fails when it already stands so.
+        try { Cmd "data merge entity $colonist {NoAI:1b,Rotation:[0f,0f]}" | Out-Null } catch { }
+        $at = (Cmd "data get entity $colonist Pos").chat -join ' '
+        if ($at -notmatch '\[(-?[\d.]+)d?, (-?[\d.]+)d?, (-?[\d.]+)d?\]') { throw "No place of the colonist: $at" }
+        Look-At ([double] $Matches[1] + $dx) ([double] $Matches[2]) ([double] $Matches[3] + $dz) $yaw 10 $label
     }
+    Cmd "data merge entity $colonist {NoAI:1b,Rotation:[0f,0f]}" | Out-Null
+    Ctl wait 120 | Out-Null
+    Look-Colonist 0 2.2 180 '80-guard-front'
+    Look-Colonist -2.2 0 -90 '81-guard-right-side'
+    Look-Colonist 2.2 0 90 '82-guard-left-side'
+    Look-Colonist -1.6 1.6 -135 '83-guard-front-right'
+    # #496: the same colonist with every shape and the bows in the hand. Its own armoury may still take an item away once.
+    $row = @($held) + 'minecraft:bow' + @($bows | ForEach-Object { Bow-Item $_ })
+    $names = @($held | ForEach-Object { $_.Split(':')[1] }) + 'bow' + $bows
+    $missing = @(for ($i = 0; $i -lt $row.Count; $i++) {
+        $has = $false
+        foreach ($try in 1..3) {
+            Cmd "item replace entity $colonist weapon.mainhand with $($row[$i])" | Out-Null
+            Ctl wait 10 | Out-Null
+            $has = Holds "entity $colonist equipment.mainhand.id" $row[$i].Split('[')[0]
+            if ($has) { break }
+        }
+        Look-Colonist -2.2 0 -90 "84-colonist-$($names[$i])"
+        if (-not $has) { $names[$i] }
+    })
+    if ($missing) { Note "the colonist did not hold $($missing -join ', ')" }
+    $checks['#496 a colonist holds every shape'] = -not $missing
 } catch { Note "guard stopped: $_" }
 
 foreach ($k in $checks.Keys) { Note ("ART $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
