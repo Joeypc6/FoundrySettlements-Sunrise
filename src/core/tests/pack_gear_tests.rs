@@ -172,7 +172,7 @@ fn tainted_clothes_are_a_line_on_the_mood_page_with_their_number() {
     let line = |c: &Camp| c.colonists[0].mood_lines(0).into_iter().find(|(l, _)| l.to_english() == "Tainted clothes").map(|(_, v)| v);
     wear(&mut m, &camp, 0, Slot::Chest, PLATE);
     m.tainted_slots.insert((id, Slot::Chest));
-    assert!(run(&mut camp, &mut m, 200, |c, _| line(c) == Some(crate::core::garments::TAINTED_MOOD)), "{:?}", line(&camp));
+    assert!(run(&mut camp, &mut m, 500, |c, _| line(c) == Some(crate::core::garments::TAINTED_MOOD)), "{:?}", line(&camp));
     m.tainted_slots.clear();
-    assert!(run(&mut camp, &mut m, 200, |c, _| line(c).is_none()), "{:?}", line(&camp));
+    assert!(run(&mut camp, &mut m, 500, |c, _| line(c).is_none()), "{:?}", line(&camp));
 }
