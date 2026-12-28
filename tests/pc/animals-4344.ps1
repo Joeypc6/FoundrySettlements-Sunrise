@@ -219,10 +219,6 @@ if ($part -eq 1) {
         Note "spider on the zombie: hurt $hurt"
         $checks['128 it attacks a monster'] = $hurt
         Try-Cmd 'kill @e[tag=t_prey]'
-        Cmd 'difficulty peaceful' | Out-Null
-        Ctl wait 100 | Out-Null
-        $checks['128 it stays on peaceful'] = (Count-Of '@e[tag=t_spider]') -eq 1
-        Cmd 'difficulty easy' | Out-Null
         Hold 'minecraft:stick'
         Beside-Tag 't_spider'
         Use-On 'spider'
@@ -239,6 +235,17 @@ if ($part -eq 1) {
         $checks['128 released, it hunts again'] = $released -and $low -lt 20
         Cmd 'gamemode creative' | Out-Null
         Heal
+        # Last, on a second tamed spider: the released one is wild again, and Peaceful rightly takes a wild one.
+        Try-Cmd 'kill @e[tag=t_spider]'
+        Summon 'spider' 12 12 't_calm' ',NoAI:1b'
+        Animal-On 't_calm' 'down'
+        Ctl wait 20 | Out-Null
+        Animal-On 't_calm' 'tame'
+        if ((Tags-Of 't_calm') -notmatch 'foundry\.tamed') { throw 'No second tamed spider' }
+        Cmd 'difficulty peaceful' | Out-Null
+        Ctl wait 100 | Out-Null
+        # Sunrise asks the despawn hook once but checks twice (MISSING-APIS), so this stays FAIL until that is fixed.
+        $checks['128 it stays on peaceful'] = (Count-Of '@e[tag=t_calm]') -eq 1
     }
 
     Run-Group 'volatile oil' 120 {
@@ -250,16 +257,21 @@ if ($part -eq 1) {
         Note "furnace: $furnace"
         $checks['133 oil fuels a furnace'] = (Holds 'if block -12 100 8 minecraft:furnace[lit=true]') -and $furnace -match 'lit_total_time: 3200'
         Cmd 'setblock -12 100 8 minecraft:air' | Out-Null
-        # Dirt round a fire on netherrack, far from the player.
-        Cmd 'fill -18 100 -18 -14 100 -14 minecraft:dirt' | Out-Null
-        Cmd 'setblock -16 99 -16 minecraft:netherrack' | Out-Null
-        Cmd 'setblock -16 100 -16 minecraft:fire' | Out-Null
-        Cmd 'tp @s -16 104 -6 180 25' | Out-Null
-        Cmd "summon minecraft:item -15.5 100.2 -15.5 {Item:{id:`"$oil`",count:64}}" | Out-Null
+        # Dirt round a fire on netherrack, outside the colony's claim: on colony land an unowned stack breaks nothing.
+        Cmd 'tp @s -104 104 -94 180 25' | Out-Null
+        Ctl wait 60 | Out-Null
+        Ctl wait-ready | Out-Null
+        Cmd 'fill -110 99 -110 -98 99 -90 minecraft:stone' | Out-Null
+        Cmd 'fill -106 100 -106 -102 100 -102 minecraft:dirt' | Out-Null
+        Cmd 'setblock -104 99 -104 minecraft:netherrack' | Out-Null
+        Cmd 'setblock -104 100 -104 minecraft:fire' | Out-Null
+        Cmd 'tp @s -104 104 -94 180 25' | Out-Null
+        if (-not (Holds 'if block -105 100 -104 minecraft:dirt')) { throw 'No dirt to blast' }
+        Cmd "summon minecraft:item -103.5 100.2 -103.5 {Item:{id:`"$oil`",count:64}}" | Out-Null
         Ctl wait 120 | Out-Null
         Evidence-Shot 'look-43-oil-blast'
-        $left = Count-Of '@e[type=minecraft:item,x=-18,y=99,z=-18,dx=5,dy=4,dz=5]'
-        $gone = -not (Holds 'if block -17 100 -16 minecraft:dirt') -or -not (Holds 'if block -15 100 -16 minecraft:dirt')
+        $left = Count-Of '@e[type=minecraft:item,x=-106,y=99,z=-106,dx=5,dy=4,dz=5]'
+        $gone = -not (Holds 'if block -105 100 -104 minecraft:dirt') -or -not (Holds 'if block -103 100 -104 minecraft:dirt')
         Note "after the fire: items left $left, dirt broken $gone"
         $checks['133 a stack on a fire blasts'] = $gone
         Try-Cmd 'fill -21 100 -21 -11 103 -11 minecraft:air'
