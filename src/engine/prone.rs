@@ -42,6 +42,20 @@ impl Body for Mob<'_> {
     }
 }
 
+/// Marks a body this mod laid down to lie still (not a crawler): its boxes turn with its head, as it is drawn
+/// (`hitscan::box_yaw`). A downed colonist keeps its AI, so nothing else tells the two apart.
+pub const LAID: &str = "foundry_laid_down";
+
+/// Sets or takes back [`LAID`].
+pub fn mark(host: &mut dyn ServerHost, entity: EntityRef, laid: bool) {
+    let has = entity.tags(&*host).is_some_and(|t| t.contains(LAID));
+    if laid && !has {
+        let _ = entity.add_tag(host, LAID);
+    } else if !laid && has {
+        let _ = entity.remove_tag(host, LAID);
+    }
+}
+
 /// Lays a body down or stands it up. The game resolves its box again for the new pose, which is when
 /// `entity_size` is asked, so a body already in the world shrinks and grows with it.
 pub fn lie(body: &mut impl Body, prone: bool, crawling: bool) {
