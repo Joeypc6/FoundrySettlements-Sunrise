@@ -45,6 +45,8 @@ struct Field {
     cow: Vec3,
     cow_step: Option<Pos>,
     cow_speed: f64,
+    /// A stretched lead stops pulling in a cow from 4 blocks to this far behind, short of the pen.
+    rests_at: f64,
     /// The cow balks once it is this far east.
     balks_at: f64,
     loaded: bool,
@@ -172,6 +174,7 @@ impl Field {
             cow: [-8.5, 64.0, 1.5],
             cow_step: None,
             cow_speed: 0.2,
+            rests_at: 0.0,
             balks_at: f64::INFINITY,
             loaded: true,
             leashed: false,
@@ -272,6 +275,11 @@ impl Field {
         }
         if self.leashed {
             self.order = None;
+            let behind = flat(self.cow, self.handler);
+            if self.cow[0] < -3.0 && behind > 4.0 && behind <= self.rests_at {
+                self.cow_step = None;
+                return;
+            }
         }
         if self.cow_step.is_none() {
             let target = if self.leashed {
@@ -805,6 +813,15 @@ fn the_handler_waits_for_a_slow_animal() {
     until_done(&mut camp, &mut w, 1500);
     assert_penned(&camp, &w);
     assert!(w.apart < 7.0, "the lead was stretched to {}", w.apart);
+}
+
+#[test]
+fn a_cow_that_rests_just_short_of_caught_up_does_not_hold_the_handler_for_good() {
+    let mut w = Field::new(7);
+    (w.cow_speed, w.rests_at) = (0.08, 4.2);
+    let mut camp = roping(&w);
+    until_done(&mut camp, &mut w, 1500);
+    assert_penned(&camp, &w);
 }
 
 #[test]
