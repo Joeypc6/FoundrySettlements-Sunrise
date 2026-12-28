@@ -89,6 +89,7 @@ impl Hooks for Mod {
         engine::animals::tame::griefing(host, event);
         engine::infest::griefing(event);
         engine::mobs::entity_mob_griefing(host, event);
+        engine::colonist_griefing(host, event);
     }
 
     fn player_spawn_phantoms(&self, host: &mut dyn ServerHost, event: &mut PlayerSpawnPhantomsEvent<'_>) -> Option<PhantomSpawnResult> {

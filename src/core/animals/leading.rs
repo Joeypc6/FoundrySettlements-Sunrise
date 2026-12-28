@@ -13,6 +13,8 @@ pub(crate) const LET_GO_REACH2: f64 = 1.0;
 /// Further behind than this and the handler waits.
 const LAG: f64 = 5.0;
 const CAUGHT_UP: f64 = 4.0;
+/// A lead pulls a wide animal only weakly from just past `CAUGHT_UP`: after this long within `LAG` the handler goes on.
+const PATIENCE: u64 = 40;
 /// A lead snaps at 12 blocks and drops an item; the handler gives up before that.
 const LOST: f64 = 10.0;
 const STALL_TICKS: u64 = 200;
@@ -648,10 +650,9 @@ pub(crate) fn before_stage(
         return false;
     }
     let behind = apart(beast, pos);
-    let limit = if lead.waiting.is_some() {
-        CAUGHT_UP
-    } else {
-        LAG
+    let limit = match lead.waiting {
+        Some(since) if now < since + PATIENCE => CAUGHT_UP,
+        _ => LAG,
     };
     // Never in a doorway: the animal has to get through it.
     let wait = behind > limit && !lead.gates.iter().any(|g| flat(pos, g.at) < 1.0);

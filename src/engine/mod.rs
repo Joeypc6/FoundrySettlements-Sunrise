@@ -360,6 +360,17 @@ pub fn colonist_shielded(kind: &str) -> bool {
     kind == COLONIST && state::paused()
 }
 
+/// A colonist is built on the villager: refused mob griefing, it leaves lying items (the feed it laid out) and crops alone.
+pub fn colonist_griefing(host: &dyn Host, event: &mut EntityMobGriefingEvent) {
+    if event.can_grief {
+        event.can_grief = colonist_may_grief(&kind_of(host, event.entity));
+    }
+}
+
+fn colonist_may_grief(kind: &str) -> bool {
+    kind != COLONIST
+}
+
 /// A colonist is hit: its traits scale the damage, or it dodges.
 pub fn colonist_damage(entity: i32, damage_type: &str, health: Option<f32>, container: &mut mod_api::DamageContainer<'_>) {
     // A dodge roll: a counter through a multiplicative hash (hits are rare; no level random needed).
@@ -1411,6 +1422,12 @@ mod tests {
         }
         set_protected(entity, false);
         assert!(!death_held(entity, "minecraft:generic"));
+    }
+
+    #[test]
+    fn only_a_colonist_is_refused_villager_griefing() {
+        assert!(!colonist_may_grief(COLONIST));
+        assert!(colonist_may_grief(COLONIST_TEMPLATE));
     }
 
     #[test]
