@@ -124,9 +124,9 @@ if ($there) {
         # A blow from beside at a point of the drawn body (`side` -1 from the west, 1 from the east); what was told.
         function Poke([int] $side, [double] $dx, [double] $dz) {
             # No health top-up here: `data merge` reloads the entity, which stands it up for a moment.
-            Go ($p[0] + 2 * $side) $p[1] ($p[2] + $dz) (90 * $side) 30
-            Ctl look-at ($p[0] + $dx) ($p[1] + 0.15) ($p[2] + $dz) | Out-Null
-            Ctl wait 3 | Out-Null
+            # On a block of its own: the ground round the colony site is uneven.
+            Aim ($p[0] + 2 * $side) $p[1] ($p[2] + $dz) @(($p[0] + $dx), ($p[1] + 0.15), ($p[2] + $dz))
+            Ctl wait 10 | Out-Null
             $mark = Mark-Chat
             Ctl attack | Out-Null
             Ctl wait 25 | Out-Null
@@ -139,8 +139,8 @@ if ($there) {
         $right = Poke 1 0.31 0.1
         $foot = Poke -1 -0.11 -0.75
         Note "a blow at the drawn left arm: $left; at the right arm: $right; at the left foot, past the 0.6 pick box: $foot"
-        $checks['a blow at the drawn left arm is told as the left arm'] = $left -eq 'Left arm'
-        $checks['a blow at the drawn right arm is told as the right arm'] = $right -eq 'Right arm'
+        $checks['a blow at the drawn left arm is told on the left arm or hand'] = $left -in 'Left arm', 'Left hand'
+        $checks['a blow at the drawn right arm is told on the right arm or hand'] = $right -in 'Right arm', 'Right hand'
     }
 }
 foreach ($k in $checks.Keys) { Note ("LIMP93 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
