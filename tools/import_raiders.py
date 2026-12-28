@@ -95,6 +95,30 @@ SOUND_FILES = [
     "raid/amazon/amazon_raid",
     "mob/barbarian/say", "mob/barbarian/death", "mob/barbarian/hurt1", "mob/barbarian/hurt2", "mob/barbarian/hurt3", "mob/barbarian/hurt4",
 ]
+# Each event's subtitle, and the subtitles' texts (ar_sa and tr_tr are kept by hand in the lang files).
+SUBTITLES = {
+    "raid.raid_alert": "raid_horn",
+    "raid.raid_alert_early": "raid_horn",
+    "raid.raid_won": "victory_fanfare",
+    "raid.raid_won_early": "victory_fanfare",
+    "raid.desert.desert_raid": "raid_music",
+    "raid.desert.desert_raid_victory": "victory_music",
+    "raid.desert.desert_raid_warning": "raid_warning",
+    "raid.amazon.amazon_raid": "raid_music",
+    "mob.barbarian.say": "barbarian_say",
+    "mob.barbarian.hurt": "barbarian_hurt",
+    "mob.barbarian.death": "barbarian_death",
+}
+SUBTITLE_TEXTS = {
+    "raid_horn": ("Raid horn sounds", "Überfallhorn ertönt"),
+    "victory_fanfare": ("Victory fanfare plays", "Siegesfanfare ertönt"),
+    "raid_music": ("Raid music plays", "Überfallmusik spielt"),
+    "victory_music": ("Victory music plays", "Siegesmusik spielt"),
+    "raid_warning": ("Raid warning plays", "Überfallwarnung ertönt"),
+    "barbarian_say": ("Barbarian grunts", "Barbar grunzt"),
+    "barbarian_hurt": ("Barbarian hurts", "Barbar wird verletzt"),
+    "barbarian_death": ("Barbarian dies", "Barbar stirbt"),
+}
 SOUND_EVENTS = [
     "raid.raid_alert", "raid.raid_alert_early", "raid.raid_won", "raid.raid_won_early",
     "raid.desert.desert_raid", "raid.desert.desert_raid_victory", "raid.desert.desert_raid_warning",
@@ -284,6 +308,7 @@ def sounds():
         for s in event["sounds"]:
             s["name"] = s["name"].replace("minecolonies:", f"{NS}:")
             assert s["name"].split(":", 1)[1] in SOUND_FILES, f"{key}: sound file not copied: {s['name']}"
+        event["subtitle"] = f"subtitles.{NS}.{SUBTITLES[key]}"
         out[key] = event
     write_json(path, out)
 
@@ -297,6 +322,8 @@ def lang():
         keys[f"item.{NS}.{name}"] = (en, de)
     for name, row in PIRATE_GEAR.items():
         keys[f"item.{NS}.{name}"] = (row[5], row[6])
+    for name, row in SUBTITLE_TEXTS.items():
+        keys[f"subtitles.{NS}.{name}"] = row
     for i, language in enumerate(("en_us", "de_de")):
         path = os.path.join(ASSETS, "lang", f"{language}.json")
         table = read_json(path)
