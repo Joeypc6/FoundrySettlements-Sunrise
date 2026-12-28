@@ -310,10 +310,15 @@ if ($part -eq 1) {
         Note "beside the creeper: lowest health $low, ignited $ignited"
         $checks['132 a creeper stays quiet beside the player'] = $low -ge 20 -and -not $ignited -and (Health-Of 't_boom') -eq 20
         Cmd 'effect give @s minecraft:resistance 30 3 true' | Out-Null
-        # The floor under it counts what the blast broke: filling its air back answers with the number.
-        $floor = 'fill 11 99 -16 17 99 -6 minecraft:dirt'
-        function Holes { try { [int] (Cmd "$floor replace minecraft:air").result } catch { if ("$_" -notmatch 'No blocks') { throw }; 0 } }
-        Cmd $floor | Out-Null
+        # A floor under wherever it has wandered counts what the blast broke: filling its air back answers with the number.
+        function Lay-Floor([string] $tag) {
+            $at = Pos-Of $tag
+            $x = [math]::Floor($at[0]); $z = [math]::Floor($at[2])
+            $script:floor = "fill $($x - 4) 99 $($z - 4) $($x + 4) 99 $($z + 4) minecraft:dirt"
+            Cmd $script:floor | Out-Null
+        }
+        function Holes { try { [int] (Cmd "$script:floor replace minecraft:air").result } catch { if ("$_" -notmatch 'No blocks') { throw }; 0 } }
+        Lay-Floor 't_boom'
         Punch 't_boom' 'creeper'
         $body = Wait-Until { (Count-Of '@e[tag=foundry.corpse,type=minecraft:creeper]') -ge 1 } 300 10
         $broken = Holes
@@ -326,6 +331,7 @@ if ($part -eq 1) {
         Summon 'creeper' 14 -11 't_soft'
         Heal
         Cmd 'effect give @s minecraft:resistance 30 3 true' | Out-Null
+        Lay-Floor 't_soft'
         Punch 't_soft' 'creeper'
         $gone = Wait-Until { (Count-Of '@e[tag=t_soft]') -eq 0 } 300 10
         Ctl wait 10 | Out-Null
