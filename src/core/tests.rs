@@ -41,7 +41,7 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
         let item = row["item"].as_str().unwrap();
         assert!(profiles.for_item(item).is_none(), "{item}");
     }
-    for (item, expected) in [("minecraft:wooden_sword", Some(1)), ("minecraft:iron_axe", Some(4)), ("minecraft:netherite_sword", Some(7)), ("minecraft:iron_pickaxe", None), ("minecraft:iron_spear", None), ("minecraft:bow", None), ("minecraft:trident", None), ("minecraft:mace", None)] {
+    for (item, expected) in [("minecraft:wooden_sword", Some(1)), ("minecraft:iron_axe", Some(4)), ("minecraft:netherite_sword", Some(7)), ("minecraft:iron_pickaxe", None), ("minecraft:iron_spear", Some(4)), ("minecraft:bow", None), ("minecraft:trident", None), ("minecraft:mace", None)] {
         assert_eq!(camp::melee_rank(&world, item), expected, "{item}");
     }
     let ordered = |ranks: &[Option<u32>]| {
@@ -2817,6 +2817,25 @@ fn guard_equips_registered_weapon_from_stock() {
     camp.colonists[0].hired = Some(Work::Guard);
     stock(&mut m, "test:bronze_blade", 1);
     assert!(run(&mut camp, &mut m, 2000, |_, m| m.equipment(guard).get(&Slot::MainHand).is_some_and(|item| item == "test:bronze_blade")));
+}
+
+#[test]
+fn a_guard_arms_with_a_vanilla_spear_and_holds_on_to_it() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let guard = camp.colonists[0].id;
+    camp.colonists[0].hired = Some(Work::Guard);
+    stock(&mut m, "minecraft:iron_spear", 2);
+    let hand = |m: &Mock| m.equipment(guard).get(&Slot::MainHand).cloned();
+    assert!(run(&mut camp, &mut m, 2000, |_, m| hand(m).as_deref() == Some("minecraft:iron_spear")), "{:?}", hand(&m));
+    // An idle pass stows what the work does not use: not the spear, and no second one is taken.
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert_eq!(hand(&m).as_deref(), Some("minecraft:iron_spear"));
+    assert_eq!((in_stock(&m, "minecraft:iron_spear"), m.cargo(guard).get("minecraft:iron_spear").copied()), (1, None));
+    // Off guard duty it hands the spear back, as it does an axe.
+    camp.colonists[0].hired = None;
+    camp.colonists[0].priorities.set(Work::Guard, 0);
+    assert!(run(&mut camp, &mut m, 2000, |_, m| in_stock(m, "minecraft:iron_spear") == 2), "{:?}", hand(&m));
 }
 
 fn in_stock(m: &Mock, item: &str) -> u32 {

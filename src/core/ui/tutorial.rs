@@ -6,7 +6,7 @@ use super::registry::{self, Group, TabCtx, TabDef, TabId, Window};
 use super::view::{Body, Txt, View};
 use crate::core::camp::Camp;
 use crate::core::screens::{Click, Live, Screen};
-use crate::core::tutorial::{Book, Mods, Progress};
+use crate::core::tutorial::{Book, Condition, Mods, Progress};
 use std::sync::Arc;
 
 pub const ID: &str = "foundry:colony/tutorial";
@@ -170,7 +170,14 @@ fn rows(b: &mut Rows, ctx: &TabCtx) {
         if entry.step.guide.is_some() {
             go.push(option("guide", GUIDE));
         }
-        b.entry("icon_start", Txt::key(&entry.step.title_key), Txt::key(&entry.step.text_key), Tone::Muted, None, go);
+        // Cables draw no arms, so a lamp wired corner to corner looks connected: say so while one stands dark.
+        let power = &ctx.camp.rt.power;
+        let dark = open && matches!(entry.step.done_when, Condition::PoweredMachines { .. }) && power.demand_eu > 0 && power.powered == 0;
+        let mut text = Txt::key(&entry.step.text_key);
+        if dark {
+            text = Txt::Template { en: "%s %s".into(), args: vec![text, ui("dark")] };
+        }
+        b.entry("icon_start", Txt::key(&entry.step.title_key), text, Tone::Muted, None, go);
         let mut marks = vec![Pill::new(
             Txt::Template {
                 en: "%s %s".into(),
