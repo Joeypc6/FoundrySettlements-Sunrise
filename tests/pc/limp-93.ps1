@@ -112,11 +112,10 @@ if ($there) {
     $checks['the hurt resident lies down after more blows'] = $down
     if ($down) {
         # Turned to 0 its head is to the south (+z): the feet to the north, its left to the west (-x).
-        Try-Cmd "tp $res ~ ~ ~ 0 0"
-        Ctl wait 40 | Out-Null
-        # The saved body says which parts it still has; the debug boxes leave out the lost ones.
-        Note "the downed resident: $((Cmd "data get entity $res").chat -join ' ')"
         $p = Entity-Pos $res
+        # Where it lies: `~ ~ ~` would be the player's place, not the resident's.
+        Try-Cmd "tp $res $($p[0]) $($p[1]) $($p[2]) 0 0"
+        Ctl wait 40 | Out-Null
         Cmd 'gamemode spectator' | Out-Null
         Aim $p[0] ($p[1] + 1.2) ($p[2] + 0.05) @($p[0], $p[1], $p[2])
         Ctl wait 40 | Out-Null
