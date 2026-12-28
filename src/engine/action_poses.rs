@@ -403,13 +403,13 @@ const MISSES: u8 = 32;
 
 static BLOWS: Mutex<Vec<Blow>> = Mutex::new(Vec::new());
 
-fn reacts(kind: &str) -> bool {
-    kind == super::COLONIST || kind == crate::core::turned::ENTITY || crate::core::raiders::unit_id(kind).is_some()
+fn reacts(kind: &str, id: u32) -> bool {
+    kind == super::COLONIST || kind == crate::core::turned::ENTITY || super::raid_damage::unit_of(kind, id).is_some()
 }
 
 /// Server, `living_damage_post`: queues a blow on a colonist or raider; takes no state lock.
 pub fn damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
-    if !reacts(event.kind) || event.container.new_damage() <= 0.0 {
+    if !reacts(event.kind, event.entity as u32) || event.container.new_damage() <= 0.0 {
         return;
     }
     let (Ok(victim), Ok(attacker)) = (u32::try_from(event.entity), u32::try_from(event.source.causing)) else { return };

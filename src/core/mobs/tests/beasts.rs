@@ -137,7 +137,7 @@ fn passing_sniffer_bonus_loot_requires_tag_and_loot_table_is_valid() {
     assert!(names.contains(&"minecraft:emerald"));
     assert!(names.contains(&"minecraft:torchflower_seeds"));
     assert!(names.contains(&"minecraft:pitcher_pod"));
-    let emerald_count = &pools[0]["entries"][0]["functions"][0]["count"];
+    let emerald_count = &pools[0]["entries"][0]["modifier"][0]["count"];
     assert_eq!(emerald_count["min"], 12.0);
     assert_eq!(emerald_count["max"], 24.0);
 }

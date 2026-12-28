@@ -279,11 +279,15 @@ def loot():
                     gear = item.split(":", 1)[1]
                     assert gear in PIRATE_GEAR, f"{name}: unmapped loot item {item}"
                     entry["name"] = f"{NS}:{gear}"
-                for fn in entry.get("functions", []):
-                    # 1.21 renamed looting_enchant.
-                    if fn["function"] == "minecraft:looting_enchant":
-                        fn["function"] = "minecraft:enchanted_count_increase"
-                        fn["enchantment"] = "minecraft:looting"
+                if "functions" in entry:
+                    # 26.3 reads `modifier` and `type`; 1.21 renamed looting_enchant.
+                    entry["modifier"] = []
+                    for fn in entry.pop("functions"):
+                        kind = fn.pop("function")
+                        if kind == "minecraft:looting_enchant":
+                            kind = "minecraft:enchanted_count_increase"
+                            fn["enchantment"] = "minecraft:looting"
+                        entry["modifier"].append({"type": kind, **fn})
                 kept.append(entry)
             if dropped:
                 empty = next((e for e in kept if e["type"] == "minecraft:empty"), None)

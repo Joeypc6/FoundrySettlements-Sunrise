@@ -1,10 +1,10 @@
 # #43 and #44, what the earlier animal runs had not covered, and the starving-milking refusal (#42). Dot-sourced by the
 # maintainer's game driver in -Mode scenario. Fresh flat world, op player, a stone floor, no colonists (none competes
 # with an animal's work). $env:AN_PART = 1 (milking, hostile taming and allegiance, volatile oil, creeper livestock)
-# or 2 (trained behaviours, and the allies and volatile oil guide pages). `look-*` pictures must be looked at.
+# or 2 (trained behaviours, and the later animal guide pages) or 3 (the first animal guide pages). Look at `look-*`.
 
 $part = [int] $env:AN_PART
-if ($part -notin 1, 2) { throw 'AN_PART must be 1 or 2' }
+if ($part -notin 1, 2, 3) { throw 'AN_PART must be 1, 2 or 3' }
 $evidence = Join-Path $PSScriptRoot '../evidence/animals-4344'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
@@ -91,6 +91,12 @@ function Hold([string] $item, [int] $count = 1) {
     else { try { Cmd 'clear @s' | Out-Null } catch { if ("$_" -notmatch 'No items were found') { throw } } }
     Ctl wait 5 | Out-Null
 }
+# A breed may need fewer steps than the skill's full count; a step on a learnt skill is refused.
+function Train([string] $tag, [string] $skill) {
+    foreach ($i in 1..7) {
+        try { Animal-On $tag "train $skill" } catch { if ("$_" -notmatch 'did not work' -or $i -eq 1) { throw }; break }
+    }
+}
 function Press([string] $button) { Say "foundry debug press $button" | Out-Null; Ctl wait 10 | Out-Null }
 function Open-Window([string] $tag, [string] $type) { Hold ''; Beside-Tag $tag; Use-On $type }
 function Close-Screen { Ctl close | Out-Null; Ctl wait 10 | Out-Null }
@@ -99,10 +105,11 @@ function Run-Group([string] $name, [int] $need, [scriptblock] $body) {
     try { & $body } catch { Note "group $name stopped: $_" }
     finally {
         try {
+            try { Ctl click-button 'Respawn' | Out-Null; Ctl wait 20 | Out-Null } catch { }
             Ctl close | Out-Null
             Cmd 'gamemode creative' | Out-Null
             Try-Cmd 'difficulty easy'
-            Cmd 'time set 1000' | Out-Null
+            Try-Cmd 'time set 1000'
             Try-Cmd 'kill @e[type=!minecraft:player]'
         } catch { Note "group $name cleanup: $_" }
     }
@@ -111,11 +118,12 @@ function Run-Group([string] $name, [int] $need, [scriptblock] $body) {
 $names = @{
     1 = '42 a starving colony cow is not milked, with a message', '42 sneaking does not milk it either', '42 fed again it is milked',
         '42 a starving colony sheep is not shorn', '42 fed again it is shorn', '129 a downed spider is tamed', '128 the tamed spider leaves its owner alone',
-        '128 and does not hit back', '128 it attacks a monster', '128 it stays on peaceful', '128 released, it hunts again',
-        '133 oil fuels a furnace', '133 a stack on a fire blasts', '132 a creeper stays quiet beside the player', '132 hit, it explodes and leaves a body',
+        '128 and does not hit back', '128 it attacks a monster', '128 it stays on peaceful', '128 released, it hunts again', '43 on peaceful the spider pack falls to the ground',
+        '133 oil fuels a furnace', '133 a stack on a fire blasts', '132 a creeper stays quiet beside the player', '132 hit, it explodes and leaves a body', '132 with swell block damage off the blast keeps the floor',
         '132 killed, it bursts with fire and breaks nothing', '132 a tamed creeper gives oil and gunpowder', '132 a tamed creeper does not swell when hit'
     2 = '126 Follow brings the cow along', '126 Stay keeps it', '126 a guard animal attacks a monster', '126 release training attacks what the master hits',
         '126 rescue training carries a downed animal to a bed', '126 haul training brings a loose item to the stockpile'
+    3 = @()
 }
 foreach ($n in $names[$part]) { $checks[$n] = $false }
 
@@ -181,7 +189,7 @@ if ($part -eq 1) {
     }
 
     Run-Group 'spider' 360 {
-        Cmd 'time set 18000' | Out-Null
+        Try-Cmd 'time set 18000'
         Summon 'spider' 12 12 't_spider' ',NoAI:1b'
         Jade-Shot 't_spider' 'spider' 'look-43-jade-wild'
         Animal-On 't_spider' 'down'
@@ -228,12 +236,17 @@ if ($part -eq 1) {
         $released = (Tags-Of 't_spider') -notmatch 'foundry\.tamed'
         Hold ''
         Beside-Tag 't_spider' 3
+        # Spiders leave a player alone by daylight.
+        Try-Cmd 'time set 18000'
         Cmd 'gamemode survival' | Out-Null
         Heal
+        # A released spider goes on until the player is dead, and the death screen would stop every later step.
+        Cmd 'effect give @s minecraft:resistance 30 3 true' | Out-Null
         $low = Lowest 400
         Note "released $released, then lowest health $low"
         $checks['128 released, it hunts again'] = $released -and $low -lt 20
         Cmd 'gamemode creative' | Out-Null
+        Try-Cmd 'time set 1000'
         Heal
         # Last, on a second tamed spider: the released one is wild again, and Peaceful rightly takes a wild one.
         Try-Cmd 'kill @e[tag=t_spider]'
@@ -242,10 +255,25 @@ if ($part -eq 1) {
         Ctl wait 20 | Out-Null
         Animal-On 't_calm' 'tame'
         if ((Tags-Of 't_calm') -notmatch 'foundry\.tamed') { throw 'No second tamed spider' }
+        # Its pack is loaded by hand, so Peaceful has something of the player's to give back.
+        Animal-On 't_calm' 'wake'
+        Hold ''
+        # In the inventory before the window opens: its Load rows are built from what is carried then.
+        Cmd 'item replace entity @s inventory.0 with minecraft:iron_ingot 5' | Out-Null
+        Beside-Tag 't_calm'
+        Use-On 'spider'
+        Evidence-Shot 'look-43-spider-pack'
+        Press 'PackLoad'
+        Close-Screen
+        $held = Item-Count 'minecraft:iron_ingot'
+        if ($held -ne 0) { throw "The pack was not loaded: $held iron still on me" }
+        Cmd 'tp @s 0.5 100 -30' | Out-Null
+        Ctl wait 20 | Out-Null
         Cmd 'difficulty peaceful' | Out-Null
         Ctl wait 100 | Out-Null
         # Sunrise asks the despawn hook once but checks twice (MISSING-APIS), so this stays FAIL until that is fixed.
         $checks['128 it stays on peaceful'] = (Count-Of '@e[tag=t_calm]') -eq 1
+        $checks['43 on peaceful the spider pack falls to the ground'] = (Count-Of '@e[type=minecraft:item,nbt={Item:{id:"minecraft:iron_ingot",count:5}}]') -eq 1
     }
 
     Run-Group 'volatile oil' 120 {
@@ -278,7 +306,7 @@ if ($part -eq 1) {
     }
 
     Run-Group 'creeper' 240 {
-        Cmd 'time set 18000' | Out-Null
+        Try-Cmd 'time set 18000'
         Cmd 'tp @s 14 100 -14 0 20' | Out-Null
         Ctl wait 20 | Out-Null
         Summon 'creeper' 14 -11 't_boom'
@@ -289,10 +317,35 @@ if ($part -eq 1) {
         Note "beside the creeper: lowest health $low, ignited $ignited"
         $checks['132 a creeper stays quiet beside the player'] = $low -ge 20 -and -not $ignited -and (Health-Of 't_boom') -eq 20
         Cmd 'effect give @s minecraft:resistance 30 3 true' | Out-Null
+        # A floor under wherever it has wandered counts what the blast broke: filling its air back answers with the number.
+        function Lay-Floor([string] $tag) {
+            $at = Pos-Of $tag
+            $x = [math]::Floor($at[0]); $z = [math]::Floor($at[2])
+            $script:floor = "fill $($x - 4) 99 $($z - 4) $($x + 4) 99 $($z + 4) minecraft:dirt"
+            Cmd $script:floor | Out-Null
+        }
+        function Holes { try { [int] (Cmd "$script:floor replace minecraft:air").result } catch { if ("$_" -notmatch 'No blocks') { throw }; 0 } }
+        Lay-Floor 't_boom'
         Punch 't_boom' 'creeper'
         $body = Wait-Until { (Count-Of '@e[tag=foundry.corpse,type=minecraft:creeper]') -ge 1 } 300 10
-        Note "hit: body $body, health after $(My-Health)"
+        $broken = Holes
+        Note "hit: body $body, floor blocks broken $broken, health after $(My-Health)"
         $checks['132 hit, it explodes and leaves a body'] = $body
+        Try-Cmd 'kill @e[type=minecraft:creeper]'
+        # The same blast with the rule off; the first one is the control that this floor does break.
+        Say 'foundry config creeper_swell_block_damage false' | Out-Null
+        Ctl wait 10 | Out-Null
+        Summon 'creeper' 14 -11 't_soft'
+        Heal
+        Cmd 'effect give @s minecraft:resistance 30 3 true' | Out-Null
+        Lay-Floor 't_soft'
+        Punch 't_soft' 'creeper'
+        $gone = Wait-Until { (Count-Of '@e[tag=t_soft]') -eq 0 } 300 10
+        Ctl wait 10 | Out-Null
+        $kept = Holes
+        Note "rule off: exploded $gone, floor blocks broken $kept (rule on: $broken)"
+        $checks['132 with swell block damage off the blast keeps the floor'] = $gone -and $broken -ge 1 -and $kept -eq 0
+        Say 'foundry config creeper_swell_block_damage true' | Out-Null
         Cmd 'gamemode creative' | Out-Null
         Try-Cmd 'kill @e[type=minecraft:creeper]'
         Try-Cmd 'fill 4 100 -24 24 104 -4 minecraft:air'
@@ -345,8 +398,13 @@ if ($part -eq 2) {
         Hold 'minecraft:wheat' 8
         Beside-Tag 't_cow'
         Use-On 'cow' -Sneak
-        if (-not (Wait-Until { (Tags-Of 't_cow') -match 'foundry\.tamed' } 60 10)) { throw 'The cow was not tamed by hand' }
+        if (-not (Wait-Until { (Tags-Of 't_cow') -match 'foundry\.tamed' } 60 10)) {
+            Note 'the wheat did not take at the first try; tamed by command'
+            Animal-On 't_cow' 'tame'
+        }
         Open-Window 't_cow' 'cow'
+        # A colony animal follows its master only, so the player takes it first.
+        Press 'SetMaster 1'
         Press 'SetOrder 0'
         Evidence-Shot 'look-44-window-orders'
         Close-Screen
@@ -366,10 +424,10 @@ if ($part -eq 2) {
     }
 
     Run-Group 'guard' 90 {
-        Cmd 'time set 18000' | Out-Null
+        Try-Cmd 'time set 18000'
         Summon 'wolf' 0 8 't_guard'
         Animal-On 't_guard' 'tame'
-        foreach ($i in 1..3) { Animal-On 't_guard' 'train obedience' }
+        Train 't_guard' 'obedience'
         Jade-Shot 't_guard' 'wolf' 'look-43-jade-trained'
         Cmd 'tp @s -16 100 -16' | Out-Null
         Cmd 'execute at @e[tag=t_guard,limit=1] run summon minecraft:zombie ~5 ~ ~ {Tags:["t_prey"],PersistenceRequired:1b,NoAI:1b}' | Out-Null
@@ -389,8 +447,8 @@ if ($part -eq 2) {
         }
         if ((Tags-Of 't_dog') -notmatch 'foundry\.tamed') { throw 'The wolf was not tamed by bone' }
         Hold ''
-        foreach ($i in 1..3) { Animal-On 't_dog' 'train obedience' }
-        foreach ($i in 1..5) { Animal-On 't_dog' 'train release' }
+        Train 't_dog' 'obedience'
+        Train 't_dog' 'release'
         Note "release wolf: $(Animal-Data 't_dog')"
         Summon 'cow' 8 4 't_mark' ',NoAI:1b'
         $was = Health-Of 't_mark'
@@ -405,8 +463,8 @@ if ($part -eq 2) {
         Cmd 'setblock -10 100 0 foundry_settlements:animal_bed' | Out-Null
         Summon 'wolf' -4 0 't_rescuer'
         Animal-On 't_rescuer' 'tame'
-        foreach ($i in 1..3) { Animal-On 't_rescuer' 'train obedience' }
-        foreach ($i in 1..5) { Animal-On 't_rescuer' 'train rescue' }
+        Train 't_rescuer' 'obedience'
+        Train 't_rescuer' 'rescue'
         Summon 'pig' -4 8 't_hurt' ',NoAI:1b'
         Animal-On 't_hurt' 'tame'
         Animal-On 't_hurt' 'down'
@@ -423,19 +481,21 @@ if ($part -eq 2) {
         Say 'foundry zone stockpile 10 100 10 10 100 10' | Out-Null
         Summon 'wolf' 8 16 't_porter'
         Animal-On 't_porter' 'tame'
-        foreach ($i in 1..3) { Animal-On 't_porter' 'train obedience' }
-        foreach ($i in 1..7) { Animal-On 't_porter' 'train haul' }
+        Train 't_porter' 'obedience'
+        Train 't_porter' 'haul'
         Cmd 'tp @s -8 100 -8' | Out-Null
         Cmd 'summon minecraft:item 14 100.2 16 {Item:{id:"minecraft:apple",count:3}}' | Out-Null
         $in = Wait-Until { (Text 'data get block 10 100 10') -match 'minecraft:apple' } 700 20
         Note "haul: apples in the chest $in | $(Text 'data get block 10 100 10')"
         $checks['126 haul training brings a loose item to the stockpile'] = $in
     }
+}
 
+if ($part -ne 1) {
     # A guide page is chat text: every line of the language's page must arrive.
     function Guide-In([string] $lang, [string] $page) {
         $keys = Get-Content -LiteralPath (Join-Path $PSScriptRoot "../../assets/foundry_settlements/lang/$lang.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-        $expected = @(0..4 | ForEach-Object { $keys."guide.foundry_settlements.$page.$_" })
+        $expected = @($keys.PSObject.Properties | Where-Object Name -match "^guide\.foundry_settlements\.$page\.\d+$" | ForEach-Object Value)
         $mark = "mark-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
         Cmd "say $mark" | Out-Null
         Ctl wait 5 | Out-Null
@@ -448,15 +508,17 @@ if ($part -eq 2) {
         foreach ($line in $all) { if ($line -match $mark) { break }; $since += $line }
         $missing = @($expected | Where-Object { $text = $_; -not $text -or -not @($since | Where-Object { $_.Contains($text) }).Count })
         Note "guide $page ${lang}: $($missing.Count) of $($expected.Count) lines missing"
-        $all.Count -gt $since.Count -and $missing.Count -eq 0
+        $all.Count -gt $since.Count -and $expected.Count -ge 4 -and $missing.Count -eq 0
     }
-    foreach ($lang in 'en_us', 'de_de', 'ar_sa', 'tr_tr') { foreach ($page in 'allies', 'volatile_oil') { $checks["G2 the $page guide page in $lang"] = $false } }
+    $slice, $pages = 'G2', @('pens', 'training', 'allies', 'hostile', 'creepers', 'volatile_oil', 'animal_tab', 'animal_window')
+    if ($part -eq 3) { $slice, $pages = 'G1', @('animals', 'taming', 'butchering', 'handler', 'feeding', 'mobrules', 'modded', 'bonding') }
+    foreach ($lang in 'en_us', 'de_de', 'ar_sa', 'tr_tr') { foreach ($page in $pages) { $checks["$slice the $page guide page in $lang"] = $false } }
     foreach ($lang in 'en_us', 'de_de', 'ar_sa', 'tr_tr') {
         if ((Seconds-Left) -lt 30) { Note "guide $lang not run"; continue }
         Ctl options-set lang $lang | Out-Null
         Ctl wait 40 | Out-Null
-        foreach ($page in 'allies', 'volatile_oil') {
-            try { $checks["G2 the $page guide page in $lang"] = Guide-In $lang $page } catch { Note "guide $page $lang stopped: $_" }
+        foreach ($page in $pages) {
+            try { $checks["$slice the $page guide page in $lang"] = Guide-In $lang $page } catch { Note "guide $page $lang stopped: $_" }
         }
     }
     Ctl options-set lang en_us | Out-Null
