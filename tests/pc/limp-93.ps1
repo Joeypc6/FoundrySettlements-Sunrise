@@ -110,6 +110,39 @@ if ($there) {
     $down = (Count-Entity $res) -eq 1 -and (Lies)
     Note "after the blows: lying $down; blows on legs or feet $(Leg-Hits)"
     $checks['the hurt resident lies down after more blows'] = $down
+    if ($down) {
+        # Turned to 0 its head is to the south (+z): the feet to the north, its left to the west (-x).
+        Try-Cmd "tp $res ~ ~ ~ 0 0"
+        Ctl wait 40 | Out-Null
+        # The saved body says which parts it still has; the debug boxes leave out the lost ones.
+        Note "the downed resident: $((Cmd "data get entity $res").chat -join ' ')"
+        $p = Entity-Pos $res
+        Cmd 'gamemode spectator' | Out-Null
+        Aim $p[0] ($p[1] + 1.2) ($p[2] + 0.05) @($p[0], $p[1], $p[2])
+        Ctl wait 40 | Out-Null
+        Clean-Shot 'down-top-0'
+        Cmd 'gamemode creative' | Out-Null
+        # A blow from beside at a point of the drawn body (`side` -1 from the west, 1 from the east); what was told.
+        function Poke([int] $side, [double] $dx, [double] $dz) {
+            Try-Cmd "data merge entity $res {Health:20f}"
+            Go ($p[0] + 2 * $side) $p[1] ($p[2] + $dz) (90 * $side) 30
+            Ctl look-at ($p[0] + $dx) ($p[1] + 0.15) ($p[2] + $dz) | Out-Null
+            Ctl wait 3 | Out-Null
+            $mark = Mark-Chat
+            Ctl attack | Out-Null
+            Ctl wait 25 | Out-Null
+            foreach ($part in 'Left arm', 'Right arm', 'Left hand', 'Right hand', 'Left leg', 'Right leg', 'Left foot', 'Right foot', 'Torso', 'Head', 'Neck') {
+                if (Told-Since $mark "Hit $part") { return $part }
+            }
+            'nothing'
+        }
+        $left = Poke -1 -0.31 0.1
+        $right = Poke 1 0.31 0.1
+        $foot = Poke -1 -0.11 -0.75
+        Note "a blow at the drawn left arm: $left; at the right arm: $right; at the left foot, past the 0.6 pick box: $foot"
+        $checks['a blow at the drawn left arm is told as the left arm'] = $left -eq 'Left arm'
+        $checks['a blow at the drawn right arm is told as the right arm'] = $right -eq 'Right arm'
+    }
 }
 foreach ($k in $checks.Keys) { Note ("LIMP93 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = -not ($checks.Values -contains $false)
