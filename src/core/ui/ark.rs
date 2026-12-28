@@ -93,9 +93,9 @@ fn ark(b: &mut Rows) {
             let (state, tone) = if stable {
                 (Txt::key("ui.foundry_settlements.ark_ready"), Tone::Good)
             } else {
-                (Txt::from(line!("ui.foundry_settlements.ark_running", "Stable in %s hours; waves so far: %s", hours, s.wave)), Tone::Ink)
+                (Txt::from(line!("ui.foundry_settlements.ark_running", "Hours until stable: %s; waves so far: %s", hours, s.wave)), Tone::Ink)
             };
-            let early = (!stable).then(|| Txt::from(line!("message.foundry_settlements.ark_not_ready", "The Aether Reactor needs %s more hours.", hours)));
+            let early = (!stable).then(|| Txt::from(line!("message.foundry_settlements.ark_not_ready", "Hours the Aether Reactor still needs: %s.", hours)));
             let why = early.or(missing);
             let launch = button("ark_launch", LAUNCH).marked(denied.is_none() && why.is_none()).unless(why).denied(denied.as_ref());
             b.entry(reactor, state, Txt::lit(""), tone, None, vec![launch, button("ark_stop", STOP).denied(denied.as_ref())]);
@@ -137,10 +137,11 @@ fn chronicle(b: &mut Rows) {
 /// A page of the Victory Chronicle, line by line.
 pub fn lines(v: &Victory) -> Vec<crate::core::Line> {
     let names = |list: &[String]| if list.is_empty() { "-".to_owned() } else { list.join(", ") };
+    let leader = if v.leader.is_empty() { names(&[]) } else { v.leader.clone() };
     vec![
         match v.means {
-            Means::Ark => line!("ui.foundry_settlements.chronicle_ark", "%s, led by %s, left on day %s with its own Aether Ark.", v.settlement.clone(), names(std::slice::from_ref(&v.leader)), v.at / MC_DAY + 1),
-            Means::Dormant => line!("ui.foundry_settlements.chronicle_dormant", "%s, led by %s, left on day %s with the dormant ark.", v.settlement.clone(), names(std::slice::from_ref(&v.leader)), v.at / MC_DAY + 1),
+            Means::Ark => line!("ui.foundry_settlements.chronicle_ark", "%s, led by %s, left on day %s with its own Aether Ark.", v.settlement.clone(), leader, v.at / MC_DAY + 1),
+            Means::Dormant => line!("ui.foundry_settlements.chronicle_dormant", "%s, led by %s, left on day %s with the dormant ark.", v.settlement.clone(), leader, v.at / MC_DAY + 1),
         },
         line!("ui.foundry_settlements.chronicle_launched", "Launched (%s): %s", v.launched.len() as u32, names(&v.launched)),
         line!("ui.foundry_settlements.chronicle_days", "Days survived: %s. Peak wealth: %s", v.days, v.peak_wealth),

@@ -528,7 +528,11 @@ impl Camp {
             return Err(line!("message.foundry_settlements.party_danger", "Nobody wants a party with danger about."));
         }
         if self.social.next_party > now + PARTY_CALL {
-            return Err(line!("message.foundry_settlements.party_soon", "The last party is not long past."));
+            let hours = (self.social.next_party - now - PARTY_CALL).div_ceil(1_000);
+            if hours == 1 {
+                return Err(line!("message.foundry_settlements.party_soon_one", "People want no party yet; ask again in about an hour."));
+            }
+            return Err(line!("message.foundry_settlements.party_soon", "People want no party yet; ask again in about %s hours.", hours));
         }
         if !self.start_party(w, now) {
             return Err(line!("message.foundry_settlements.party_few", "Not enough people have time for a party (%s are needed).", PARTY_MIN));

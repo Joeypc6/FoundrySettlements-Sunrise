@@ -600,6 +600,7 @@ impl Hooks for Mod {
         engine::mob_wounds::client_tick(host);
         engine::animals::lying_client::client_tick(host);
         engine::burns::client_tick(host);
+        engine::lights::client_tick(host);
         engine::jade::client_tick(host);
         engine::titles::client_tick(host);
         engine::keys::client_tick(host);

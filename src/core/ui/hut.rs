@@ -332,7 +332,7 @@ fn requests(b: &mut Rows, w: &Workplace, live: &Live) {
             RequestStatus::Fulfilled => line!("screen.foundry_settlements.req_done", "Delivered"),
             RequestStatus::Cancelled => line!("screen.foundry_settlements.req_cancelled", "Withdrawn"),
         };
-        let title = Txt::from(line!("screen.foundry_settlements.req_name", "%s x%s", m::item_name(&r.item), r.qty));
+        let title = Txt::from(line!("screen.foundry_settlements.req_name", "%s x%s", super::orders::asked_item(r), r.qty));
         // A left press hands it in, a right one withdraws it.
         let options = vec![
             Opt::new(key("req_hand_in"), Click::Request(r.id)).tip(key("req_hand_in_tip")),

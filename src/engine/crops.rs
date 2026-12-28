@@ -296,7 +296,7 @@ fn crop_lines(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> Option<Vec<Li
     };
     let freeze = CROP_CFG.lock().unwrap_or_else(|e| e.into_inner()).winter_freeze;
     let (temp_c, light) = crop_air(pos, level.can_see_sky(host, pos) == Some(true), raw_light, freeze, &green);
-    Some(vec![core::jade_status(def, age, temp_c, light, &bed), bed.line()])
+    Some(core::jade_card(def, age, temp_c, light, &bed))
 }
 
 #[cfg(test)]

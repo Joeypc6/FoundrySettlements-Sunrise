@@ -252,8 +252,8 @@ fn every_order_of_the_console_has_its_control() {
         (click(CommsClick::Count), true, ""),
         (click(CommsClick::Load), true, ""),
         (click(CommsClick::Clear), true, ""),
-        (click(CommsClick::Launch(Launch::Goods { dest: Dest::Colony(2), goods: load.clone() })), true, "Uses 1 Cargo Pods"),
-        (click(CommsClick::Launch(Launch::Goods { dest: Dest::Faction(ally), goods: load })), true, "Uses 1 Cargo Pods"),
+        (click(CommsClick::Launch(Launch::Goods { dest: Dest::Colony(2), goods: load.clone() })), true, "Uses Cargo Pods: 1"),
+        (click(CommsClick::Launch(Launch::Goods { dest: Dest::Faction(ally), goods: load })), true, "Uses Cargo Pods: 1"),
         (click(CommsClick::Launch(Launch::Caravan(1))), false, ""),
         (click(CommsClick::Pods { id: 1, wait: false }), true, ""),
         (click(CommsClick::Pods { id: 2, wait: true }), true, "until you launch it"),
@@ -322,7 +322,7 @@ fn every_ark_order_has_its_control() {
     camp.colonists[2].on_caravan = Some(1);
     let people = [(click(ark::PASSENGER, aboard), true, "Boards"), (click(ark::PASSENGER, ashore), true, "Stays"), (click(ark::PASSENGER, away), false, "cannot board")];
     expect(&camp, screen, owner, &people);
-    expect(&camp, screen, owner, &[(click(ark::LAUNCH, 0), false, "40 more hours"), (click(ark::STOP, 0), true, ""), (Click::Open(Screen::Caravans), true, "")]);
+    expect(&camp, screen, owner, &[(click(ark::LAUNCH, 0), false, "still needs: 40"), (click(ark::STOP, 0), true, ""), (Click::Open(Screen::Caravans), true, "")]);
     camp.rt.last_tick = Some(NOW + 50 * MC_HOUR);
     expect(&camp, screen, owner, &[(click(ark::LAUNCH, 0), false, "11 of 12")]);
     survey(&mut camp, 12);

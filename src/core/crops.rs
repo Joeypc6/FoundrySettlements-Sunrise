@@ -320,7 +320,7 @@ pub fn jade_status(def: &CropDef, age: u8, temp_c: f32, light: u8, bed: &Bed) ->
     if age >= def.max_age {
         return line!("message.foundry_settlements.jade_crop_mature", "Mature (100%)");
     }
-    let pct = ((f32::from(age) / f32::from(def.max_age.max(1))) * 100.0).round() as u32;
+    let pct = u32::from(age) * 100 / u32::from(def.max_age.max(1));
     if matches!(bed, Bed::Basin { speed } if *speed <= 0.0) {
         line!("message.foundry_settlements.jade_crop_unpowered", "Growth %s%% - Basin has no power", pct)
     } else if temp_c <= def.min_temp_c {
@@ -334,6 +334,14 @@ pub fn jade_status(def: &CropDef, age: u8, temp_c: f32, light: u8, bed: &Bed) ->
     } else {
         line!("message.foundry_settlements.jade_crop_growing", "Growth %s%%", pct)
     }
+}
+
+/// Jade's lines on a crop; it shows the plain growth of vanilla crops itself, so ours only adds what holds them back.
+pub fn jade_card(def: &CropDef, age: u8, temp_c: f32, light: u8, bed: &Bed) -> Vec<Line> {
+    let status = jade_status(def, age, temp_c, light, bed);
+    let plain = matches!(status.key, "message.foundry_settlements.jade_crop_mature" | "message.foundry_settlements.jade_crop_growing");
+    let shown = plain && def.id.starts_with("minecraft:");
+    (!shown).then_some(status).into_iter().chain([bed.line()]).collect()
 }
 
 /// Look up a crop definition by block id (e.g. `"minecraft:wheat"`).

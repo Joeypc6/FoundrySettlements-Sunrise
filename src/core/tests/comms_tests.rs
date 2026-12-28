@@ -122,8 +122,10 @@ fn comms_aid_comes_only_from_an_ally_in_a_raid_and_only_every_second_day() {
     let aid = camp.comms.aid.unwrap();
     assert!((1_000 + AID_TRAVEL..1_000 + 2 * AID_TRAVEL).contains(&aid.at) && (3..=6).contains(&aid.count));
     camp.comms_step(&mut m, aid.at);
-    let fighters = camp.trade.guests.iter().filter(|g| g.role == Role::Fighter).count();
-    assert_eq!(fighters as u32, aid.count);
+    let fighters: Vec<u128> = camp.trade.guests.iter().filter(|g| g.role == Role::Fighter).map(|g| g.uuid).collect();
+    assert_eq!(fighters.len() as u32, aid.count);
+    let colour = camp.factions.get(id).unwrap().kind.colour();
+    assert!(m.armed.len() == fighters.len() && fighters.iter().all(|f| m.armed[f] == colour), "each comes armed, in its faction's colour");
     camp.factions.set(id, 100.0);
     assert_eq!(camp.call_aid(OWNER, id, aid.at).unwrap_err().key, "message.foundry_settlements.aid_tired");
     assert!(camp.aid_refusal(id, 1_000 + AID_COOLDOWN).is_none());
@@ -140,7 +142,7 @@ fn comms_fighters_go_for_raiders_and_leave_when_the_raid_is_over() {
     assert!(!camp.fighter_step(&mut m, 1_001, [0.5, 64.0, 0.5]));
     assert_eq!(m.walk.get(&1_001), Some(&[20, 64, 0]));
     assert!(!camp.fighter_step(&mut m, 1_001, [19.5, 64.0, 0.5]));
-    assert_eq!(m.hurt.len(), 1, "it hits what stands beside it");
+    assert_eq!((m.hurt.len(), &m.swings[..]), (1, &[1_001][..]), "it hits what stands beside it, and its arm is seen to swing");
     camp.raids.active = None;
     assert!(camp.fighter_step(&mut m, 1_001, [19.5, 64.0, 0.5]));
 }

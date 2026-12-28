@@ -528,6 +528,22 @@ fn hazard_vault_waits_for_ground_and_keeps_out_of_sight_and_off_claims() {
 }
 
 #[test]
+fn hazard_vault_is_buried_among_ore_deposits_but_not_in_somebody_s_wall() {
+    let below = vaulted().0.built[0].at;
+    for (id, built) in [("foundry_settlements:compacted_steel", 1), ("foundry_settlements:deepslate_silver_ore", 1), ("minecraft:iron_ore", 1), ("minecraft:bricks", 0)] {
+        let mut w = EventMockWorld { live: true, ..Default::default() };
+        for x in -40..40 {
+            for z in -40..40 {
+                w.blocks.insert([below[0] + x, below[1] + 1, below[2] + z], id.into());
+            }
+        }
+        let mut vaults = Vaults::default();
+        vaults.step(&mut [], &mut w, &[explorer(60)], true);
+        assert_eq!((vaults.built.len(), vaults.barren.len()), (built, 1 - built), "{id}");
+    }
+}
+
+#[test]
 fn hazard_vault_is_found_from_any_height() {
     let at = |y: i32| {
         let mut who = explorer(60);

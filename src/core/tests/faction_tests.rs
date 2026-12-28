@@ -28,6 +28,17 @@ fn seed_is_deterministic_and_has_every_faction() {
 }
 
 #[test]
+fn a_faction_is_found_by_the_word_a_command_can_hold() {
+    let mut b = book();
+    b.list[0].name = "Willow Song Tribe".into();
+    b.list[1].name = "Tinkers' League".into();
+    for (word, id) in [("Willow_Song_Tribe", 0), ("willow song tribe", 0), ("Tinkers_League", 1), ("Tinkers' League", 1), ("1", 1)] {
+        assert_eq!(b.find(word).map(|f| f.id), Some(id), "{word}");
+    }
+    assert!(b.find("Willow").is_none());
+}
+
+#[test]
 fn status_hysteresis() {
     let mut b = book();
     let st = |b: &mut FactionBook, v: f32| b.set(0, v).unwrap();

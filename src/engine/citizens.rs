@@ -1728,66 +1728,12 @@ fn looks(host: &mut dyn ServerHost, level: LevelRef, time: u64) -> Looks {
             // KIDNAP K7b (begin): render rumour carriers (caravan lead trader, traveller, messenger) with the "?" mark.
             if let Some(c) = camp.trade.caravan.as_ref() {
                 if let Some(e) = level.entity_by_uuid(host, EntityUuid(c.uuid)) {
-                    let (female, variant, suffix) = look_traits(&c.name, c.uuid);
-                    all.push(Look {
-                        id: e.id().get(),
-                        job: "none".to_owned(),
-                        female,
-                        variant,
-                        suffix,
-                        hand: String::new(),
-                        main_stack: None,
-                        off_stack: None,
-                        head_stack: None,
-                        armour: Vec::new(),
-                        working: false,
-                        meta: Vec::new(),
-                        pose: 0,
-                        act: 0,
-                        action: 0,
-                        action_ticks: 0,
-                        outfit: false,
-                        brk: 0,
-                        garments: Vec::new(),
-                        limbs: Vec::new(),
-                        limp: 0,
-                        wounds: Vec::new(),
-                        bleed: 0,
-                        bed: 0,
-                        mark: u8::from(crate::core::rumour::is_carrier(camp, c.uuid)),
-                    });
+                    all.push(visitor_look(host, e, &c.name, c.uuid, crate::core::rumour::is_carrier(camp, c.uuid), time));
                 }
             }
             if let Some(v) = camp.visitor.as_ref() {
                 if let Some(e) = level.entity_by_uuid(host, EntityUuid(v.uuid)) {
-                    let (female, variant, suffix) = look_traits(&v.name, v.uuid);
-                    all.push(Look {
-                        id: e.id().get(),
-                        job: "none".to_owned(),
-                        female,
-                        variant,
-                        suffix,
-                        hand: String::new(),
-                        main_stack: None,
-                        off_stack: None,
-                        head_stack: None,
-                        armour: Vec::new(),
-                        working: false,
-                        meta: Vec::new(),
-                        pose: 0,
-                        act: 0,
-                        action: 0,
-                        action_ticks: 0,
-                        outfit: false,
-                        brk: 0,
-                        garments: Vec::new(),
-                        limbs: Vec::new(),
-                        limp: 0,
-                        wounds: Vec::new(),
-                        bleed: 0,
-                        bed: 0,
-                        mark: u8::from(crate::core::rumour::is_carrier(camp, v.uuid)),
-                    });
+                    all.push(visitor_look(host, e, &v.name, v.uuid, crate::core::rumour::is_carrier(camp, v.uuid), time));
                 }
             }
             for g in &camp.trade.guests {
@@ -1795,34 +1741,7 @@ fn looks(host: &mut dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     continue;
                 }
                 let Some(e) = level.entity_by_uuid(host, EntityUuid(g.uuid)) else { continue };
-                let (female, variant, suffix) = look_traits(&g.name, g.uuid);
-                all.push(Look {
-                    id: e.id().get(),
-                    job: "none".to_owned(),
-                    female,
-                    variant,
-                    suffix,
-                    hand: String::new(),
-                    main_stack: None,
-                    off_stack: None,
-                    head_stack: None,
-                    armour: Vec::new(),
-                    working: false,
-                    meta: Vec::new(),
-                    pose: 0,
-                    act: 0,
-                    action: 0,
-                    action_ticks: 0,
-                    outfit: false,
-                    brk: 0,
-                    garments: Vec::new(),
-                    limbs: Vec::new(),
-                    limp: 0,
-                    wounds: Vec::new(),
-                    bleed: 0,
-                    bed: 0,
-                    mark: u8::from(crate::core::rumour::is_carrier(camp, g.uuid)),
-                });
+                all.push(visitor_look(host, e, &g.name, g.uuid, crate::core::rumour::is_carrier(camp, g.uuid), time));
             }
             // KIDNAP K7b (end)
             // KIDNAP K10: render turned raiders with their saved colonist look and body_look.
@@ -2000,6 +1919,29 @@ pub(super) fn worn_from_stack(host: &dyn Host, slot: u8, stack: &ItemStack) -> O
         _ => -1,
     };
     Some(Worn { slot, item, asset, color })
+}
+
+/// Who only passes through: its own face and what its entity holds and wears.
+fn visitor_look(host: &dyn Host, e: EntityRef, name: &str, uuid: u128, carrier: bool, time: u64) -> Look {
+    let living = host.living(e);
+    let equipment = |slot| living.and_then(|l| l.with_equipment(host, slot, |v| v.project()).flatten());
+    let (female, variant, suffix) = look_traits(name, uuid);
+    let main_stack = equipment(EquipmentSlot::MainHand);
+    let (action, action_ticks) = event_cue(uuid, time).unwrap_or((0, 0));
+    Look {
+        female,
+        variant,
+        suffix,
+        hand: main_stack.as_ref().and_then(|st| st.item().id(host).map(str::to_owned)).unwrap_or_default(),
+        main_stack,
+        off_stack: equipment(EquipmentSlot::OffHand),
+        head_stack: equipment(EquipmentSlot::Head),
+        armour: living.map(|living| worn(host, living)).unwrap_or_default(),
+        action,
+        action_ticks,
+        mark: u8::from(carrier),
+        ..default_look(e.id().get())
+    }
 }
 
 /// Server: the armour a colonist wears, with each piece's equipment asset and dye.
