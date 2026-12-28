@@ -1,10 +1,10 @@
 # #43 and #44, what the earlier animal runs had not covered, and the starving-milking refusal (#42). Dot-sourced by the
 # maintainer's game driver in -Mode scenario. Fresh flat world, op player, a stone floor, no colonists (none competes
 # with an animal's work). $env:AN_PART = 1 (milking, hostile taming and allegiance, volatile oil, creeper livestock)
-# or 2 (trained behaviours, and the animal guide pages). `look-*` pictures must be looked at.
+# or 2 (trained behaviours, and the later animal guide pages) or 3 (the first animal guide pages). Look at `look-*`.
 
 $part = [int] $env:AN_PART
-if ($part -notin 1, 2) { throw 'AN_PART must be 1 or 2' }
+if ($part -notin 1, 2, 3) { throw 'AN_PART must be 1, 2 or 3' }
 $evidence = Join-Path $PSScriptRoot '../evidence/animals-4344'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
@@ -123,6 +123,7 @@ $names = @{
         '132 killed, it bursts with fire and breaks nothing', '132 a tamed creeper gives oil and gunpowder', '132 a tamed creeper does not swell when hit'
     2 = '126 Follow brings the cow along', '126 Stay keeps it', '126 a guard animal attacks a monster', '126 release training attacks what the master hits',
         '126 rescue training carries a downed animal to a bed', '126 haul training brings a loose item to the stockpile'
+    3 = @()
 }
 foreach ($n in $names[$part]) { $checks[$n] = $false }
 
@@ -488,11 +489,13 @@ if ($part -eq 2) {
         Note "haul: apples in the chest $in | $(Text 'data get block 10 100 10')"
         $checks['126 haul training brings a loose item to the stockpile'] = $in
     }
+}
 
+if ($part -ne 1) {
     # A guide page is chat text: every line of the language's page must arrive.
     function Guide-In([string] $lang, [string] $page) {
         $keys = Get-Content -LiteralPath (Join-Path $PSScriptRoot "../../assets/foundry_settlements/lang/$lang.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-        $expected = @(0..4 | ForEach-Object { $keys."guide.foundry_settlements.$page.$_" })
+        $expected = @($keys.PSObject.Properties | Where-Object Name -match "^guide\.foundry_settlements\.$page\.\d+$" | ForEach-Object Value)
         $mark = "mark-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
         Cmd "say $mark" | Out-Null
         Ctl wait 5 | Out-Null
@@ -505,16 +508,17 @@ if ($part -eq 2) {
         foreach ($line in $all) { if ($line -match $mark) { break }; $since += $line }
         $missing = @($expected | Where-Object { $text = $_; -not $text -or -not @($since | Where-Object { $_.Contains($text) }).Count })
         Note "guide $page ${lang}: $($missing.Count) of $($expected.Count) lines missing"
-        $all.Count -gt $since.Count -and $missing.Count -eq 0
+        $all.Count -gt $since.Count -and $expected.Count -ge 4 -and $missing.Count -eq 0
     }
-    $pages = 'pens', 'training', 'allies', 'hostile', 'creepers', 'volatile_oil', 'animal_tab', 'animal_window'
-    foreach ($lang in 'en_us', 'de_de', 'ar_sa', 'tr_tr') { foreach ($page in $pages) { $checks["G2 the $page guide page in $lang"] = $false } }
+    $slice, $pages = 'G2', @('pens', 'training', 'allies', 'hostile', 'creepers', 'volatile_oil', 'animal_tab', 'animal_window')
+    if ($part -eq 3) { $slice, $pages = 'G1', @('animals', 'taming', 'butchering', 'handler', 'feeding', 'mobrules', 'modded', 'bonding') }
+    foreach ($lang in 'en_us', 'de_de', 'ar_sa', 'tr_tr') { foreach ($page in $pages) { $checks["$slice the $page guide page in $lang"] = $false } }
     foreach ($lang in 'en_us', 'de_de', 'ar_sa', 'tr_tr') {
         if ((Seconds-Left) -lt 30) { Note "guide $lang not run"; continue }
         Ctl options-set lang $lang | Out-Null
         Ctl wait 40 | Out-Null
         foreach ($page in $pages) {
-            try { $checks["G2 the $page guide page in $lang"] = Guide-In $lang $page } catch { Note "guide $page $lang stopped: $_" }
+            try { $checks["$slice the $page guide page in $lang"] = Guide-In $lang $page } catch { Note "guide $page $lang stopped: $_" }
         }
     }
     Ctl options-set lang en_us | Out-Null
