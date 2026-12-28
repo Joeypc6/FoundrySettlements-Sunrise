@@ -196,7 +196,7 @@ fn sand_in(m: &Mock, at: Pos) -> bool {
 #[test]
 fn a_machine_that_refuses_a_batch_is_left_for_another() {
     let (mut m, mut camp) = two_machines("minecraft:furnace", "minecraft:furnace");
-    m.full.insert(NEAR);
+    m.full.push(NEAR);
     assert!(run(&mut camp, &mut m, 600, |_, m| sand_in(m, FAR)));
 }
 

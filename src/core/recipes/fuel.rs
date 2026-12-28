@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::jobs::{CraftError, CraftStep, StepKind};
-use super::machines::{self, Machines};
+use super::machines::{MachineRow, Machines};
 use super::run::MachineBatch;
 use crate::core::animals::volatile_oil::{self, VOLATILE_OIL};
 use crate::core::camp::Camp;

@@ -124,7 +124,7 @@ fn full() -> Camp {
     c.heating.coolers.push(([1, 64, 1], super::heating::Source2::Ice, NOW - 70));
     c.research.last_unit = NOW - 11;
     c.research.active.push(super::research_tree::Active { id: "x".into(), units_left: 3, started: NOW - 400, paid: Vec::new() });
-    let batch = super::recipes::run::MachineBatch { machine: "minecraft:furnace".into(), inputs: Vec::new(), outputs: Vec::new(), ticks: 200, powered: false, reusable: Vec::new(), fuel: None };
+    let batch = super::recipes::run::MachineBatch { machine: "minecraft:furnace".into(), inputs: Vec::new(), outputs: Vec::new(), ticks: 200, powered: false, runs: 1, planned_on: None, reusable: Vec::new(), fuel: None };
     c.start_machine_run(batch);
     c.machine_runs[0].since = NOW - 12;
     c.mine_sites.push(super::mine_site::SiteState { revisit: NOW + 300, ..Default::default() });

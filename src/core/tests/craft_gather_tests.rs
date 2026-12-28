@@ -313,6 +313,8 @@ fn what_the_furnaces_hold_is_waited_for_unless_a_craft_batch_owns_it() {
         outputs: vec![(ingot.into(), 2)],
         ticks: 400,
         powered: false,
+        runs: 1,
+        planned_on: None,
         reusable: Vec::new(),
         fuel: None,
     });
