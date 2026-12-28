@@ -431,12 +431,16 @@ if ($part -eq 1) {
     Sprint 400
     function Rival-Down { (Count-Entity '@e[tag=fs_rival,tag=foundry_laid_down]') -gt 0 }
     $down = $false
+    # The blows come from something on the ground, so they find the legs and seldom anything that kills.
+    $feet = Entity-Pos '@e[tag=fs_rival,limit=1]'
+    Cmd "summon minecraft:armor_stand $($feet[0]) $($feet[1]) $($feet[2]) {Marker:1b,Invisible:1b,Tags:[`"fs_low`"]}" | Out-Null
     foreach ($blow in 1..25) {
         Try-Cmd 'data merge entity @e[tag=fs_rival,limit=1] {Health:20f}'
-        Try-Cmd 'damage @e[tag=fs_rival,limit=1] 6 minecraft:mob_attack'
+        Try-Cmd 'damage @e[tag=fs_rival,limit=1] 6 minecraft:mob_attack by @e[tag=fs_low,limit=1]'
         Ctl wait 30 | Out-Null
         if (Rival-Down) { $down = $true; break }
     }
+    Cmd 'kill @e[tag=fs_low]' | Out-Null
     Check "Rival's colonist is down when the party gets there" $down
     foreach ($leg in 1..6) {
         Sprint 1000
