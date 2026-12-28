@@ -6466,5 +6466,13 @@
   "ui.foundry_settlements.tutorial_dark": "Bir lamba veya makine sönük. Panel, kablo ve lamba yan yana değmeli; köşeden köşeye bağlantı olmaz. Güneş paneli gün ışığı ve açık gökyüzü ister.",
   "screen.foundry_settlements.flow_bandaged": "Sarılı",
   "thought.foundry_settlements.tainted_clothes": "Lekeli giysiler",
-  "message.foundry_settlements.animal_starving": "Açlıktan bitkin bir hayvan hiçbir şey vermez."
+  "message.foundry_settlements.animal_starving": "Açlıktan bitkin bir hayvan hiçbir şey vermez.",
+  "subtitles.foundry_settlements.raid_horn": "Baskın borusu çalıyor",
+  "subtitles.foundry_settlements.victory_fanfare": "Zafer borusu çalıyor",
+  "subtitles.foundry_settlements.raid_music": "Baskın müziği çalıyor",
+  "subtitles.foundry_settlements.victory_music": "Zafer müziği çalıyor",
+  "subtitles.foundry_settlements.raid_warning": "Baskın uyarısı çalıyor",
+  "subtitles.foundry_settlements.barbarian_say": "Barbar homurdanıyor",
+  "subtitles.foundry_settlements.barbarian_hurt": "Barbar yaralanıyor",
+  "subtitles.foundry_settlements.barbarian_death": "Barbar ölüyor"
 }

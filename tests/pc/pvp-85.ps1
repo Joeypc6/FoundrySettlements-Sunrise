@@ -6,8 +6,12 @@
 #   2: a hut door broken (repair ghost), the stores sacked and plundered, a downed colonist carried off, arson off and on.
 #   3: (needs Frontier, -ExtraSmods) a downed colonist close up, the R map marker, three attackers, a captive and its
 #      ransom, then Home raids Rival and the loot arrives.
+#   4: (needs Frontier) Home takes a downed Rival colonist: the R marker from the attacker's side, the captive in Home's
+#      prison, the price Home asks and the mood after the raid.
+#   5: a store walled in all round that the party has to break into, and the defender's mood. The horn and its
+#      subtitle can't be checked: the test game has no sound, and Sunrise shows no subtitle for a sound it skips.
 # Not covered: two players over LAN. A ransom can't be paid with one player: only the captor colony's own people can
-# ask a price for a colony's captive.
+# ask a price for a colony's captive, and nobody but its owner can give a player a rank in Rival.
 
 $part = if ($env:PVP_PART) { [int] $env:PVP_PART } else { 1 }
 $evidence = Join-Path $PSScriptRoot '../evidence/pvp-85'
@@ -51,7 +55,7 @@ function Ring([string] $block) {
     foreach ($wall in '-8 -60 -8 8 -56 -8', '-8 -60 8 8 -56 8', '-8 -60 -7 -8 -56 7', '8 -60 -7 8 -56 7') { Cmd "fill $wall $block" | Out-Null }
 }
 # Over the colony, in spectator: a spectator is nobody's foe.
-function Watch-Home { Cmd 'gamemode spectator' | Out-Null; Go 14 -48 0 90 60 }
+function Watch-Home { Try-Cmd 'gamemode spectator'; Go 14 -48 0 90 60 }
 # Sends Rival's party and runs the travel; true when the arrival is told.
 function Send-Party([int] $guards, [string] $label) {
     $mark = Mark-Chat
@@ -275,7 +279,7 @@ if ($part -eq 1) {
     Ctl wait 20 | Out-Null
     Evidence-Shot 'pvp85-guide'
     Ctl close | Out-Null
-} else {
+} elseif ($part -eq 3) {
     $mods = @((Get-Content -LiteralPath (Join-Path $build 'native-mods.json') -Raw | ConvertFrom-Json).libraries | ForEach-Object { $_.mod })
     if ($mods -notcontains 'frontier') { throw "Part 3 needs Frontier; the build holds: $($mods -join ', ')" }
     # Rival's owner is never online: the long grace keeps it open to raids through the sprints.
@@ -374,4 +378,156 @@ if ($part -eq 1) {
     Evidence-Shot 'pvp85-loot-home'
     foreach ($who in $party) { Note (Answer "foundry pvpraid pick $who") }
     Refused 'the raided colony is protected by the target cooldown' 'foundry pvpraid launch Rival' 'protected by its recent raid cooldown'
+} elseif ($part -eq 4) {
+    $mods = @((Get-Content -LiteralPath (Join-Path $build 'native-mods.json') -Raw | ConvertFrom-Json).libraries | ForEach-Object { $_.mod })
+    if ($mods -notcontains 'frontier') { throw "Part 4 needs Frontier; the build holds: $($mods -join ', ')" }
+    # Rival's owner is never online: without the offline pause its people tick, and the long grace keeps it open to raids.
+    foreach ($rule in 'pvp_allow_kidnap true', 'pvp_allow_arson false', 'offline_pause false', 'pvp_target_cooldown_hours 0', 'pvp_attacker_cooldown_hours 0', 'pvp_offline_grace_minutes 1440') {
+        Note (Say "foundry config $rule")
+    }
+    Cmd 'forceload add 64 -32 128 32' | Out-Null
+    # Home may only raid a colony that has opted in, and /foundry debug opts Rival in by sending its party: let it go
+    # there and back before Home has anything to take.
+    $mark = Mark-Chat
+    Note (Say 'foundry debug pvpraid Rival 4')
+    Watch-Home
+    Sprint 3000
+    Sprint 3000
+    Cmd 'gamemode creative' | Out-Null
+    Go 0 -60 0
+    Ctl wait 200 | Out-Null
+    Cmd 'tag @e[type=foundry_settlements:colonist,x=96,y=-60,z=0,distance=..40] add fs_spare' | Out-Null
+    Cmd 'setblock 92 -60 4 foundry_settlements:ice_box' | Out-Null
+    foreach ($slot in 0..9) { Cmd "item replace block 92 -60 4 container.$slot with minecraft:bricks 64" | Out-Null }
+
+    Finish-Hut 'medievaloak.prison1' 16 -60 0 3 -1 -60 0 | Out-Null
+    # Two huts have workplaces enough for three guards.
+    foreach ($spot in '-12 10', '-12 -10') {
+        $x, $z = $spot -split ' '
+        Finish-Hut 'guard_hut' $x -61 $z 0 -1 -60 0 | Out-Null
+    }
+    Ctl close | Out-Null
+    $party = @(foreach ($i in 1..3) { $who = Join-Home -Guard; Say "foundry hire $who guard" | Out-Null; $who })
+    Note (Answer 'foundry pvpraid optin')
+    Ctl wait 300 | Out-Null
+    foreach ($who in $party) { Note (Answer "foundry pvpraid pick $who") }
+    $mark = Mark-Chat
+    Note (Answer 'foundry pvpraid launch Rival')
+    Check "Home's party set out" (Heard $mark 'Your raid party set out for Rival' 10)
+
+    # The attacker's side of the map marker, before any sprint.
+    Go 30 -60 14 -90 0
+    Ctl wait 200 | Out-Null
+    Evidence-Shot 'pvp85-r-attacker-minimap'
+    Cmd 'frontier map' | Out-Null
+    Ctl wait 40 | Out-Null
+    Evidence-Shot 'pvp85-r-attacker-map'
+    Ctl close | Out-Null
+    Go 0 -60 0
+
+    # Down Rival's colonist while the party is on its way, so that nothing has time to get it up again.
+    Sprint 400
+    function Rival-Down { (Count-Entity '@e[tag=fs_rival,tag=foundry_laid_down]') -gt 0 }
+    $down = $false
+    # Which part a blow finds is chance, and one can kill: the next of Rival's people is tried then. The blows come
+    # from something on the ground, so that most of them find the legs.
+    $rivalName = ''
+    foreach ($try in 1..5) {
+        if (-not (Count-Entity '@e[tag=fs_spare]')) { break }
+        Cmd 'tag @e[tag=fs_spare,limit=1] add fs_rival' | Out-Null
+        Cmd 'tag @e[tag=fs_rival] remove fs_spare' | Out-Null
+        $rivalName = [regex]::Match("$((Cmd 'data get entity @e[tag=fs_rival,limit=1] Pos').chat -join ' ')", '^(\w+)').Groups[1].Value
+        $feet = Entity-Pos '@e[tag=fs_rival,limit=1]'
+        Cmd "summon minecraft:armor_stand $($feet[0]) $($feet[1]) $($feet[2]) {Marker:1b,Invisible:1b,Tags:[`"fs_low`"]}" | Out-Null
+        foreach ($blow in 1..25) {
+            if (-not (Count-Entity '@e[tag=fs_rival]')) { break }
+            Try-Cmd 'data merge entity @e[tag=fs_rival,limit=1] {Health:20f}'
+            Try-Cmd 'damage @e[tag=fs_rival,limit=1] 6 minecraft:mob_attack by @e[tag=fs_low,limit=1]'
+            Ctl wait 30 | Out-Null
+            if (Rival-Down) { $down = $true; break }
+        }
+        Cmd 'kill @e[tag=fs_low]' | Out-Null
+        if ($down) { break }
+        Note "setup: $rivalName did not go down alive"
+        Try-Cmd 'kill @e[tag=fs_rival]'
+    }
+    Note "Rival's colonist: $rivalName"
+    # The others would only join the fight.
+    Try-Cmd 'kill @e[tag=fs_spare]'
+    Check "Rival's colonist is down when the party gets there" $down
+    foreach ($leg in 1..6) {
+        Sprint 1000
+        if (Told-Since $mark 'Your raid party is home') { break }
+    }
+    Check 'the party comes home' (Heard $mark 'Your raid party is home' 60)
+    Ctl wait 400 | Out-Null
+
+    Check "Rival's colonist is locked in a cell of Home's" (Told-Since $mark "$rivalName was locked in a cell")
+    $asked = Mark-Chat
+    Note (Answer "foundry ransom demand $rivalName 5")
+    Check 'Home asks a price for the captive' (Heard $asked "Demanded 5 silver for $rivalName" 10)
+    foreach ($who in $party) {
+        $said = Answer "foundry thoughts $who"
+        Note "${who}: $said"
+        if ($who -eq $party[-1]) { Check 'the raid that paid off is in the mood' ($said -match 'Our raid paid off') }
+    }
+    # A colonist of Home can have the captive's name: only Home's own carry fs_home.
+    $at = Entity-Pos "@e[type=foundry_settlements:colonist,name=$rivalName,tag=!fs_home,limit=1]"
+    Note "the captive stands at $at"
+    Check 'the captive is in the prison hut' ($at -and [math]::Abs($at[0] - 16) -le 9 -and [math]::Abs($at[2]) -le 9)
+    if ($at) {
+        Cmd 'gamemode spectator' | Out-Null
+        Aim ($at[0] - 1.3) ($at[1] - 0.2) ($at[2] - 1.3) @($at[0], ($at[1] + 0.8), $at[2])
+        Ctl wait 40 | Out-Null
+        Clean-Shot 'pvp85-captive-in-prison'
+        Aim ($at[0] + 1.3) ($at[1] - 0.2) ($at[2] + 1.3) @($at[0], ($at[1] + 0.8), $at[2])
+        Ctl wait 40 | Out-Null
+        Clean-Shot 'pvp85-captive-in-prison-other-side'
+        Cmd 'gamemode creative' | Out-Null
+    }
+} elseif ($part -eq 5) {
+    foreach ($rule in 'pvp_allow_kidnap false', 'pvp_allow_arson false', 'raid_break_blocks true', 'pvp_target_cooldown_hours 0') { Note (Say "foundry config $rule") }
+    # A store in a shell of cobblestone, floor and roof too: no door to break, and walls farther from the chest than a
+    # party can sack it from. A copy of the shell, beside it, is what the walls are compared with.
+    Cmd 'fill 1 -61 -7 15 -52 7 cobblestone hollow' | Out-Null
+    Cmd 'setblock 8 -60 0 minecraft:chest' | Out-Null
+    foreach ($slot in 0..9) { Cmd "item replace block 8 -60 0 container.$slot with minecraft:bricks 64" | Out-Null }
+    Say 'foundry zone stockpile 8 -60 0 8 -60 0' | Out-Null
+    Cmd 'clone 1 -61 -7 15 -52 7 1 -61 30' | Out-Null
+    function Wall-Broken {
+        foreach ($wall in '1 -60 -7 1 -53 7 1 -60 30', '15 -60 -7 15 -53 7 15 -60 30', '2 -60 -7 14 -53 -7 2 -60 30', '2 -60 7 14 -53 7 2 -60 44') {
+            try { Cmd "execute if blocks $wall all" | Out-Null } catch { return $true }
+        }
+        $false
+    }
+    function Chest-Stacks { [regex]::Matches("$((Cmd 'data get block 8 -60 0 Items').chat -join ' ')", 'count: 64').Count }
+    $resident = Join-Home
+    Ctl wait 100 | Out-Null
+
+    $before = Chest-Stacks
+    Go 0 -60 -12 0 10
+    Ctl wait 40 | Out-Null
+    $mark = Mark-Chat
+    Note (Say 'foundry debug pvpraid Rival 3')
+    Check 'the defender is warned that a party set out' (Heard $mark 'has sent a raid party against Home' 30)
+    Check 'the walls stand before the party is there' (-not (Wall-Broken))
+    Watch-Home
+    $broken = $false
+    foreach ($leg in 1..16) {
+        Sprint 400
+        if (Wall-Broken) { $broken = $true; break }
+    }
+    Check 'the party breaks into the walled store' $broken
+    Go -10 -50 -18 -55 25
+    Ctl wait 60 | Out-Null
+    Evidence-Shot 'pvp85-wall-broken'
+    Watch-Home
+    foreach ($leg in 1..8) {
+        Sprint 3000
+        $said = Answer "foundry thoughts $resident"
+        if ($said -match 'Raiders broke us|We held off the raid') { break }
+    }
+    Note "${resident}: $said"
+    Note "stacks in the walled store before and after: $before, $(Chest-Stacks)"
+    Check "the raid's end is in the defender's mood" ($said -match 'Raiders broke us|We held off the raid')
 }

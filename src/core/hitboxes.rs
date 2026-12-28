@@ -23,6 +23,8 @@ pub enum Pose {
     Crouching,
     /// Downed, crawling, swimming, or sleeping low body box (matches the 0.6 m low hitbox).
     Prone,
+    /// Down on its back: the standing body laid down as it is drawn (`citizens::lay_on_ground`), head forward.
+    Supine,
 }
 
 impl Pose {
@@ -190,6 +192,37 @@ const PRONE_BOXES: [PartBox; 11] = [
     PartBox { kind: Kind::Foot, side: Side::Right, min: [-0.22, 0.00, -0.90], max: [0.00, 0.30, -0.68] },
 ];
 
+/// How far a body on its back is drawn behind where it stands (so that it is centred there) and above the ground.
+pub const SUPINE_BACK: f32 = 0.85;
+pub const SUPINE_LIFT: f32 = 0.15;
+
+/// A box of the standing body as it lies on its back: left stays the body's left (now `-X`), its front is up and its
+/// head forward.
+const fn supine(b: PartBox) -> PartBox {
+    PartBox {
+        kind: b.kind,
+        side: b.side,
+        min: [-b.max[0], b.min[2] + SUPINE_LIFT, b.min[1] - SUPINE_BACK],
+        max: [-b.min[0], b.max[2] + SUPINE_LIFT, b.max[1] - SUPINE_BACK],
+    }
+}
+
+/// A point of a body on its back, in the standing body's frame.
+fn upright([x, y, z]: [f32; 3]) -> [f32; 3] {
+    [-x, z + SUPINE_BACK, y - SUPINE_LIFT]
+}
+
+/// Hitboxes of a humanoid on its back.
+const SUPINE_BOXES: [PartBox; 11] = {
+    let mut boxes = STANDING_BOXES;
+    let mut i = 0;
+    while i < boxes.len() {
+        boxes[i] = supine(boxes[i]);
+        i += 1;
+    }
+    boxes
+};
+
 struct OrganLayout {
     kind: Kind,
     side: Side,
@@ -221,7 +254,8 @@ fn organ_box(parent: PartBox, pose: Pose, layout: &OrganLayout) -> PartBox {
     let x_min = lerp(parent.min[0], parent.max[0], layout.lr[0]);
     let x_max = lerp(parent.min[0], parent.max[0], layout.lr[1]);
     let (y_min, y_max, z_min, z_max) = match pose {
-        Pose::Standing | Pose::Crouching => (
+        // A body on its back takes its standing organs, laid down (`inner_organ_boxes`).
+        Pose::Standing | Pose::Crouching | Pose::Supine => (
             lerp(parent.min[1], parent.max[1], layout.bt[0]),
             lerp(parent.min[1], parent.max[1], layout.bt[1]),
             lerp(parent.min[2], parent.max[2], layout.bf[0]),
@@ -238,6 +272,9 @@ fn organ_box(parent: PartBox, pose: Pose, layout: &OrganLayout) -> PartBox {
 }
 
 pub fn inner_organ_boxes(pose: Pose, outer: HitPart) -> Vec<PartBox> {
+    if pose == Pose::Supine {
+        return inner_organ_boxes(Pose::Standing, outer).into_iter().map(supine).collect();
+    }
     let layouts: &[OrganLayout] = match outer.kind {
         Kind::Head => &HEAD_ORGANS,
         Kind::Torso => &TORSO_ORGANS,
@@ -262,17 +299,19 @@ pub fn surface_part(ray: &HitRay) -> Option<HitPart> {
     if !ray.direct || ray.part.kind != Kind::Head {
         return None;
     }
-    let head = humanoid_boxes(ray.pose).iter().find(|b| b.kind == Kind::Head)?;
-    let share = |axis: usize| (ray.local_entry[axis] - head.min[axis]) / (head.max[axis] - head.min[axis]);
+    // A face that looks up is found as on the standing head.
+    let (pose, entry) = if ray.pose == Pose::Supine { (Pose::Standing, upright(ray.local_entry)) } else { (ray.pose, ray.local_entry) };
+    let head = humanoid_boxes(pose).iter().find(|b| b.kind == Kind::Head)?;
+    let share = |axis: usize| (entry[axis] - head.min[axis]) / (head.max[axis] - head.min[axis]);
     let within = |v: f32, [lo, hi]: [f32; 2]| v >= lo && v <= hi;
-    let on = |axis: usize, face: f32| (ray.local_entry[axis] - face).abs() < 1e-3;
+    let on = |axis: usize, face: f32| (entry[axis] - face).abs() < 1e-3;
     let (lr, bt, bf) = (share(0), share(1), share(2));
     for (side, face) in [(Side::Left, head.max[0]), (Side::Right, head.min[0])] {
         if on(0, face) && within(bt, [0.35, 0.65]) && within(bf, [0.30, 0.70]) {
             return Some(HitPart::new(Kind::Ear, side));
         }
     }
-    if ray.pose == Pose::Prone || !on(2, head.max[2]) {
+    if pose == Pose::Prone || !on(2, head.max[2]) {
         return None;
     }
     FACE_PARTS.iter().find(|f| within(lr, f.2) && within(bt, f.3)).map(|f| HitPart::new(f.0, f.1))
@@ -307,6 +346,7 @@ pub fn humanoid_boxes(pose: Pose) -> &'static [PartBox] {
         Pose::Standing => &STANDING_BOXES,
         Pose::Crouching => &CROUCHING_BOXES,
         Pose::Prone => &PRONE_BOXES,
+        Pose::Supine => &SUPINE_BOXES,
     }
 }
 
@@ -807,16 +847,16 @@ const SLIME_BOXES: [BodyBox; 1] = [
 
 pub fn animal_boxes(shape: AnimalShape, pose: Pose) -> &'static [BodyBox] {
     match (shape, pose) {
-        (AnimalShape::Quadruped, Pose::Prone) => &QUADRUPED_PRONE,
+        (AnimalShape::Quadruped, Pose::Prone | Pose::Supine) => &QUADRUPED_PRONE,
         (AnimalShape::Quadruped, _) => &QUADRUPED_STANDING,
-        (AnimalShape::Bird, Pose::Prone) => &BIRD_PRONE,
+        (AnimalShape::Bird, Pose::Prone | Pose::Supine) => &BIRD_PRONE,
         (AnimalShape::Bird, _) => &BIRD_STANDING,
-        (AnimalShape::Tall, Pose::Prone) => &TALL_PRONE,
+        (AnimalShape::Tall, Pose::Prone | Pose::Supine) => &TALL_PRONE,
         (AnimalShape::Tall, _) => &TALL_STANDING,
         (AnimalShape::TallHumanoid, Pose::Standing) => &TALL_HUMANOID_STANDING,
         (AnimalShape::TallHumanoid, Pose::Crouching) => &TALL_HUMANOID_CROUCHING,
-        (AnimalShape::TallHumanoid, Pose::Prone) => &TALL_HUMANOID_PRONE,
-        (AnimalShape::Insect, Pose::Prone) => &INSECT_PRONE,
+        (AnimalShape::TallHumanoid, Pose::Prone | Pose::Supine) => &TALL_HUMANOID_PRONE,
+        (AnimalShape::Insect, Pose::Prone | Pose::Supine) => &INSECT_PRONE,
         (AnimalShape::Insect, _) => &INSECT_STANDING,
         (AnimalShape::Fish, _) => &FISH_BOXES,
         (AnimalShape::Slime, _) => &SLIME_BOXES,
@@ -831,7 +871,7 @@ pub fn animal_scale(shape: AnimalShape, pose: Pose, size: Option<[f32; 2]>) -> [
     let [ref_w, ref_h] = shape.reference_size();
     let sxz = (w / ref_w).clamp(0.2, 6.0);
     let sy = match pose {
-        Pose::Prone => (h / 0.5).clamp(0.2, 1.0),
+        Pose::Prone | Pose::Supine => (h / 0.5).clamp(0.2, 1.0),
         Pose::Standing | Pose::Crouching => (h / ref_h).clamp(0.2, 6.0),
     };
     [sxz, sy]

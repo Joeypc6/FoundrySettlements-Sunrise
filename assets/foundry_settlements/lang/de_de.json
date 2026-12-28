@@ -6466,5 +6466,13 @@
   "ui.foundry_settlements.tutorial_dark": "Eine Lampe oder Maschine ist dunkel. Modul, Kabel und Lampe müssen sich Seite an Seite berühren; über Eck gibt es keine Verbindung. Ein Solarmodul braucht Tageslicht und freien Himmel.",
   "screen.foundry_settlements.flow_bandaged": "Verbunden",
   "thought.foundry_settlements.tainted_clothes": "Befleckte Kleidung",
-  "message.foundry_settlements.animal_starving": "Ein ausgehungertes Tier gibt nichts."
+  "message.foundry_settlements.animal_starving": "Ein ausgehungertes Tier gibt nichts.",
+  "subtitles.foundry_settlements.raid_horn": "Überfallhorn ertönt",
+  "subtitles.foundry_settlements.victory_fanfare": "Siegesfanfare ertönt",
+  "subtitles.foundry_settlements.raid_music": "Überfallmusik spielt",
+  "subtitles.foundry_settlements.victory_music": "Siegesmusik spielt",
+  "subtitles.foundry_settlements.raid_warning": "Überfallwarnung ertönt",
+  "subtitles.foundry_settlements.barbarian_say": "Barbar grunzt",
+  "subtitles.foundry_settlements.barbarian_hurt": "Barbar wird verletzt",
+  "subtitles.foundry_settlements.barbarian_death": "Barbar stirbt"
 }

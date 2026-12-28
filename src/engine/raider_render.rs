@@ -415,7 +415,7 @@ fn looks(host: &mut dyn ServerHost) -> RaiderLooks {
             (Some(health), Some(max)) => hurt_step(health, max),
             _ => 0,
         };
-        let super::raider_body::Shown { limp, wounds, bleed } = super::raider_body::shown(id);
+        let super::raider_body::Shown { limp, wounds, bleed, .. } = super::raider_body::shown(id);
         let mut out = RaiderLook { id, armour: citizens::worn(host, living), hurt, limp, wounds: super::wound_wire::of_person(wounds, entity.uuid(host).unwrap_or(u128::from(id))), bleed, ..RaiderLook::default() };
         if let Some(stack) = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten() {
             out.hand = stack.item().id(host).map(str::to_owned).unwrap_or_default();
