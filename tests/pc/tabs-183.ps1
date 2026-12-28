@@ -2,7 +2,8 @@
 # Four runs, one per part, each within 10 minutes: $env:TABS_PART = 1 (every tab of the hut, colonist and town hall
 # windows clicked, plus one tab per window added by a data pack; the default), 2 (pack: loadout rule, window, eating,
 # restock, self-tending, one haul filling several slots), 3 (stripping a body, tainted gear on a player and a colonist),
-# 4 (the body window's Take and Take all, by real clicks).
+# 4 (the body window's Take and Take all, by real clicks), 5 (looted armour and a sword picked up go to stock, another
+# colonist puts the armour on, a bandaged wound reads Bandaged).
 # Every screenshot must be looked at: which page a tab opened is read from the picture.
 
 $part = if ($env:TABS_PART) { $env:TABS_PART } else { '1' }
@@ -576,6 +577,73 @@ if ($part -eq '4') {
         Ctl wait 40 | Out-Null
         Evidence-Shot '72-after-take-all'
         $checks['338 Take all moves the rest'] = (Held) -eq 3
+        Close-Screen
+    }
+}
+
+if ($part -eq '5') {
+    Cmd "setblock $chest minecraft:chest" | Out-Null
+    Say "foundry zone stockpile $chest $chest" | Out-Null
+    function Selector([string] $name) { "@e[type=foundry_settlements:colonist,name=$name,limit=1]" }
+    function Worn([string] $name) { try { Text "data get entity $(Selector $name) equipment" } catch { '' } }
+    function Stored([string] $item) { (Text "data get block $chest Items") -match "id: `"$item`"" }
+    function No-Guard([string] $name) { try { Say "foundry priority $name guard 0" | Out-Null } catch { Note "setup: $_" } }
+    $looter = $null
+    foreach ($i in 1..8) {
+        $name = @(Recruit 1)[0]
+        try { Say "foundry priority $name haul 1" | Out-Null; $looter = $name } catch { Note "setup: $_" }
+        Say "foundry priority $name haul 0" | Out-Null
+        if ($looter) { break }
+        Cmd "tp $(Selector $name) -20 100 -20" | Out-Null
+    }
+    if (-not $looter) { throw 'No recruit can haul' }
+
+    Run-Group '338 loot to stock' {
+        No-Guard $looter
+        Cmd "item replace entity $(Selector $looter) armor.chest with minecraft:diamond_chestplate" | Out-Null
+        Cmd "tp $(Selector $looter) 9 100 9" | Out-Null
+        foreach ($item in 'iron_chestplate', 'iron_sword') { Cmd "summon minecraft:item 9.5 100.5 12.5 {Item:{id:`"minecraft:$item`",count:1}}" | Out-Null }
+        Say "foundry priority $looter haul 1" | Out-Null
+        $seen = Wait-Until { (Stored 'minecraft:iron_chestplate') -and (Stored 'minecraft:iron_sword') } 2400 40
+        Note "chest: $(Text "data get block $chest Items")"
+        Note "looter: $(Pack-Line $looter); wears $(Worn $looter)"
+        $checks['338 looted armour and a sword picked up reach stock'] = $seen -and (Packed $looter 'minecraft:iron_sword') -eq 0 -and (Packed $looter 'minecraft:iron_chestplate') -eq 0 -and (Worn $looter) -match 'diamond_chestplate' -and (Worn $looter) -notmatch 'iron_'
+        Say "foundry priority $looter haul 0" | Out-Null
+        Cmd "tp $(Selector $looter) -15 100 -15" | Out-Null
+        Go 4.5 101 2.5 0 40
+        Ctl interact 4 100 4 | Out-Null
+        if (-not (Wait-Until { (Screen-Name) -eq 'container' } 400 5)) { throw 'The chest did not open' }
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '70-loot-in-stock'
+        Close-Screen
+
+        Go 0.5 101 -6 0 20
+        $script:wearer = @(Recruit 1)[0]
+        No-Guard $wearer
+        $on = Wait-Until { (Worn $wearer) -match 'iron_chestplate' } 2400 40
+        $checks['338 another colonist takes the stored armour and puts it on'] = $on
+        # Nothing goes back and forth afterwards.
+        Ctl wait 900 | Out-Null
+        Note "chest: $(Text "data get block $chest Items")"
+        Note "wearer: $(Pack-Line $wearer); wears $(Worn $wearer)"
+        $checks['338 the armour stays on and the sword stays in stock'] = (Worn $wearer) -match 'iron_chestplate' -and -not (Stored 'minecraft:iron_chestplate') -and (Stored 'minecraft:iron_sword') -and (Packed $wearer 'minecraft:iron_sword') -eq 0 -and (Packed $looter 'minecraft:iron_sword') -eq 0
+        Go 8.5 101 6 0 20
+        Cmd "tp $(Selector $wearer) 8.5 100 9 180 0" | Out-Null
+        Ctl wait 10 | Out-Null
+        Evidence-Shot '71-armour-on-another-colonist'
+    }
+
+    Run-Group '233 bandaged' {
+        Say "foundry skill set $wearer doctor 0" | Out-Null
+        Say "foundry body hit $wearer cut 10 left_arm" | Out-Null
+        $bound = Wait-Until { @(Body-Lines $wearer | Where-Object { $_ -match 'untended, bandaged' }).Count -gt 0 } 900 20
+        Note "bandaged: $((Body-Lines $wearer) -join ' | ')"
+        $checks['233 an unskilled colonist bandages its cut'] = $bound
+        Say "foundry menu $wearer body" | Out-Null
+        Ctl wait 20 | Out-Null
+        Ctl scroll-at 320 200 -3 | Out-Null
+        Ctl wait 10 | Out-Null
+        Evidence-Shot '72-health-bandaged'
         Close-Screen
     }
 }

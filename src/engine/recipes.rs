@@ -43,7 +43,8 @@ impl Snapshot {
 
     fn publish(&mut self, graph: RecipeGraph, tags: TagSnapshot) -> Option<Arc<RecipeGraph>> {
         if self.pending && self.generation == graph.generation {
-            if let Ok(registry) = RecipeRegistry::new(graph.clone(), tags) {
+            if let Ok(mut registry) = RecipeRegistry::new(graph.clone(), tags) {
+                registry.set_machines(super::machine_data::live());
                 self.graph = Some(Arc::new(graph));
                 self.registry = Some(Arc::new(registry));
                 self.pending = false;
@@ -1117,6 +1118,22 @@ fn extract_using(
             reason,
         }));
     }
+    // #706: machine rows. A row's block stands for its recipe type where no known block does.
+    let table = super::machine_data::live();
+    if let Some(block) = table.station(&recipe.kind) {
+        if result.station.as_ref().is_none_or(|s| table.row(&s.0).is_none()) {
+            result.station = Some(BlockId(block.to_owned()));
+        }
+        if result.inputs.is_none()
+            && let Some(decoded) = core_json(&recipe.json).and_then(|json| crate::core::recipes::mod_decode::generic(&json))
+        {
+            mod_decoded = true;
+            result.inputs = Some(decoded.inputs);
+            result.outputs = Some(decoded.outputs);
+            result.time_ticks = decoded.time_ticks.or(result.time_ticks);
+            result.energy = decoded.energy;
+        }
+    }
     if recipe.kind == "powah:energizing" {
         diagnostics.push(Diagnostic {
             recipe_id: Some(recipe.id.clone()),
@@ -1396,6 +1413,18 @@ mod tests {
         let current = state.generation;
         state.publish(graph(current), tags(current));
         assert!(state.graph.is_some());
+    }
+
+    #[test]
+    fn a_recipe_type_only_a_machine_row_names_gets_its_block_and_fields() {
+        let mut table = (**crate::core::recipes::machines::Machines::builtin()).clone();
+        table.insert_json(r#"[{"block": "test:kiln", "recipe": "test:firing", "input": [0], "output": [1]}]"#).unwrap();
+        crate::engine::machine_data::publish(table);
+        let json = serde_json::json!({"type": "test:firing", "ingredient": "test:clay", "result": "test:brick"});
+        let recipe = mod_api::Recipe::new("test:brick", "test:firing", Arc::new(json));
+        let extracted = extract_using(&mod_api::testing::FakeHost::new(), &recipe, &|_, _| None, &mut Vec::new());
+        assert_eq!(extracted.station, Some(BlockId("test:kiln".into())));
+        assert_eq!((extracted.inputs.map(|i| i.len()), extracted.outputs.map(|o| o.len())), (Some(1), Some(1)));
     }
 
     #[test]

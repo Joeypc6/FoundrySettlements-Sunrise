@@ -602,3 +602,18 @@ fn a_hurt_mod_mob_is_tended_as_a_cow_is() {
     });
     assert_eq!(tended[0], tended[1]);
 }
+
+#[test]
+fn a_patient_lies_along_the_bed_head_to_the_pillow() {
+    for (facing, dx, dz) in [("south", 0.0, 1.0), ("north", 0.0, -1.0), ("east", 1.0, 0.0), ("west", -1.0, 0.0)] {
+        for (part, off) in [("head", -0.45), ("foot", 0.45)] {
+            let ([x, z], yaw) = crate::core::animals::rescue::lie_along(facing, part).unwrap();
+            let turn = f64::from(yaw).to_radians();
+            assert!((turn.cos() - dx).abs() < 1e-6 && (turn.sin() - dz).abs() < 1e-6, "{facing}: head to the pillow");
+            assert!((x - 0.5 - dx * off).abs() < 1e-9 && (z - 0.5 - dz * off).abs() < 1e-9, "{facing} {part}");
+            assert!(x > 0.0 && x < 1.0 && z > 0.0 && z < 1.0, "still in the bed's cell");
+        }
+    }
+    assert!(crate::core::animals::rescue::lie_along("up", "head").is_none());
+    assert!(crate::core::animals::rescue::lie_along("south", "middle").is_none());
+}

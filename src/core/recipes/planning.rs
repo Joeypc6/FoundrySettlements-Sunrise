@@ -57,6 +57,8 @@ pub struct CraftPlans {
 #[derive(Clone, Debug)]
 enum Stage {
     Stock,
+    /// Stock was not enough; what can be gathered is still to be counted.
+    Count,
     Gather,
     Explain(Explain),
 }
@@ -78,6 +80,8 @@ pub(crate) struct Planner {
     /// A count taken fresh by this search, for others to use.
     counted: Option<BTreeMap<String, u32>>,
     search: Option<Searching>,
+    /// A plan found in a slice it used up; its job steps are built in the next.
+    solved: Option<(plan::Plan, BTreeMap<String, u32>)>,
     stage: Stage,
     /// Why the stock alone did not do, where that says more than "cannot".
     first: Option<CraftError>,
@@ -300,6 +304,7 @@ impl Planner {
             cached: None,
             counted: None,
             search: None,
+            solved: None,
             stage: Stage::Stock,
             first: None,
         })
@@ -324,40 +329,57 @@ impl Planner {
                 let missing = missing.map(|m| m.into_iter().collect());
                 return Some(Err(Camp::missing_error(missing)));
             }
-            if self.search.is_none() {
-                self.search = search_for(
-                    &registry,
-                    &self.item,
-                    self.count,
-                    &self.stock,
-                    &self.found,
-                    &self.stations,
-                );
+            // A scan of the world or of the plan is not started in a slice already used up.
+            if matches!(self.stage, Stage::Count) {
+                if slice.over() {
+                    return None;
+                }
+                self.found = match &self.cached {
+                    Some(cached) => cached.clone(),
+                    None => {
+                        let fresh = camp.can_gather(w);
+                        self.counted = Some(fresh.clone());
+                        fresh
+                    }
+                };
+                self.found.remove(&self.item);
+                self.stage = Stage::Gather;
             }
-            let plan = match &mut self.search {
-                Some(search) => search
-                    .run(&registry, &self.stations, producers, slice)?
-                    .ok(),
-                None => None,
+            let solved = match self.solved.take() {
+                Some(solved) => Some(solved),
+                None => {
+                    if self.search.is_none() {
+                        self.search = search_for(
+                            &registry,
+                            &self.item,
+                            self.count,
+                            &self.stock,
+                            &self.found,
+                            &self.stations,
+                        );
+                    }
+                    let plan = match &mut self.search {
+                        Some(search) => search
+                            .run(&registry, &self.stations, producers, slice)?
+                            .ok(),
+                        None => None,
+                    };
+                    self.search = None;
+                    plan.and_then(counted_as_stock)
+                }
             };
-            self.search = None;
-            let planned = plan.and_then(counted_as_stock).map(|(plan, wants)| {
+            if solved.is_some() && slice.over() {
+                self.solved = solved;
+                return None;
+            }
+            let planned = solved.map(|(plan, wants)| {
                 job_steps(w, &registry, &plan, wants, &self.counts, &self.found)
             });
             match (planned, &self.stage) {
                 (Some(Ok(planned)), _) => return Some(Ok(planned)),
                 (planned, Stage::Stock) if self.gather => {
                     self.first = planned.and_then(Result::err);
-                    self.found = match &self.cached {
-                        Some(cached) => cached.clone(),
-                        None => {
-                            let fresh = camp.can_gather(w);
-                            self.counted = Some(fresh.clone());
-                            fresh
-                        }
-                    };
-                    self.found.remove(&self.item);
-                    self.stage = Stage::Gather;
+                    self.stage = Stage::Count;
                 }
                 (planned, _) => {
                     if let Some(why) = planned.and_then(Result::err).or_else(|| self.first.take()) {
@@ -584,6 +606,7 @@ impl Camp {
             }
         }
         self.rt.craft_acting = Some(id);
+        let mut slice = self.craft_slice();
         let planner = match self.rt.craft_plans.open.remove(&id) {
             Some(planner) => Ok(planner),
             None => {
@@ -610,7 +633,6 @@ impl Camp {
             self.rt.craft_acting = None;
             return;
         }
-        let mut slice = self.craft_slice();
         let done = self.run_planner(w, &mut planner, &mut slice);
         let outdated = matches!(&done, Some(Ok(planned)) if planner.outdated(self, w, planned));
         self.rt.craft_acting = None;

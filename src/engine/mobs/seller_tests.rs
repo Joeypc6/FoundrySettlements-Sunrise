@@ -779,3 +779,18 @@ fn a_data_map_row_is_the_seller_def_and_a_missing_or_invalid_one_is_no_seller() 
         assert!(Game.def(&mut host, kind).is_none(), "{kind}");
     }
 }
+
+#[test]
+fn every_item_a_seller_names_exists() {
+    for kind in ["minecraft:witch", "minecraft:piglin"] {
+        let def = ::serde_json::from_str::<::serde_json::Value>(include_str!("../../../data/foundry_settlements/data_maps/entity_type/sellers.json")).unwrap()["values"][kind].clone();
+        let stock = def["stock"].as_array().into_iter().flatten().filter_map(|o| o["item"].as_str());
+        let buys = def["buys"].as_array().into_iter().flatten().filter_map(|b| b.as_str());
+        for item in stock.chain(buys) {
+            // The saddled strider is a mount the trade window draws by itself.
+            let Some(name) = item.strip_prefix("foundry_settlements:").filter(|n| *n != "saddled_strider") else { continue };
+            let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/foundry_settlements/items/{name}.json"));
+            assert!(file.is_file(), "{kind} names {item}, which is no item");
+        }
+    }
+}

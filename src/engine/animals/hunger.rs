@@ -590,9 +590,7 @@ fn try_eat_loose_item(
                 {
                     if let Ok(Some(new_e)) = level.spawn_item(host, ip[0], ip[1], ip[2], stack, 10) {
                         if on_spot {
-                            let mut nbt = Compound::new();
-                            nbt.insert(JavaString::from("Age"), Tag::Short(-32768));
-                            let _ = new_e.merge_nbt(host, nbt);
+                            let _ = new_e.merge_nbt(host, laid_feed());
                         }
                     }
                 }
@@ -830,6 +828,17 @@ pub fn feed(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, item
     Ok(())
 }
 
+/// Above the spot's tallest box: a stack spawned inside it is pushed off the spot, which then reads as empty.
+const LAID_FEED_HEIGHT: f64 = 0.3;
+
+/// Laid-out feed never despawns and isn't thrown like a drop.
+fn laid_feed() -> Compound {
+    let mut nbt = Compound::new();
+    nbt.insert(JavaString::from("Age"), Tag::Short(-32768));
+    nbt.insert(JavaString::from("Motion"), Tag::List(vec![Tag::Double(0.0f64.to_bits()); 3]));
+    nbt
+}
+
 /// N1: colonist takes up to `count` of `item` from cargo for a feed trough or drops it on a feeding spot (`Age -32768`).
 pub fn stock(w: &mut SunriseWorld<'_, '_>, c: ColonistId, at: Pos, item: &str, count: u32) -> Result<u32, Reason> {
     if count == 0 {
@@ -868,14 +877,12 @@ pub fn stock(w: &mut SunriseWorld<'_, '_>, c: ColonistId, at: Pos, item: &str, c
         if let Ok(Some(item_e)) = level.spawn_item(
             host,
             f64::from(at[0]) + 0.5,
-            f64::from(at[1]) + 0.15,
+            f64::from(at[1]) + LAID_FEED_HEIGHT,
             f64::from(at[2]) + 0.5,
             stack,
             10,
         ) {
-            let mut nbt = Compound::new();
-            nbt.insert(JavaString::from("Age"), Tag::Short(-32768));
-            let _ = item_e.merge_nbt(host, nbt);
+            let _ = item_e.merge_nbt(host, laid_feed());
         }
     }
     Ok(taken)
@@ -899,4 +906,25 @@ pub fn set_food(host: &mut dyn ServerHost, animal: EntityRef, permille: u32) -> 
         queue_pass(animal.id().get());
     }
     true
+}
+
+#[cfg(test)]
+mod feed_tests {
+    use super::*;
+
+    #[test]
+    fn laid_feed_starts_above_the_spot() {
+        let block: ::serde_json::Value = ::serde_json::from_str(include_str!("../../../data/foundry_settlements/sunrise/block/feeding_spot.json")).unwrap();
+        let boxes = block["shapes"]["values"].as_object().unwrap().values().flat_map(|facing| facing.as_array().unwrap());
+        let top = boxes.filter_map(|b| b[4].as_f64()).fold(0.0, f64::max);
+        assert!(top > 0.0 && LAID_FEED_HEIGHT >= top, "spot top {top}");
+    }
+
+    #[test]
+    fn laid_feed_neither_despawns_nor_moves() {
+        let nbt = laid_feed();
+        assert!(matches!(nbt.get(&JavaString::from("Age")), Some(Tag::Short(-32768))));
+        let Some(Tag::List(motion)) = nbt.get(&JavaString::from("Motion")) else { panic!("no motion") };
+        assert!(motion.len() == 3 && motion.iter().all(|v| matches!(v, Tag::Double(0))));
+    }
 }

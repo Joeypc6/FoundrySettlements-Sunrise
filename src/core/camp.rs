@@ -453,6 +453,9 @@ pub struct Colonist {
     pub health: Option<(f32, f32)>,
     #[serde(skip)]
     pub mood: i32,
+    /// Tainted pieces worn at the last mood pass, for the line that explains it.
+    #[serde(skip)]
+    pub(crate) tainted_on: u8,
     #[serde(skip)]
     pub last_work: Option<Work>,
     /// The recreation meter, breakdown, play-skill training and reading policy.
@@ -860,7 +863,7 @@ pub struct Runtime {
     pub smelters: Vec<Pos>,
     pub tables: Vec<Pos>,
     /// #709: machine-run blocks the last scan saw, with their kind.
-    pub slot_machines: Vec<(Pos, &'static str)>,
+    pub slot_machines: Vec<Pos>,
     pub desks: Vec<Pos>,
     /// Fires burning in the camp.
     pub fires: Vec<Pos>,
@@ -918,6 +921,8 @@ pub struct Runtime {
     pub last_tick: Option<u64>,
     /// How far the world's day clock is ahead of the game time.
     pub day_ahead: i64,
+    /// The game time the risen dead were last rolled for.
+    pub risen_rolled: Option<u64>,
     /// SCALE2: the id its passes are spread by (`scheduler::mark`); the world sets it.
     pub stagger: Option<u32>,
     /// SCALE2: what this tick costs, while the world times it.
@@ -1077,6 +1082,10 @@ pub struct Runtime {
     /// Block ids the survey has no use for, and the blocks the events asked for when it learnt that.
     pub dull: std::collections::HashSet<String>,
     pub dull_for: std::collections::BTreeSet<String>,
+    /// The machine rows `dull` was learnt with.
+    pub dull_rows: std::sync::Arc<super::recipes::machines::Machines>,
+    /// #706: machines that refused a batch or never cooked it, and until when they are left alone.
+    pub resting_machines: HashMap<Pos, u64>,
     /// This camp's place in the log of changed blocks.
     pub changes_read: u64,
     /// Courier loads put down at sister sites: site, item, count, when. They count toward a sister's
@@ -1969,6 +1978,7 @@ impl Camp {
             asleep: false,
             health: None,
             mood: 0,
+            tainted_on: 0,
             last_work: None,
             recreation: Default::default(),
             stripped: false,
@@ -2046,9 +2056,9 @@ impl Camp {
     /// One who leaves takes its own gear; the colony's goods stay where it stood.
     pub(crate) fn leave_goods(&mut self, i: usize, w: &mut dyn World) {
         let c = &self.colonists[i];
-        let (id, hired, guard, name) = (c.id, c.hired, c.guards(), c.name.clone());
+        let (id, name) = (c.id, c.name.clone());
         let Some(at) = w.colonist_pos(id).map(block_of) else { return };
-        for (item, n) in keepable(&w.cargo(id), hired, guard) {
+        for (item, n) in self.unwanted_cargo(i, w) {
             match w.drop_cargo(id, at, &item, n) {
                 Ok(dropped) if dropped > 0 => self.note_far_drop(at),
                 Ok(_) => {}
@@ -2550,6 +2560,12 @@ impl Camp {
 
     pub(crate) fn available_for_order(&self, w: &dyn World, pos: Pos, item: &str, order: Option<u32>) -> u32 {
         self.unreserved_at(pos, item, order, || self.held(w, pos, item))
+    }
+
+    /// Whether some of the `have` `item` at `pos` is held by no build or craft order; task claims do not count.
+    pub(crate) fn unordered_at(&self, pos: Pos, item: &str, have: u32) -> bool {
+        let at = self.pool(pos);
+        have > self.rt.build_supply.reserved_at(at, item).saturating_add(self.craft_held_at(at, item))
     }
 
     pub(crate) fn unreserved_at(&self, pos: Pos, item: &str, order: Option<u32>, count: impl FnOnce() -> u32) -> u32 {
@@ -3672,6 +3688,7 @@ impl Camp {
         let mut production: Vec<(Pos, String)> = vec![];
         let mut graves: Vec<Pos> = vec![];
         let mut slot_machines = vec![];
+        let table = w.machines();
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
         let mut launch_tubes = vec![];
         let mut animal_spots = vec![];
@@ -3680,11 +3697,12 @@ impl Camp {
         // FIRE-F4: the alarm sounds every bell the scan sees.
         let mut bells: Vec<Pos> = vec![];
         // Blocks this scan has no use for wherever they stand: told once, passed over from then on (until
-        // the events ask for other blocks).
+        // the events ask for other blocks, or the machine rows change).
         let mut dull = std::mem::take(&mut self.rt.dull);
-        if self.rt.dull_for != wanted {
+        if self.rt.dull_for != wanted || !std::sync::Arc::ptr_eq(&self.rt.dull_rows, &table) {
             dull.clear();
             self.rt.dull_for = wanted.clone();
+            self.rt.dull_rows = std::sync::Arc::clone(&table);
         }
         let spots = w.find_blocks([c[0] - r, c[1] - 4, c[2] - r], [c[0] + r, c[1] + 4, c[2] + r], &|id| !dull.contains(id));
         for p in spots {
@@ -3695,8 +3713,8 @@ impl Camp {
                 }
                 let block = id.clone();
                 let mut of_use = false;
-                if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
-                    slot_machines.push((p, *kind));
+                if table.row(&id).is_some() {
+                    slot_machines.push(p);
                     of_use = true;
                 }
                 super::event_ground::see(&wanted, &mut seen, &id);
@@ -6570,7 +6588,10 @@ impl Camp {
                 now,
                 memory: &c.memory,
             };
-            c.mood = (people::mood(c.hunger, c.rest, frac, bonds, owner) + traits::mood_offset(&c.traits, &cx) + c.room_mood.mood + super::recreation::mood_input(&c.recreation) + guilt + c.mind.mood_effect(now) + c.thoughts.total(now, &c.traits) + super::garments::mood_offset(c.apparel.worn(), w.tainted_worn(c.id).len()) + research_mood + c.tonics.effects(now).mood).clamp(-100, 100);
+            // Only armour is worn: a tainted tool or weapon in the hand is no clothing.
+            let tainted_armour = w.tainted_worn(c.id).iter().filter(|s| Slot::ARMOUR.contains(s)).count();
+            c.tainted_on = super::garments::tainted_count(c.apparel.worn(), tainted_armour).min(u8::MAX.into()) as u8;
+            c.mood = (people::mood(c.hunger, c.rest, frac, bonds, owner) + traits::mood_offset(&c.traits, &cx) + c.room_mood.mood + super::recreation::mood_input(&c.recreation) + guilt + c.mind.mood_effect(now) + c.thoughts.total(now, &c.traits) + super::garments::mood_offset(c.apparel.worn(), tainted_armour) + research_mood + c.tonics.effects(now).mood).clamp(-100, 100);
         }
     }
 
@@ -6579,8 +6600,7 @@ impl Camp {
     /// What colonist `i` carries that it keeps no matter the job, and whether `job` goes on with that load
     /// (building goes on with a light load; see [`BUILDER_LOAD`]).
     pub(crate) fn cargo_for(&self, i: usize, w: &dyn World, job: &Job) -> (Counts, bool) {
-        let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
-        cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, self.colonists[i].hired, self.colonists[i].guards()));
+        let mut cargo = self.unwanted_cargo(i, w);
         self.keep_loadout(i, w, &mut cargo);
         self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
         let held = cargo.clone();
@@ -6786,13 +6806,12 @@ impl Camp {
                 self.note_station_contention(i, job.as_ref(), now);
             }
             let Some(job) = job else {
-                // Nothing to do: put away what it carries and a tool in hand its profession doesn't
-                // use, so others can have them (armour and its own tools stay with it).
+                // Nothing to do: put away what it carries and has no use for, and a tool in hand its
+                // profession doesn't use, so others can have them.
                 let id = self.colonists[i].id;
                 let hired = self.colonists[i].hired;
                 let guard = self.colonists[i].guards();
-                let mut cargo = keepable(&w.cargo(id), hired, guard);
-                cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, hired, guard));
+                let mut cargo = self.unwanted_cargo(i, w);
                 self.keep_loadout(i, w, &mut cargo);
                 self.keep_ordered_sculptures(w, id, &mut cargo);
                 if self.orders.iter().any(|o| !o.done && o.claimed_by == Some(id)) {
@@ -7845,27 +7864,11 @@ impl Camp {
         let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
         let mut stages = Vec::new();
         let mut reserved = Vec::new();
-        // As with garments: clean beats tainted outright, then the material; the outfit may forbid tainted.
-        let allow_tainted = self.colonists[i].outfit.allow_tainted;
-        let tainted_worn = w.tainted_worn(id);
-        let rank = |clean: bool, item: &str| (clean || allow_tainted).then(|| (clean, w.armour_rank(item)));
+        let tainted = w.tainted_worn(id);
         for slot in Slot::ARMOUR {
-            // BN2: no boots without a foot to wear them, no leggings without a leg.
-            if !super::body_look::can_wear(&self.colonists[i].body, slot) {
-                continue;
-            }
-            // A pumpkin, head or elytra is on by a player's hand: no armour from stock replaces it.
-            if worn.get(&slot).is_some_and(|a| Slot::of_curio(a).is_some()) {
-                continue;
-            }
-            let have = worn.get(&slot).map(|a| (!tainted_worn.contains(&slot), w.armour_rank(a)));
-            let carried = cargo
-                .iter()
-                .filter(|(k, _)| Slot::of_armour(k) == Some(slot))
-                .filter_map(|(k, n)| Some((rank(*n > w.tainted_cargo(id, k), k)?, k)))
-                .max();
+            let Some(super::pack_gear::ArmourSlot { have, carried }) = self.armour_slot(i, w, slot, &worn, &tainted, &cargo) else { continue };
             let stored = self.source_ranked(w, here, |p, k| {
-                (Slot::of_armour(k) == Some(slot)).then(|| rank(self.available(w, p, k) > w.tainted_in(p, k), k)).flatten()
+                (Slot::of_armour(k) == Some(slot)).then(|| self.armour_value(i, w, self.available(w, p, k) > w.tainted_in(p, k), k)).flatten()
             });
             // Already carried and nothing better in stock: just put it on.
             if let Some((score, item)) = carried {
@@ -8062,7 +8065,8 @@ pub(crate) fn standable(w: &dyn World, p: Pos) -> bool {
 }
 
 pub fn is_weapon(item: &str) -> bool {
-    ToolKind::Sword.matches(item) || ToolKind::Axe.matches(item)
+    // Vanilla's rows rank no weapon, so a spear left out here is none to anyone and an idle guard stows it.
+    ToolKind::Sword.matches(item) || ToolKind::Axe.matches(item) || item.starts_with("minecraft:") && item.ends_with("_spear")
 }
 
 /// The weapons guards prefer (spears and longswords).
@@ -8091,7 +8095,8 @@ pub fn gear_matches(slot: Slot, item: &str) -> bool {
     }
 }
 
-/// Whether a colonist keeps `item` when idle: armour, combat weapons, and the tools its profession uses.
+/// Whether `item` is gear a colonist holds on to in its hand, and never throws away in a temper: armour, combat
+/// weapons and the tools its profession uses. What it keeps in its pack is [`Camp::unwanted_cargo`]'s.
 pub fn keeps(item: &str, hired: Option<Work>, guard: bool) -> bool {
     if guard && is_weapon(item) {
         return true;
@@ -8131,11 +8136,6 @@ fn strip_default() -> bool {
 
 fn needs_working_hand(detail: &Detail) -> bool {
     job_tool(detail).is_some() || matches!(detail, Detail::Hunt { .. } | Detail::Defend { .. } | Detail::Fish { .. })
-}
-
-/// What an idle colonist puts away: everything it doesn't keep.
-fn keepable(cargo: &Counts, hired: Option<Work>, guard: bool) -> Counts {
-    cargo.iter().filter(|(k, _)| !keeps(k, hired, guard)).map(|(k, v)| (k.clone(), *v)).collect()
 }
 
 /// Whether the world still needs `job` (the board is up to [`PLAN_EVERY`] ticks old).

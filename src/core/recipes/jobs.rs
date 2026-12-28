@@ -9,7 +9,8 @@ use super::fuel;
 use super::plan::{self, Allocation, Machine, Source, Stack};
 use super::planning::Planner;
 use super::campfire::{self, CAMPFIRE};
-use super::run::{MachineBatch, SLOT_MACHINES};
+use super::machines::Machines;
+use super::run::MachineBatch;
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe as GraphRecipe, RecipeRegistry};
 use crate::core::bills::Standing;
 use crate::core::camp::{Camp, TaskKind};
@@ -350,12 +351,13 @@ fn machine_parts(
     step: &plan::Step,
     recipe: &GraphRecipe,
     runs: &[Vec<(String, u64)>],
+    table: &Machines,
 ) -> Result<Vec<Part>, CraftError> {
     let (size, batches) = (1..=runs.len().min(MAX_BATCH_RUNS))
         .rev()
         .find_map(|size| {
             runs.chunks(size)
-                .map(|chunk| MachineBatch::from_step(&part_of(step, chunk), recipe).ok())
+                .map(|chunk| MachineBatch::from_step(&part_of(step, chunk), recipe, table).ok())
                 .collect::<Option<Vec<_>>>()
                 .map(|batches| (size, batches))
         })
@@ -458,7 +460,7 @@ fn steps_of(
         let parts = if station == TABLE || station == STONECUTTER || station == SMITHING_TABLE {
             hand_parts(step, &runs)?
         } else {
-            machine_parts(step, recipe, &runs)?
+            machine_parts(step, recipe, &runs, registry.machines())?
         };
         let mut after = Vec::new();
         for &k in &step.prerequisites {
@@ -526,25 +528,21 @@ fn tool_items(kind: ToolKind) -> Vec<String> {
 }
 
 impl Camp {
-    /// The station kinds of `wanted` the camp has.
+    /// The station kinds of `wanted` the camp has; a machine's id is the block its orders are planned on.
     pub(super) fn craft_stations(&self, w: &dyn World, wanted: BTreeSet<String>) -> Vec<Machine> {
+        let chosen = |kind: &str, usable: &dyn Fn(Pos) -> bool| {
+            self.machines_of(w, kind).into_iter().filter(|&p| usable(p)).find_map(|p| w.block(p).id().map(str::to_owned))
+        };
         wanted
             .into_iter()
-            .filter(|kind| match kind.as_str() {
-                TABLE => !self.rt.tables.is_empty(),
-                STONECUTTER | SMITHING_TABLE => self.block_station_at(w, kind, &mut None).is_some(),
-                CAMPFIRE => self.machines_of(w, CAMPFIRE).into_iter().any(|p| campfire::lit(w, p)),
-                other => {
-                    SLOT_MACHINES.iter().any(|m| m.0 == other)
-                        && self
-                            .machines_of(w, other)
-                            .into_iter()
-                            .any(|p| w.container(p).is_some())
-                }
-            })
-            .map(|k| Machine {
-                id: k.clone(),
-                kind: BlockId(k),
+            .filter_map(|kind| {
+                let id = match kind.as_str() {
+                    TABLE => (!self.rt.tables.is_empty()).then(|| kind.clone()),
+                    STONECUTTER | SMITHING_TABLE => self.block_station_at(w, &kind, &mut None).map(|_| kind.clone()),
+                    CAMPFIRE => chosen(&kind, &|p| campfire::lit(w, p)),
+                    other => chosen(other, &|p| w.container(p).is_some()),
+                }?;
+                Some(Machine { id, kind: BlockId(kind) })
             })
             .collect()
     }
@@ -571,9 +569,10 @@ impl Camp {
         let mut later = None;
         let Planned { mut steps, held, wants } = if matches!(requester, Requester::Player(_)) {
             let started = plan::clock();
+            // Setting the planner up counts against the slice.
+            let mut slice = self.craft_slice();
             let mut planner = Planner::new(self, w, item, count, true, true)?;
             self.rt.craft_plans.started += 1;
-            let mut slice = self.craft_slice();
             let done = self.run_planner(w, &mut planner, &mut slice);
             self.planned_for(started, item);
             match done {

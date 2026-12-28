@@ -15,6 +15,8 @@ fn batch(machine: &str, inputs: &[(&str, u32)], output: &str, powered: bool) -> 
         outputs: vec![(output.into(), 1)],
         ticks: 200,
         powered,
+        runs: 1,
+        planned_on: None,
         reusable: Vec::new(),
         fuel: None,
     }
@@ -331,9 +333,66 @@ fn an_energizing_orb_batch_takes_one_item_per_slot() {
         outputs: vec![stack(runs)],
     };
     let recipe = &registry.graph().recipes[0];
-    assert!(MachineBatch::from_step(&step(1), recipe).is_ok());
+    assert!(MachineBatch::from_step(&step(1), recipe, registry.machines()).is_ok());
     assert_eq!(
-        MachineBatch::from_step(&step(2), recipe),
+        MachineBatch::from_step(&step(2), recipe, registry.machines()),
         Err(BatchError::Unsupported)
     );
+}
+
+#[test]
+fn a_result_that_is_also_the_fuel_is_taken_from_the_output_slot_only() {
+    let (mut m, mut camp) = setup("minecraft:furnace", &[("minecraft:oak_log", 7)]);
+    // Charcoal left burning from the batch before.
+    m.set_slot(AT, 1, "minecraft:charcoal", 1);
+    camp.start_machine_run(MachineBatch {
+        outputs: vec![("minecraft:charcoal".into(), 7)],
+        ticks: 1400,
+        ..batch("minecraft:furnace", &[("minecraft:oak_log", 7)], "minecraft:charcoal", false)
+    });
+    assert!(run(&mut camp, &mut m, 2000, |_, m| m.in_slot(AT, 0).1 == 7));
+    m.set_slot(AT, 0, "minecraft:oak_log", 1);
+    m.set_slot(AT, 2, "minecraft:charcoal", 6);
+    run(&mut camp, &mut m, 60, |_, _| false);
+    assert_eq!(camp.machine_runs.len(), 1, "six made and one burning are not seven made");
+    assert_eq!((m.in_slot(AT, 1).1, m.in_slot(AT, 2).1), (1, 6));
+    m.set_slot(AT, 0, "", 0);
+    m.set_slot(AT, 2, "minecraft:charcoal", 7);
+    assert!(run(&mut camp, &mut m, 2000, |c, m| c.machine_runs.is_empty()
+        && in_stock(m, "minecraft:charcoal") == 7));
+    assert_eq!((m.in_slot(AT, 1).1, m.in_slot(AT, 2).1), (1, 0), "the fuel stays");
+}
+
+#[test]
+fn a_copied_press_leaves_by_the_output_slot() {
+    const PRESS: &str = "ae2:silicon_press";
+    let (mut m, mut camp) = setup("ae2:inscriber", &[(PRESS, 1), ("minecraft:iron_block", 2)]);
+    m.slotted.insert(AT, Default::default());
+    for _ in 0..2 {
+        camp.start_machine_run(MachineBatch {
+            reusable: vec![(PRESS.into(), 1)],
+            ..batch("ae2:inscriber", &[("minecraft:iron_block", 1)], PRESS, true)
+        });
+    }
+    let slot_of = |m: &Mock, item: &str| (0..3).find(|&s| m.in_slot(AT, s).0 == item);
+    for copies in [1, 2] {
+        assert!(run(&mut camp, &mut m, 2000, |_, m| slot_of(m, "minecraft:iron_block").is_some()
+            && slot_of(m, PRESS).is_some()));
+        let iron = slot_of(&m, "minecraft:iron_block").unwrap();
+        m.set_slot(AT, iron, "", 0);
+        m.set_slot(AT, 3, PRESS, 1);
+        assert!(run(&mut camp, &mut m, 2000, |_, m| m.in_slot(AT, 3).1 == 0), "copy {copies} comes out");
+    }
+    assert!(run(&mut camp, &mut m, 2000, |c, m| c.machine_runs.is_empty() && in_stock(m, PRESS) == 3));
+    assert_eq!(m.containers[&AT], Counts::new());
+}
+
+#[test]
+fn only_the_listed_slots_are_taken_from_by_hand() {
+    let (mut m, camp) = setup("test:kiln", &[]);
+    m.set_slot(AT, 0, "minecraft:iron_ingot", 1);
+    m.set_slot(AT, 5, "minecraft:iron_ingot", 1);
+    let c = camp.colonists[0].id;
+    assert_eq!(m.take_slots(c, AT, &[0], "minecraft:iron_ingot", 2), Ok(1));
+    assert_eq!((m.in_slot(AT, 0).1, m.in_slot(AT, 5).1), (0, 1));
 }

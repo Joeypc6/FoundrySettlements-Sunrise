@@ -31,7 +31,7 @@ const REFUSED_RETRY: u64 = 20;
 /// The longest wait between tries of a refused crossbow shot.
 const REFUSED_RETRY_MAX: u64 = 1200;
 /// Arrows taken from the stockpile at a time.
-const BUNDLE: u32 = 16;
+pub(crate) const BUNDLE: u32 = 16;
 /// Blocks per tick for a bow (vanilla's full bow draw is 3.0, a skeleton's 1.6).
 const BOW_SPEED: f64 = 2.5;
 /// Blocks per tick for a crossbow (matches vanilla crossbow arrow speed).

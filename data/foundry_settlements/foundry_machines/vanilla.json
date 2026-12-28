@@ -1,0 +1,7 @@
+[
+    {"block": "minecraft:furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "minecraft:blast_furnace", "recipe": "minecraft:blasting", "input": [0], "fuel": 1, "output": [2], "burn": 2},
+    {"block": "minecraft:smoker", "recipe": "minecraft:smoking", "input": [0], "fuel": 1, "output": [2], "burn": 2},
+    {"block": "minecraft:campfire", "recipe": "minecraft:campfire_cooking"},
+    {"block": "minecraft:soul_campfire", "recipe": "minecraft:campfire_cooking"}
+]
