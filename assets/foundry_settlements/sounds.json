@@ -1,6 +1,7 @@
 {
   "raid.raid_alert": {
     "category": "record",
+    "subtitle": "subtitles.foundry_settlements.raid_horn",
     "sounds": [
       {
         "name": "foundry_settlements:raid/raid_alert",
@@ -11,6 +12,7 @@
   },
   "raid.raid_alert_early": {
     "category": "record",
+    "subtitle": "subtitles.foundry_settlements.raid_horn",
     "sounds": [
       {
         "name": "foundry_settlements:raid/raid_alert_early",
@@ -21,6 +23,7 @@
   },
   "raid.raid_won": {
     "category": "record",
+    "subtitle": "subtitles.foundry_settlements.victory_fanfare",
     "sounds": [
       {
         "name": "foundry_settlements:raid/raid_won",
@@ -31,6 +34,7 @@
   },
   "raid.raid_won_early": {
     "category": "record",
+    "subtitle": "subtitles.foundry_settlements.victory_fanfare",
     "sounds": [
       {
         "name": "foundry_settlements:raid/raid_won_early",
@@ -41,6 +45,7 @@
   },
   "raid.desert.desert_raid": {
     "category": "music",
+    "subtitle": "subtitles.foundry_settlements.raid_music",
     "sounds": [
       {
         "name": "foundry_settlements:raid/desert/desert_raid",
@@ -51,6 +56,7 @@
   },
   "raid.desert.desert_raid_victory": {
     "category": "music",
+    "subtitle": "subtitles.foundry_settlements.victory_music",
     "sounds": [
       {
         "name": "foundry_settlements:raid/desert/desert_raid_victory",
@@ -61,6 +67,7 @@
   },
   "raid.desert.desert_raid_warning": {
     "category": "music",
+    "subtitle": "subtitles.foundry_settlements.raid_warning",
     "sounds": [
       {
         "name": "foundry_settlements:raid/desert/desert_raid_warning",
@@ -71,6 +78,7 @@
   },
   "raid.amazon.amazon_raid": {
     "category": "music",
+    "subtitle": "subtitles.foundry_settlements.raid_music",
     "sounds": [
       {
         "name": "foundry_settlements:raid/amazon/amazon_raid",
@@ -81,6 +89,7 @@
   },
   "mob.barbarian.say": {
     "category": "hostile",
+    "subtitle": "subtitles.foundry_settlements.barbarian_say",
     "sounds": [
       {
         "name": "foundry_settlements:mob/barbarian/say",
@@ -90,6 +99,7 @@
   },
   "mob.barbarian.hurt": {
     "category": "hostile",
+    "subtitle": "subtitles.foundry_settlements.barbarian_hurt",
     "sounds": [
       {
         "name": "foundry_settlements:mob/barbarian/hurt1",
@@ -111,6 +121,7 @@
   },
   "mob.barbarian.death": {
     "category": "hostile",
+    "subtitle": "subtitles.foundry_settlements.barbarian_death",
     "sounds": [
       {
         "name": "foundry_settlements:mob/barbarian/death",

@@ -238,6 +238,16 @@ fn raid_sounds_have_their_files() {
     }
 }
 
+#[test]
+fn every_sound_has_a_subtitle_with_a_text() {
+    let sounds = json("assets/foundry_settlements/sounds.json");
+    let english = json("assets/foundry_settlements/lang/en_us.json");
+    for (key, event) in sounds.as_object().unwrap() {
+        let subtitle = event["subtitle"].as_str().unwrap_or_else(|| panic!("{key} has no subtitle"));
+        assert!(english[subtitle].as_str().is_some_and(|text| !text.is_empty()), "{key}: no en_us text for {subtitle}");
+    }
+}
+
 fn iron() -> crate::core::body_armour::Armour {
     let registry = crate::core::armour_data::ArmourRegistry::shipped();
     ["helmet", "chestplate", "leggings", "boots"].iter().map(|p| registry.get(&format!("minecraft:iron_{p}")).unwrap()).collect()

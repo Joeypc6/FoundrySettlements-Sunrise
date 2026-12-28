@@ -844,10 +844,10 @@ fn lie_in_bed(bed: Direction, top: f32) -> ([f32; 3], f32) {
     ([x * LENGTH, down, z * LENGTH], yaw)
 }
 
-/// A body on its back on the ground: turned about X, then about Y, then moved by these. The head points forward, as the
-/// prone hit boxes have it (`core/hitboxes.rs`), and the body is centred over the entity, so a blow at what is drawn finds
-/// its box. The boxes lie face down, so their left and right are the mirror of the drawn ones.
-const ON_GROUND: ([f32; 3], f32, f32) = ([0.0, 0.15, -0.85], 180.0, -90.0);
+/// A body on its back on the ground: turned about X, then about Y, then moved by these. The head points forward and the
+/// body is centred over the entity. Its hit boxes are the standing ones laid down the same way
+/// (`hitboxes::Pose::Supine`), so a blow at what is drawn finds its box.
+const ON_GROUND: ([f32; 3], f32, f32) = ([0.0, crate::core::hitboxes::SUPINE_LIFT, -crate::core::hitboxes::SUPINE_BACK], 180.0, -90.0);
 
 /// `head_turn` is the head's yaw from the body as the client has it: the body lies along the head, which is where the
 /// server's boxes are (`hitscan::box_yaw`).
@@ -1576,7 +1576,7 @@ fn movement_pose(pose: u8, engine_pose: Option<&str>, crouching: bool, swimming:
     match crate::core::hitboxes::Pose::from_name(engine_pose, crouching, swimming) {
         crate::core::hitboxes::Pose::Standing => 0,
         crate::core::hitboxes::Pose::Crouching => 8,
-        crate::core::hitboxes::Pose::Prone => 9,
+        crate::core::hitboxes::Pose::Prone | crate::core::hitboxes::Pose::Supine => 9,
     }
 }
 
@@ -1754,7 +1754,7 @@ fn looks(host: &mut dyn ServerHost, level: LevelRef, time: u64) -> Looks {
             }
         }
         // #219-#224: faction colony NPCs show their wounds too; the rest of their look stays the default one.
-        all.extend(super::raider_body::wounded_npcs().into_iter().map(|(id, shown)| Look { limp: shown.limp, wounds: super::wound_wire::of_person(shown.wounds, host.entity(id).and_then(|e| e.uuid(host)).unwrap_or(u128::from(id))), bleed: shown.bleed, ..default_look(id) }));
+        all.extend(super::raider_body::wounded_npcs().into_iter().map(|(id, shown)| Look { limp: shown.limp, wounds: super::wound_wire::of_person(shown.wounds, host.entity(id).and_then(|e| e.uuid(host)).unwrap_or(u128::from(id))), bleed: shown.bleed, limbs: shown.limbs, ..default_look(id) }));
         Looks { all }
     })
 }
@@ -1986,17 +1986,29 @@ mod tests {
     #[test]
     fn a_body_on_the_ground_is_drawn_where_its_hit_boxes_are() {
         use crate::core::body::Kind;
+        use crate::core::hitboxes::{humanoid_boxes, Pose as HitPose};
         let (at, yaw, pitch) = ON_GROUND;
-        // Where a height up the standing model comes to lie along the ground.
-        let lay = |height: f32| {
-            let (y, z) = (height * SCALE, 0.0_f32);
-            let z = y * pitch.to_radians().sin() + z * pitch.to_radians().cos();
-            z * yaw.to_radians().cos() + at[2]
+        let (ps, pc) = pitch.to_radians().sin_cos();
+        let (ys, yc) = yaw.to_radians().sin_cos();
+        // Where a point of the standing model comes to lie.
+        let lay = |[x, y, z]: [f32; 3]| {
+            let (y, z) = (y * pc - z * ps, y * ps + z * pc);
+            let (x, z) = (x * yc + z * ys, -x * ys + z * yc);
+            [x + at[0], y + at[1], z + at[2]]
         };
-        let boxes = crate::core::hitboxes::humanoid_boxes(crate::core::hitboxes::Pose::Prone);
+        let lying = humanoid_boxes(HitPose::Supine);
+        // Every part drawn, the model's left arm and leg included, lies in the middle of its own box.
+        for b in humanoid_boxes(HitPose::Standing) {
+            let drawn = lay(std::array::from_fn(|i| 0.5 * (b.min[i] + b.max[i])));
+            let found = lying.iter().find(|l| (l.kind, l.side) == (b.kind, b.side)).unwrap();
+            for i in 0..3 {
+                let middle = 0.5 * (found.min[i] + found.max[i]);
+                assert!((middle - drawn[i]).abs() < 1e-3, "{:?} {:?} axis {i}: drawn {drawn:?}, box middle {middle}", b.kind, b.side);
+            }
+        }
         for (kind, height) in [(Kind::Head, 1.75), (Kind::Torso, 1.1), (Kind::Leg, 0.5), (Kind::Foot, 0.05)] {
-            let z = lay(height);
-            assert!(boxes.iter().any(|b| b.kind == kind && (b.min[2]..=b.max[2]).contains(&z)), "{kind:?} at {z}");
+            let z = lay([0.0, height * SCALE, 0.0])[2];
+            assert!(lying.iter().any(|b| b.kind == kind && (b.min[2]..=b.max[2]).contains(&z)), "{kind:?} at {z}");
         }
     }
 

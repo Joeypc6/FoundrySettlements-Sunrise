@@ -24,7 +24,7 @@ Check 'the colonist goes down and is marked as lying' (Wait-Until { Marked } 400
 Say 'foundry debug hitboxes on' | Out-Null
 Cmd 'gamemode spectator' | Out-Null
 foreach ($turn in 0, 90, 135) {
-    Try-Cmd "tp @e[tag=fs_home,limit=1] ~ ~ ~ $turn 0"
+    Try-Cmd "execute at @e[tag=fs_home,limit=1] run tp @e[tag=fs_home,limit=1] ~ ~ ~ $turn 0"
     Ctl wait 60 | Out-Null
     $at = Entity-Pos '@e[tag=fs_home,limit=1]'
     Aim $at[0] ($at[1] + 1.2) ($at[2] + 0.05) @($at[0], $at[1], $at[2])

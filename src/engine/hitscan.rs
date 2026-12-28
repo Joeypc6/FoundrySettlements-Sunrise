@@ -35,15 +35,18 @@ pub fn target_transform(host: &dyn ServerHost, entity: EntityRef, fallback_pos: 
     );
     let no_ai = host.mob(entity).and_then(|m| m.no_ai(host)) == Some(true);
     let laid = entity.tags(host).is_some_and(|t| t.contains(super::prone::LAID));
-    let down = lies_still(pose, no_ai, laid, entity.is_in_water(host) == Some(true));
+    // In water or in a bed it is not drawn on its back on the ground.
+    let elsewhere = entity.is_in_water(host) == Some(true) || entity.pose(host) == Some("sleeping");
+    let down = lies_still(pose, no_ai, laid, elsewhere);
+    let pose = if down { Pose::Supine } else { pose };
     let yaw_deg = box_yaw(down, entity.head_yaw(host), entity.body_yaw(host).or_else(|| entity.rotation(host).map(|r| r[0])));
     TargetTransform { pos, yaw_deg, pose }
 }
 
 /// Whether a body is drawn lying along its head: one on the ground with its AI off (raiders, a faction's
-/// residents) or laid down by this mod (a downed colonist), not a crawler and not in water.
-fn lies_still(pose: Pose, no_ai: bool, laid: bool, in_water: bool) -> bool {
-    pose == Pose::Prone && (no_ai || laid) && !in_water
+/// residents) or laid down by this mod (a downed colonist), not a crawler, not in water and not in a bed.
+fn lies_still(pose: Pose, no_ai: bool, laid: bool, elsewhere: bool) -> bool {
+    pose == Pose::Prone && (no_ai || laid) && !elsewhere
 }
 
 /// The way a body's boxes are turned. One down on the ground is drawn along its head's yaw (`citizens::lay_on_ground`):
@@ -202,6 +205,6 @@ mod tests {
         assert!(lies_still(Pose::Prone, false, true, false), "a downed colonist keeps its AI");
         assert!(!lies_still(Pose::Prone, false, false, false), "a crawler");
         assert!(!lies_still(Pose::Standing, true, true, false));
-        assert!(!lies_still(Pose::Prone, true, true, true), "in water");
+        assert!(!lies_still(Pose::Prone, true, true, true), "in water or in a bed");
     }
 }
