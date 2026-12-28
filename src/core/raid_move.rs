@@ -420,6 +420,14 @@ fn march(mover: &mut Mover, w: &dyn World, point: &Point, who: &Raider, goal: Po
     Some((mover.detour.unwrap_or(to), speed))
 }
 
+/// Both halves of the shut doors within `reach` blocks round `at`.
+pub(super) fn shut_doors_near(w: &dyn World, at: Vec3, reach: i32) -> impl Iterator<Item = Pos> + '_ {
+    let here = cell(at);
+    (-reach..=reach)
+        .flat_map(move |dx| (-reach..=reach).flat_map(move |dz| (-1..=2).map(move |dy| [here[0] + dx, here[1] + dy, here[2] + dz])))
+        .filter(|&p| w.block(p).id().is_some_and(|id| id.ends_with("_door")) && w.property(p, "open").as_deref() != Some("true"))
+}
+
 /// The closed door beside the raider on its way, lower half.
 pub(super) fn door_ahead(w: &dyn World, at: Vec3, to: Vec3) -> Option<Pos> {
     let here = cell(at);

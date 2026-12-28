@@ -4840,6 +4840,14 @@ impl World for SunriseWorld<'_, '_> {
         super::raid_world::pos(&**host, self.level, uuid)
     }
 
+    fn raider_leaves_shut(&mut self, uuid: u128, door: Pos) {
+        let host = self.host.borrow();
+        if let Some(entity) = self.level.entity_by_uuid(&**host, EntityUuid(uuid)) {
+            // Told every few ticks: a little over that is enough.
+            super::pathing::leave_shut(entity, door, self.time, self.time + 20);
+        }
+    }
+
     fn raider_remove(&mut self, uuid: u128) {
         let level = self.level;
         super::raid_world::remove(&mut **self.host.get_mut(), level, uuid);

@@ -387,6 +387,8 @@ struct RaidMock {
     one_handed: std::collections::BTreeSet<u128>,
     // KIDNAP K10
     turned_spawns: Vec<turned::TurnedSpawn>,
+    /// Doors an attacker's walk was told to leave shut.
+    left_shut: Vec<(u128, Pos)>,
     /// Blocks raiders tried to break.
     broken: Vec<Pos>,
 }
@@ -532,6 +534,9 @@ impl World for Mock {
     }
     fn player_foe(&self, player: u128) -> Option<Creature> {
         self.raider_creature(player).filter(|c| c.kind == "minecraft:player")
+    }
+    fn raider_leaves_shut(&mut self, uuid: u128, door: Pos) {
+        self.raid.left_shut.push((uuid, door));
     }
     fn raider_remove(&mut self, uuid: u128) {
         self.raid.raiders.remove(&uuid);
