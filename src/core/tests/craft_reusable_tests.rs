@@ -91,6 +91,7 @@ fn a_tool_the_next_batch_needs_stays_in_until_that_batch_is_cancelled() {
     assert!(run(&mut camp, &mut m, 3000, |c, _| c.machine_runs.len() == 1));
     assert_eq!(inside(&m, INGOT), 1);
     assert_eq!(camp.machine_runs[0].held, vec![(INGOT.to_owned(), 1)]);
+    assert!(camp.machine_runs[0].on.is_some(), "it knows which block holds the tool");
     assert!(camp.cancel_machine_run(second));
     assert!(run(&mut camp, &mut m, 3000, |c, m| c
         .machine_runs

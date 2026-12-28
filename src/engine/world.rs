@@ -2275,7 +2275,7 @@ impl World for SunriseWorld<'_, '_> {
         let host: &mut dyn ServerHost = &mut **host;
         let cap = self.level.capability(host, &ITEMS, p, None)?;
         tell_bad_slots(&block, slots, cap.size(host));
-        let listed = super::item_slots::Listed { inner: &*cap, listed: slots };
+        let listed = super::item_slots::Listed::whole(host, &*cap, slots)?;
         let mut counts = Counts::new();
         for i in 0..listed.size(host) {
             let n = listed.amount(host, i);
@@ -4902,6 +4902,14 @@ impl World for SunriseWorld<'_, '_> {
     fn raider_pos(&self, uuid: u128) -> Option<Vec3> {
         let host = self.host.borrow();
         super::raid_world::pos(&**host, self.level, uuid)
+    }
+
+    fn raider_leaves_shut(&mut self, uuid: u128, door: Pos) {
+        let host = self.host.borrow();
+        if let Some(entity) = self.level.entity_by_uuid(&**host, EntityUuid(uuid)) {
+            // Told every few ticks: a little over that is enough.
+            super::pathing::leave_shut(entity, door, self.time, self.time + 20);
+        }
     }
 
     fn raider_remove(&mut self, uuid: u128) {

@@ -13,6 +13,33 @@ use std::ops::ControlFlow;
 use std::sync::{Mutex, OnceLock};
 
 const PHANTOM_KIND: &str = "minecraft:phantom";
+/// Saved with the phantom, so its camp and colonist are found again after a reload.
+const TAG_HUNTS: &str = "foundry.hunts.";
+
+fn hunt_tag(owner: u128, colonist: ColonistId) -> String {
+    format!("{TAG_HUNTS}{owner:032x}.{}", colonist.0)
+}
+
+fn hunted(tag: &str) -> Option<(u128, ColonistId)> {
+    let (owner, colonist) = tag.strip_prefix(TAG_HUNTS)?.split_once('.')?;
+    Some((u128::from_str_radix(owner, 16).ok()?, ColonistId(colonist.parse().ok()?)))
+}
+
+/// `entity_join_level`: a phantom loaded from disk goes on hunting, and is discarded at dawn again.
+pub fn joined(host: &dyn Host, entity: EntityRef, kind: &str) {
+    if kind != PHANTOM_KIND {
+        return;
+    }
+    let Some(tags) = entity.tags(host) else { return };
+    let Some((camp_owner, colonist_id)) = tags.iter_utf16().find_map(|tag| hunted(&String::from_utf16_lossy(tag))) else {
+        return;
+    };
+    // One that `level_tick` is spawning has no tag yet, so the list it holds is not locked again here.
+    let mut tracked = active().lock().unwrap_or_else(|e| e.into_inner());
+    let entity_id = entity.id().get();
+    tracked.retain(|n| n.entity_id != entity_id);
+    tracked.push(Nightmare { entity_id, camp_owner, colonist_id });
+}
 
 #[derive(Clone, Copy)]
 struct Nightmare {
@@ -116,6 +143,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
                 let spawn_pos = [pos[0] + offset, pos[1] + SPAWN_HEIGHT, pos[2] + offset];
                 if let Some(phantom) = level.spawn_mob(host, PHANTOM_KIND, spawn_pos, SpawnReason::Event) {
                     let _ = phantom.add_tag(host, TAG_NIGHTMARE);
+                    let _ = phantom.add_tag(host, &hunt_tag(camp.owner, c.id));
                     if let Some(target) = target_living {
                         drive_target(host, phantom, target);
                     }
@@ -156,4 +184,48 @@ pub fn player_spawn_phantoms(_host: &mut dyn ServerHost, _event: &mut PlayerSpaw
 
 pub fn reset() {
     active().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mod_api::prelude::{EntitiesHost, EntityDataBackend, EntityDataClientBackend};
+    use mod_api::testing::FakeHost;
+
+    /// A host that answers the tag read and nothing else.
+    struct TagHost(EntityTags<'static>);
+    impl Host for TagHost {
+        fn backend(&self) -> Option<BackendRef<'_>> {
+            Some(mod_api::__private::backend_ref(self))
+        }
+    }
+    impl Backend for TagHost {}
+    mod_api::impl_host_areas!(TagHost);
+    mod_api::impl_backend_areas!(TagHost, except(entity_data));
+    impl EntityDataClientBackend for TagHost {}
+    impl EntityDataBackend for TagHost {
+        fn entity_tags(&self, _entity: EntityRef) -> Option<EntityTags<'_>> {
+            Some(self.0)
+        }
+    }
+
+    #[test]
+    fn a_phantom_loaded_with_its_tags_is_tracked_again() {
+        let mut fake = FakeHost::new();
+        fake.level.entity(71, PHANTOM_KIND);
+        let entity = fake.entity(71).expect("in the level");
+        // The SDK does not export the set's type; `from_set` names it for us.
+        let mut set = Default::default();
+        EntityTags::from_set(&set);
+        for tag in [TAG_NIGHTMARE.to_owned(), hunt_tag(0xab, ColonistId(3))] {
+            set.insert(JavaString::from(tag.as_str()));
+        }
+        let host = TagHost(EntityTags::from_set(Box::leak(Box::new(set))));
+        joined(&host, entity, PHANTOM_KIND);
+        joined(&host, entity, PHANTOM_KIND);
+        let mut tracked = active().lock().unwrap_or_else(|e| e.into_inner());
+        let found: Vec<_> = tracked.iter().filter(|n| n.entity_id == 71).map(|n| (n.camp_owner, n.colonist_id)).collect();
+        tracked.retain(|n| n.entity_id != 71);
+        assert_eq!(found, [(0xab, ColonistId(3))]);
+    }
 }
