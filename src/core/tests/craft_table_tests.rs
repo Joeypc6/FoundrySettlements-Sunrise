@@ -46,6 +46,10 @@ fn recipe(kind: &str, station: &str) -> GraphRecipe {
 }
 
 fn setup(block: &str, made: GraphRecipe, pack: Option<&str>) -> (Mock, Camp) {
+    setup_with(block, made, pack.map_or_else(|| Machines::builtin().clone(), table))
+}
+
+fn setup_with(block: &str, made: GraphRecipe, rows: std::sync::Arc<Machines>) -> (Mock, Camp) {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     for work in [Work::Operate, Work::Craft, Work::Smith] {
@@ -68,11 +72,7 @@ fn setup(block: &str, made: GraphRecipe, pack: Option<&str>) -> (Mock, Camp) {
     };
     let tags = TagSnapshot::new(1, Default::default(), Default::default());
     let mut registry = RecipeRegistry::new(graph, tags).unwrap();
-    if let Some(json) = pack {
-        let mut table = (**Machines::builtin()).clone();
-        table.insert_json(json).unwrap();
-        registry.set_machines(std::sync::Arc::new(table));
-    }
+    registry.set_machines(rows);
     m.registry = Some(std::sync::Arc::new(registry));
     camp.scan(&m);
     (m, camp)
@@ -159,6 +159,34 @@ fn fuel_and_power_come_from_the_row_of_the_machine_there_is() {
             m.slot_puts,
             [("minecraft:coal".to_owned(), vec![2]), (CLAY.to_owned(), vec![0])],
             "the burner is fuelled"
+        );
+    }
+}
+
+#[test]
+fn a_packs_powered_smelter_and_a_vanilla_furnace_are_each_loaded_by_their_own_row() {
+    let smelter = r#"[{"block": "test:smelter", "recipe": "minecraft:smelting", "input": [0], "output": [1], "power": true}]"#;
+    let vanilla = include_str!("../../../data/foundry_settlements/foundry_machines/vanilla.json");
+    for (files, station) in [([vanilla, smelter], "minecraft:furnace"), ([smelter, vanilla], "test:smelter")] {
+        let mut rows = Machines::default();
+        for json in files {
+            rows.insert_json(json).unwrap();
+        }
+        assert_eq!(rows.station("minecraft:smelting"), Some(station));
+        let made = recipe("minecraft:smelting", station);
+        let (mut m, mut camp) = setup_with("test:smelter", made, std::sync::Arc::new(rows));
+        m.blocks.insert(FAR, BlockView::Block { id: "minecraft:furnace".into(), mature: false });
+        m.containers.insert(FAR, Counts::new());
+        camp.scan(&m);
+        // The station block refuses, so the batch goes to the other one.
+        let (refusing, other) = if station == "test:smelter" { (AT, FAR) } else { (FAR, AT) };
+        m.full.push(refusing);
+        order(&mut camp, &m).unwrap();
+        assert!(run(&mut camp, &mut m, 3000, |_, m| m.containers[&other].contains_key(CLAY)));
+        assert_eq!(
+            m.containers[&other].contains_key("minecraft:coal"),
+            other == FAR,
+            "only the vanilla furnace is fuelled"
         );
     }
 }
