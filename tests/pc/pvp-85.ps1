@@ -4,7 +4,7 @@
 #   1: refused declarations, warning, camp, preparation, march, ladders, the fight, shelter, rally, beaten back,
 #      and both raid cooldowns.
 #   2: a hut door broken (repair ghost), the stores sacked and plundered, a downed colonist carried off, arson off and on.
-# Not covered, needs a second player: the attacker's own messages, loot arriving at its stores, ransom between players.
+# Not covered: loot arriving at the attacker's stores and ransom between players (both need a second player).
 
 $part = if ($env:PVP_PART) { [int] $env:PVP_PART } else { 1 }
 $evidence = Join-Path $PSScriptRoot '../evidence/pvp-85'
@@ -174,12 +174,14 @@ if ($part -eq 1) {
     # Home's own cooldown, and with that one off for Rival's.
     # Still picked from the start of the run: `pick` again would take the guard off the party.
     Note (Answer "foundry hire $guard guard")
+    $mark = Mark-Chat
     Note (Answer 'foundry pvpraid launch Rival')
-    Ctl wait 100 | Out-Null
+    Check 'the attacker is told its party set out' (Heard $mark 'Your raid party set out for Rival' 10)
     Note (Answer 'foundry pvpraid recall')
     Cmd 'tick sprint 1500' | Out-Null
-    Ctl wait 100 | Out-Null
-    Note "$(Say "foundry info $guard")"
+    Check 'the attacker is told its party is home' (Heard $mark 'Your raid party is home' 30)
+    # A launch empties the picked list.
+    Note (Answer "foundry pvpraid pick $guard")
     Refused 'a second raid is refused during the attacker cooldown' 'foundry pvpraid launch Rival' 'still on its outgoing raid cooldown'
     Say 'foundry config pvp_attacker_cooldown_hours 0' | Out-Null
     Refused 'the raided colony is protected by the target cooldown' 'foundry pvpraid launch Rival' 'protected by its recent raid cooldown'
