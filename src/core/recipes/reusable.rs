@@ -155,6 +155,7 @@ impl Camp {
             }
             self.machine_runs[next].at = Some(at);
             self.machine_runs[next].held = held;
+            self.machine_runs[next].on = self.machine_runs[done].on.clone();
         }
         out
     }
