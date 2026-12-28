@@ -103,7 +103,7 @@ function Run-Group([string] $name, [int] $need, [scriptblock] $body) {
             Ctl close | Out-Null
             Cmd 'gamemode creative' | Out-Null
             Try-Cmd 'difficulty easy'
-            Cmd 'time set 1000' | Out-Null
+            Try-Cmd 'time set 1000'
             Try-Cmd 'kill @e[type=!minecraft:player]'
         } catch { Note "group $name cleanup: $_" }
     }
@@ -182,7 +182,7 @@ if ($part -eq 1) {
     }
 
     Run-Group 'spider' 360 {
-        Cmd 'time set 18000' | Out-Null
+        Try-Cmd 'time set 18000'
         Summon 'spider' 12 12 't_spider' ',NoAI:1b'
         Jade-Shot 't_spider' 'spider' 'look-43-jade-wild'
         Animal-On 't_spider' 'down'
@@ -230,7 +230,7 @@ if ($part -eq 1) {
         Hold ''
         Beside-Tag 't_spider' 3
         # Spiders leave a player alone by daylight.
-        Cmd 'time set 18000' | Out-Null
+        Try-Cmd 'time set 18000'
         Cmd 'gamemode survival' | Out-Null
         Heal
         # A released spider goes on until the player is dead, and the death screen would stop every later step.
@@ -239,7 +239,7 @@ if ($part -eq 1) {
         Note "released $released, then lowest health $low"
         $checks['128 released, it hunts again'] = $released -and $low -lt 20
         Cmd 'gamemode creative' | Out-Null
-        Cmd 'time set 1000' | Out-Null
+        Try-Cmd 'time set 1000'
         Heal
         # Last, on a second tamed spider: the released one is wild again, and Peaceful rightly takes a wild one.
         Try-Cmd 'kill @e[tag=t_spider]'
@@ -299,7 +299,7 @@ if ($part -eq 1) {
     }
 
     Run-Group 'creeper' 240 {
-        Cmd 'time set 18000' | Out-Null
+        Try-Cmd 'time set 18000'
         Cmd 'tp @s 14 100 -14 0 20' | Out-Null
         Ctl wait 20 | Out-Null
         Summon 'creeper' 14 -11 't_boom'
@@ -412,7 +412,7 @@ if ($part -eq 2) {
     }
 
     Run-Group 'guard' 90 {
-        Cmd 'time set 18000' | Out-Null
+        Try-Cmd 'time set 18000'
         Summon 'wolf' 0 8 't_guard'
         Animal-On 't_guard' 'tame'
         foreach ($i in 1..3) { Animal-On 't_guard' 'train obedience' }
