@@ -709,3 +709,26 @@ fn a_lost_limb_has_no_box_and_a_fitted_one_keeps_it() {
     body.parts[leg].state = State::Fitted { item: "foundry_settlements:peg_leg".into(), efficiency: 0.6 };
     assert!(lost_parts(&body).is_empty(), "the peg stands where the leg and foot were");
 }
+
+#[test]
+fn a_blow_at_a_body_on_its_back_finds_the_side_that_is_drawn_there() {
+    // Head forward (+Z), seen from above: its left arm lies at -X and its hand beside the hips.
+    let target = target_at([0.0, 0.0, 0.0], 0.0, Pose::Supine);
+    let from_above = |x: f64, z: f64| resolve_ray([x, 2.0, z], [0.0, -1.0, 0.0], 3.0, target);
+    for (x, side) in [(-0.3, Side::Left), (0.3, Side::Right)] {
+        assert_eq!(from_above(x, 0.3), HitPart::new(Kind::Arm, side));
+        assert_eq!(from_above(x, -0.05), HitPart::new(Kind::Hand, side));
+    }
+    for (x, side) in [(-0.11, Side::Left), (0.11, Side::Right)] {
+        assert_eq!(from_above(x, -0.4), HitPart::new(Kind::Leg, side));
+        assert_eq!(from_above(x, -0.75), HitPart::new(Kind::Foot, side));
+    }
+    assert_eq!(from_above(0.0, 0.2), HitPart::new(Kind::Torso, Side::Center));
+    // Its face looks up: the left eye is at -X too, and the heart lies inside the chest on the left.
+    let ray = resolve_ray_hit([-0.09, 2.0, 0.91], [0.0, -1.0, 0.0], 3.0, target);
+    assert_eq!(surface_part(&ray), Some(HitPart::new(Kind::Eye, Side::Left)));
+    let heart = inner_organ_boxes(Pose::Supine, HitPart::new(Kind::Torso, Side::Center)).into_iter().find(|b| b.kind == Kind::Heart).unwrap();
+    assert!(heart.min[0] < 0.0 && heart.max[0] < 0.1, "{heart:?}");
+    let chest = humanoid_boxes(Pose::Supine).iter().find(|b| b.kind == Kind::Torso).unwrap();
+    assert!((0..3).all(|i| heart.min[i] >= chest.min[i] - 1e-5 && heart.max[i] <= chest.max[i] + 1e-5));
+}
