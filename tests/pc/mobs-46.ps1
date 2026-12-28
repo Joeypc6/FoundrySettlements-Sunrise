@@ -208,7 +208,10 @@ if ($part -eq '2') {
             if ($item -match 'minecraft:emerald' -and $item -match 'count: (\d+)') { $dropped += [int] $Matches[1] }
         }
         $checks['46 the passing sniffer leaves 12 to 24 emeralds'] = $dropped -ge 12 -and $dropped -le 24
+        # The setup switched hauling off; one colonist takes it up for this.
+        Say "foundry priority $($names[0]) haul 1" | Out-Null
         $stored = Wait-Until { (Chest-Count 'minecraft:emerald') -ge $dropped } 1200 40
+        Say "foundry priority $($names[0]) haul 0" | Out-Null
         Note "emeralds: $dropped dropped, $(Chest-Count 'minecraft:emerald') in the stockpile; chest: $(Ask "data get block $chest Items")"
         $checks['46 the sniffer emeralds all reach the stockpile'] = $dropped -gt 0 -and $stored -and (Chest-Count 'minecraft:emerald') -eq $dropped
         # The same table keys carry every count of the mod: a silver ore gives 40.
