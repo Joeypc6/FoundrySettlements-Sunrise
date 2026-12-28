@@ -1,6 +1,7 @@
 # The loot tables in the keys 26.3 reads (modifier, condition, type): counts and conditions as the game drops them.
 # Run by pc-driver.ps1 on a flat world, one run of under 10 minutes. The passing sniffer and the silver ore are
 # mobs-46.ps1 part 2. Screenshots must be looked at.
+# The silver ore's count is also set by a block_drops hook: its total shows hook and table don't add up.
 
 $evidence = Join-Path $PSScriptRoot '../evidence/loot-keys'
 New-Item -ItemType Directory -Force $evidence | Out-Null
@@ -80,6 +81,32 @@ Run-Group 'prisoner cot' {
     }
 }
 
+# By hand with a pickaxe and by command: 40 silver each time, all stacks counted.
+Run-Group 'silver ore' {
+    foreach ($way in 'by hand', 'by command') {
+        Try-Cmd 'kill @e[type=minecraft:item]'
+        Try-Cmd "clear @s $silver"
+        Cmd 'setblock 10 100 -20 foundry_settlements:silver_ore' | Out-Null
+        if ($way -eq 'by hand') {
+            Go 10.5 100 -16.5 180 25
+            Cmd 'item replace entity @s weapon.mainhand with minecraft:iron_pickaxe' | Out-Null
+            Cmd 'gamemode survival' | Out-Null
+            Ctl break 10 100 -20 | Out-Null
+        } else {
+            Cmd 'setblock 10 100 -20 minecraft:air destroy' | Out-Null
+        }
+        Ctl wait 5 | Out-Null
+        $gone = (Ask 'execute if block 10 100 -20 minecraft:air') -match 'Test passed'
+        $held = Held-Count $silver
+        $lying = @(Stacks $silver)
+        Note "silver ore $way`: gone $gone, held $held, lying $($lying -join ',')"
+        $checks["a silver ore broken $way gives 40 silver"] = $gone -and $held + [int] ($lying | Measure-Object -Sum).Sum -eq 40
+        Cmd 'gamemode creative' | Out-Null
+        if ($way -eq 'by hand') { Ctl wait 20 | Out-Null; Evidence-Shot '15-silver-ore' }
+        Try-Cmd 'clear @s minecraft:iron_pickaxe'
+    }
+}
+
 Run-Group 'hive' {
     Try-Cmd 'kill @e[type=minecraft:item]'
     Cmd 'setblock 0 100 -20 foundry_settlements:hive' | Out-Null
@@ -99,8 +126,16 @@ Run-Group 'raider drops' {
     $stood = Count-Of '@e[type=foundry_settlements:barbarian]'
     Cmd 'kill @e[type=foundry_settlements:barbarian]' | Out-Null
     Ctl wait 30 | Out-Null
-    Evidence-Shot '20-barbarian-drops'
     $stacks = @(Stacks $silver)
+    # The death smoke has cleared: look at one of the silver stacks from two blocks away.
+    if ($stacks.Count) {
+        $answer = Ask "data get entity @e[type=minecraft:item,nbt={Item:{id:`"$silver`"}},limit=1] Pos"
+        if ($answer -match '\[(-?[\d.E-]+)d, (-?[\d.E-]+)d, (-?[\d.E-]+)d\]') {
+            Go ([double] $Matches[1]) 100 ([double] $Matches[3] + 2.5) 180 30
+            Ctl wait 20 | Out-Null
+        }
+    }
+    Evidence-Shot '20-barbarian-drops'
     Note "barbarians $stood; silver stacks $($stacks -join ',')"
     $checks['barbarians drop silver in stacks of 5 to 20'] = $stood -eq 8 -and $stacks.Count -gt 0 -and -not ($stacks | Where-Object { $_ -lt 5 -or $_ -gt 20 })
 
