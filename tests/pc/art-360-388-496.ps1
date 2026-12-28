@@ -197,6 +197,8 @@ try {
     $rows = [ordered]@{
         '30-stands-blades' = @($held[0..4]) + 'minecraft:iron_sword'
         '31-stands-heads'  = @($held[5..9]) + 'minecraft:iron_axe'
+        # The shapes drawn last, all in steel beside vanilla's mace.
+        '33-stands-steel'  = @('ikwa', 'club', 'warhammer', 'spear', 'mace' | ForEach-Object { "${ns}:steel_$_" }) + 'minecraft:mace'
         '32-stands-bows'   = @('minecraft:bow') + @($bows | ForEach-Object { Bow-Item $_ })
     }
     foreach ($label in $rows.Keys) {
