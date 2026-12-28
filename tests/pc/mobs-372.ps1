@@ -120,6 +120,9 @@ if ($llama) {
     Ctl options-set narrator 3 | Out-Null
     $box = ''
     foreach ($try in 1..4) {
+        # A walking llama is missed by the look.
+        Try-Cmd 'data merge entity @e[type=minecraft:llama,limit=1,sort=nearest] {NoAI:1b}'
+        Ctl wait 10 | Out-Null
         $llama = @(Entities 'minecraft:llama')[0]
         $p = $llama.pos
         Go $p[0] $p[1] ($p[2] + 2.5) 180 10
@@ -185,15 +188,8 @@ while ((Game-Time) - $from -lt 14400 -and $sprint.Elapsed.TotalSeconds -lt 150) 
 Note "phantom wait: $((Game-Time) - $from) ticks, $($phantoms.Count) phantom(s)"
 Try-Cmd 'tick sprint stop'
 Check 'sleepless colonist draws a phantom' ($phantoms.Count -gt 0)
-Rejoin
-Keep-Awake
-$phantoms = @(Entities 'minecraft:phantom')
-if ($phantoms) {
-    $p = $phantoms[0].pos
-    Ctl look-at $p[0] $p[1] $p[2] | Out-Null
-    Evidence-Shot '40-phantom'
-}
 
+$script:seenPhantom = $false
 # The dive: the nearest the phantom gets to the colonist, and the health it takes, per player mode.
 function Watch-Dive([string] $mode) {
     Try-Cmd "gamemode $mode"
@@ -208,6 +204,13 @@ function Watch-Dive([string] $mode) {
         $near = @(Entities 'minecraft:phantom')
         if (-not $c -or -not $near) { continue }
         foreach ($ph in $near) { $min = [math]::Min($min, (Gap $ph.pos $c[0].pos)) }
+        # Late in the sprint backlog the client shows old scenes, so the picture waits for a few seconds of play.
+        if ($poll -ge 40 -and -not $script:seenPhantom -and (Gap $near[0].pos $c[0].pos) -lt 14) {
+            $script:seenPhantom = $true
+            $p = $near[0].pos
+            Ctl look-at $p[0] $p[1] $p[2] | Out-Null
+            Evidence-Shot '40-phantom'
+        }
         if ((Say "foundry body list $name") -match 'health (\d+)%' -and [int] $Matches[1] -lt 100) { $hurt = $true; break }
     }
     Note "$mode player: nearest phantom $([math]::Round($min, 1)) blocks, colonist hurt $hurt"
