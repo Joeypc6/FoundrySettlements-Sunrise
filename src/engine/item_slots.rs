@@ -1,5 +1,7 @@
 //! Moving stacks between a colonist's cargo and an item handler, and out of a mod machine's own slots.
 
+use std::collections::HashSet;
+
 use super::state::{Cargo, logical_item_id};
 use mod_api::*;
 
@@ -196,12 +198,18 @@ pub(super) fn put_into(
     moved
 }
 
-/// Takes `item` out of a mod machine's own slots, past its automation rules, as a player's hand does.
+/// The listed slots a `block` with `size` slots lacks, each answered only once.
+pub(super) fn new_bad_slots(told: &mut HashSet<(String, u32)>, block: &str, listed: &[u32], size: usize) -> Vec<u32> {
+    listed.iter().copied().filter(|&slot| slot as usize >= size && told.insert((block.to_owned(), slot))).collect()
+}
+
+/// Takes `item` out of `slots` of a mod machine, past its automation rules, as a player's hand does.
 pub(super) fn take_by_hand(
     host: &mut dyn ServerHost,
     level: LevelRef,
     pos: [i32; 3],
     cargo: &mut Cargo,
+    slots: &[u32],
     item: &str,
     n: u32,
 ) -> u32 {
@@ -209,13 +217,13 @@ pub(super) fn take_by_hand(
         return 0;
     };
     let mut moved = 0;
-    for slot in 0.. {
+    for &slot in slots {
         if moved >= n {
             break;
         }
         // Past the last slot, or not a mod's holder.
         let Ok(held) = entity.item_slot(&*host, slot) else {
-            break;
+            continue;
         };
         let Some(held) = held else { continue };
         let res = ItemResource::of(&held);

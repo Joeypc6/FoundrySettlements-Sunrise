@@ -72,6 +72,10 @@ struct Mock {
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
     /// #706: what was put into named machine slots.
     slot_puts: Vec<(String, Vec<u32>)>,
+    /// #706: machines that keep what they hold slot by slot; no face gives it up, a listed slot does.
+    slotted: HashMap<Pos, std::collections::BTreeMap<u32, (String, u32)>>,
+    /// #706: the server's machine rows where they differ from the recipe snapshot's.
+    rows: Option<std::sync::Arc<recipes::machines::Machines>>,
     /// A `find_blocks` filter runs: it may not ask the world for more.
     searching: std::cell::Cell<bool>,
     block_searches: std::cell::Cell<u32>,
@@ -339,6 +343,50 @@ struct Mock {
     soft: std::collections::HashSet<Pos>,
     /// Water as the game shows it: a block with an id that reads as air.
     wet: std::collections::HashSet<Pos>,
+}
+
+impl Mock {
+    /// Shows what a slotted machine holds as its container.
+    fn mirror_slots(&mut self, p: Pos) {
+        let mut counts = Counts::new();
+        for (item, n) in self.slotted.get(&p).into_iter().flat_map(|held| held.values()) {
+            add(&mut counts, item, *n);
+        }
+        self.containers.insert(p, counts);
+    }
+
+    fn set_slot(&mut self, p: Pos, slot: u32, item: &str, n: u32) {
+        let held = self.slotted.entry(p).or_default();
+        if n == 0 {
+            held.remove(&slot);
+        } else {
+            held.insert(slot, (item.to_owned(), n));
+        }
+        self.mirror_slots(p);
+    }
+
+    fn in_slot(&self, p: Pos, slot: u32) -> (&str, u32) {
+        self.slotted.get(&p).and_then(|held| held.get(&slot)).map_or(("", 0), |(item, n)| (item.as_str(), *n))
+    }
+
+    fn take_listed(&mut self, c: ColonistId, from: Pos, slots: &[u32], item: &str, n: u32) -> u32 {
+        let mut got = 0;
+        if let Some(held) = self.slotted.get_mut(&from) {
+            for slot in slots {
+                if let Some(lies) = held.get_mut(slot).filter(|lies| lies.0 == item) {
+                    let take = lies.1.min(n - got);
+                    lies.1 -= take;
+                    got += take;
+                }
+            }
+            held.retain(|_, lies| lies.1 > 0);
+        }
+        self.mirror_slots(from);
+        if got > 0 {
+            add(self.cargo.entry(c).or_default(), item, got);
+        }
+        got
+    }
 }
 
 fn add(c: &mut Counts, item: &str, n: u32) {
@@ -919,7 +967,10 @@ impl World for Mock {
     }
     fn cargo_free_slots(&self, c: ColonistId) -> usize { self.free_slots.get(&c).copied().unwrap_or(usize::MAX) }
     fn max_stack(&self, item: &str) -> u32 { self.stack_sizes.get(item).copied().unwrap_or(64) }
-    fn take_by_hand(&mut self, c: ColonistId, from: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+    fn take_by_hand(&mut self, c: ColonistId, from: Pos, slots: &[u32], item: &str, n: u32) -> Result<u32, Reason> {
+        if self.slotted.contains_key(&from) {
+            return Ok(self.take_listed(c, from, slots, item, n));
+        }
         let Some(machine) = self.machines.get_mut(&from) else { return Ok(0) };
         let got = machine.hand_take(item, n);
         self.containers.insert(from, machine.counts());
@@ -929,6 +980,9 @@ impl World for Mock {
         Ok(got)
     }
     fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        if self.slotted.contains_key(&from) {
+            return Err(Reason::NoStation);
+        }
         if let Some(machine) = self.machines.get_mut(&from) {
             let got = machine.extract(item, n);
             self.containers.insert(from, machine.counts());
@@ -1034,8 +1088,41 @@ impl World for Mock {
         *worn -= n;
         self.take(c, from, f, item, n)
     }
+    fn machines(&self) -> std::sync::Arc<recipes::machines::Machines> {
+        self.rows.clone().unwrap_or_else(|| {
+            self.recipe_registry().map_or_else(
+                || recipes::machines::Machines::builtin().clone(),
+                |r| r.machines().clone(),
+            )
+        })
+    }
+    fn slot_contents(&self, p: Pos, slots: &[u32]) -> Option<Counts> {
+        let Some(held) = self.slotted.get(&p) else { return self.container(p) };
+        let mut counts = Counts::new();
+        for (item, n) in slots.iter().filter_map(|s| held.get(s)) {
+            add(&mut counts, item, *n);
+        }
+        Some(counts)
+    }
     fn put_slots(&mut self, c: ColonistId, to: Pos, slots: &[u32], face: Face, item: &str, n: u32, apart: bool) -> Result<u32, Reason> {
         self.slot_puts.push((item.to_owned(), slots.to_vec()));
+        if let Some(held) = self.slotted.get_mut(&to) {
+            let mut left = n.min(self.cargo.get(&c).and_then(|have| have.get(item)).copied().unwrap_or(0));
+            let mut moved = 0;
+            for &slot in slots {
+                let lies = held.get(&slot);
+                if left == 0 || lies.is_some_and(|(other, _)| apart || other != item) {
+                    continue;
+                }
+                let into = held.entry(slot).or_insert_with(|| (item.to_owned(), 0));
+                let got = if apart { 1 } else { left.min(64 - into.1) };
+                into.1 += got;
+                (left, moved) = (left - got, moved + got);
+            }
+            sub(self.cargo.entry(c).or_default(), item, moved);
+            self.mirror_slots(to);
+            return Ok(moved);
+        }
         if apart { self.put_apart(c, to, face, item, n) } else { self.put(c, to, face, item, n) }
     }
     fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {

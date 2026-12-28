@@ -171,6 +171,16 @@ fn table_recipe_execution(
     })
 }
 
+/// Says once a session that a machine row lists a slot its block does not have; that row never loads.
+fn tell_bad_slots(block: &str, listed: &[u32], size: usize) {
+    static TOLD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<(String, u32)>>> =
+        std::sync::LazyLock::new(Default::default);
+    let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+    for slot in super::item_slots::new_bad_slots(&mut told, block, listed, size) {
+        log::warn!("foundry: machine row {block} lists slot {slot}, but the block has {size} slots");
+    }
+}
+
 fn table_input_slots(host: &dyn Host, execution: &CraftingRecipe) -> Option<Vec<Option<ItemStack>>> {
     execution.slots.iter().map(|item| match item {
         Some(item) => {
@@ -2260,9 +2270,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn slot_contents(&self, p: Pos, slots: &[u32]) -> Option<Counts> {
+        let block = self.block_id(p).unwrap_or_default();
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let cap = self.level.capability(host, &ITEMS, p, None)?;
+        tell_bad_slots(&block, slots, cap.size(host));
         let listed = super::item_slots::Listed { inner: &*cap, listed: slots };
         let mut counts = Counts::new();
         for i in 0..listed.size(host) {
@@ -2428,12 +2440,12 @@ impl World for SunriseWorld<'_, '_> {
         self.take_matching(c, from, face, item, n, false, false, false)
     }
 
-    fn take_by_hand(&mut self, c: ColonistId, from: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+    fn take_by_hand(&mut self, c: ColonistId, from: Pos, slots: &[u32], item: &str, n: u32) -> Result<u32, Reason> {
         let level = self.level;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let cargo = self.cargo.entry(uuid).or_default();
         let host = &mut **self.host.get_mut();
-        Ok(super::item_slots::take_by_hand(host, level, from, cargo, item, n))
+        Ok(super::item_slots::take_by_hand(host, level, from, cargo, slots, item, n))
     }
 
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
@@ -2465,7 +2477,7 @@ impl World for SunriseWorld<'_, '_> {
         }
         if moved < n {
             // Presses in an inscriber, ingredients in an orb: the handler gives them up to nobody.
-            moved += self.take_by_hand(c, from, item, n - moved)?;
+            moved += self.take_by_hand(c, from, slots, item, n - moved)?;
         }
         Ok(moved)
     }
@@ -3757,6 +3769,10 @@ impl World for SunriseWorld<'_, '_> {
 
     fn recipe_registry(&self) -> Option<std::sync::Arc<crate::core::recipes::RecipeRegistry>> {
         super::recipes::registry()
+    }
+
+    fn machines(&self) -> std::sync::Arc<crate::core::recipes::machines::Machines> {
+        super::machine_data::live()
     }
 
     fn recipes_making(&self, output: &str) -> Vec<crate::core::craft_permission::Candidate> {

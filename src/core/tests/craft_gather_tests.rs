@@ -326,3 +326,18 @@ fn what_the_furnaces_hold_is_waited_for_unless_a_craft_batch_owns_it() {
     order(&mut camp, &m, "test:plate", 1).unwrap();
     assert_eq!(wants(&camp), [(ingot, 3)]);
 }
+
+#[test]
+fn a_pickaxe_another_order_holds_is_not_counted() {
+    let (mut m, mut camp) = setup(vec![
+        recipe("test:gem", &[("minecraft:diamond", 1)], "test:gem"),
+        recipe("test:scrap", &[("minecraft:iron_pickaxe", 1)], "test:scrap"),
+    ]);
+    quarried(&mut m, &mut camp, 2, "minecraft:diamond_ore");
+    stock(&mut m, "minecraft:iron_pickaxe", 1);
+    order(&mut camp, &m, "test:scrap", 1).unwrap();
+    assert_eq!(
+        order(&mut camp, &m, "test:gem", 1),
+        Err(CraftError::Missing(vec![("minecraft:diamond".into(), 1)]))
+    );
+}

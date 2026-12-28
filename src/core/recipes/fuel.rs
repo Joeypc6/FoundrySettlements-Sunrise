@@ -70,7 +70,7 @@ fn fuels<'a>(w: &dyn World, items: impl Iterator<Item = &'a String>) -> Vec<(Str
 
 /// The first fuel `have` holds enough of for the whole batch, and how many of it.
 fn pick(
-    table: &Machines,
+    row: &MachineRow,
     batch: &MachineBatch,
     fuels: &[(String, u32)],
     have: impl Fn(&str) -> u32,
@@ -81,7 +81,7 @@ fn pick(
         .iter()
         .filter(|(item, _)| !made(item))
         .find_map(|(item, burn)| {
-            let n = batch.fuel_needed(table, *burn);
+            let n = batch.fuel_needed(row, *burn);
             let n = u32::try_from(n).ok().filter(|_| n <= SLOT)?;
             (have(item) >= n).then(|| (item.clone(), n))
         })
@@ -97,16 +97,16 @@ pub(super) fn plan_fuel(
     stock: &Counts,
     found: &BTreeMap<String, u32>,
 ) -> Result<(), CraftError> {
-    let table = &machines::of(w);
+    let table = &w.machines();
     let fuels = fuels(w, stock.keys().chain(found.keys()));
     let of = |map: &BTreeMap<String, u32>, item: &str| map.get(item).copied().unwrap_or(0);
     for step in steps {
         let StepKind::Machine { batch, .. } = &mut step.kind else {
             continue;
         };
-        if !batch.burns_fuel(table) {
+        let Some(row) = batch.planned_row(table).filter(|r| r.fuel.is_some()) else {
             continue;
-        }
+        };
         let stored = |item: &str| {
             stock
                 .get(item)
@@ -118,9 +118,9 @@ pub(super) fn plan_fuel(
             stored(item).saturating_add(of(found, item).saturating_sub(of(wants, item)))
         };
         let Some((fuel, n)) =
-            pick(table, batch, &fuels, &stored).or_else(|| pick(table, batch, &fuels, &to_be_had))
+            pick(row, batch, &fuels, &stored).or_else(|| pick(row, batch, &fuels, &to_be_had))
         else {
-            let coal = u32::try_from(batch.fuel_needed(table, 1600)).unwrap_or(u32::MAX);
+            let coal = u32::try_from(batch.fuel_needed(row, 1600)).unwrap_or(u32::MAX);
             return Err(CraftError::Missing(vec![(
                 "minecraft:coal".to_owned(),
                 coal,
@@ -141,15 +141,17 @@ pub(super) fn plan_fuel(
 }
 
 impl Camp {
-    /// What to fetch to fire `batch`: the fuel planned for it, else the first the stores have enough of.
-    pub(crate) fn fuel_for(&self, w: &dyn World, batch: &MachineBatch) -> Option<(String, u32)> {
+    /// What to fetch to fire `batch` in a machine of `row`: the fuel planned for it, else the first the
+    /// stores have enough of.
+    pub(crate) fn fuel_for(&self, w: &dyn World, row: &MachineRow, batch: &MachineBatch) -> Option<(String, u32)> {
         if let Some((fuel, n)) = &batch.fuel
+            && u64::from(*n) >= batch.fuel_needed(row, burns(w, fuel).unwrap_or(0))
             && self.stock(w, fuel) >= *n
         {
             return Some((fuel.clone(), *n));
         }
         let stock = self.craft_stock(w);
-        pick(&machines::of(w), batch, &fuels(w, stock.keys()), |item| {
+        pick(row, batch, &fuels(w, stock.keys()), |item| {
             stock.get(item).copied().unwrap_or(0)
         })
     }
@@ -163,7 +165,7 @@ impl Camp {
         if let Some(slots) = w.furnace_slots(at) {
             return slots.fuel;
         }
-        let table = machines::of(w);
+        let table = w.machines();
         let slot = w.block(at).id().and_then(|id| table.row(id))?.fuel?;
         w.slot_contents(at, &[slot])?.into_iter().find(|(item, _)| {
             (burns(w, item).is_some() || item == EMPTY_BUCKET)

@@ -9,7 +9,7 @@ use super::fuel;
 use super::plan::{self, Allocation, Machine, Source, Stack};
 use super::planning::Planner;
 use super::campfire::{self, CAMPFIRE};
-use super::machines::{self, Machines};
+use super::machines::Machines;
 use super::run::MachineBatch;
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe as GraphRecipe, RecipeRegistry};
 use crate::core::bills::Standing;
@@ -528,25 +528,21 @@ fn tool_items(kind: ToolKind) -> Vec<String> {
 }
 
 impl Camp {
-    /// The station kinds of `wanted` the camp has.
+    /// The station kinds of `wanted` the camp has; a machine's id is the block its orders are planned on.
     pub(super) fn craft_stations(&self, w: &dyn World, wanted: BTreeSet<String>) -> Vec<Machine> {
+        let chosen = |kind: &str, usable: &dyn Fn(Pos) -> bool| {
+            self.machines_of(w, kind).into_iter().filter(|&p| usable(p)).find_map(|p| w.block(p).id().map(str::to_owned))
+        };
         wanted
             .into_iter()
-            .filter(|kind| match kind.as_str() {
-                TABLE => !self.rt.tables.is_empty(),
-                STONECUTTER | SMITHING_TABLE => self.block_station_at(w, kind, &mut None).is_some(),
-                CAMPFIRE => self.machines_of(w, CAMPFIRE).into_iter().any(|p| campfire::lit(w, p)),
-                other => {
-                    machines::of(w).row(other).is_some()
-                        && self
-                            .machines_of(w, other)
-                            .into_iter()
-                            .any(|p| w.container(p).is_some())
-                }
-            })
-            .map(|k| Machine {
-                id: k.clone(),
-                kind: BlockId(k),
+            .filter_map(|kind| {
+                let id = match kind.as_str() {
+                    TABLE => (!self.rt.tables.is_empty()).then(|| kind.clone()),
+                    STONECUTTER | SMITHING_TABLE => self.block_station_at(w, &kind, &mut None).map(|_| kind.clone()),
+                    CAMPFIRE => chosen(&kind, &|p| campfire::lit(w, p)),
+                    other => chosen(other, &|p| w.container(p).is_some()),
+                }?;
+                Some(Machine { id, kind: BlockId(kind) })
             })
             .collect()
     }

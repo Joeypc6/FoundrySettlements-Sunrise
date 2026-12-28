@@ -3,6 +3,7 @@
 use super::*;
 use crate::core::recipes::jobs::{CraftError, Requester};
 use crate::core::recipes::machines::Machines;
+use crate::core::recipes::run::MachineBatch;
 use crate::core::recipes::{
     BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
     RecipeRegistry, TagSnapshot,
@@ -122,4 +123,141 @@ fn a_soul_campfire_cooks_campfire_orders() {
         .campfires
         .get(&AT)
         .is_some_and(|f| f.len() == 1)));
+}
+
+const ELECTRIC: &str =
+    r#"{"block": "test:electric", "recipe": "test:firing", "input": [0], "output": [1], "power": true}"#;
+const BURNER: &str =
+    r#"{"block": "test:burner", "recipe": "test:firing", "input": [0], "output": [1], "fuel": 2}"#;
+const NEAR: Pos = AT;
+const FAR: Pos = [-9, 64, -9];
+const SAND: &str = "minecraft:sand";
+
+fn table(rows: &str) -> std::sync::Arc<Machines> {
+    let mut table = (**Machines::builtin()).clone();
+    table.insert_json(rows).unwrap();
+    std::sync::Arc::new(table)
+}
+
+#[test]
+fn fuel_and_power_come_from_the_row_of_the_machine_there_is() {
+    for rows in [[ELECTRIC, BURNER], [BURNER, ELECTRIC]] {
+        // The graph's station is the block of the type's first row, standing or not.
+        let station = if rows[0] == ELECTRIC { "test:electric" } else { "test:burner" };
+        let pack = format!("[{},{}]", rows[0], rows[1]);
+
+        let (mut m, mut camp) = setup("test:electric", recipe("test:firing", station), Some(&pack));
+        m.containers.get_mut(&STOCK).unwrap().remove("minecraft:coal");
+        order(&mut camp, &m).unwrap();
+        assert!(run(&mut camp, &mut m, 3000, |_, m| m.containers[&AT].contains_key(CLAY)));
+        assert_eq!(m.slot_puts, [(CLAY.to_owned(), vec![0])], "no coal for the powered one");
+
+        let (mut m, mut camp) = setup("test:burner", recipe("test:firing", station), Some(&pack));
+        order(&mut camp, &m).unwrap();
+        assert!(run(&mut camp, &mut m, 3000, |_, m| m.containers[&AT].contains_key(CLAY)));
+        assert_eq!(
+            m.slot_puts,
+            [("minecraft:coal".to_owned(), vec![2]), (CLAY.to_owned(), vec![0])],
+            "the burner is fuelled"
+        );
+    }
+}
+
+/// Two machines, `near` the camp's centre and `far` from it, and a sand batch for a furnace.
+fn two_machines(near: &str, far: &str) -> (Mock, Camp) {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Operate, 1);
+    for (at, id) in [(NEAR, near), (FAR, far)] {
+        m.blocks.insert(at, BlockView::Block { id: id.into(), mature: false });
+        m.containers.insert(at, Counts::new());
+    }
+    stock(&mut m, SAND, 1);
+    stock(&mut m, "minecraft:coal", 2);
+    camp.scan(&m);
+    camp.start_machine_run(MachineBatch {
+        machine: "minecraft:furnace".into(),
+        inputs: vec![(SAND.into(), 1)],
+        outputs: vec![("minecraft:glass".into(), 1)],
+        ticks: 200,
+        powered: false,
+        runs: 1,
+        planned_on: None,
+        reusable: Vec::new(),
+        fuel: None,
+    });
+    (m, camp)
+}
+
+fn sand_in(m: &Mock, at: Pos) -> bool {
+    m.containers[&at].contains_key(SAND)
+}
+
+#[test]
+fn a_machine_that_refuses_a_batch_is_left_for_another() {
+    let (mut m, mut camp) = two_machines("minecraft:furnace", "minecraft:furnace");
+    m.full.insert(NEAR);
+    assert!(run(&mut camp, &mut m, 600, |_, m| sand_in(m, FAR)));
+}
+
+#[test]
+fn the_station_block_itself_comes_before_a_stand_in() {
+    let (mut m, mut camp) = two_machines("ironfurnaces:iron_furnace", "minecraft:furnace");
+    assert!(run(&mut camp, &mut m, 600, |_, m| sand_in(m, FAR)));
+    assert!(!sand_in(&m, NEAR));
+}
+
+#[test]
+fn a_machine_that_never_cooks_gives_the_batch_to_another() {
+    let (mut m, mut camp) = two_machines("minecraft:furnace", "minecraft:furnace");
+    assert!(run(&mut camp, &mut m, 600, |_, m| sand_in(m, NEAR)));
+    assert!(run(&mut camp, &mut m, 3000, |_, m| sand_in(m, FAR)));
+    assert!(!sand_in(&m, NEAR), "what it took came back out");
+}
+
+#[test]
+fn a_new_row_is_seen_by_the_next_scan() {
+    let (mut m, mut camp) = setup("test:kiln", recipe("test:firing", "test:kiln"), None);
+    assert!(!camp.rt.slot_machines.contains(&AT));
+    m.rows = Some(table(KILN));
+    camp.scan(&m);
+    assert!(camp.rt.slot_machines.contains(&AT));
+}
+
+fn kiln_batch() -> MachineBatch {
+    MachineBatch {
+        machine: "test:kiln".into(),
+        inputs: vec![(CLAY.into(), 1)],
+        outputs: vec![(BRICK.into(), 1)],
+        ticks: 200,
+        powered: false,
+        runs: 1,
+        planned_on: None,
+        reusable: Vec::new(),
+        fuel: None,
+    }
+}
+
+#[test]
+fn a_loaded_pack_run_goes_on_while_the_recipes_are_captured_again() {
+    let (mut m, mut camp) = setup("test:kiln", recipe("test:firing", "test:kiln"), None);
+    m.rows = Some(table(KILN));
+    m.registry = None;
+    camp.scan(&m);
+    camp.start_machine_run(kiln_batch());
+    assert!(run(&mut camp, &mut m, 600, |_, m| m.containers[&AT].contains_key(CLAY)));
+    m.containers.insert(AT, Counts::from([(BRICK.to_owned(), 1)]));
+    assert!(run(&mut camp, &mut m, 600, |c, m| c.machine_runs.is_empty() && in_stock(m, BRICK) == 1));
+}
+
+#[test]
+fn a_batch_whose_row_is_taken_away_comes_back_out() {
+    let (mut m, mut camp) = setup("test:kiln", recipe("test:firing", "test:kiln"), Some(KILN));
+    camp.start_machine_run(kiln_batch());
+    assert!(run(&mut camp, &mut m, 600, |_, m| m.containers[&AT].contains_key(CLAY)));
+    m.rows = Some(Machines::builtin().clone());
+    assert!(run(&mut camp, &mut m, 600, |_, m| in_stock(m, CLAY) == 1));
+    assert!(m.containers[&AT].is_empty());
+    assert_eq!(camp.machine_runs.len(), 1, "the batch waits for a machine");
+    assert!(!camp.machine_runs[0].loaded);
 }

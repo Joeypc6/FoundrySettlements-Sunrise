@@ -1352,8 +1352,8 @@ pub trait World {
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// `take`, but only stacks without component changes.
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.take(c, from, face, item, n) }
-    /// Takes out of a mod machine's own slots, past its automation rules, as a player's hand does.
-    fn take_by_hand(&mut self, _c: ColonistId, _from: Pos, _item: &str, _n: u32) -> Result<u32, Reason> { Ok(0) }
+    /// Takes out of `slots` of a mod machine, past its automation rules, as a player's hand does.
+    fn take_by_hand(&mut self, _c: ColonistId, _from: Pos, _slots: &[u32], _item: &str, _n: u32) -> Result<u32, Reason> { Ok(0) }
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// `put`, one item to an empty slot (the energizing orb counts slots); a world without slots just puts.
@@ -1365,7 +1365,7 @@ pub trait World {
         if apart { self.put_apart(c, to, face, item, n) } else { self.put(c, to, face, item, n) }
     }
     /// Takes up to `n` of `item` out of `slots` of a machine; what no slot gives up is taken by hand.
-    fn take_slots(&mut self, c: ColonistId, from: Pos, _slots: &[u32], item: &str, n: u32) -> Result<u32, Reason> {
+    fn take_slots(&mut self, c: ColonistId, from: Pos, slots: &[u32], item: &str, n: u32) -> Result<u32, Reason> {
         let mut got = 0;
         for face in [Face::Down, Face::Up, Face::Side] {
             if got < n {
@@ -1378,7 +1378,7 @@ pub trait World {
         }
         if got < n {
             // Presses in an inscriber, ingredients in an orb: no face gives them up.
-            got += self.take_by_hand(c, from, item, n - got)?;
+            got += self.take_by_hand(c, from, slots, item, n - got)?;
         }
         Ok(got)
     }
@@ -1707,6 +1707,13 @@ pub trait World {
     /// The server's recipe graph, once captured.
     fn recipe_registry(&self) -> Option<std::sync::Arc<recipes::RecipeRegistry>> {
         None
+    }
+    /// #706: the machine rows in force. The server answers from its last reload, captured recipes or not.
+    fn machines(&self) -> std::sync::Arc<recipes::machines::Machines> {
+        self.recipe_registry().map_or_else(
+            || std::sync::Arc::clone(recipes::machines::Machines::builtin()),
+            |r| std::sync::Arc::clone(r.machines()),
+        )
     }
     /// The recipes (crafting, smelting) that make `output`, with the station each needs.
     fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {

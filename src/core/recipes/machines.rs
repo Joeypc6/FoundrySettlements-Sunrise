@@ -4,9 +4,9 @@ use std::sync::{Arc, LazyLock};
 
 use serde::Deserialize;
 
-use crate::core::World;
-
 pub const CAMPFIRE_COOKING: &str = "minecraft:campfire_cooking";
+/// Recipe types colonists work by hand or at the brewing stand; a row may not take them over.
+const BY_HAND: [&str; 4] = ["minecraft:crafting", "minecraft:stonecutting", "minecraft:smithing", "minecraft:brewing"];
 
 /// One block and how its slots are used. A campfire row names no slot: food is laid on it by use.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -71,6 +71,9 @@ impl Machines {
     pub fn insert_json(&mut self, json: &str) -> Result<(), String> {
         let rows: Vec<MachineRow> = serde_json::from_str(json).map_err(|e| e.to_string())?;
         for row in &rows {
+            if BY_HAND.contains(&row.recipe.as_str()) {
+                return Err(format!("{} takes {}, which colonists do not run in a machine", row.block, row.recipe));
+            }
             if !row.campfire() && (row.input.is_empty() || row.output.is_empty()) {
                 return Err(format!("{} names no input or no output slot", row.block));
             }
@@ -121,14 +124,6 @@ impl Machines {
         });
         &BUILTIN
     }
-}
-
-/// The table in force: the server's recipes carry it.
-pub fn of(w: &dyn World) -> Arc<Machines> {
-    w.recipe_registry().map_or_else(
-        || Arc::clone(Machines::builtin()),
-        |r| Arc::clone(r.machines()),
-    )
 }
 
 #[cfg(test)]

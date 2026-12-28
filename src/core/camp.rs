@@ -1077,6 +1077,10 @@ pub struct Runtime {
     /// Block ids the survey has no use for, and the blocks the events asked for when it learnt that.
     pub dull: std::collections::HashSet<String>,
     pub dull_for: std::collections::BTreeSet<String>,
+    /// The machine rows `dull` was learnt with.
+    pub dull_rows: std::sync::Arc<super::recipes::machines::Machines>,
+    /// #706: machines that refused a batch or never cooked it, and until when they are left alone.
+    pub resting_machines: HashMap<Pos, u64>,
     /// This camp's place in the log of changed blocks.
     pub changes_read: u64,
     /// Courier loads put down at sister sites: site, item, count, when. They count toward a sister's
@@ -2552,6 +2556,12 @@ impl Camp {
         self.unreserved_at(pos, item, order, || self.held(w, pos, item))
     }
 
+    /// Whether some of the `have` `item` at `pos` is held by no build or craft order; task claims do not count.
+    pub(crate) fn unordered_at(&self, pos: Pos, item: &str, have: u32) -> bool {
+        let at = self.pool(pos);
+        have > self.rt.build_supply.reserved_at(at, item).saturating_add(self.craft_held_at(at, item))
+    }
+
     pub(crate) fn unreserved_at(&self, pos: Pos, item: &str, order: Option<u32>, count: impl FnOnce() -> u32) -> u32 {
         // TS3: ice inside an ice box is its fuel, not stock.
         if self.is_ice_stock(pos, item) {
@@ -3672,7 +3682,7 @@ impl Camp {
         let mut production: Vec<(Pos, String)> = vec![];
         let mut graves: Vec<Pos> = vec![];
         let mut slot_machines = vec![];
-        let table = super::recipes::machines::of(w);
+        let table = w.machines();
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
         let mut launch_tubes = vec![];
         let mut animal_spots = vec![];
@@ -3681,11 +3691,12 @@ impl Camp {
         // FIRE-F4: the alarm sounds every bell the scan sees.
         let mut bells: Vec<Pos> = vec![];
         // Blocks this scan has no use for wherever they stand: told once, passed over from then on (until
-        // the events ask for other blocks).
+        // the events ask for other blocks, or the machine rows change).
         let mut dull = std::mem::take(&mut self.rt.dull);
-        if self.rt.dull_for != wanted {
+        if self.rt.dull_for != wanted || !std::sync::Arc::ptr_eq(&self.rt.dull_rows, &table) {
             dull.clear();
             self.rt.dull_for = wanted.clone();
+            self.rt.dull_rows = std::sync::Arc::clone(&table);
         }
         let spots = w.find_blocks([c[0] - r, c[1] - 4, c[2] - r], [c[0] + r, c[1] + 4, c[2] + r], &|id| !dull.contains(id));
         for p in spots {

@@ -30,3 +30,12 @@ fn a_later_row_replaces_its_block_and_a_bad_file_adds_nothing() {
     assert!(table.row("test:oven").is_none());
     assert!(table.insert_json(&KILN.replace("input", "imput")).is_err());
 }
+
+#[test]
+fn a_row_cannot_take_over_what_is_made_by_hand() {
+    let mut table = Machines::default();
+    for recipe in ["minecraft:crafting", "minecraft:stonecutting", "minecraft:smithing", "minecraft:brewing"] {
+        assert!(table.insert_json(&KILN.replace("test:firing", recipe)).is_err(), "{recipe}");
+    }
+    assert!(table.row("test:kiln").is_none());
+}
