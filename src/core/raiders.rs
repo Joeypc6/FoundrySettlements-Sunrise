@@ -38,6 +38,12 @@ pub fn unit_id(kind: &str) -> Option<&'static str> {
         .or_else(|| [WITCH, EVOKER, RAVAGER, PILLAGER, VINDICATOR].into_iter().find(|&k| k == kind))
 }
 
+/// Raider kinds no tame or downing rule may take. The ravager marches with raids but is a beast (MOBS section 3):
+/// only one a raid has tagged is refused.
+pub fn is_people(kind: &str) -> bool {
+    kind != RAVAGER && unit_id(kind).is_some()
+}
+
 /// The raider type of a culture and role.
 pub fn kind_of(culture: Culture, role: Role) -> &'static str {
     RAIDERS.iter().chain(&UNITS).find(|r| r.1 == culture && r.2 == role).map_or(RAIDERS[0].0, |r| r.0)

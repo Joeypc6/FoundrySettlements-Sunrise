@@ -250,8 +250,7 @@ impl EntityRenderLayer for RaiderLayer {
         // Downed (`raid_damage::down` gives the pose) or dead outside a raid (sleeping): flat on its back, as a citizen lies.
         draw.translate([shift[0], -dip, shift[2]]);
         if lying {
-            draw.translate([0.0, 0.15, 0.0]);
-            draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
+            citizens::lay_on_ground(draw);
         }
         let tall = height(u64::from(entity.id));
         draw.scale([1.0, tall, 1.0]);

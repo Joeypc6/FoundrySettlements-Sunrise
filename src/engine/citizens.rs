@@ -844,6 +844,18 @@ fn lie_in_bed(bed: Direction, top: f32) -> ([f32; 3], f32) {
     ([x * LENGTH, down, z * LENGTH], yaw)
 }
 
+/// A body on its back on the ground: turned about X, then about Y, then moved by these. The head points forward, as the
+/// prone hit boxes have it (`core/hitboxes.rs`), and the body is centred over the entity, so a blow at what is drawn finds
+/// its box. The boxes lie face down, so their left and right are the mirror of the drawn ones.
+const ON_GROUND: ([f32; 3], f32, f32) = ([0.0, 0.15, -0.85], 180.0, -90.0);
+
+pub(super) fn lay_on_ground(draw: &mut dyn BlockEntityDrawContext) {
+    let (at, yaw, pitch) = ON_GROUND;
+    draw.translate(at);
+    draw.rotate_about([0.0, 1.0, 0.0], yaw, [0.0; 3]);
+    draw.rotate_about([1.0, 0.0, 0.0], pitch, [0.0; 3]);
+}
+
 /// Moves the whole model for a pose, in the entity's space (feet at 0, +y up): seated hips at the
 /// seat or the ground, a lying body turned onto its back just above the ground.
 fn lower(draw: &mut dyn BlockEntityDrawContext, pose: u8) {
@@ -1162,7 +1174,8 @@ impl EntityRenderLayer for CitizenLayer {
             draw.translate(feet);
             draw.rotate_about([0.0, 1.0, 0.0], -yaw, [0.0; 3]);
         }
-        lower(draw, body_pose);
+        let grounded = body_pose == Pose::Lie as u8 && living.bed_orientation.is_none() && matches!(living.pose, mod_api::Pose::Swimming) && !living.is_in_water;
+        if grounded { lay_on_ground(draw) } else { lower(draw, body_pose) }
         // Both legs gone: the torso rests on the ground (render only; hitbox and eye height stay). Seated, lying and crawling poses place the body themselves.
         if !matches!(body_pose, 1 | 2 | 3 | 5 | 7 | 9) {
             draw.translate([0.0, -body_look::model_drop_sig(&sig) / 16.0 * SCALE, 0.0]);
@@ -2024,6 +2037,23 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_body_on_the_ground_is_drawn_where_its_hit_boxes_are() {
+        use crate::core::body::Kind;
+        let (at, yaw, pitch) = ON_GROUND;
+        // Where a height up the standing model comes to lie along the ground.
+        let lay = |height: f32| {
+            let (y, z) = (height * SCALE, 0.0_f32);
+            let z = y * pitch.to_radians().sin() + z * pitch.to_radians().cos();
+            z * yaw.to_radians().cos() + at[2]
+        };
+        let boxes = crate::core::hitboxes::humanoid_boxes(crate::core::hitboxes::Pose::Prone);
+        for (kind, height) in [(Kind::Head, 1.75), (Kind::Torso, 1.1), (Kind::Leg, 0.5), (Kind::Foot, 0.05)] {
+            let z = lay(height);
+            assert!(boxes.iter().any(|b| b.kind == kind && (b.min[2]..=b.max[2]).contains(&z)), "{kind:?} at {z}");
+        }
+    }
 
     #[test]
     fn a_downed_body_with_no_pose_of_its_own_is_drawn_lying() {
