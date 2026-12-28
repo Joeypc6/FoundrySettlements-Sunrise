@@ -302,6 +302,7 @@ pub fn reset() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mod_api::__private::built;
     use mod_api::prelude::EntitiesHost;
     use mod_api::testing::FakeHost;
 
@@ -311,7 +312,7 @@ mod tests {
         fake.level.entity(9_071, KIND);
         let creeper = fake.entity(9_071).expect("in the level");
         joined(creeper, KIND);
-        let blast = |source| ExplosionStart {
+        let blast = |source| -> ExplosionStart<'static> { built::ExplosionStart {
             dimension: DimensionKey::OVERWORLD,
             center: [4.5, 100.0, 4.5],
             radius: 3.0,
@@ -320,7 +321,7 @@ mod tests {
             damage_type: "minecraft:player_explosion",
             source,
             owner: None,
-        };
+        }.into() };
         let body = swell_body(&blast(Some(creeper))).expect("a body for the creeper");
         assert_eq!((body.id, body.at), (9_071, [4.5, 100.0, 4.5]));
         fake.level.entity(9_072, "minecraft:tnt");
