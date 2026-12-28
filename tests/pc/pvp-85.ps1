@@ -54,7 +54,7 @@ function Ring([string] $block) {
     foreach ($wall in '-8 -60 -8 8 -56 -8', '-8 -60 8 8 -56 8', '-8 -60 -7 -8 -56 7', '8 -60 -7 8 -56 7') { Cmd "fill $wall $block" | Out-Null }
 }
 # Over the colony, in spectator: a spectator is nobody's foe.
-function Watch-Home { Cmd 'gamemode spectator' | Out-Null; Go 14 -48 0 90 60 }
+function Watch-Home { Try-Cmd 'gamemode spectator'; Go 14 -48 0 90 60 }
 # Sends Rival's party and runs the travel; true when the arrival is told.
 function Send-Party([int] $guards, [string] $label) {
     $mark = Mark-Chat
@@ -428,7 +428,7 @@ if ($part -eq 1) {
 
     # Down Rival's colonist while the party is on its way, so that nothing has time to get it up again.
     Sprint 400
-    function Rival-Down { ((Cmd 'execute if entity @e[tag=fs_rival,tag=foundry_laid_down]').chat -join ' ') -match 'Test passed' }
+    function Rival-Down { (Count-Entity '@e[tag=fs_rival,tag=foundry_laid_down]') -gt 0 }
     $down = $false
     foreach ($blow in 1..25) {
         Try-Cmd 'data merge entity @e[tag=fs_rival,limit=1] {Health:20f}'
