@@ -14,6 +14,25 @@ pub fn is_on_bed(pos: Vec3, bed: Pos) -> bool {
     at == bed || [at[0], at[1] - 1, at[2]] == bed
 }
 
+/// A patient on a two-block bed for people: where in the bed's cell (x, z) they are put, and the yaw that lays them
+/// along it, head to the pillow. The lying pose turns a body across the way it faces, head at (cos yaw, sin yaw).
+pub fn lie_along(facing: &str, part: &str) -> Option<([f64; 2], f32)> {
+    let (dx, dz, yaw) = match facing {
+        "south" => (0.0, 1.0, 90.0),
+        "north" => (0.0, -1.0, -90.0),
+        "east" => (1.0, 0.0, 0.0),
+        "west" => (-1.0, 0.0, 180.0),
+        _ => return None,
+    };
+    // Toward the other half, as far as the cell still counts as the bed's.
+    let toward_other = match part {
+        "head" => -0.45,
+        "foot" => 0.45,
+        _ => return None,
+    };
+    Some(([0.5 + dx * toward_other, 0.5 + dz * toward_other], yaw))
+}
+
 /// Recovery multiplier of the block an animal rests on; `None` if it is no resting place.
 pub fn rest_bonus(block: &str) -> Option<f32> {
     match block {

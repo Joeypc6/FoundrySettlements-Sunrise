@@ -1,6 +1,6 @@
 //! Carrying an animal (spec 5.4). A3.
 
-use crate::core::animals::big_beds;
+use crate::core::animals::{big_beds, rescue};
 use crate::core::animals::butcher::CARRY_Y_OFFSET;
 use crate::core::animals::{TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
 use crate::core::{ColonistId, Pos, Reason};
@@ -20,6 +20,13 @@ fn is_tagged_animal(host: &dyn Host, entity: EntityRef) -> bool {
         return true;
     }
     entity.tags(host).is_some_and(|tags| tags.contains(TAG_CORPSE) || tags.contains(TAG_DOWNED) || tags.contains(TAG_TAMED))
+}
+
+fn along_bed(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<([f64; 2], f32)> {
+    let state = level.block_state(host, pos)?;
+    let states = host.block_states();
+    let meta = states.metadata()?;
+    rescue::lie_along(state.property(&*meta, "facing").ok()??, state.property(&*meta, "part").ok()??)
 }
 
 /// Lifts/holds `animal` 1.2 blocks above carrier `c` (`to == None`), or sets it down at `to` and restores gravity. A3.
@@ -53,7 +60,14 @@ pub fn carry(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, to:
                 _ => f64::from(pos[1]) + 0.05,
             };
             let big = block_id.as_deref().filter(|id| big_beds::is_big(id)).and_then(|_| crate::engine::big_beds::lay_point(&*host, level, pos));
-            let _ = animal.teleport_to(host, big.unwrap_or([f64::from(pos[0]) + 0.5, y, f64::from(pos[2]) + 0.5]), None);
+            let along = if big.is_none() { along_bed(&*host, level, pos) } else { None };
+            let [x, z] = along.map_or([0.5, 0.5], |(cell, _)| cell);
+            let at = big.unwrap_or([f64::from(pos[0]) + x, y, f64::from(pos[2]) + z]);
+            let _ = animal.teleport_to(host, at, along.map(|(_, yaw)| [yaw, 0.0]));
+            if let Some((_, yaw)) = along {
+                // A paused mob never brings its body round to where it looks.
+                let _ = animal.set_body_yaw(host, yaw);
+            }
             let f = super::table::get(animal.id().get());
             if !f.downed && !f.corpse {
                 if let Some(mob) = host.mob(animal) {

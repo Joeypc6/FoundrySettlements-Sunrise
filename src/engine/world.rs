@@ -2863,7 +2863,7 @@ impl World for SunriseWorld<'_, '_> {
 
     fn restore_stowed_ranged(&mut self, c: ColonistId) -> Result<(), Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-        let resource = self.cargo.get(&uuid).and_then(|cargo| cargo.stowed_ranged.clone())
+        let resource = self.cargo.get_mut(&uuid).and_then(super::state::Cargo::stowed_bow)
             .ok_or_else(|| Reason::Refused("no ranged weapon stowed".into()))?;
         let id = super::state::logical_item_id(&**self.host.borrow(), &resource).ok_or_else(|| Reason::Refused("unknown ranged weapon".into()))?;
         self.equip_choice(c, Slot::MainHand, Some(EquipmentChoice::Exact(&resource, &id)))?;

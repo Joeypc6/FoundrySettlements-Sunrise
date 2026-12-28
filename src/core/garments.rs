@@ -473,8 +473,12 @@ pub fn strip_corpse(worn: &mut Vec<Garment>) -> Vec<Garment> {
 /// Mood from what is worn: a penalty per worn-out garment and per tainted garment or armour piece, each capped.
 pub fn mood_offset(worn: &[Garment], tainted_armour: usize) -> i32 {
     let out = worn.iter().filter(|g| g.worn_out()).count() as i32;
-    let taint = (worn.iter().filter(|g| g.tainted).count() + tainted_armour) as i32;
-    (out * WORN_OUT_MOOD).max(WORN_OUT_FLOOR) + tainted_mood(taint)
+    (out * WORN_OUT_MOOD).max(WORN_OUT_FLOOR) + tainted_mood(tainted_count(worn, tainted_armour) as i32)
+}
+
+/// The tainted pieces worn: garments and armour.
+pub fn tainted_count(worn: &[Garment], tainted_armour: usize) -> usize {
+    worn.iter().filter(|g| g.tainted).count() + tainted_armour
 }
 
 // ------------------------------------------------------------------------------------- outfits
