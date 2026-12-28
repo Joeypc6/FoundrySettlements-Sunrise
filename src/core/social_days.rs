@@ -154,7 +154,7 @@ pub fn pass(camp: &mut Camp, now: u64) {
             if camp.rt.wedding_spots.is_empty() {
                 camp.rt.jail.notes.push(line!(
                     "message.foundry_settlements.social_wedding_where",
-                    "Place a wedding spot to choose where they marry; without one they do it where people meet."
+                    "Place a wedding spot within 16 blocks horizontally and 4 vertically of the settlement's center to choose where they marry; without one they do it where people meet."
                 ));
             }
         } else {

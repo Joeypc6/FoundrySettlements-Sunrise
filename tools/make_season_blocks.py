@@ -1,10 +1,15 @@
-"""#917, #918: rich loam, hydroponic basin and sun lamp: models, block data, recipes and loot from existing textures."""
+"""#917, #918: rich loam, hydroponic basin and sun lamp: models, block data, recipes and loot from existing textures; the loam draws its own."""
 import json
 import os
+import random
+
+from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NS = "foundry_settlements"
 LAMP = {"frame": f"{NS}:block/lamp_steel", "brass": f"{NS}:block/foundry_brass", "dark": f"{NS}:block/battery_buffer_dark"}
+SOIL = ((46, 30, 20), (58, 38, 25), (72, 48, 31), (88, 60, 39), (104, 74, 49))
+BONE = ((168, 156, 132), (214, 205, 184))
 
 
 def put(relative, value, newline="\n"):
@@ -41,10 +46,34 @@ def common(name, variants, item_model, block):
     })
 
 
+def loam_texture(name):
+    rng = random.Random(name)
+    image = Image.new("RGBA", (16, 16), (*SOIL[1], 255))
+
+    def dot(x, y, color):
+        image.putpixel((x % 16, y % 16), (*color, 255))
+
+    for _ in range(46):
+        x, y, color = rng.randrange(16), rng.randrange(16), SOIL[rng.choice((0, 0, 2, 2, 2, 3))]
+        for i in range(rng.randint(1, 3)):
+            dot(x + i, y, color)
+        if rng.random() < 0.35:
+            dot(x, y + 1, color)
+    for _ in range(9):
+        dot(rng.randrange(16), rng.randrange(16), SOIL[4])
+    for _ in range(7):
+        x, y = rng.randrange(16), rng.randrange(16)
+        dot(x, y, BONE[1])
+        dot(*((x + 1, y) if rng.random() < 0.6 else (x, y + 1)), BONE[0])
+    image.save(os.path.join(ROOT, f"assets/{NS}/textures/block/{name}.png"))
+
+
 def rich_loam():
+    loam_texture("rich_loam_top")
+    loam_texture("rich_loam_side")
     put(f"assets/{NS}/models/block/rich_loam.json", {
         "parent": "minecraft:block/cube_bottom_top",
-        "textures": {"top": "minecraft:block/farmland_moist", "side": "minecraft:block/rooted_dirt", "bottom": "minecraft:block/rooted_dirt"},
+        "textures": {"top": f"{NS}:block/rich_loam_top", "side": f"{NS}:block/rich_loam_side", "bottom": f"{NS}:block/rich_loam_side"},
     })
     common("rich_loam", {"": "rich_loam"}, "rich_loam", {
         "template": "minecraft:dirt",

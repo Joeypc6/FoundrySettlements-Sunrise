@@ -453,3 +453,17 @@ fn a_construct_component_makes_three_times_the_shock_charges() {
     assert_eq!((plain.count, better.count), (2, 6));
     assert!(better.ingredients.contains(&(COMPONENT, 1)));
 }
+
+#[test]
+fn the_bombards_barrel_leans_the_way_it_faces() {
+    let data: serde_json::Value = serde_json::from_str(include_str!("../../engine/raider_models.json")).unwrap();
+    let parts = data["models"]["siege_bombard"]["parts"].as_array().unwrap();
+    let barrel = parts.iter().find(|p| p["name"] == "mortar").unwrap();
+    let [root, pitch] = [2, 3].map(|i| barrel["pose"][i].as_f64().unwrap());
+    let cube = &barrel["cubes"][0];
+    let [low, depth] = [cube["origin"][1].as_f64().unwrap(), cube["size"][2].as_f64().unwrap()];
+    // Models face -z with y down: the muzzle is the upper end.
+    let muzzle = root + low * pitch.sin() + depth / 2.0 * pitch.cos();
+    let foot = root + depth / 2.0 * pitch.cos();
+    assert!(low < 0.0 && muzzle < foot - 3.0, "muzzle at {muzzle}, foot at {foot}");
+}

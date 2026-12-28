@@ -160,7 +160,7 @@ impl Camp {
         }
         let to = self.pod_target(dest)?;
         if let Some(item) = goods.keys().find(|i| matches!(dest, Dest::Faction(_)) && *i != SILVER && value(i).unwrap_or(0) == 0) {
-            return Err(line!("message.foundry_settlements.pod_unpriced", "Nobody pays for %s: take it out of the gift.", super::modules::item_name(item)));
+            return Err(line!("message.foundry_settlements.pod_unpriced", "Nobody pays for %s: take it out of the gift.", super::Arg::item(item)));
         }
         self.check_flight(total_load(goods, 0), distance_2d(self.center, [to[0], 0, to[1]]))
     }
@@ -203,7 +203,7 @@ impl Camp {
             Launch::Caravan(id) => self.party_cost(*id)?,
         };
         self.rt.comms.launches.push(launch);
-        Ok(line!("message.foundry_settlements.pod_ready", "Launching: %s Cargo Pods, %s volatile oil.", cost.pods, cost.fuel))
+        Ok(line!("message.foundry_settlements.pod_ready", "Launching. Cargo Pods: %s, volatile oil: %s.", cost.pods, cost.fuel))
     }
 }
 
@@ -263,7 +263,7 @@ fn gathering() -> Line {
 }
 
 fn no_tube() -> Line {
-    line!("message.foundry_settlements.pod_no_tube", "Build a Launch Tube under the open sky first.")
+    line!("message.foundry_settlements.pod_no_tube", "Build a Launch Tube under the open sky first, within 16 blocks horizontally and 4 vertically of the settlement's center.")
 }
 
 /// The tubes under the open sky, when there are enough for the pods.

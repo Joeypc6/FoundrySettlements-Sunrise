@@ -1238,8 +1238,8 @@ pub fn flush(host: &mut dyn ServerHost, time: u64) {
     let mut redrawn = Vec::with_capacity(todo.len());
     for (uuid, camp_id, screen, scroll) in todo {
         let Some(player) = host.player(uuid) else { continue };
-        // The player closed it meanwhile: leave it closed.
-        if !with_state(|s| s.screens.get(&uuid).is_some_and(|o| !matches!(screen, Screen::Seller { .. } | Screen::BatteryBuffer { .. }) || o.screen == screen)) {
+        let window = window_of(&*host, uuid);
+        if !with_state(|s| still_wanted(s, uuid, screen, window)) {
             continue;
         }
         redrawn.push(uuid);
@@ -1324,17 +1324,28 @@ fn named_close(s: &mut State, uuid: u128, window: Option<i32>) -> bool {
     true
 }
 
+/// The window the player has open now.
+fn window_of(host: &dyn ServerHost, uuid: u128) -> Option<i32> {
+    host.player(uuid).and_then(|p| p.container_menu(host)).and_then(|m| m.container_id(host))
+}
+
+/// Whether a queued redraw still has its window; one the player closed stays closed, also when its close never reached the mod.
+fn still_wanted(s: &mut State, uuid: u128, screen: Screen, open_now: Option<i32>) -> bool {
+    unnamed_close(s, uuid, open_now);
+    s.screens.get(&uuid).is_some_and(|o| !matches!(screen, Screen::Seller { .. } | Screen::BatteryBuffer { .. }) || o.screen == screen)
+}
+
 /// A close that named no window, a tick after it.
 pub(crate) fn closed_unnamed(host: &dyn ServerHost, uuid: u128) {
-    let open_now = host.player(uuid).and_then(|p| p.container_menu(host)).and_then(|m| m.container_id(host));
+    let open_now = window_of(host, uuid);
     with_state(|s| unnamed_close(s, uuid, open_now));
 }
 
 /// The screen goes unless its window is still the open one (it was a redraw's old window that closed). One whose
-/// window isn't known yet takes the open one.
+/// window isn't known yet takes the open one, and goes when the player has only their inventory left.
 fn unnamed_close(s: &mut State, uuid: u128, open_now: Option<i32>) {
     let Some(open) = s.screens.get_mut(&uuid) else { return };
-    match (open_now, open.window) {
+    match (open_now.filter(|&now| now != 0), open.window) {
         (Some(now), None) => open.window = Some(now),
         (Some(now), Some(shown)) if now == shown => {}
         _ => forget(s, uuid),
@@ -1504,12 +1515,28 @@ mod window_tests {
     }
 
     #[test]
+    fn a_redraw_never_reopens_a_window_the_player_closed() {
+        let (mut s, _, owner) = state();
+        assert!(still_wanted(&mut s, owner, Screen::Prison, Some(3)), "still open");
+        assert!(!still_wanted(&mut s, owner, Screen::Prison, Some(0)), "closed without a word");
+        assert!(!s.screens.contains_key(&owner));
+    }
+
+    #[test]
     fn a_redrawn_window_closed_before_its_number_is_known_stays_closed() {
         let (mut s, _, owner) = state();
         s.screens.get_mut(&owner).unwrap().window = None;
         assert!(!named_close(&mut s, owner, Some(4)));
         unnamed_close(&mut s, owner, None);
         assert!(!s.screens.contains_key(&owner));
+    }
+
+    #[test]
+    fn a_window_opened_in_a_transaction_still_changes_tabs() {
+        let (mut s, _, owner) = state();
+        s.screens.get_mut(&owner).unwrap().window = None;
+        assert!(still_wanted(&mut s, owner, Screen::Activity, Some(3)), "its window is only not known yet");
+        assert!(!still_wanted(&mut s, owner, Screen::Activity, Some(0)));
     }
 
     #[test]

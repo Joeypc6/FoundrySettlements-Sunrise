@@ -5,7 +5,7 @@ use mod_api::*;
 use super::commands::{Answer, player_of, with_view};
 use super::state::{State, try_with_state};
 use super::{camp_of, lang, screens};
-use crate::core::Pos;
+use crate::core::{Pos, World};
 use crate::core::claims::Claim;
 use crate::core::endgame::{self, Ask, PLAQUE, Part, Survey};
 use crate::core::ui::ark;
@@ -32,7 +32,19 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
     let pos = [pos[0], pos[1], pos[2]];
     let part_at = |p: Pos| level.block_state(&*host, p).map(|b| b.block().id(&*host).and_then(Part::of));
     let found = if helm { endgame::survey_by(part_at, pos) } else { None };
-    let known = try_with_state(|s| touch(s, uuid, at, pos, helm, found, |old| part_at(old).is_none_or(|p| p == Some(Part::Helm)))).flatten();
+    let owner_profile_name = host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned());
+    let known = try_with_state(|s| {
+        if let Some(ref name) = owner_profile_name
+            && let Some(i) = camp_of(s, uuid, at)
+            && s.camps[i].owner == uuid
+            && s.camps[i].owner_name.is_empty()
+        {
+            s.camps[i].owner_name = name.clone();
+            s.dirty = true;
+        }
+        touch(s, uuid, at, pos, helm, found, |old| part_at(old).is_none_or(|p| p == Some(Part::Helm)))
+    })
+    .flatten();
     let refusal = match (known, ark::screen()) {
         (None, _) => Some(tr!("message.foundry_settlements.no_camp", "You have no camp.")),
         (Some(Touch::Opens), Some(screen)) => screens::open(host, player, screen).err(),
@@ -85,7 +97,15 @@ pub(super) enum Order<'a> {
 
 pub(super) fn run(host: &mut dyn ServerHost, source: &CommandSource, order: Order) -> Answer {
     let who = player_of(source)?.uuid();
+    let owner_profile_name = host.players().profile_by_uuid(who).map(|p| p.name.to_owned());
     with_view(host, source, |camp, w| {
+        if camp.owner == who
+            && camp.owner_name.is_empty()
+            && let Some(ref name) = owner_profile_name
+        {
+            camp.owner_name = name.clone();
+            w.persist_soon();
+        }
         if !camp.admits(who) {
             return vec![tr!("message.foundry_settlements.ark_hidden", "You cannot see this settlement's ark.")];
         }
@@ -109,7 +129,7 @@ pub(super) fn run(host: &mut dyn ServerHost, source: &CommandSource, order: Orde
                 (Some(s), _) if s.stable(now) => vec![tr!("ui.foundry_settlements.ark_ready", "The reactor is stable: the ark can leave.")],
                 (Some(s), _) => vec![lang::text(&crate::line!(
                     "ui.foundry_settlements.ark_running",
-                    "Stable in %s hours; waves so far: %s",
+                    "Hours until stable: %s; waves so far: %s",
                     (s.ready - now).div_ceil(crate::core::timing::MC_HOUR),
                     s.wave
                 ))],

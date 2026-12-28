@@ -26,8 +26,17 @@ struct Fired {
     damage: f64,
 }
 
+/// A shell that came down, set off at the end of the tick: inside the level tick's transaction no explosion is allowed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Landed {
+    projectile: u32,
+    owner: u32,
+    at: Vec3,
+}
+
 static SPARK: OnceLock<ParticleKey> = OnceLock::new();
 static FIRED: Mutex<Vec<Fired>> = Mutex::new(Vec::new());
+static LANDED: Mutex<Vec<Landed>> = Mutex::new(Vec::new());
 /// Whom each loaded construct may fight, for the hooks, which may not ask the state.
 static QUARRY: Mutex<Option<HashMap<u32, Arc<Quarry>>>> = Mutex::new(None);
 /// Outsiders who attacked a settlement's constructs, and until when they are fought for it.
@@ -35,6 +44,8 @@ static PROVOKED: Mutex<Option<HashMap<(Option<u32>, u32), u64>>> = Mutex::new(No
 /// Whom the shell going off now may reach.
 static BLAST: Mutex<Option<Arc<Quarry>>> = Mutex::new(None);
 static NOW: AtomicU64 = AtomicU64::new(0);
+/// The foe each construct holds, by entity id: inside a goal the engine answers no target when the foe is a player.
+static FOES: Mutex<Option<HashMap<u32, u32>>> = Mutex::new(None);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -105,25 +116,30 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, camps: &[Camp], now: u64
         hunters.push((id, camp, at));
     }
     *lock(&QUARRY) = Some(hunters.iter().map(|(id, camp, _)| (*id, hunted[camp].0.clone())).collect());
+    let mut held_foes = HashMap::new();
     for (id, camp, at) in hunters {
         let (quarry, seen) = &hunted[&camp];
         let Some(mob) = host.entity(id).and_then(|e| host.mob(e)) else { continue };
         let foes = quarry.foes(at, seen, |foe| provoked(quarry.colony, foe));
         let held = |host: &dyn Host| mob.target(host).map(|t| t.entity().id().get());
         let current = held(&*host);
-        if current.is_some_and(|c| foes.iter().any(|f| f.id == c)) {
+        if let Some(foe) = current.filter(|c| foes.iter().any(|f| f.id == *c)) {
+            held_foes.insert(id, foe);
             continue;
         }
         // Only one in sight is taken on. Another hook may refuse it, such as a captive being carried: then the next nearest.
-        let hunts = foes.iter().any(|f| {
+        let chosen = foes.iter().find(|f| {
             let Some(foe) = host.entity(f.id).and_then(|e| host.living(e)) else { return false };
             let sees = host.living(mob.entity()).and_then(|me| me.has_line_of_sight(&*host, foe.entity())) == Some(true);
             sees && mob.set_target(host, Some(foe)) && held(&*host) == Some(f.id)
         });
-        if !hunts && current.is_some() {
+        if let Some(foe) = chosen {
+            held_foes.insert(id, foe.id);
+        } else if current.is_some() {
             let _ = mob.set_target(host, None);
         }
     }
+    *lock(&FOES) = Some(held_foes);
 }
 
 /// `living_change_target`: a construct keeps its foe rather than turn to somebody outside the fight.
@@ -153,13 +169,45 @@ fn queue(shot: Fired) -> bool {
 
 pub fn reset() {
     lock(&FIRED).clear();
+    lock(&LANDED).clear();
     *lock(&QUARRY) = None;
+    *lock(&FOES) = None;
     *lock(&PROVOKED) = None;
     *lock(&BLAST) = None;
 }
 
-/// `server_tick_post`: looses the shots of this tick.
+fn land(shell: Landed) -> bool {
+    let mut landed = lock(&LANDED);
+    if landed.len() >= MAX_QUEUED {
+        return false;
+    }
+    landed.push(shell);
+    true
+}
+
+/// Each landed shell once, with whom it may reach set while it goes off.
+fn burst_landed(mut burst: impl FnMut(Landed)) {
+    for shell in std::mem::take(&mut *lock(&LANDED)) {
+        *lock(&BLAST) = Some(quarry_of(shell.owner));
+        burst(shell);
+        *lock(&BLAST) = None;
+    }
+}
+
+fn explode(host: &mut dyn ServerHost, shell: Landed) {
+    if let Some(arrow) = host.entity(shell.projectile) {
+        let _ = arrow.discard(host);
+    }
+    let (level, owner) = (host.level(crate::engine::DIMENSION), host.entity(shell.owner));
+    let burst = level.map(|l| l.explode(host, owner, shell.at, constructs::SHELL_POWER, false, ExplosionInteraction::None, ExplosionSettings::default()));
+    if let Some(Err(e)) = burst {
+        log::warn!("foundry: a bombard's shell did not go off: {e:?}");
+    }
+}
+
+/// The end of the server tick, outside any transaction: sets off the shells and looses the shots of this tick.
 pub fn fire_queued(host: &mut dyn ServerHost) {
+    burst_landed(|shell| explode(host, shell));
     let shots = std::mem::take(&mut *lock(&FIRED));
     for shot in shots {
         let Some(shooter) = host.entity(shot.shooter) else { continue };
@@ -196,7 +244,18 @@ impl LongShot {
     fn line(&self, cx: &GoalContext<'_>) -> Option<(Vec3, Vec3, Vec3)> {
         let host = cx.host();
         let me = cx.mob().entity();
-        let foe = cx.mob().target(host)?.entity();
+        let foe = lock(&FOES).as_ref().and_then(|f| f.get(&me.id().get()).copied()).and_then(|id| host.entity(id))?;
+        if foe.is_alive(host) != Some(true) {
+            return None;
+        }
+        if let Some(player) = host.living(foe).and_then(|l| l.player(host))
+            && !matches!(player.game_mode(host), Some(GameMode::Survival | GameMode::Adventure))
+        {
+            return None;
+        }
+        if !holds(&quarry_of(me.id().get()), &target(host, foe)) {
+            return None;
+        }
         if host.living(me)?.has_line_of_sight(host, foe) != Some(true) {
             return None;
         }
@@ -269,7 +328,7 @@ pub fn projectile_impact(host: &dyn Host, event: &ProjectileImpactEvent<'_>) {
     if event.kind == constructs::SHOCK_CHARGE {
         raid_world::note(Note::ShockBurst { at: event.at, by: event.owner });
     } else if event.kind == "minecraft:arrow" && host.entity(event.owner).is_some_and(|o| crate::engine::kind_of(host, o) == constructs::SIEGE_BOMBARD) {
-        raid_world::note(Note::Shell { projectile: event.projectile, owner: event.owner, at: event.at });
+        land(Landed { projectile: event.projectile, owner: event.owner, at: event.at });
     }
 }
 
@@ -341,18 +400,6 @@ pub fn apply(host: &mut dyn ServerHost, note: &Note) {
                 shock(host, level, entity);
             }
         }
-        Note::Shell { projectile, owner, at } => {
-            if let Some(arrow) = host.entity(projectile) {
-                let _ = arrow.discard(host);
-            }
-            *lock(&BLAST) = Some(quarry_of(owner));
-            let owner = host.entity(owner);
-            let burst = level.explode(host, owner, at, constructs::SHELL_POWER, false, ExplosionInteraction::None, ExplosionSettings::default());
-            *lock(&BLAST) = None;
-            if let Err(e) = burst {
-                log::warn!("foundry: a bombard's shell did not go off: {e:?}");
-            }
-        }
         _ => {}
     }
 }
@@ -408,6 +455,25 @@ pub(crate) fn queue_probe() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_landed_shell_waits_for_the_end_of_the_tick_and_goes_off_once_at_its_own_foes() {
+        let _lock = state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        *lock(&QUARRY) = Some(HashMap::from([(8, Arc::new(Quarry { colony: Some(1), players: vec![1], colonists: vec![20] }))]));
+        let shell = |x| Landed { projectile: 7, owner: 8, at: [x, 64.0, 0.0] };
+        assert!(land(shell(1.0)) && land(shell(2.0)));
+        assert!(lock(&BLAST).is_none());
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            burst_landed(|s| seen.push((s.at[0], lock(&BLAST).as_ref().map(|q| q.colonists.clone()))));
+        }
+        assert_eq!(seen, [(1.0, Some(vec![20])), (2.0, Some(vec![20]))]);
+        assert!(lock(&BLAST).is_none());
+        assert_eq!((0..MAX_QUEUED + 5).filter(|_| land(shell(0.0))).count(), MAX_QUEUED);
+        reset();
+        assert!(lock(&LANDED).is_empty());
+    }
 
     #[test]
     fn construct_shots_wait_in_a_bounded_queue() {

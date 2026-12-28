@@ -51,6 +51,8 @@ struct M {
     placed: HashMap<Pos, &'static str>,
     reads: std::cell::Cell<u32>,
     no_guests: bool,
+    armed: BTreeMap<u128, String>,
+    swings: Vec<u128>,
     launched: Vec<Pos>,
     far_unloaded: bool,
     held: std::collections::HashSet<Pos>,
@@ -159,6 +161,12 @@ impl World for M {
     }
     fn guest_pos(&self, uuid: u128) -> Option<Vec3> {
         self.guests.get(&uuid).copied()
+    }
+    fn guest_arm(&mut self, uuid: u128, colour: &str) {
+        self.armed.insert(uuid, colour.to_owned());
+    }
+    fn guest_swing(&mut self, uuid: u128) {
+        self.swings.push(uuid);
     }
     fn guest_walk(&mut self, uuid: u128, target: Pos, _speed: f64) {
         self.walk.insert(uuid, target);

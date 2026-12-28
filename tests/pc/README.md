@@ -28,8 +28,9 @@ also needs Powah.
 | `scale-867.ps1` | ranks of a LAN guest, one settlement's event beside its neighbour, a settlement that stands still while its owner is away, a night slept away, 40 settlements at 20 ticks a second; `SCALE867_PART` 1-4 (#867) |
 | `tier1-846-850.ps1` | pasts and passions, inspirations, day plans, production bills, the storyteller; `TIER1_PART` passion, packs, fade, insp, insp2, sched, bills, story (#871, #874, #877, #880, #883) |
 | `ux1-tier2-851-856.ps1` | the window overhaul with every tab in four languages and grey controls; traps, turrets, mortars, cover; sappers, siege, skyfall, split raids; combat devices; allowed areas, panic, home area; tonics; illness and lasting conditions; `UXT2_PART` as listed in the recipes, `UXT2_LANGS` for `lang` (UX1, #888, #892, #895, #898, #902, #905) |
+| `tier3-857-863.ps1` | weddings, parties, funerals and fights; the Signal Console, sky-merchants, pods and a neighbour over LAN; quests; seasons, soils, basins; constructs; hazards, relics and vaults; the Aether Ark; `T3_PART` as listed in the recipes, `vault` in a natural world with seed 424242, `jade` with Jade (#908, #912, #915, #919, #922, #926, #929) |
 
-The last two share the helpers of `tier-common.ps1`.
+The last three share the helpers of `tier-common.ps1`.
 
 ## Jade and kidnapping scenarios
 

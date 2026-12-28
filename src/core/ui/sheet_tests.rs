@@ -620,7 +620,9 @@ fn trade_tooltips_wrap_and_books_have_readable_names() {
     let shown = texts(&p);
     let row = row_of(&t, &Click::Trade(Deal::AdjustLimit { item: book.into(), buy: true })).expect("its standing order");
     let Row::Choice { title, options, .. } = &p.rows[row] else { panic!("{:?}", p.rows[row]) };
-    assert_eq!(en(title).to_lowercase(), "enchanted book (loyalty iii)");
+    let Txt::Template { en: shape, args } = title else { panic!("{title:?}") };
+    let loyalty = Txt::Key { key: "enchantment.minecraft.loyalty".into(), args: Vec::new() };
+    assert_eq!((shape.as_str(), args.as_slice()), ("%s (%s %s)", &[Txt::item("minecraft:enchanted_book"), loyalty, Txt::lit("III")][..]));
     assert_eq!(options.iter().map(|o| en(&o.label)).collect::<Vec<_>>(), ["Buy up to -", "Sell above -"]);
     assert!(!shown.iter().any(|s| s.contains("#minecraft")), "{shown:?}");
     let (view, _) = f.view(Screen::Trade, f.camp.owner);
@@ -637,6 +639,63 @@ fn trade_tooltips_wrap_and_books_have_readable_names() {
         }
     }
     assert!(hovered > 0 && wrapped, "the limit tip was hovered and wrapped");
+}
+
+#[test]
+fn hut_requests_trade_rows_and_goods_lines_name_items_in_the_viewers_language() {
+    use crate::core::modules::{RequestKind, RequestSource};
+    let tr = viewer("tr_tr", TURKISH);
+    let stick = "minecraft:stick";
+    let mut f = fixture();
+    let hut = f.camp.workplaces[0].id;
+    f.camp.modules.board.raise(RequestSource::Hut(hut), RequestKind::Item, stick, 4, crate::core::modules::Reason::Lacks, 1).unwrap();
+    let offer = &mut f.camp.trade.caravan.as_mut().unwrap().offers[0];
+    (offer.item, offer.lot, offer.left) = (stick.to_owned(), 1, 1);
+    for (screen, want) in [(super::hut::open(hut, &super::hut::REQUESTS), "Çubuk x4"), (Screen::Trade, "Çubuk")] {
+        let p = match f.view(screen, f.camp.owner).0.body {
+            Body::Hut(p) | Body::Trade(p) => p,
+            other => panic!("{other:?}"),
+        };
+        let shown: Vec<String> = p.rows.iter().filter_map(|r| match r {
+            Row::Goods { title, .. } | Row::Trade { title, .. } | Row::Choice { title, .. } => Some(title.render(&tr)),
+            _ => None,
+        }).collect();
+        assert!(shown.iter().any(|s| s == want), "{want}: {shown:?}");
+        assert!(!shown.iter().any(|s| s.contains("stick")), "{shown:?}");
+    }
+    let goods = [(traders::SILVER.to_owned(), 5), (stick.to_owned(), 3)].into();
+    let line = Txt::from(&crate::core::comms::goods_line(&goods)).render(&tr);
+    assert!(line.contains("3 Çubuk") && line.contains("5 ") && !line.contains("stick"), "{line}");
+    // Damaged building repair needs in Orders localize item names and survive wire roundtrip even with >8 item kinds.
+    let origin = f.camp.workplaces[0].origin;
+    let extra_blocks = [
+        "minecraft:oak_planks",
+        "minecraft:spruce_planks",
+        "minecraft:birch_planks",
+        "minecraft:cobblestone",
+        "minecraft:stone_bricks",
+        "minecraft:glass",
+        "minecraft:torch",
+        "minecraft:oak_stairs",
+        "minecraft:oak_fence",
+    ];
+    let mut cells: Vec<_> = (0..3)
+        .map(|dx| crate::core::damage::Seen { pos: [origin[0] + dx, origin[1], origin[2]], block: "minecraft:oak_log".to_owned(), props: Vec::new(), turned: false })
+        .collect();
+    for (i, block) in extra_blocks.iter().enumerate() {
+        cells.push(crate::core::damage::Seen { pos: [origin[0] + 3 + i as i32, origin[1], origin[2]], block: (*block).to_owned(), props: Vec::new(), turned: false });
+    }
+    assert!(f.camp.record_removed_with(origin, cells, crate::core::damage::Cause::Explosion, 1));
+    let (view, _) = f.view(Screen::WorkOrders(0), f.camp.owner);
+    let wire_view = View::decode(&view.encode()).expect("orders view wire roundtrip");
+    let Body::Orders(orders) = wire_view.body else { panic!("expected orders") };
+    let needs = orders.damaged[0].needs.render(&tr);
+    assert!(needs.contains("3 Meşe kütüğü") && !needs.contains("oak_log") && !needs.contains("oak log"), "{needs}");
+    assert!(!needs.contains("%s"), "unfilled placeholder left after wire roundtrip: {needs}");
+    for block in extra_blocks {
+        let want = format!("1 {}", crate::core::modules::item_name(block));
+        assert!(needs.contains(&want), "missing {want} after wire roundtrip: {needs}");
+    }
 }
 
 #[test]

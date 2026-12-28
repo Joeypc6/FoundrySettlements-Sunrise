@@ -5,13 +5,13 @@ use super::*;
 use crate::core::camp::Workplace;
 use crate::core::caravan::{CaravanDraft, CaravanError, CaravanEventKind, CaravanId, CaravanState, Purpose, TravelMode, distance_2d};
 use crate::core::caravan_travel;
-use crate::core::chronicle::Means;
+use crate::core::chronicle::{Means, Victory};
 use crate::core::endgame::{self, Ask, PLAQUE, Part, Startup, wave_gap, wave_strength};
 use crate::core::permissions::{Action, Permissions, Rank};
 use crate::core::raid_tactics::Tactic;
 use crate::core::raids::{self, Size};
 use crate::core::screens::{self, Click, Screen};
-use crate::core::timing::MC_DAY;
+use crate::core::timing::{MC_DAY, MC_HOUR};
 use crate::core::ui::{ark, registry};
 
 const OWNER: u128 = 7;
@@ -429,6 +429,20 @@ fn the_startup_stands_still_while_nobody_is_there() {
 }
 
 #[test]
+fn the_reactor_due_command_ends_a_running_startup_in_an_hour() {
+    let (mut camp, mut m, s) = started();
+    let now = s.seen + 40;
+    assert!(endgame::nearly_ready(&mut camp, now));
+    let ready = camp.endgame.startup.unwrap().ready;
+    assert_eq!(ready, now + MC_HOUR);
+    for t in now..=ready + 20 {
+        step(&mut camp, &mut m, t);
+    }
+    assert_eq!(told(&camp, "message.foundry_settlements.ark_stable"), 1);
+    assert!(!endgame::nearly_ready(&mut yard().0, now), "nothing runs");
+}
+
+#[test]
 fn a_slept_night_does_not_shorten_the_siege() {
     let (mut camp, _m, s) = started();
     camp.endgame.founded = NOW - 3 * MC_DAY;
@@ -536,6 +550,8 @@ fn the_chronicle_and_a_running_startup_survive_a_save_and_old_saves_load() {
     let back: Camp = serde_json::from_value(save.clone()).unwrap();
     assert_eq!(back.endgame, camp.endgame);
     assert!(endgame::discovered(&back));
+    let unnamed = Victory { leader: String::new(), ..back.endgame.victories[0].clone() };
+    assert!(ark::lines(&unnamed)[0].to_english().contains(", led by -, left"), "an older save may not name its leader");
     let page = ark::lines(&back.endgame.victories[0]);
     assert!(page.iter().any(|l| l.key.ends_with("chronicle_launched")));
 

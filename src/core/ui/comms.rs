@@ -219,7 +219,7 @@ fn desk(b: &mut Rows, camp: &Camp, closed: &Option<Txt>) {
 fn launch(label: &str, cost: Result<Cost, Line>, what: Launch, closed: &Option<Txt>) -> Opt {
     let go = button(label, CommsClick::Launch(what));
     match cost {
-        Ok(c) => go.tip(Txt::from(line!("ui.foundry_settlements.pod_cost", "Uses %s Cargo Pods and %s volatile oil", c.pods, c.fuel))).unless(closed.clone()),
+        Ok(c) => go.tip(Txt::from(line!("ui.foundry_settlements.pod_cost", "Uses Cargo Pods: %s, volatile oil: %s", c.pods, c.fuel))).unless(closed.clone()),
         Err(why) => go.unless(closed.clone().or(Some(Txt::from(why)))),
     }
 }

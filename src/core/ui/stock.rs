@@ -43,7 +43,7 @@ fn building_name(building: &str) -> Txt {
 }
 
 /// Joins with `sep`, nesting so that no `Txt` passes the wire's 8 arguments.
-fn joined(mut parts: Vec<Txt>, sep: &str) -> Txt {
+pub(super) fn joined(mut parts: Vec<Txt>, sep: &str) -> Txt {
     while parts.len() > 8 {
         parts = parts.chunks(8).map(|c| template(c.to_vec(), sep)).collect();
     }

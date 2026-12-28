@@ -653,8 +653,11 @@ impl FactionBook {
         self.list.iter_mut().find(|f| f.id == id)
     }
 
+    /// By name, kind or number; a command's word has `_` for a space and no apostrophe.
     pub fn find(&self, name: &str) -> Option<&Faction> {
-        self.list.iter().find(|f| f.name.eq_ignore_ascii_case(name) || f.kind.key().eq_ignore_ascii_case(name) || f.id.to_string() == name)
+        let word = |s: &str| s.replace(' ', "_").replace('\'', "");
+        let wanted = word(name);
+        self.list.iter().find(|f| word(&f.name).eq_ignore_ascii_case(&wanted) || f.kind.key().eq_ignore_ascii_case(name) || f.id.to_string() == name)
     }
 
     /// Moves a faction's goodwill to what `to` says (locked factions never move) and remembers it.

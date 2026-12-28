@@ -47,8 +47,12 @@ const NATURAL: [&str; 24] = [
     "snow_block", "packed_ice",
 ];
 
+/// The deposits of this mod whose names do not end like an ore's.
+const DEPOSITS: [&str; 4] = ["compacted_steel", "deepslate_compacted_steel", "compacted_plasteel", "deepslate_compacted_plasteel"];
+
 fn is_natural(id: &str) -> bool {
-    id.strip_prefix("minecraft:").is_some_and(|name| NATURAL.contains(&name) || name.ends_with("_ore"))
+    let (space, name) = id.split_once(':').unwrap_or(("minecraft", id));
+    name.ends_with("_ore") || space == "minecraft" && NATURAL.contains(&name) || space == "foundry_settlements" && DEPOSITS.contains(&name)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

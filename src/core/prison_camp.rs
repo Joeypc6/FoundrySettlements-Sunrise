@@ -484,7 +484,8 @@ fn guard_kind(culture: Culture, index: u8, total: u8) -> &'static str {
     crate::core::raiders::kind_of(culture, role)
 }
 
-fn guard_spawn_pos(origin: Pos, idx: u8) -> Vec3 {
+/// Beside the middle, preferring open 2-tall cells with solid ground below across all offsets.
+fn guard_spawn_pos(w: &dyn World, origin: Pos, idx: u8) -> Vec3 {
     const OFFSETS: [[i32; 2]; 8] = [
         [0, -2],
         [2, 0],
@@ -495,12 +496,18 @@ fn guard_spawn_pos(origin: Pos, idx: u8) -> Vec3 {
         [1, 1],
         [-1, -1],
     ];
-    let off = OFFSETS[(idx as usize) % OFFSETS.len()];
-    [
-        f64::from(origin[0] + off[0]) + 0.5,
-        f64::from(origin[1]),
-        f64::from(origin[2] + off[1]) + 0.5,
-    ]
+    let start = (idx as usize) % OFFSETS.len();
+    let open = |p: Pos| w.block(p) == BlockView::Air || w.block(p).id().is_some_and(is_replaceable_natural);
+    let cell = |off: [i32; 2], k: i32| [origin[0] + k * off[0], origin[1], origin[2] + k * off[1]];
+    let candidates = (0..OFFSETS.len())
+        .map(|j| OFFSETS[(start + j) % OFFSETS.len()])
+        .flat_map(|off| [cell(off, 1), cell(off, 2)]);
+    let at = candidates
+        .clone()
+        .find(|&p| open(p) && open([p[0], p[1] + 1, p[2]]) && !open([p[0], p[1] - 1, p[2]]))
+        .or_else(|| candidates.clone().find(|&p| open(p) && open([p[0], p[1] + 1, p[2]])))
+        .unwrap_or_else(|| cell(OFFSETS[start], 1));
+    [f64::from(at[0]) + 0.5, f64::from(at[1]), f64::from(at[2]) + 0.5]
 }
 
 pub(crate) fn move_blocks_to_ruins(camp: &mut Camp, origin: Pos, mut blocks: Vec<SavedBlock>) {
@@ -585,7 +592,7 @@ pub(crate) fn spawn_guards(camp: &Camp, w: &mut dyn World, site_id: u32, faction
     for g in 0..want_guards {
         let spawn = Spawn {
             kind: guard_kind(culture, g, want_guards),
-            at: guard_spawn_pos(origin, g),
+            at: guard_spawn_pos(&*w, origin, g),
             level,
             diff_mod: 1.0,
             tier: 0,

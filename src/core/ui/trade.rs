@@ -11,7 +11,6 @@ use super::view::{Body, Txt};
 use crate::core::events::{self, Role};
 use crate::core::mobs::piglins::{SADDLED_STRIDER, STRIDER_ICON};
 use crate::core::mobs::seller::{Held, SellerData, plain_count};
-use crate::core::modules::item_name;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::traders::{
     Act, BUY_MULT, SILVER, FURNITURE_SELL_MULT, SCULPTURE_SELL_MULT, SELL_MULT, WEAPON_SELL_MULT,
@@ -109,6 +108,13 @@ fn deal(b: &mut Rows, title: Txt, total: Txt, tone: Tone, accept: Opt, reset: Op
     b.entry("minecraft:gold_nugget", title, total, tone, None, vec![reset, accept]);
 }
 
+/// An enchanted book by the name of what is in it.
+fn book_title(id: &str, enchantment: &str, level: u32) -> Txt {
+    let (space, path) = enchantment.split_once(':').unwrap_or(("minecraft", enchantment));
+    let kind = Txt::Key { key: format!("enchantment.{space}.{path}"), args: Vec::new() };
+    Txt::Template { en: "%s (%s %s)".into(), args: vec![Txt::item(id), kind, lit(roman(level))] }
+}
+
 fn card(icon: &str, label: Txt, value: impl Into<String>) -> Tile {
     Tile::new(icon, label, lit(value))
 }
@@ -120,11 +126,11 @@ fn animal_label(name: &str, kind: &str) -> Txt {
 
 /// A mob seller's side of the trade window: the player's count left, the seller's stock right.
 pub(super) fn seller_page<'a>(mut b: Rows<'a>, data: &SellerData, cart: &BTreeMap<String, i32>, slots: &[Option<Held>]) -> Sheet<'a> {
-    let money = item_name(&data.currency);
+    let money = Txt::item(&data.currency);
     let mob = crate::core::Arg::entity(&data.kind);
     let carried = plain_count(slots, &data.currency);
     b.tiles(2, vec![
-        (card(&data.currency, Txt::key("ui.foundry_settlements.seller_you"), carried.to_string()).tip(lit(money)), Click::Nothing),
+        (card(&data.currency, Txt::key("ui.foundry_settlements.seller_you"), carried.to_string()).tip(money), Click::Nothing),
         (card(&data.currency, Txt::key("ui.foundry_settlements.seller_trader"), data.purse.to_string()), Click::Nothing),
     ]);
     let empty = cart.values().all(|&q| q == 0);
@@ -162,7 +168,7 @@ pub(super) fn seller_page<'a>(mut b: Rows<'a>, data: &SellerData, cart: &BTreeMa
         let (icon, title) = if item == SADDLED_STRIDER {
             (STRIDER_ICON.to_owned(), Txt::key("ui.foundry_settlements.saddled_strider"))
         } else {
-            (item.clone(), lit(item_name(&item)))
+            (item.clone(), Txt::item(&item))
         };
         b.act(
             Row::Trade {
@@ -235,7 +241,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 let tone = if summary.can_afford { Tone::Ink } else { Tone::Bad };
                 (Txt::signed(&format!("-{}", summary.colony_pays)), tone)
             } else if summary.gift_excess > 0 {
-                (lit(format!("+{} ({} gift)", summary.trader_pays, summary.gift_excess)), Tone::Good)
+                (Txt::from(line!("ui.foundry_settlements.trade_total_gift", "%s (%s as a gift)", crate::core::line::signed(&format!("+{}", summary.trader_pays)), summary.gift_excess)), Tone::Good)
             } else {
                 (Txt::signed(&format!("+{}", summary.trader_pays)), Tone::Good)
             };
@@ -292,10 +298,10 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             for (item, col, trd) in &accepted_items {
                 let qty = camp.rt.trade.cart.item_qty(item);
                 let (icon, name) = match parse_book_move(item) {
-                    Some((id, ench, lvl)) => (id.to_owned(), format!("{} ({} {})", item_name(id), crate::core::short(ench).replace('_', " "), roman(lvl))),
-                    None => (item.clone(), item_name(item)),
+                    Some((id, ench, lvl)) => (id.to_owned(), book_title(id, ench, lvl)),
+                    None => (item.clone(), Txt::item(item)),
                 };
-                let title = lit(name.clone());
+                let title = name.clone();
                 let (price_str, price_tone) = if qty > 0 || (*col == 0 && *trd > 0) {
                     (unit_buy_value(item, terms).map_or_else(|| "-".to_owned(), fmt_price), buy_price_tone(terms))
                 } else if qty < 0 || (*col > 0 && *trd == 0) {
@@ -430,7 +436,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                     let label = Txt::Key { key: format!("ui.foundry_settlements.{label}"), args: vec![lit(n)] };
                     Opt::new(label, Click::Trade(Act::AdjustLimit { item: item.clone(), buy })).tip(tip.clone()).ok_or(trading, gone())
                 };
-                b.entry(&item, lit(name), lit(""), Tone::Muted, None, vec![limit("trade_buy_to", buy, true), limit("trade_sell_to", sell, false)]);
+                b.entry(&item, name, lit(""), Tone::Muted, None, vec![limit("trade_buy_to", buy, true), limit("trade_sell_to", sell, false)]);
             }
 
             // Unaccepted colony items/prisoners/animals greyed out at the bottom.
@@ -440,7 +446,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                     let tip = Some(item_tip(&item, terms, &talker, false, col, 0));
                     b.push(Row::Trade {
                         icon: item.clone(),
-                        title: lit(item_name(&item)),
+                        title: Txt::item(&item),
                         colony: col,
                         trader: 0,
                         price: lit("-"),

@@ -8227,7 +8227,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Chill { item, .. } => line!("job.foundry_settlements.chill", "Move %s to a freezer", Arg::item(item)),
         Detail::ChillPart { item, .. } => line!("job.foundry_settlements.chill_part", "Carry %s to a freezer", Arg::item(item)),
         Detail::Bill { work } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&work.recipe.output)),
-        Detail::Fabricate { item, .. } if super::fabrication::product(item).is_some_and(|d| d.dismantles()) => line!("job.foundry_settlements.dismantle", "Dismantle a %s at the fabrication bench", Arg::item(item)),
+        Detail::Fabricate { item, .. } if super::fabrication::product(item).is_some_and(|d| d.dismantles()) => line!("job.foundry_settlements.dismantle", "Dismantle %s at the fabrication bench", Arg::item(item)),
         Detail::Fabricate { item, .. } => line!("job.foundry_settlements.fabricate", "Make a %s at the fabrication bench", Arg::item(super::fabrication::product(item).map_or(item.as_str(), |d| d.item()))),
         Detail::Tame { .. }
         | Detail::Train { .. }
