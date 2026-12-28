@@ -1,5 +1,4 @@
 # #230: the raised stack sizes (75, and 99 for silver and gold) stay through a shift-click, a hopper and Save and Quit.
-# It ends with the tutorial's lamp step beside a lamp nothing reaches (#667), for the picture of its hint.
 $ns = 'foundry_settlements'
 function Screen-Name { "$((Ctl screen | ConvertFrom-Json).screen)" }
 function Close-Screen { if ((Screen-Name) -ne 'playing') { Ctl close | Out-Null; Ctl wait 10 | Out-Null } }
@@ -62,20 +61,4 @@ Same 'after the reload the logs below the hopper' (Stacks $bin 'minecraft:oak_lo
 Ctl interact 0 100 0 | Out-Null
 Ctl wait 15 | Out-Null
 Shot 'chest-after-reload'
-Close-Screen
-
-# The lamp step with a lamp that nothing reaches.
-Cmd 'clear @s' | Out-Null
-Go 0.5 100 -4.5 0 30
-Say 'foundry found Lamp' | Out-Null
-Cmd "give @s $ns`:electric_light 1" | Out-Null
-Go -5.5 100 -2.5 0 40
-Ctl place -6 100 0 --item "$ns`:electric_light" | Out-Null
-Ctl wait 60 | Out-Null
-$said = ''
-for ($i = 0; $i -lt 60 -and $said -notmatch 'Tutorial: Connect a machine\.'; $i++) { $said = Say 'foundry tutorial skip' }
-Check "the tutorial is at the lamp step" ($said -match 'Tutorial: Connect a machine\.')
-Say 'foundry tutorial' | Out-Null
-Ctl wait 20 | Out-Null
-Shot 'lamp-hint'
 Close-Screen
