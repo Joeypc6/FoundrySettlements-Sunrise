@@ -43,6 +43,17 @@ function Await([int] $seconds, [scriptblock] $done) {
         Ctl wait 10 | Out-Null
     }
 }
+# A craft order's answer; one still being worked out is followed to the chat line that comes later.
+function Order([string] $item, [int] $count) {
+    $answer = Say "foundry craft make $item $count"
+    if ($answer -notmatch 'working out') { return $answer }
+    for ($i = 0; $i -lt 60; $i++) {
+        $line = Ctl logs | Where-Object { $_ -match "\[CHAT\] The colony will craft $count $([regex]::Escape($item))\." } | Select-Object -Last 1
+        if ($line) { Note $line; return $line }
+        Ctl wait 10 | Out-Null
+    }
+    $answer
+}
 
 foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'weather clear', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative') { Try-Cmd $c }
 # The floor comes first: a player sent into empty air falls and founds the colony far below.
@@ -72,7 +83,9 @@ foreach ($i in 1..2) {
     $names += $Matches[1]
 }
 Say "foundry zone stockpile $chest $chest" | Out-Null
-foreach ($n in $names) { foreach ($work in 'operate', 'craft') { Say "foundry priority $n $work 1" | Out-Null } }
+# A recruit's traits may rule a job out; the other colonist does it then.
+function Priority([string[]] $works) { foreach ($n in $names) { foreach ($work in $works) { try { Say "foundry priority $n $work 1" | Out-Null } catch { Note "setup: $_" } } } }
+Priority 'operate', 'craft'
 # The pictures are taken from a perch above the stations, high in the frame so chat does not cover them.
 Cmd 'setblock 0 104 11 minecraft:barrier' | Out-Null
 Cmd 'tp @s 0.5 105 11.5 180 45' | Out-Null
@@ -85,7 +98,7 @@ Evidence-Shot '00-setup'
 Expect 'order accepted', 'no processor before the order', 'silicon press used', 'logic press used', 'one processor in storage', 'both presses back in storage', 'the inscriber is left without presses'
 try {
     $checks['no processor before the order'] = (Stored 'ae2:silicon_press') -and -not (Stored 'ae2:logic_processor')
-    $answer = Say 'foundry craft make ae2:logic_processor 1'
+    $answer = Order 'ae2:logic_processor' 1
     $checks['order accepted'] = $answer -match 'will craft'
     $seen = New-Object System.Collections.Generic.List[string]
     Await 220 {
@@ -126,7 +139,7 @@ try {
 # Part 3: the second mod. One energizing orb craft, one item to a slot, two steel out.
 Expect 'steel order accepted', 'two energized steel in storage', 'the orb is left empty'
 try {
-    $answer = Say 'foundry craft make powah:steel_energized 2'
+    $answer = Order 'powah:steel_energized' 2
     $checks['steel order accepted'] = $answer -match 'will craft'
     Await 370 { (Count-In $chest 'powah:steel_energized') -ge 2 }
     $checks['two energized steel in storage'] = (Count-In $chest 'powah:steel_energized') -eq 2
@@ -177,14 +190,14 @@ try {
     Cmd 'fill 8 100 -9 8 103 -9 minecraft:oak_log' | Out-Null
     $stock = 'minecraft:stone_pickaxe', 'minecraft:wooden_axe', 'minecraft:netherite_upgrade_smithing_template', 'minecraft:diamond_sword[minecraft:enchantments={"minecraft:sharpness":3}]', 'minecraft:netherite_ingot'
     for ($slot = 0; $slot -lt $stock.Count; $slot++) { Cmd "item replace block $chest container.$slot with $($stock[$slot])" | Out-Null }
-    foreach ($n in $names) { foreach ($work in 'mine', 'lumber', 'smith') { Say "foundry priority $n $work 1" | Out-Null } }
+    Priority 'mine', 'lumber', 'smith'
     Ctl wait 120 | Out-Null
     # The order follows the zones at once, before the miners start.
     Say 'foundry zone mine 8 100 8 10 100 8' | Out-Null
     Say 'foundry zone forest 6 100 -11 10 100 -7' | Out-Null
-    $answer = Say 'foundry craft make minecraft:iron_pickaxe 1'
+    $answer = Order 'minecraft:iron_pickaxe' 1
     $checks['pickaxe order waits for the miners'] = $answer -match 'will craft' -and $answer -match '(raw.iron|iron.ingot)'
-    $answer = Say 'foundry craft make minecraft:netherite_sword 1'
+    $answer = Order 'minecraft:netherite_sword' 1
     $checks['upgrade order accepted'] = $answer -match 'will craft'
     $deadline = [int] ((Get-Date) - $started).TotalSeconds + 200
     Await $deadline { (Stored 'minecraft:iron_pickaxe') -and (Stored 'minecraft:netherite_sword') }
@@ -203,33 +216,44 @@ try {
 Expect 'kelp order accepted', 'two dried kelp off the campfire', 'bottles crafted for the potion order', 'blaze powder crafted for the potion order', 'iron order accepted', 'two iron ingots smelted on lava'
 try {
     Cmd "data remove block $chest Items" | Out-Null
+    # No furnace yet, so the kelp has only the campfire to go to.
     Cmd 'setblock -2 100 0 minecraft:air' | Out-Null
-    Cmd 'setblock -2 100 0 minecraft:furnace' | Out-Null
     Try-Cmd 'kill @e[type=minecraft:item]'
     Cmd 'setblock -4 100 -4 minecraft:campfire' | Out-Null
     Cmd 'setblock 0 100 -5 minecraft:brewing_stand' | Out-Null
     Cmd 'setblock 0 100 -7 minecraft:water_cauldron[level=3]' | Out-Null
     # Bread is stocked so nobody eats the kelp the check counts.
-    $stock = 'minecraft:kelp 2', 'minecraft:bread 16', 'minecraft:glass 6', 'minecraft:blaze_rod', 'minecraft:raw_iron 2', 'minecraft:lava_bucket'
+    $stock = 'minecraft:kelp 2', 'minecraft:bread 16', 'minecraft:glass 6', 'minecraft:blaze_rod'
     for ($slot = 0; $slot -lt $stock.Count; $slot++) { Cmd "item replace block $chest container.$slot with $($stock[$slot])" | Out-Null }
     Ctl wait 120 | Out-Null
-    $answer = Say 'foundry craft make minecraft:iron_ingot 2'
-    $checks['iron order accepted'] = $answer -match 'will craft'
-    $answer = Say 'foundry craft make minecraft:dried_kelp 2'
+    $answer = Order 'minecraft:dried_kelp' 2
     $checks['kelp order accepted'] = $answer -match 'will craft'
     Say 'foundry brew healing 2' | Out-Null
-    $deadline = [int] ((Get-Date) - $started).TotalSeconds + 240
-    Await $deadline { (Count-In $chest 'minecraft:dried_kelp') -ge 2 -and (Count-In $chest 'minecraft:iron_ingot') -ge 2 -and (Count-In $chest 'minecraft:glass_bottle') -ge 3 -and (Stored 'minecraft:blaze_powder') }
+    $deadline = [int] ((Get-Date) - $started).TotalSeconds + 150
+    Await $deadline { (Count-In $chest 'minecraft:dried_kelp') -ge 2 -and (Count-In $chest 'minecraft:glass_bottle') -ge 3 -and (Stored 'minecraft:blaze_powder') }
     $data = Block-Data $chest
     Note $data
     $checks['two dried kelp off the campfire'] = (Count-Item $data 'minecraft:dried_kelp') -eq 2
     $checks['bottles crafted for the potion order'] = (Count-Item $data 'minecraft:glass_bottle') -ge 3
     $checks['blaze powder crafted for the potion order'] = (Count-Item $data 'minecraft:blaze_powder') -ge 1
-    $checks['two iron ingots smelted on lava'] = (Count-Item $data 'minecraft:iron_ingot') -eq 2 -and (Count-Item $data 'minecraft:lava_bucket') -eq 0
-    Note (Block-Data '-2 100 0')
+    Say 'foundry brew' | Out-Null
+    Cmd 'setblock -2 100 0 minecraft:furnace' | Out-Null
+    Cmd "item replace block $chest container.20 with minecraft:raw_iron 2" | Out-Null
+    Cmd "item replace block $chest container.21 with minecraft:lava_bucket" | Out-Null
+    # The camp looks around again before it knows the furnace.
+    Ctl wait 120 | Out-Null
+    $answer = Order 'minecraft:iron_ingot' 2
+    $checks['iron order accepted'] = $answer -match 'will craft'
+    $deadline = [int] ((Get-Date) - $started).TotalSeconds + 90
+    Await $deadline { (Count-In $chest 'minecraft:iron_ingot') -ge 2 }
+    $data = Block-Data $chest
+    Note $data
+    $furnace = Block-Data '-2 100 0'
+    Note $furnace
+    # 20000 ticks is a lava bucket's burn.
+    $checks['two iron ingots smelted on lava'] = (Count-Item $data 'minecraft:iron_ingot') -eq 2 -and $furnace -match 'lit_total_time: 20000'
     Note (Block-Data '-4 100 -4')
     Say 'foundry roster' | Out-Null
-    Say 'foundry brew' | Out-Null
     Evidence-Shot '60-campfire-potion-lava'
 } catch { Note "part 6 stopped: $_" }
 

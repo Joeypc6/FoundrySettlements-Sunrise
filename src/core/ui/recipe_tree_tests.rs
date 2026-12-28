@@ -211,6 +211,8 @@ fn a_silent_machine_shows_no_power_on_its_step() {
         outputs: vec![("ae2:printed_logic_processor".into(), 1)],
         ticks: 200,
         powered: true,
+        runs: 1,
+        planned_on: None,
         reusable: Vec::new(),
         fuel: None,
     });
@@ -228,6 +230,8 @@ fn three_steps_the_mold_swap_the_missing_input_and_the_silent_machine_are_painte
         outputs: vec![("ae2:printed_logic_processor".into(), 1)],
         ticks: 200,
         powered: true,
+        runs: 1,
+        planned_on: None,
         reusable: Vec::new(),
         fuel: None,
     });

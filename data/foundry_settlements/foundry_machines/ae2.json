@@ -1,0 +1,4 @@
+[
+    {"block": "ae2:inscriber", "recipe": "ae2:inscriber", "input": [0, 1, 2], "output": [3], "power": true},
+    {"block": "ae2:charger", "recipe": "ae2:charger", "input": [0], "output": [0], "power": true, "max_items": 1}
+]

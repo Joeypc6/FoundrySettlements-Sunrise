@@ -243,6 +243,8 @@ fn a_silent_powered_machine_marks_its_run() {
         outputs: vec![("test:cast".into(), 1)],
         ticks: 200,
         powered: true,
+        runs: 1,
+        planned_on: None,
         reusable: Vec::new(),
         fuel: None,
     });

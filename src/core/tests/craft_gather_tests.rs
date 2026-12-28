@@ -182,6 +182,21 @@ fn an_ore_counts_only_while_the_miners_take_ores() {
 }
 
 #[test]
+fn a_pickaxe_a_miner_is_walking_to_fetch_still_counts() {
+    let (mut m, mut camp) = setup(vec![recipe(
+        "test:gem",
+        &[("minecraft:diamond", 1)],
+        "test:gem",
+    )]);
+    quarried(&mut m, &mut camp, 2, "minecraft:diamond_ore");
+    stock(&mut m, "minecraft:iron_pickaxe", 1);
+    assert!(run(&mut camp, &mut m, 200, |c, m| in_stock(m, "minecraft:iron_pickaxe") == 1
+        && c.available(m, STOCK, "minecraft:iron_pickaxe") == 0));
+    order(&mut camp, &m, "test:gem", 1).unwrap();
+    assert_eq!(wants(&camp), [("minecraft:diamond", 1)]);
+}
+
+#[test]
 fn the_colonys_own_requests_never_send_anyone_gathering() {
     let (mut m, mut camp) = setup(slab());
     quarried(&mut m, &mut camp, 6, "minecraft:stone");
@@ -298,6 +313,8 @@ fn what_the_furnaces_hold_is_waited_for_unless_a_craft_batch_owns_it() {
         outputs: vec![(ingot.into(), 2)],
         ticks: 400,
         powered: false,
+        runs: 1,
+        planned_on: None,
         reusable: Vec::new(),
         fuel: None,
     });
@@ -310,4 +327,19 @@ fn what_the_furnaces_hold_is_waited_for_unless_a_craft_batch_owns_it() {
     camp.machine_runs.clear();
     order(&mut camp, &m, "test:plate", 1).unwrap();
     assert_eq!(wants(&camp), [(ingot, 3)]);
+}
+
+#[test]
+fn a_pickaxe_another_order_holds_is_not_counted() {
+    let (mut m, mut camp) = setup(vec![
+        recipe("test:gem", &[("minecraft:diamond", 1)], "test:gem"),
+        recipe("test:scrap", &[("minecraft:iron_pickaxe", 1)], "test:scrap"),
+    ]);
+    quarried(&mut m, &mut camp, 2, "minecraft:diamond_ore");
+    stock(&mut m, "minecraft:iron_pickaxe", 1);
+    order(&mut camp, &m, "test:scrap", 1).unwrap();
+    assert_eq!(
+        order(&mut camp, &m, "test:gem", 1),
+        Err(CraftError::Missing(vec![("minecraft:diamond".into(), 1)]))
+    );
 }

@@ -66,3 +66,16 @@ fn legacy_migration_preserves_components_overflow_and_totals() {
     assert_eq!(cargo.inv_count(&stone), 1100);
     assert_eq!(cargo.inv_count(&named), 0);
 }
+
+#[test]
+fn a_put_aside_bow_that_left_the_pack_is_forgotten() {
+    let (host, _, sword) = fixture();
+    let used = patched(&host, &sword, "minecraft:damage", Tag::Int(5));
+    let mut cargo = Cargo::default();
+    cargo.stowed_ranged = Some(used.clone());
+    cargo.inv_add(&host, &sword.to_stack(1).unwrap());
+    assert!(cargo.stowed_bow().is_none() && cargo.stowed_ranged.is_none());
+    cargo.stowed_ranged = Some(used.clone());
+    cargo.inv_add(&host, &used.to_stack(1).unwrap());
+    assert!(cargo.stowed_bow().is_some() && cargo.stowed_ranged.is_some());
+}

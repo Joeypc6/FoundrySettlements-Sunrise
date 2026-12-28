@@ -89,6 +89,7 @@ impl Hooks for Mod {
         engine::animals::tame::griefing(host, event);
         engine::infest::griefing(event);
         engine::mobs::entity_mob_griefing(host, event);
+        engine::colonist_griefing(host, event);
     }
 
     fn player_spawn_phantoms(&self, host: &mut dyn ServerHost, event: &mut PlayerSpawnPhantomsEvent<'_>) -> Option<PhantomSpawnResult> {
@@ -240,6 +241,7 @@ impl Hooks for Mod {
         engine::unarmed::add_reload_listener(event.listeners);
         engine::backstories::add_reload_listener(event.listeners);
         engine::tutorial::add_reload_listener(event.listeners);
+        engine::machine_data::add_reload_listener(event.listeners);
     }
 
     fn tags_updated(&self, _context: &dyn ReloadContext, event: &mut TagsUpdatedEvent) {
