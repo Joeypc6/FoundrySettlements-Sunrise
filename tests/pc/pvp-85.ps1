@@ -2,7 +2,7 @@
 # The player's colony "Home" is raided by "Rival", a colony of another owner made by /foundry debug. One run per part
 # ($env:PVP_PART), each under 10 minutes.
 #   1: refused declarations, warning, camp, preparation, march, ladders, the fight, shelter, rally, beaten back.
-#   2: a door broken (repair ghost), the stores sacked and plundered, a downed colonist carried off, arson off and on.
+#   2: a hut door broken (repair ghost), the stores sacked and plundered, a downed colonist carried off, arson off and on.
 # Not covered, needs a second player: the attacker's own messages, loot arriving at its stores, ransom between players.
 
 $part = if ($env:PVP_PART) { [int] $env:PVP_PART } else { 1 }
@@ -180,16 +180,16 @@ if ($part -eq 1) {
     $victim = Join-Home
     foreach ($leg in 'left_leg', 'right_leg') { Say "foundry body set $victim $leg missing" | Out-Null }
 
-    # A walled store with one wooden door to the east, where the party comes from, and a plank passage up to the chest.
-    Cmd 'setblock 2 -60 0 minecraft:chest' | Out-Null
-    foreach ($slot in 0..9) { Cmd "item replace block 2 -60 0 container.$slot with minecraft:cobblestone 64" | Out-Null }
-    Say 'foundry zone stockpile 2 -60 0 2 -60 0' | Out-Null
-    Ring 'minecraft:stone'
-    Cmd 'setblock 8 -60 0 minecraft:oak_door[half=lower,facing=west]' | Out-Null
-    Cmd 'setblock 8 -59 0 minecraft:oak_door[half=upper,facing=west]' | Out-Null
-    foreach ($row in 1, -1) { Cmd "fill 3 -60 $row 6 -59 $row minecraft:oak_planks" | Out-Null }
+    # The store stands deep in a finished prison hut, turned so that its one wooden door faces east, where the party
+    # comes from. Only a colony building's blocks are kept as damage, so the door has to be a building's own.
+    Finish-Hut 'medievaloak.prison1' 16 -60 0 3 -1 -60 0 | Out-Null
+    Ctl wait 100 | Out-Null
+    Check 'the hut door is in place' ((Block 18 -60 0).block -like 'minecraft:oak_door*')
+    Cmd 'setblock 15 -60 2 minecraft:chest' | Out-Null
+    foreach ($slot in 0..9) { Cmd "item replace block 15 -60 2 container.$slot with minecraft:cobblestone 64" | Out-Null }
+    Say 'foundry zone stockpile 15 -60 2 15 -60 2' | Out-Null
     function Stored {
-        $said = (Cmd 'data get block 2 -60 0 Items').chat -join ' '
+        $said = (Cmd 'data get block 15 -60 2 Items').chat -join ' '
         $sum = 0
         foreach ($m in [regex]::Matches($said, '[Cc]ount: (\d+)')) { $sum += [int] $m.Groups[1].Value }
         $sum
@@ -205,14 +205,14 @@ if ($part -eq 1) {
     $sacked = Heard $mark 'items from your stockpiles' 150
     Check 'the sacked store is told to the defender' $sacked
     Evidence-Shot 'pvp85-sacked'
-    Check 'the wooden door is broken' ((Block 8 -60 0).block -notlike 'minecraft:oak_door*')
+    Check 'the wooden door is broken' ((Block 18 -60 0).block -notlike 'minecraft:oak_door*')
     $ghosts = Answer 'foundry repair'
     Check 'the broken door is kept as damage to repair' ($ghosts -match 'damaged blocks in')
     $left = Stored
     Note "cobblestone before $full, after $left"
     Check 'the party carries items out of the store' ($full -eq 640 -and $left -lt $full)
     Check 'the downed colonist is carried off' (Heard $mark "$victim was captured by Rival" 10)
-    $flames = (Ctl blocks -16 -61 -16 16 -55 16 | ConvertFrom-Json).counts
+    $flames = (Ctl blocks -16 -61 -16 24 -55 16 | ConvertFrom-Json).counts
     Note "blocks after the first raid: $($flames | ConvertTo-Json -Compress)"
     Check 'with arson off nothing burns' (-not (Told-Since $mark 'Fire at') -and -not $flames.'minecraft:fire')
     Ctl wait 100 | Out-Null
@@ -222,15 +222,14 @@ if ($part -eq 1) {
     Say 'foundry config pvp_allow_arson true' | Out-Null
     Cmd 'tick sprint 2000' | Out-Null
     Ctl wait 100 | Out-Null
-    # A shut plank box round the store: the party can't hold the store, so it stays at the planks. Only every fifth
+    # A shut plank box round the hut: the party can't hold the store, so it stays at the planks. Only every fifth
     # raider carries a torch and each try is a chance, so a bigger party goes.
-    Cmd 'fill 3 -60 -1 6 -59 1 minecraft:air' | Out-Null
-    foreach ($wall in '-2 -60 -4 6 -56 -4', '-2 -60 4 6 -56 4', '-2 -60 -3 -2 -56 3', '6 -60 -3 6 -56 3') { Cmd "fill $wall minecraft:oak_planks" | Out-Null }
+    foreach ($wall in '8 -60 -6 20 -56 -6', '8 -60 6 20 -56 6', '8 -60 -5 8 -56 5', '20 -60 -5 20 -56 5') { Cmd "fill $wall minecraft:oak_planks" | Out-Null }
     $mark = Send-Party 6 'arson'
     Cmd 'tick sprint 3000' | Out-Null
     Check 'the second party marches too' (Heard $mark 'The raiders of Rival are attacking' 150)
     Check 'with arson on the raiders set fire to the walls' (Heard $mark 'Fire at' 100)
-    Go 14 -52 8 135 40
+    Go 26 -50 12 135 40
     Evidence-Shot 'pvp85-arson'
     Try-Cmd 'foundry blaze out'
     Cmd 'gamemode creative' | Out-Null
