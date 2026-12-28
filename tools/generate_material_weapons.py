@@ -100,13 +100,25 @@ def add_bindings(folder, wanted):
     path.write_text(f"{kept}{'' if kept == '[' else ','}\n{added}\n]\n", encoding="utf-8", newline="\n")
 
 
+def item_definition(name, long):
+    """The item's model; a `long` weapon shows its picture for the hand everywhere but where vanilla shows a spear's icon."""
+    model = lambda path: {"type": "minecraft:model", "model": f"{NS}:item/{path}"}
+    if not long:
+        return {"model": model(name)}
+    icon = {"when": ["gui", "ground", "fixed", "on_shelf"], "model": model(name)}
+    return {"model": {"type": "minecraft:select", "property": "minecraft:display_context", "cases": [icon], "fallback": model(f"{name}_in_hand")}}
+
+
+def has_texture(root, name):
+    return any((base / "assets" / NS / "textures/item" / f"{name}.png").is_file() for base in (root, ROOT))
+
+
 def texture(root, material, weapon, damage_type, ingredient):
     """The sprite the pair uses and the shape it is held as: its own, or the nearest drawn shape in the colours of the material's item."""
     folder = Path("assets") / NS / "textures/item"
     name = f"{material}_{weapon}"
-    drawn = any((base / folder / f"{name}.png").is_file() for base in (root, ROOT))
     shape = weapon if (ROOT / folder / f"steel_{weapon}.png").is_file() else SHAPES.get(damage_type.split(":", 1)[1], "mace")
-    if drawn:
+    if has_texture(root, name):
         return name, shape
     namespace, item = ingredient.split(":", 1)
     ingot = next((path for base in (root, ROOT) if (path := base / "assets" / namespace / "textures/item" / f"{item}.png").is_file()), None)
@@ -118,7 +130,10 @@ def texture(root, material, weapon, damage_type, ingredient):
     import make_weapon_sprites as sprites
     out = root / folder / f"{name}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
-    sprites.weapon(shape, sprites.palette_from(Image.open(ingot))).save(out)
+    sprite = sprites.weapon(shape, sprites.palette_from(Image.open(ingot)))
+    sprite.save(out)
+    if shape in sprites.LONG:
+        sprites.in_hand(sprite, sprites.LONG[shape]).save(out.with_name(f"{name}_in_hand.png"))
     return name, shape
 
 
@@ -158,13 +173,16 @@ def generate(root, weapons=None, materials=None):
                 modifiers.append({"type": f"minecraft:{attribute}", "id": f"minecraft:base_{attribute}", "amount": round(amount, 6), "operation": "add_value", "slot": "mainhand"})
             write(data / "sunrise/item" / f"{name}.json", {"template": "minecraft:iron_sword", "components": {"minecraft:max_damage": durability, "minecraft:attribute_modifiers": modifiers, "!minecraft:repairable": {}}})
             write(data / "recipe" / f"{name}.json", {"type": "minecraft:crafting_shaped", "category": "equipment", "pattern": profile["recipe_pattern"], "key": {"M": ingredient, "S": "minecraft:stick"}, "result": {"id": item_id, "count": 1}})
-            if not (assets / "items" / f"{name}.json").is_file():
-                write(assets / "items" / f"{name}.json", {"model": {"type": "minecraft:model", "model": f"{NS}:item/{name}"}})
             if not (assets / "models/item" / f"{name}.json").is_file():
                 layer, shape = texture(root, material, weapon, profile["damage_type"], ingredient)
-                # Held as the steel weapon of its shape is.
-                held = read(ROOT / "assets" / NS / "models/item" / f"steel_{shape}.json")
-                write(assets / "models/item" / f"{name}.json", {**held, "textures": {"layer0": f"{NS}:item/{layer}"}})
+                # Held as the steel weapon of its shape is, with a longer picture in the hand if it has one.
+                for view in ("", "_in_hand"):
+                    if view and not has_texture(root, layer + view):
+                        continue
+                    held = read(ROOT / "assets" / NS / "models/item" / f"steel_{shape}{view}.json")
+                    write(assets / "models/item" / f"{name}{view}.json", {**held, "textures": {"layer0": f"{NS}:item/{layer}{view}"}})
+            if not (assets / "items" / f"{name}.json").is_file():
+                write(assets / "items" / f"{name}.json", item_definition(name, (assets / "models/item" / f"{name}_in_hand.json").is_file()))
             made[material, weapon] = (factor, profile)
             bindings[item_id] = f"{NS}:{weapon}"
             goods[item_id] = {"material": f"{NS}:{material}", "units": float(''.join(profile["recipe_pattern"]).count('M'))}

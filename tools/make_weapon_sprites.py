@@ -3,14 +3,15 @@
 The shapes are the hand-placed pixel maps in `weapon_shapes.py`; the colours are the ramps below. Nothing is read from
 the game or from another mod. `palette_from` makes the ramp of a material that has only an ingot.
 """
-import json
 from pathlib import Path
 
 from PIL import Image
 
 try:
+    from tools.generate_material_weapons import item_definition, write
     from tools.weapon_shapes import BOWS, WEAPONS
 except ImportError:
+    from generate_material_weapons import item_definition, write
     from weapon_shapes import BOWS, WEAPONS
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets/foundry_settlements"
@@ -24,7 +25,7 @@ def ramp(text):
 
 # Outline in the shade and in the light, then the fill from dark to shine.
 MATERIALS = {
-    "steel": ramp("1a1c21 464b55 5c636e 808792 8f97a3 adb5c0 cfd6de f4f7fa"),
+    "steel": ramp("161a22 364051 4a576c 5a6a81 6b7c93 8596ad a9b8ca e4ebf3"),
     "plasteel": ramp("16222f 36506a 4c6c88 6990ac 80aac4 a2cbde cfeaf4 ffffff"),
     "uranium": ramp("1a1f13 3a4427 4a5630 5f6d39 6d7b3f 85944a a7bb55 dff67c"),
     "jade": ramp("0c2a20 1c5039 286848 36855f 4faf83 6cc59a a2e0bf e6faec"),
@@ -46,11 +47,13 @@ BOW_COLOURS = {
     "recurve_bow": (ramp("2a1410 522b1d 804b30 ad7048"), ramp("14251f 23443a 38695a 55907c")),
     "greatbow": (ramp("1b130e 3a281c 573d2a 775639"), ramp("41291a 6d482e 9c7046 c89a66")),
 }
+# Shapes with a longer picture for the hand, as vanilla's spears have, and the steps of shaft it adds to the inventory's.
+LONG = {"spear": 12}
 # Where the hand sits when vanilla's own pose is wrong: a spear and an ikwa are held along the shaft, not by its end, with the
-# whole head in the player's own view, and the
-# greatbow is larger than a bow: (view, rotation, translation, scale), right hand.
+# whole head in the player's own view, and the greatbow is larger than a bow: (view, rotation, translation, scale), right hand.
 POSES = {
     "spear": (("thirdperson", (0, -90, 55), (0, 2, 0.5), 1.2), ("firstperson", (0, -90, 30), (1.5, 2.9, -3), 0.85)),
+    "spear_in_hand": (("thirdperson", (0, -90, 42), (0, 3.2, 0.5), 1.7), ("firstperson", (-10, -90, 40), (2, 2, -1), 1.36)),
     "ikwa": (("thirdperson", (0, -90, 55), (0, 3.2, 0.5), 1), ("firstperson", (0, -90, 30), (1.5, 2.8, -2.5), 0.8)),
     "greatbow": (("thirdperson", (-80, 260, -40), (-1, -2, 2.5), 1.1), ("firstperson", (0, -90, 25), (1.13, 3.2, 1.13), 0.8)),
 }
@@ -77,6 +80,17 @@ def material_weapon(material, name):
     return weapon(name, MATERIALS[material], GRIPS.get(material, LEATHER))
 
 
+def in_hand(sprite, steps):
+    """The sprite on a 32x32 canvas with a shaft `steps` pixels longer: the two rows above the butt go on, then the butt."""
+    long = Image.new("RGBA", (32, 32))
+    grain, butt = sprite.crop((1, 12, 5, 14)), sprite.crop((0, 14, 3, 16))
+    long.paste(sprite.crop((0, 0, 16, 14)), (16, 0))
+    for step in range(2, steps + 1, 2):
+        long.paste(grain, (17 - step, 12 + step))
+    long.paste(butt, (16 - steps, 14 + steps))
+    return long
+
+
 def bow(frame):
     wood, grip = BOW_COLOURS[frame.split("_pulling_")[0]]
     return paint(BOWS[frame], {**dict(zip(WOOD, wood)), **dict(zip(GRIP, grip)), **ARROW, **HORN_AND_STRING})
@@ -96,23 +110,29 @@ def palette_from(ingot):
 def display(name):
     """The model's `display`, for a shape with a pose of its own. The left hand mirrors the right, as in vanilla's models."""
     shown = {}
+    # A 32x32 picture has half the texel, so its model is scaled up, but not in depth.
+    depth = 0.5 if name and name.endswith("_in_hand") else 1
     for view, (x, y, z), offset, size in POSES.get(name, ()):
         for hand, turn in (("right", [x, y, z]), ("left", [x, -y if view == "firstperson" or x == 0 else y - 540, -z])):
-            shown[f"{view}_{hand}hand"] = {"rotation": turn, "translation": list(offset), "scale": [size] * 3}
+            shown[f"{view}_{hand}hand"] = {"rotation": turn, "translation": list(offset), "scale": [size, size, size * depth]}
     return {"display": shown} if shown else {}
 
 
 def write_model(name, parent, shape=None):
-    model = {"parent": parent, "textures": {"layer0": f"foundry_settlements:item/{name}"}, **display(shape)}
-    (ASSETS / "models/item" / f"{name}.json").write_text(json.dumps(model, indent=2) + "\n", encoding="utf-8", newline="\n")
+    write(ASSETS / "models/item" / f"{name}.json", {"parent": parent, "textures": {"layer0": f"foundry_settlements:item/{name}"}, **display(shape)})
 
 
 def main():
     for material in MATERIALS:
         for shape in WEAPONS:
             name = f"{material}_{shape}"
-            material_weapon(material, shape).save(OUT / f"{name}.png")
+            sprite = material_weapon(material, shape)
+            sprite.save(OUT / f"{name}.png")
             write_model(name, "minecraft:item/handheld", shape)
+            if shape in LONG:
+                in_hand(sprite, LONG[shape]).save(OUT / f"{name}_in_hand.png")
+                write_model(f"{name}_in_hand", "minecraft:item/handheld", f"{shape}_in_hand")
+            write(ASSETS / "items" / f"{name}.json", item_definition(name, shape in LONG))
     for frame in BOWS:
         bow(frame).save(OUT / f"{frame}.png")
         base = frame.split("_pulling_")[0]

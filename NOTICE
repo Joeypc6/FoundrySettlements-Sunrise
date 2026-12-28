@@ -104,7 +104,8 @@ Original Foundry Settlements melee weapon sprites
 
 The 50 material melee textures {steel,plasteel,uranium,jade,gold}_{knife,gladius,longsword,ikwa,
 spear,axe,breach_axe,mace,warhammer,club}.png are original artwork: the shapes are pixel maps
-in tools/weapon_shapes.py, coloured by tools/make_weapon_sprites.py.
+in tools/weapon_shapes.py, coloured by tools/make_weapon_sprites.py. The same script makes the five
+{steel,plasteel,uranium,jade,gold}_spear_in_hand.png from the spears, with a longer shaft.
 
 Original Foundry Settlements bow sprites
 
