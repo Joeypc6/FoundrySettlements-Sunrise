@@ -294,9 +294,11 @@ fn a_batch_whose_row_is_taken_away_comes_back_out() {
 fn a_machine_that_refuses_a_batch_keeps_its_own_fuel() {
     let (mut m, mut camp) = two_machines("minecraft:furnace", "minecraft:furnace");
     m.full.push(NEAR);
-    m.containers.get_mut(&NEAR).unwrap().insert("minecraft:charcoal".into(), 5);
+    // One plank is too little for this batch, so the colony would swap it for coal.
+    camp.machine_runs[0].batch.ticks = 2000;
+    m.containers.get_mut(&NEAR).unwrap().insert("minecraft:oak_planks".into(), 1);
     assert!(run(&mut camp, &mut m, 600, |_, m| sand_in(m, FAR)));
-    assert_eq!(m.containers[&NEAR].get("minecraft:charcoal"), Some(&5));
+    assert_eq!(m.containers[&NEAR].get("minecraft:oak_planks"), Some(&1));
 }
 
 #[test]
