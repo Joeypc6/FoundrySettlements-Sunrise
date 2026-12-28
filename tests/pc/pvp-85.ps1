@@ -222,8 +222,11 @@ if ($part -eq 1) {
     Say 'foundry config pvp_allow_arson true' | Out-Null
     Cmd 'tick sprint 2000' | Out-Null
     Ctl wait 100 | Out-Null
-    foreach ($row in 1, -1) { Cmd "fill 3 -60 $row 6 -59 $row minecraft:oak_planks" | Out-Null }
-    $mark = Send-Party 1 'arson'
+    # A shut plank box round the store: the party can't hold the store, so it stays at the planks. Only every fifth
+    # raider carries a torch and each try is a chance, so a bigger party goes.
+    Cmd 'fill 3 -60 -1 6 -59 1 minecraft:air' | Out-Null
+    foreach ($wall in '-2 -60 -4 6 -56 -4', '-2 -60 4 6 -56 4', '-2 -60 -3 -2 -56 3', '6 -60 -3 6 -56 3') { Cmd "fill $wall minecraft:oak_planks" | Out-Null }
+    $mark = Send-Party 6 'arson'
     Cmd 'tick sprint 3000' | Out-Null
     Check 'the second party marches too' (Heard $mark 'The raiders of Rival are attacking' 150)
     Check 'with arson on the raiders set fire to the walls' (Heard $mark 'Fire at' 100)
