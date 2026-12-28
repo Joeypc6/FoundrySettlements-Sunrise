@@ -90,6 +90,7 @@ if ($part -eq 1) {
     Note (Answer "foundry priority $guard guard 0")
     Note (Answer "foundry fire $guard")
     $civilian = Join-Home
+    Try-Cmd 'tag @e[type=foundry_settlements:colonist,tag=!fs_old] add fs_civ'
     # A newcomer with a fighting past takes guard work by itself, and then fights instead of sheltering.
     Note (Answer "foundry priority $civilian guard 0")
 
@@ -146,13 +147,15 @@ if ($part -eq 1) {
     # Home's people get their AI back, west of the middle. The party wins by holding it for 30 s, so no long waits.
     Try-Cmd 'execute as @e[tag=fs_home] run data merge entity @s {NoAI:0b}'
     Try-Cmd 'tp @e[tag=fs_home] -12 -60 -6'
+    # The civilian stands well away from where the guard goes to meet them: one that is cornered fights.
+    Try-Cmd 'tp @e[tag=fs_civ] -24 -60 -24'
+    $shelters = Wait-Until { (Say "foundry info $civilian") -match 'Sheltering' } 100 10
+    Check 'a civilian shelters at home during the attack' $shelters
     # The guard, let go before the party set out, is taken back on for the fight.
     Note (Answer "foundry priority $guard guard 1")
     Note (Answer "foundry hire $guard guard")
     $fights = Wait-Until { (Say "foundry info $guard") -match 'Doing: Fighting' } 200 20
     Check 'a home guard goes to fight the attackers' $fights
-    $sheet = Say "foundry info $civilian"
-    Check 'a civilian shelters at home during the attack' ($sheet -match 'Sheltering')
     Note (Answer 'foundry rally')
     Go 0 -52 -14 0 30
     Evidence-Shot 'pvp85-boss-bar-and-flags'
@@ -184,6 +187,15 @@ if ($part -eq 1) {
     Note (Answer "foundry pvpraid pick $guard")
     Refused 'a second raid is refused during the attacker cooldown' 'foundry pvpraid launch Rival' 'still on its outgoing raid cooldown'
     Say 'foundry config pvp_attacker_cooldown_hours 0' | Out-Null
+    # The target's cooldown counts from a party's arrival, so this one goes all the way before it is called back.
+    $mark = Mark-Chat
+    Note (Answer 'foundry pvpraid launch Rival')
+    Check 'with its own cooldown off the colony can raid again' (Heard $mark 'Your raid party set out for Rival' 10)
+    Cmd 'tick sprint 2500' | Out-Null
+    Note (Answer 'foundry pvpraid recall')
+    Cmd 'tick sprint 2500' | Out-Null
+    Check 'that party comes home too' (Heard $mark 'Your raid party is home' 30)
+    Note (Answer "foundry pvpraid pick $guard")
     Refused 'the raided colony is protected by the target cooldown' 'foundry pvpraid launch Rival' 'protected by its recent raid cooldown'
 
     # Rival's owner is never online: with no grace left the colony is protected.
