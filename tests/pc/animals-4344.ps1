@@ -112,7 +112,7 @@ $names = @{
     1 = '42 a starving colony cow is not milked, with a message', '42 sneaking does not milk it either', '42 fed again it is milked',
         '42 a starving colony sheep is not shorn', '42 fed again it is shorn', '129 a downed spider is tamed', '128 the tamed spider leaves its owner alone',
         '128 and does not hit back', '128 it attacks a monster', '128 it stays on peaceful', '128 released, it hunts again', '43 on peaceful the spider pack falls to the ground',
-        '133 oil fuels a furnace', '133 a stack on a fire blasts', '132 a creeper stays quiet beside the player', '132 hit, it explodes and leaves a body',
+        '133 oil fuels a furnace', '133 a stack on a fire blasts', '132 a creeper stays quiet beside the player', '132 hit, it explodes and leaves a body', '132 with swell block damage off the blast keeps the floor',
         '132 killed, it bursts with fire and breaks nothing', '132 a tamed creeper gives oil and gunpowder', '132 a tamed creeper does not swell when hit'
     2 = '126 Follow brings the cow along', '126 Stay keeps it', '126 a guard animal attacks a monster', '126 release training attacks what the master hits',
         '126 rescue training carries a downed animal to a bed', '126 haul training brings a loose item to the stockpile'
@@ -301,10 +301,29 @@ if ($part -eq 1) {
         Note "beside the creeper: lowest health $low, ignited $ignited"
         $checks['132 a creeper stays quiet beside the player'] = $low -ge 20 -and -not $ignited -and (Health-Of 't_boom') -eq 20
         Cmd 'effect give @s minecraft:resistance 30 3 true' | Out-Null
+        # The floor under it counts what the blast broke: filling its air back answers with the number.
+        $floor = 'fill 11 99 -16 17 99 -6 minecraft:dirt'
+        function Holes { try { [int] (Cmd "$floor replace minecraft:air").result } catch { if ("$_" -notmatch 'No blocks') { throw }; 0 } }
+        Cmd $floor | Out-Null
         Punch 't_boom' 'creeper'
         $body = Wait-Until { (Count-Of '@e[tag=foundry.corpse,type=minecraft:creeper]') -ge 1 } 300 10
-        Note "hit: body $body, health after $(My-Health)"
+        $broken = Holes
+        Note "hit: body $body, floor blocks broken $broken, health after $(My-Health)"
         $checks['132 hit, it explodes and leaves a body'] = $body
+        Try-Cmd 'kill @e[type=minecraft:creeper]'
+        # The same blast with the rule off; the first one is the control that this floor does break.
+        Say 'foundry config creeper_swell_block_damage false' | Out-Null
+        Ctl wait 10 | Out-Null
+        Summon 'creeper' 14 -11 't_soft'
+        Heal
+        Cmd 'effect give @s minecraft:resistance 30 3 true' | Out-Null
+        Punch 't_soft' 'creeper'
+        $gone = Wait-Until { (Count-Of '@e[tag=t_soft]') -eq 0 } 300 10
+        Ctl wait 10 | Out-Null
+        $kept = Holes
+        Note "rule off: exploded $gone, floor blocks broken $kept (rule on: $broken)"
+        $checks['132 with swell block damage off the blast keeps the floor'] = $gone -and $broken -ge 1 -and $kept -eq 0
+        Say 'foundry config creeper_swell_block_damage true' | Out-Null
         Cmd 'gamemode creative' | Out-Null
         Try-Cmd 'kill @e[type=minecraft:creeper]'
         Try-Cmd 'fill 4 100 -24 24 104 -4 minecraft:air'
