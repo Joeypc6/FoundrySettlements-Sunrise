@@ -211,6 +211,13 @@ if ($part -eq '2') {
         $stored = Wait-Until { (Chest-Count 'minecraft:emerald') -ge $dropped } 1200 40
         Note "emeralds: $dropped dropped, $(Chest-Count 'minecraft:emerald') in the stockpile; chest: $(Ask "data get block $chest Items")"
         $checks['46 the sniffer emeralds all reach the stockpile'] = $dropped -gt 0 -and $stored -and (Chest-Count 'minecraft:emerald') -eq $dropped
+        # The same table keys carry every count of the mod: a silver ore gives 40.
+        Cmd 'setblock -20 100 -20 foundry_settlements:silver_ore' | Out-Null
+        Cmd 'setblock -20 100 -20 minecraft:air destroy' | Out-Null
+        Ctl wait 5 | Out-Null
+        $silver = Ask 'data get entity @e[type=minecraft:item,nbt={Item:{id:"foundry_settlements:silver"}},limit=1] Item.count'
+        Note "silver ore: $silver"
+        $checks['46 a broken silver ore drops its 40 silver'] = $silver -match ': 40\b'
     }
 
     Run-Group '46 tamed ravager' {

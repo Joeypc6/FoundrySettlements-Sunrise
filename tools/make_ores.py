@@ -419,15 +419,15 @@ def generate_data_and_assets():
                                 {
                                     "type": "minecraft:item",
                                     "name": row["drop_item"],
-                                    "functions": [
+                                    "modifier": [
                                         {
-                                            "function": "minecraft:set_count",
+                                            "type": "minecraft:set_count",
                                             "count": drop_yield,
                                         }
                                     ],
                                 }
                             ],
-                            "conditions": [{"condition": "minecraft:survives_explosion"}],
+                            "condition": {"type": "minecraft:survives_explosion"},
                         }
                     ],
                     "random_sequence": f"{block_ns}:blocks/{name}",
