@@ -9,7 +9,7 @@ use crate::core::goodwill::{self, Killer};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::mobs::pack::{
     self, MIN_HAUL_DIST, ONE_LOAD, caravan_animal_kind, caravan_animals, effective_pack_slots,
-    eligible_for_haul, scale_offers, stock_factor,
+    eligible_for_haul, owed_before_peaceful, scale_offers, stock_factor,
 };
 use crate::core::mobs::ui_pack::{self, PackLive};
 use crate::core::mobs::MobClick;
@@ -528,4 +528,18 @@ fn an_empty_pack_load_fails_the_haul() {
     assert!(pack::act(&mut camp, 0, &mut w, &load, 100).is_err());
     let load = Action::PackLoad { target: donkey, from: stock, item: "minecraft:cobblestone".into(), count: 64 };
     assert_eq!(pack::act(&mut camp, 0, &mut w, &load, 100), Ok(true));
+}
+
+#[test]
+fn a_monster_gives_its_pack_and_hauled_stack_back_once() {
+    let (mut key, mut hauling, mut hand) = (7, true, Some("iron"));
+    assert_eq!(owed_before_peaceful(&mut key, &mut hauling, &mut hand), (7, Some("iron")));
+    assert_eq!(owed_before_peaceful(&mut key, &mut hauling, &mut hand), (0, None));
+}
+
+#[test]
+fn a_monster_keeps_what_it_holds_for_itself() {
+    let (mut key, mut hauling, mut hand) = (0, false, Some("bow"));
+    assert_eq!(owed_before_peaceful(&mut key, &mut hauling, &mut hand), (0, None));
+    assert_eq!(hand, Some("bow"));
 }
