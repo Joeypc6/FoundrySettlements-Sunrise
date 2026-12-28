@@ -6460,5 +6460,6 @@
   "ui.foundry_settlements.make_working_out": "جارٍ التخطيط",
   "ui.foundry_settlements.tutorial_dark": "هناك مصباح أو آلة بلا طاقة. يجب أن يتلامس اللوح والكابل والمصباح وجهًا بوجه؛ الزوايا لا توصل. يحتاج اللوح الشمسي إلى ضوء النهار وسماء مكشوفة.",
   "screen.foundry_settlements.flow_bandaged": "مضمَّد",
-  "thought.foundry_settlements.tainted_clothes": "ملابس ملوَّثة"
+  "thought.foundry_settlements.tainted_clothes": "ملابس ملوَّثة",
+  "message.foundry_settlements.animal_starving": "الحيوان المتضوّر جوعًا لا يعطي شيئًا."
 }

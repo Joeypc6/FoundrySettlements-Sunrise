@@ -6460,5 +6460,6 @@
   "ui.foundry_settlements.make_working_out": "Wird geplant",
   "ui.foundry_settlements.tutorial_dark": "Eine Lampe oder Maschine ist dunkel. Modul, Kabel und Lampe müssen sich Seite an Seite berühren; über Eck gibt es keine Verbindung. Ein Solarmodul braucht Tageslicht und freien Himmel.",
   "screen.foundry_settlements.flow_bandaged": "Verbunden",
-  "thought.foundry_settlements.tainted_clothes": "Befleckte Kleidung"
+  "thought.foundry_settlements.tainted_clothes": "Befleckte Kleidung",
+  "message.foundry_settlements.animal_starving": "Ein ausgehungertes Tier gibt nichts."
 }

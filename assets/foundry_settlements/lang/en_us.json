@@ -6460,5 +6460,6 @@
   "ui.foundry_settlements.make_working_out": "Working out",
   "ui.foundry_settlements.tutorial_dark": "A lamp or machine is dark. Panel, cable and lamp must touch side to side; corners do not connect. A solar panel needs daylight and open sky.",
   "screen.foundry_settlements.flow_bandaged": "Bandaged",
-  "thought.foundry_settlements.tainted_clothes": "Tainted clothes"
+  "thought.foundry_settlements.tainted_clothes": "Tainted clothes",
+  "message.foundry_settlements.animal_starving": "A starving animal gives nothing."
 }
