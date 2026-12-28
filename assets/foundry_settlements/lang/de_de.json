@@ -6457,5 +6457,8 @@
   "message.foundry_settlements.craft_job_working": "Die Kolonie überlegt, wie %s hergestellt werden kann.",
   "message.foundry_settlements.craft_job_timeout": "Die Kolonie konnte nicht rechtzeitig herausfinden, wie %s hergestellt wird: Es gibt zu viele Wege zum Ausprobieren.",
   "message.foundry_settlements.craft_job_lost": "Das gegarte %s ist vom Lagerfeuer verschwunden, deshalb ist der Auftrag abgebrochen.",
-  "ui.foundry_settlements.make_working_out": "Wird geplant"
+  "ui.foundry_settlements.make_working_out": "Wird geplant",
+  "ui.foundry_settlements.tutorial_dark": "Eine Lampe oder Maschine ist dunkel. Modul, Kabel und Lampe müssen sich Seite an Seite berühren; über Eck gibt es keine Verbindung. Ein Solarmodul braucht Tageslicht und freien Himmel.",
+  "screen.foundry_settlements.flow_bandaged": "Verbunden",
+  "thought.foundry_settlements.tainted_clothes": "Befleckte Kleidung"
 }

@@ -6457,5 +6457,8 @@
   "message.foundry_settlements.craft_job_working": "Koloni %s yapmanın yolunu arıyor.",
   "message.foundry_settlements.craft_job_timeout": "Koloni %s yapmanın yolunu zamanında bulamadı: denenecek çok fazla yol var.",
   "message.foundry_settlements.craft_job_lost": "Pişen %s kamp ateşinden kayboldu, bu yüzden sipariş iptal edildi.",
-  "ui.foundry_settlements.make_working_out": "Planlanıyor"
+  "ui.foundry_settlements.make_working_out": "Planlanıyor",
+  "ui.foundry_settlements.tutorial_dark": "Bir lamba veya makine sönük. Panel, kablo ve lamba yan yana değmeli; köşeden köşeye bağlantı olmaz. Güneş paneli gün ışığı ve açık gökyüzü ister.",
+  "screen.foundry_settlements.flow_bandaged": "Sarılı",
+  "thought.foundry_settlements.tainted_clothes": "Lekeli giysiler"
 }

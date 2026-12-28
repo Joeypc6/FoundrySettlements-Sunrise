@@ -6457,5 +6457,8 @@
   "message.foundry_settlements.craft_job_working": "The colony is working out how to make %s.",
   "message.foundry_settlements.craft_job_timeout": "The colony could not work out how to make %s in time: there are too many ways to try.",
   "message.foundry_settlements.craft_job_lost": "The cooked %s disappeared from the campfire, so the order is cancelled.",
-  "ui.foundry_settlements.make_working_out": "Working out"
+  "ui.foundry_settlements.make_working_out": "Working out",
+  "ui.foundry_settlements.tutorial_dark": "A lamp or machine is dark. Panel, cable and lamp must touch side to side; corners do not connect. A solar panel needs daylight and open sky.",
+  "screen.foundry_settlements.flow_bandaged": "Bandaged",
+  "thought.foundry_settlements.tainted_clothes": "Tainted clothes"
 }
