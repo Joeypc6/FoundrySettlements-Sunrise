@@ -18,7 +18,8 @@ $pack = 'entity @s Inventory'
 
 Flat-Site
 Go 0.5 100 -2.5 0 40
-Cmd 'clear @s' | Out-Null
+# Fails when there is nothing to clear.
+if ((Cmd 'data get entity @s Inventory').chat -join ' ' -match 'id:') { Cmd 'clear @s' | Out-Null }
 Cmd 'setblock 0 100 0 minecraft:chest' | Out-Null
 $slot = 0
 foreach ($item in $filled.Keys) { Cmd "item replace block 0 100 0 container.$slot with $item $($filled[$item])" | Out-Null; $slot++ }
