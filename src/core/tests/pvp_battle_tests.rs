@@ -466,6 +466,8 @@ fn raiders_break_a_closed_door_in_their_way_when_raids_may() {
             camp_tick(&mut camps[1], &mut m);
         }
         assert_eq!(m.raid.broken.contains(&door), breaks, "breaks {breaks}");
+        // Its walk is told to leave that door shut, or it would open it and never break it.
+        assert_eq!(m.raid.left_shut.iter().any(|&(_, p)| p == door), breaks, "left shut {breaks}");
     }
 }
 

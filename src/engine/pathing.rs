@@ -98,6 +98,19 @@ pub fn careful(entity: EntityRef) -> bool {
 
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
 
+/// PvP: doors a walker leaves shut because its body is there to break them, until the tick given.
+static LEFT_SHUT: Mutex<Vec<(EntityRef, Pos, u64)>> = Mutex::new(Vec::new());
+
+pub fn leave_shut(entity: EntityRef, door: Pos, now: u64, until: u64) {
+    let Ok(mut left) = LEFT_SHUT.lock() else { return };
+    left.retain(|&(e, p, till)| till > now && (e, p) != (entity, door));
+    left.push((entity, door, until));
+}
+
+fn left_shut(entity: EntityRef, door: Pos, now: u64) -> bool {
+    LEFT_SHUT.lock().is_ok_and(|left| left.iter().any(|&(e, p, till)| (e, p) == (entity, door) && till > now))
+}
+
 /// The ways colonists shut lately: where and at which game tick. A click cannot open and shut one in less.
 static SHUT: Mutex<Vec<(LevelRef, Pos, u64)>> = Mutex::new(Vec::new());
 const LATELY: u64 = 3;
@@ -275,7 +288,9 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     }
     follows(|m| m.insert(entity, follow));
     for (p, open) in doors {
-        set_open(host, level, p, open);
+        if !(open && left_shut(entity, p, now)) {
+            set_open(host, level, p, open);
+        }
     }
     if let Some(plate) = stand {
         let on = (at[0] - f64::from(plate[0]) - 0.5).abs() < 0.4 && (at[2] - f64::from(plate[2]) - 0.5).abs() < 0.4;

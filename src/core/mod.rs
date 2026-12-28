@@ -2376,6 +2376,10 @@ pub trait World {
     fn raider_glow(&mut self, uuid: u128) {
         let _ = uuid;
     }
+    /// PvP: for a moment this raider's own walk leaves the door at `door` shut, as the raider is there to break it.
+    fn raider_leaves_shut(&mut self, uuid: u128, door: Pos) {
+        let _ = (uuid, door);
+    }
     /// R2: a raid sound (`sounds.json` id) for `players`.
     fn raid_sound(&mut self, players: &[u128], sound: &str) {
         let _ = (players, sound);

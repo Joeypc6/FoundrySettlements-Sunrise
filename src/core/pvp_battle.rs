@@ -20,6 +20,9 @@ use crate::line;
 /// How long a fighter has to hold the stores before the party has sacked them.
 pub const SACK_TICKS: u64 = 600;
 const SACK_REACH: f64 = 3.5;
+/// How often, and how many blocks round an attacker, the doors it must not open are told to the world.
+const LEAVE_EVERY: u64 = 5;
+const LEAVE_REACH: i32 = 4;
 /// How close a defender must be for a marching fighter to turn on it.
 const FIGHT_REACH: f64 = 16.0;
 /// The same while the party still waits to march.
@@ -521,6 +524,15 @@ fn breach(camp: &mut Camp, w: &mut dyn World, rt: &mut SiegeRt, siege: &Siege) {
         let Some(goal) = nearest_store(&stores, at) else {
             continue;
         };
+        // An attacker's walk opens doors on its way like any colonist's: not the ones it is to break.
+        if breaks_doors && now % LEAVE_EVERY == 0 {
+            let shut: Vec<Pos> = raid_move::shut_doors_near(w, at, LEAVE_REACH)
+                .filter(|&d| claim.holds(d) && !raid_move::spared(camp, w, d))
+                .collect();
+            for door in shut {
+                w.raider_leaves_shut(uuid, door);
+            }
+        }
         let door = raid_move::door_ahead(w, at, center(goal))
             .filter(|&p| breaks_doors && claim.holds(p) && !raid_move::spared(camp, w, p));
         match door {
