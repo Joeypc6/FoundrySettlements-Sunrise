@@ -111,7 +111,7 @@ function Run-Group([string] $name, [int] $need, [scriptblock] $body) {
 $names = @{
     1 = '42 a starving colony cow is not milked, with a message', '42 sneaking does not milk it either', '42 fed again it is milked',
         '42 a starving colony sheep is not shorn', '42 fed again it is shorn', '129 a downed spider is tamed', '128 the tamed spider leaves its owner alone',
-        '128 and does not hit back', '128 it attacks a monster', '128 it stays on peaceful', '128 released, it hunts again',
+        '128 and does not hit back', '128 it attacks a monster', '128 it stays on peaceful', '128 released, it hunts again', '43 on peaceful the spider pack falls to the ground',
         '133 oil fuels a furnace', '133 a stack on a fire blasts', '132 a creeper stays quiet beside the player', '132 hit, it explodes and leaves a body',
         '132 killed, it bursts with fire and breaks nothing', '132 a tamed creeper gives oil and gunpowder', '132 a tamed creeper does not swell when hit'
     2 = '126 Follow brings the cow along', '126 Stay keeps it', '126 a guard animal attacks a monster', '126 release training attacks what the master hits',
@@ -242,10 +242,22 @@ if ($part -eq 1) {
         Ctl wait 20 | Out-Null
         Animal-On 't_calm' 'tame'
         if ((Tags-Of 't_calm') -notmatch 'foundry\.tamed') { throw 'No second tamed spider' }
+        # Its pack is loaded by hand, so Peaceful has something of the player's to give back.
+        Open-Window 't_calm' 'spider'
+        Cmd 'give @s minecraft:iron_ingot 5' | Out-Null
+        Ctl wait 30 | Out-Null
+        Press 'PackLoad'
+        Evidence-Shot 'look-43-spider-pack'
+        Close-Screen
+        $held = Item-Count 'minecraft:iron_ingot'
+        if ($held -ne 0) { throw "The pack was not loaded: $held iron still on me" }
+        Cmd 'tp @s 0.5 100 -30' | Out-Null
+        Ctl wait 20 | Out-Null
         Cmd 'difficulty peaceful' | Out-Null
         Ctl wait 100 | Out-Null
         # Sunrise asks the despawn hook once but checks twice (MISSING-APIS), so this stays FAIL until that is fixed.
         $checks['128 it stays on peaceful'] = (Count-Of '@e[tag=t_calm]') -eq 1
+        $checks['43 on peaceful the spider pack falls to the ground'] = (Count-Of '@e[type=minecraft:item,nbt={Item:{id:"minecraft:iron_ingot",count:5}}]') -eq 1
     }
 
     Run-Group 'volatile oil' 120 {
