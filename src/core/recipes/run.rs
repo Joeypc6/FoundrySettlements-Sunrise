@@ -314,6 +314,9 @@ pub struct MachineRun {
     /// Tools a previous batch left in the machine for this one.
     #[serde(default)]
     pub held: Vec<(String, u32)>,
+    /// The block the batch or its held tools were left in.
+    #[serde(default)]
+    pub on: Option<String>,
     /// The loaded machine stayed silent; not saved, the next visit finds it again.
     #[serde(skip)]
     pub no_power: bool,
@@ -334,6 +337,7 @@ impl Camp {
             fuel: None,
             since: 0,
             held: Vec::new(),
+            on: None,
             no_power: false,
             laid: 0,
         });
@@ -637,7 +641,7 @@ impl Camp {
         self.take_bucket(w, who, at, &run.batch, now)
     }
 
-    /// Takes a batch back out of a block that has no row any more: from any slot it has.
+    /// Takes what a run left in a block that has no row any more, from any slot it has.
     fn unload_unlisted(
         &mut self,
         w: &mut dyn World,
@@ -646,11 +650,20 @@ impl Camp {
         run: &MachineRun,
         now: u64,
     ) -> Result<(), Reason> {
-        log::warn!("foundry: the machine at {at:?} has no row any more; taking its batch back");
+        // A block that took the machine's place keeps what is in it.
+        if w.block(at).id() != run.on.as_deref() {
+            return Ok(());
+        }
+        log::warn!("foundry: the machine at {at:?} has no row any more; taking the camp's things back");
         let every: Vec<u32> = (0..UNLISTED_SLOTS).collect();
         let bucket = (EMPTY_BUCKET.to_owned(), 1);
         let batch = &run.batch;
-        for (item, n) in batch.inputs.iter().chain(&batch.reusable).chain(&batch.outputs).chain(&run.fuel).chain([&bucket]) {
+        let inside: Vec<_> = if run.loaded {
+            batch.inputs.iter().chain(&batch.reusable).chain(&batch.outputs).chain(&run.fuel).chain([&bucket]).collect()
+        } else {
+            run.held.iter().collect()
+        };
+        for (item, n) in inside {
             let there = w.container(at).and_then(|c| c.get(item).copied()).unwrap_or(0).min(*n);
             if there == 0 {
                 continue;
@@ -763,16 +776,19 @@ impl Camp {
                 return Err(Reason::NoPower);
             }
             let mut fed = Ok(());
-            if let Some((fuel, n)) = &run.fuel {
+            for (item, n) in &run.to_load() {
+                fed = fed.and_then(|()| self.feed_machine(w, who, at, (item, *n, Face::Up), now));
+            }
+            // The machine's own fuel leaves only once it has taken the batch.
+            if fed.is_err() {
+                run.fuel = None;
+            } else if let Some((fuel, n)) = &run.fuel {
                 if let Some((old, m)) = Camp::fuel_inside(w, at, &run.batch)
                     && old != *fuel
                 {
-                    self.machine_take(w, who, (at, &fuel_slot), &old, m, now)?;
+                    fed = self.machine_take(w, who, (at, &fuel_slot), &old, m, now).map(drop);
                 }
-                fed = self.feed_machine(w, who, at, (fuel, *n, Face::Side), now);
-            }
-            for (item, n) in &run.to_load() {
-                fed = fed.and_then(|()| self.feed_machine(w, who, at, (item, *n, Face::Up), now));
+                fed = fed.and_then(|()| self.feed_machine(w, who, at, (fuel, *n, Face::Side), now));
             }
             if let Err(reason) = fed {
                 // Everything the batch could have put in, held tools included.
@@ -787,6 +803,7 @@ impl Camp {
             }
             run.at = Some(at);
             run.loaded = true;
+            run.on = w.block(at).id().map(str::to_owned);
             run.no_power = false;
             run.held.clear();
             run.since = now;

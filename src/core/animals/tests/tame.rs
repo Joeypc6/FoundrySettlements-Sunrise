@@ -371,3 +371,15 @@ fn the_adoption_pass_queues_each_animal_once_and_takes_a_few_a_tick() {
     pass.scan(&kinds, &claims[..1], |_, found| found(1, "elephant:elephant"));
     assert_eq!(pass.take(4), [1], "a taken animal is looked at again on the next pass");
 }
+
+#[test]
+fn a_wild_ravager_is_a_beast_while_the_raiders_stay_refused() {
+    let ravager = "minecraft:ravager";
+    assert!(!tame::forbidden_kind(ravager));
+    assert!(!crate::core::animals::data::is_refused_kind(ravager));
+    for people in ["minecraft:pillager", "minecraft:vindicator", "foundry_settlements:barbarian"] {
+        assert!(tame::forbidden_kind(people), "{people}");
+        assert!(crate::core::animals::data::is_refused_kind(people), "{people}");
+    }
+    assert!(tame::forbidden_tag("foundry_raid"), "a raid's ravager stays refused by its tag");
+}

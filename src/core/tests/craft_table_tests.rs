@@ -108,8 +108,8 @@ fn a_shipped_row_lets_an_iron_furnace_take_smelting_orders() {
     assert_eq!(
         m.slot_puts,
         [
-            ("minecraft:coal".to_owned(), vec![1]),
-            (CLAY.to_owned(), vec![0])
+            (CLAY.to_owned(), vec![0]),
+            ("minecraft:coal".to_owned(), vec![1])
         ]
     );
 }
@@ -157,7 +157,7 @@ fn fuel_and_power_come_from_the_row_of_the_machine_there_is() {
         assert!(run(&mut camp, &mut m, 3000, |_, m| m.containers[&AT].contains_key(CLAY)));
         assert_eq!(
             m.slot_puts,
-            [("minecraft:coal".to_owned(), vec![2]), (CLAY.to_owned(), vec![0])],
+            [(CLAY.to_owned(), vec![0]), ("minecraft:coal".to_owned(), vec![2])],
             "the burner is fuelled"
         );
     }
@@ -288,4 +288,51 @@ fn a_batch_whose_row_is_taken_away_comes_back_out() {
     assert!(m.containers[&AT].is_empty());
     assert_eq!(camp.machine_runs.len(), 1, "the batch waits for a machine");
     assert!(!camp.machine_runs[0].loaded);
+}
+
+#[test]
+fn a_machine_that_refuses_a_batch_keeps_its_own_fuel() {
+    let (mut m, mut camp) = two_machines("minecraft:furnace", "minecraft:furnace");
+    m.full.push(NEAR);
+    // One plank is too little for this batch, so the colony would swap it for coal.
+    camp.machine_runs[0].batch.ticks = 2000;
+    m.containers.get_mut(&NEAR).unwrap().insert("minecraft:oak_planks".into(), 1);
+    assert!(run(&mut camp, &mut m, 600, |_, m| sand_in(m, FAR)));
+    assert_eq!(m.containers[&NEAR].get("minecraft:oak_planks"), Some(&1));
+}
+
+#[test]
+fn a_chest_put_where_a_machine_stood_is_left_alone() {
+    let (mut m, mut camp) = setup("test:kiln", recipe("test:firing", "test:kiln"), Some(KILN));
+    camp.start_machine_run(kiln_batch());
+    assert!(run(&mut camp, &mut m, 600, |_, m| m.containers[&AT].contains_key(CLAY)));
+    m.blocks.insert(AT, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    let own = Counts::from([(CLAY.to_owned(), 5), (BRICK.to_owned(), 5)]);
+    m.containers.insert(AT, own.clone());
+    assert!(run(&mut camp, &mut m, 600, |c, _| !c.machine_runs[0].loaded));
+    assert_eq!(m.containers[&AT], own);
+}
+
+#[test]
+fn a_row_taken_from_a_machine_that_only_holds_tools_gives_only_those() {
+    let press = "test:press".to_owned();
+    let (mut m, mut camp) = setup("test:kiln", recipe("test:firing", "test:kiln"), Some(KILN));
+    camp.start_machine_run(MachineBatch { reusable: vec![(press.clone(), 1)], ..kiln_batch() });
+    let waiting = &mut camp.machine_runs[0];
+    (waiting.at, waiting.on) = (Some(AT), Some("test:kiln".into()));
+    waiting.held = vec![(press.clone(), 1)];
+    m.containers.insert(AT, Counts::from([(press.clone(), 1), (CLAY.to_owned(), 5)]));
+    m.rows = Some(Machines::builtin().clone());
+    assert!(run(&mut camp, &mut m, 600, |_, m| in_stock(m, &press) == 1));
+    assert_eq!(m.containers[&AT], Counts::from([(CLAY.to_owned(), 5)]));
+}
+
+#[test]
+fn a_run_saved_before_it_named_its_block_still_loads() {
+    let (_, mut camp) = setup("test:kiln", recipe("test:firing", "test:kiln"), Some(KILN));
+    camp.start_machine_run(kiln_batch());
+    let mut saved = serde_json::to_value(&camp.machine_runs[0]).unwrap();
+    saved.as_object_mut().unwrap().remove("on").unwrap();
+    let old: crate::core::recipes::run::MachineRun = serde_json::from_value(saved).unwrap();
+    assert_eq!(old, camp.machine_runs[0]);
 }
