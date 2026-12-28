@@ -231,6 +231,32 @@ fn tag_resolution_uses_current_generation_and_distinct_states() {
 }
 
 #[test]
+fn a_new_graph_is_indexed_afresh() {
+    let made = |generation: u64, output: &str| {
+        let mut graph = graph(generation);
+        graph.recipes.push(Recipe {
+            id: "test:make".into(),
+            kind: "test:machine".into(),
+            inputs: None,
+            outputs: Some(vec![Output {
+                ingredient: Ingredient::Item { id: output.into(), metadata: Metadata::IdOnly },
+                amount: Some(1),
+                chance: Some(1.0),
+            }]),
+            station: None,
+            time_ticks: None,
+            energy: None,
+        });
+        graph
+    };
+    let mut registry = RecipeRegistry::new(made(1, "test:old"), snapshot(1)).unwrap();
+    assert_eq!(registry.makers("test:old"), [0]);
+    registry.publish(made(2, "test:new"), snapshot(2)).unwrap();
+    assert_eq!(registry.makers("test:new"), [0]);
+    assert!(registry.makers("test:old").is_empty());
+}
+
+#[test]
 fn debit_is_gross_and_unknowns_block_proof() {
     let registry = RecipeRegistry::new(graph(1), snapshot(1)).unwrap();
     let input = Input {

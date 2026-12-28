@@ -1,5 +1,7 @@
 //! Moving stacks between a colonist's cargo and an item handler, and out of a mod machine's own slots.
 
+use std::collections::HashSet;
+
 use super::state::{Cargo, logical_item_id};
 use mod_api::*;
 
@@ -19,6 +21,66 @@ pub(super) fn counted_slots(
         .find(|&i| slots.amount(host, i) > 0)
         .into_iter()
         .collect()
+}
+
+/// Only the `listed` slots of a handler, in that order: a machine row's.
+pub(super) struct Listed<'a> {
+    pub inner: &'a dyn ResourceHandler<ItemResource>,
+    pub listed: &'a [u32],
+}
+
+impl Listed<'_> {
+    fn slot(&self, host: &mut dyn ServerHost, index: usize) -> Option<usize> {
+        let slot = *self.listed.get(index)? as usize;
+        (slot < self.inner.size(host)).then_some(slot)
+    }
+}
+
+impl ResourceHandler<ItemResource> for Listed<'_> {
+    fn size(&self, _host: &mut dyn ServerHost) -> usize {
+        self.listed.len()
+    }
+
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<ItemResource> {
+        let slot = self.slot(host, index)?;
+        self.inner.resource(host, slot)
+    }
+
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        self.slot(host, index).map_or(0, |slot| self.inner.amount(host, slot))
+    }
+
+    fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: Option<&ItemResource>) -> u32 {
+        self.slot(host, index).map_or(0, |slot| self.inner.capacity(host, slot, resource))
+    }
+
+    fn insert_at(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        index: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        match self.slot(host, index) {
+            Some(slot) => self.inner.insert_at(host, tx, slot, resource, amount),
+            None => Ok(0),
+        }
+    }
+
+    fn extract_at(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        index: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        match self.slot(host, index) {
+            Some(slot) => self.inner.extract_at(host, tx, slot, resource, amount),
+            None => Ok(0),
+        }
+    }
 }
 
 /// Moves up to `n` of `item` from `slots` into `cargo`; the count moved.
@@ -143,12 +205,18 @@ pub(super) fn put_into(
     moved
 }
 
-/// Takes `item` out of a mod machine's own slots, past its automation rules, as a player's hand does.
+/// The listed slots a `block` with `size` slots lacks, each answered only once.
+pub(super) fn new_bad_slots(told: &mut HashSet<(String, u32)>, block: &str, listed: &[u32], size: usize) -> Vec<u32> {
+    listed.iter().copied().filter(|&slot| slot as usize >= size && told.insert((block.to_owned(), slot))).collect()
+}
+
+/// Takes `item` out of `slots` of a mod machine, past its automation rules, as a player's hand does.
 pub(super) fn take_by_hand(
     host: &mut dyn ServerHost,
     level: LevelRef,
     pos: [i32; 3],
     cargo: &mut Cargo,
+    slots: &[u32],
     item: &str,
     n: u32,
 ) -> u32 {
@@ -156,13 +224,13 @@ pub(super) fn take_by_hand(
         return 0;
     };
     let mut moved = 0;
-    for slot in 0.. {
+    for &slot in slots {
         if moved >= n {
             break;
         }
         // Past the last slot, or not a mod's holder.
         let Ok(held) = entity.item_slot(&*host, slot) else {
-            break;
+            continue;
         };
         let Some(held) = held else { continue };
         let res = ItemResource::of(&held);

@@ -171,6 +171,16 @@ fn table_recipe_execution(
     })
 }
 
+/// Says once a session that a machine row lists a slot its block does not have; that row never loads.
+fn tell_bad_slots(block: &str, listed: &[u32], size: usize) {
+    static TOLD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<(String, u32)>>> =
+        std::sync::LazyLock::new(Default::default);
+    let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+    for slot in super::item_slots::new_bad_slots(&mut told, block, listed, size) {
+        log::warn!("foundry: machine row {block} lists slot {slot}, but the block has {size} slots");
+    }
+}
+
 fn table_input_slots(host: &dyn Host, execution: &CraftingRecipe) -> Option<Vec<Option<ItemStack>>> {
     execution.slots.iter().map(|item| match item {
         Some(item) => {
@@ -1585,7 +1595,7 @@ pub(super) fn uses_left(host: &dyn Host, res: &ItemResource) -> Option<u32> {
 
 impl SunriseWorld<'_, '_> {
     /// Moves up to `n` of `item` from cargo into the container; `apart`: one to each empty slot.
-    fn put_stacks(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32, apart: bool) -> Result<u32, Reason> {
+    fn put_stacks(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32, apart: bool, listed: Option<&[u32]>) -> Result<u32, Reason> {
         // TS4: no container takes a body part.
         if crate::core::part_spoil::is_loose_part(item) {
             return Err(Reason::Refused("no container takes a body part".into()));
@@ -1593,9 +1603,14 @@ impl SunriseWorld<'_, '_> {
         let level = self.level;
         let Some(uuid) = self.uuids.get(&c).copied() else { return Err(Reason::Unloaded) };
         let host = &mut **self.host.get_mut();
-        let cap = level.capability(host, &ITEMS, to, direction(face)).ok_or(Reason::NoStation)?;
+        // A machine's listed slots are reached sideless: a side may hide them.
+        let side = if listed.is_some() { None } else { direction(face) };
+        let cap = level.capability(host, &ITEMS, to, side).ok_or(Reason::NoStation)?;
         let cargo = self.cargo.entry(uuid).or_default();
-        let moved = super::item_slots::put_into(host, &cap, cargo, item, n, apart);
+        let moved = match listed {
+            Some(listed) => super::item_slots::put_into(host, &super::item_slots::Listed { inner: &*cap, listed }, cargo, item, n, apart),
+            None => super::item_slots::put_into(host, &cap, cargo, item, n, apart),
+        };
         if moved > 0 {
             super::lids::used(host, level, to, self.time);
         }
@@ -2254,6 +2269,29 @@ impl World for SunriseWorld<'_, '_> {
         self.contents(p, false, false)
     }
 
+    fn slot_contents(&self, p: Pos, slots: &[u32]) -> Option<Counts> {
+        let block = self.block_id(p).unwrap_or_default();
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let cap = self.level.capability(host, &ITEMS, p, None)?;
+        tell_bad_slots(&block, slots, cap.size(host));
+        let listed = super::item_slots::Listed { inner: &*cap, listed: slots };
+        let mut counts = Counts::new();
+        for i in 0..listed.size(host) {
+            let n = listed.amount(host, i);
+            if n == 0 {
+                continue;
+            }
+            if let Some(res) = listed.resource(host, i)
+                && let Some(id) = super::state::logical_item_id(host, &res)
+            {
+                learn_armour(host, &id, &res);
+                *counts.entry(id).or_default() += n;
+            }
+        }
+        Some(counts)
+    }
+
     fn plain_container(&self, p: Pos) -> Option<Counts> {
         self.contents(p, true, false)
     }
@@ -2402,12 +2440,12 @@ impl World for SunriseWorld<'_, '_> {
         self.take_matching(c, from, face, item, n, false, false, false)
     }
 
-    fn take_by_hand(&mut self, c: ColonistId, from: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+    fn take_by_hand(&mut self, c: ColonistId, from: Pos, slots: &[u32], item: &str, n: u32) -> Result<u32, Reason> {
         let level = self.level;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let cargo = self.cargo.entry(uuid).or_default();
         let host = &mut **self.host.get_mut();
-        Ok(super::item_slots::take_by_hand(host, level, from, cargo, item, n))
+        Ok(super::item_slots::take_by_hand(host, level, from, cargo, slots, item, n))
     }
 
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
@@ -2415,11 +2453,33 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.put_stacks(c, to, face, item, n, false)
+        self.put_stacks(c, to, face, item, n, false, None)
     }
 
     fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.put_stacks(c, to, face, item, n, true)
+        self.put_stacks(c, to, face, item, n, true, None)
+    }
+
+    fn put_slots(&mut self, c: ColonistId, to: Pos, slots: &[u32], face: Face, item: &str, n: u32, apart: bool) -> Result<u32, Reason> {
+        self.put_stacks(c, to, face, item, n, apart, Some(slots))
+    }
+
+    fn take_slots(&mut self, c: ColonistId, from: Pos, slots: &[u32], item: &str, n: u32) -> Result<u32, Reason> {
+        let level = self.level;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let host = &mut **self.host.get_mut();
+        let cap = level.capability(host, &ITEMS, from, None).ok_or(Reason::NoStation)?;
+        let listed = super::item_slots::Listed { inner: &*cap, listed: slots };
+        let mut moved = super::item_slots::take_from(host, &listed, cargo, item, n, false, false, false);
+        if moved > 0 {
+            super::lids::used(host, level, from, self.time);
+        }
+        if moved < n {
+            // Presses in an inscriber, ingredients in an orb: the handler gives them up to nobody.
+            moved += self.take_by_hand(c, from, slots, item, n - moved)?;
+        }
+        Ok(moved)
     }
 
     fn place(&mut self, c: ColonistId, pos: Pos, item: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
@@ -3709,6 +3769,10 @@ impl World for SunriseWorld<'_, '_> {
 
     fn recipe_registry(&self) -> Option<std::sync::Arc<crate::core::recipes::RecipeRegistry>> {
         super::recipes::registry()
+    }
+
+    fn machines(&self) -> std::sync::Arc<crate::core::recipes::machines::Machines> {
+        super::machine_data::live()
     }
 
     fn recipes_making(&self, output: &str) -> Vec<crate::core::craft_permission::Candidate> {

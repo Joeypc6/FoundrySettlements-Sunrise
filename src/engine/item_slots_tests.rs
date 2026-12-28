@@ -344,3 +344,29 @@ fn a_bow_put_aside_is_stored_after_another_of_its_kind() {
     assert_eq!((cargo.inv_count(&used), cargo.inv_count(&iron)), (1, 0));
     assert_eq!(put_into(&mut host, &chest, &mut cargo, "minecraft:iron_ingot", 1, false), 0, "the chest slot now holds the plain one");
 }
+
+#[test]
+fn a_machine_rows_slots_are_the_only_ones_loaded_and_emptied() {
+    let (mut host, iron, _) = fixture();
+    let machine = Slots::new(vec![
+        slot(Some(&iron), 3, false, 64),
+        slot(None, 0, false, 64),
+        slot(None, 0, false, 64),
+    ]);
+    let listed = Listed { inner: &machine, listed: &[2, 7] };
+    let mut cargo = Cargo::default();
+    cargo.inv_add(&host, &iron.to_stack(5).unwrap());
+    assert_eq!(put_into(&mut host, &listed, &mut cargo, "minecraft:iron_ingot", 5, false), 5);
+    assert_eq!([0, 1, 2].map(|i| machine.count(i)), [3, 0, 5]);
+    let got = take_from(&mut host, &listed, &mut cargo, "minecraft:iron_ingot", 64, false, false, false);
+    assert_eq!(got, 5);
+    assert_eq!([0, 1, 2].map(|i| machine.count(i)), [3, 0, 0]);
+}
+
+#[test]
+fn a_slot_the_block_lacks_is_told_once() {
+    let mut told = std::collections::HashSet::new();
+    assert_eq!(new_bad_slots(&mut told, "test:kiln", &[0, 3, 7], 3), [3, 7]);
+    assert_eq!(new_bad_slots(&mut told, "test:kiln", &[0, 3, 7], 3), [] as [u32; 0]);
+    assert_eq!(new_bad_slots(&mut told, "test:oven", &[3], 3), [3]);
+}
