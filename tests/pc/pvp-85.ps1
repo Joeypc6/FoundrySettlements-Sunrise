@@ -154,7 +154,8 @@ if ($part -eq 1) {
     # The guard, let go before the party set out, is taken back on for the fight.
     Note (Answer "foundry priority $guard guard 1")
     Note (Answer "foundry hire $guard guard")
-    $fights = Wait-Until { (Say "foundry info $guard") -match 'Doing: Fighting' } 200 20
+    # The sheet says "Fight the ..." on the way there and "Fighting the ..." in the blows.
+    $fights = Wait-Until { (Say "foundry info $guard") -match 'Doing: Fight' } 200 20
     Check 'a home guard goes to fight the attackers' $fights
     Note (Answer 'foundry rally')
     Go 0 -52 -14 0 30
@@ -191,9 +192,13 @@ if ($part -eq 1) {
     $mark = Mark-Chat
     Note (Answer 'foundry pvpraid launch Rival')
     Check 'with its own cooldown off the colony can raid again' (Heard $mark 'Your raid party set out for Rival' 10)
-    Cmd 'tick sprint 2500' | Out-Null
-    Note (Answer 'foundry pvpraid recall')
-    Cmd 'tick sprint 2500' | Out-Null
+    # A sprint runs on after its command answers: wait for its end, or the recall overtakes the party.
+    foreach ($leg in 'there', 'back') {
+        $sprint = Mark-Chat
+        Cmd 'tick sprint 2500' | Out-Null
+        Heard $sprint 'Sprint completed' 120 | Out-Null
+        if ($leg -eq 'there') { Note (Answer 'foundry pvpraid recall') }
+    }
     Check 'that party comes home too' (Heard $mark 'Your raid party is home' 30)
     Note (Answer "foundry pvpraid pick $guard")
     Refused 'the raided colony is protected by the target cooldown' 'foundry pvpraid launch Rival' 'protected by its recent raid cooldown'
