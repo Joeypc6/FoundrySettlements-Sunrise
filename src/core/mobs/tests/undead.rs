@@ -7,6 +7,8 @@ use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Slot, Vec3, 
 
 struct Night {
     time: u64,
+    /// How far slept-through nights put the day clock ahead of the world's age.
+    slept: u64,
     peaceful: bool,
     biome_t: f32,
     water: Vec<Pos>,
@@ -15,12 +17,14 @@ struct Night {
 
 impl Night {
     fn at(day_time: u64) -> Night {
-        Night { time: 3 * 24_000 + day_time, peaceful: false, biome_t: 0.8, water: Vec::new(), cleared: Vec::new() }
+        Night { time: 3 * 24_000 + day_time, slept: 0, peaceful: false, biome_t: 0.8, water: Vec::new(), cleared: Vec::new() }
     }
 }
 
 impl World for Night {
     fn time(&self) -> u64 { self.time }
+    fn day_time(&self) -> u64 { (self.time + self.slept) % 24_000 }
+    fn day_clock(&self) -> u64 { self.time + self.slept }
     fn is_night(&self) -> bool { false }
     fn peaceful(&self) -> bool { self.peaceful }
     fn is_water(&self, p: Pos) -> bool { self.water.contains(&p) }
@@ -333,4 +337,52 @@ fn only_friends_lovers_and_kin_who_see_it_are_shaken() {
     assert!(!shaken(&camp, far));
     camp.risen_seen(dead.0, [0, 64, 0], 200);
     assert_eq!(camp.colonists[camp.index(friend).unwrap()].thoughts.list.iter().filter(|t| t.key == SAW_RISEN_FRIEND.key).count(), 1);
+}
+
+#[test]
+fn night_is_read_from_the_day_clock_after_a_slept_night() {
+    // The world's age says noon, the sun says midnight: they rise.
+    let mut camp = camp_with_bodies(1);
+    let mut w = Night { slept: 8_000, ..Night::at(6_000) };
+    run(&mut camp, &mut w, 0);
+    assert_eq!(camp.rt.rising.len(), 1);
+    // The world's age says midnight, the sun says morning: they lie still.
+    let mut camp = camp_with_bodies(1);
+    let mut w = Night { slept: 9_000, ..Night::at(18_000) };
+    run(&mut camp, &mut w, 0);
+    assert!(camp.rt.rising.is_empty());
+}
+
+#[test]
+fn a_night_after_the_clock_is_set_back_rolls_again() {
+    let mut camp = camp_with_bodies(1);
+    run(&mut camp, &mut Night::at(14_000), 0);
+    assert_eq!(std::mem::take(&mut camp.rt.rising).len(), 1);
+    run(&mut camp, &mut Night::at(14_000), 1);
+    assert!(camp.rt.rising.is_empty(), "once a night");
+    run(&mut camp, &mut Night::at(1_000), 2);
+    run(&mut camp, &mut Night::at(14_000), 3);
+    assert_eq!(camp.rt.rising.len(), 1);
+}
+
+#[test]
+fn a_clock_stopped_at_night_still_rolls_once_a_day() {
+    let mut camp = camp_with_bodies(1);
+    // The game time goes on while the sun's clock stands.
+    let mut w = Night { slept: 30_000, ..Night::at(14_000) };
+    let pass = |w: &mut Night, ticks: u64| (w.time, w.slept) = (w.time + ticks, w.slept - ticks);
+    run(&mut camp, &mut w, 0);
+    assert_eq!(std::mem::take(&mut camp.rt.rising).len(), 1);
+    pass(&mut w, 23_999);
+    run(&mut camp, &mut w, 0);
+    assert!(camp.rt.rising.is_empty());
+    pass(&mut w, 1);
+    run(&mut camp, &mut w, 0);
+    assert_eq!(camp.rt.rising.len(), 1);
+}
+
+#[test]
+fn a_rescue_from_peaceful_runs_every_tick() {
+    assert!((0..40).all(|now| crate::core::mobs::peaceful_due(true, now, 20)));
+    assert_eq!((0..40).filter(|&now| crate::core::mobs::peaceful_due(false, now, 20)).count(), 2);
 }

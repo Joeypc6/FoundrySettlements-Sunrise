@@ -58,6 +58,52 @@ pub fn decode(kind: &str, json: &Value) -> Option<Decoded> {
     Some(decoded)
 }
 
+/// A field for something colonists cannot put into a machine, anywhere in the recipe.
+fn needs_more_than_items(json: &Value) -> bool {
+    match json {
+        Value::Object(fields) => fields.iter().any(|(key, value)| {
+            let key = key.to_ascii_lowercase();
+            key.contains("fluid") || key.contains("catalyst") || needs_more_than_items(value)
+        }),
+        Value::Array(list) => list.iter().any(needs_more_than_items),
+        _ => false,
+    }
+}
+
+/// A recipe type only a machine row names, read by the common field names; one item where no count is said.
+/// `None`: it names a fluid or a catalyst, so its items alone would never make the machine produce.
+pub fn generic(json: &Value) -> Option<Decoded> {
+    if needs_more_than_items(json) {
+        return None;
+    }
+    let mut decoded = empty(None);
+    let find = |names: [&str; 2]| names.iter().find_map(|&name| json.get(name));
+    let amount = |v: &Value| v.get("count").map_or(Some(1), Value::as_u64);
+    let taken = |v: &Value| input(item_ingredient(Some(v.get("ingredient").unwrap_or(v))), amount(v), Consumption::Consumed);
+    // `ingredient` is one slot (a list there is a choice); `ingredients` is one entry a slot.
+    match find(["ingredients", "inputs"]) {
+        Some(Value::Array(list)) => decoded.inputs.extend(list.iter().map(taken)),
+        other => decoded.inputs.push(other.or_else(|| find(["ingredient", "input"])).map_or_else(
+            || input(Ingredient::Unknown, None, Consumption::Consumed),
+            taken,
+        )),
+    }
+    let given = |v: &Value| {
+        let id = if v.is_string() { Some(v) } else { v.get("id").or_else(|| v.get("item")) };
+        let mut output = made(item_ingredient(id), amount(v));
+        output.chance = v.get("chance").map_or(Some(1.0), Value::as_f64);
+        output
+    };
+    match find(["results", "outputs"]).or_else(|| find(["result", "output"])) {
+        Some(Value::Array(list)) => decoded.outputs.extend(list.iter().map(given)),
+        Some(one) => decoded.outputs.push(given(one)),
+        None => decoded.outputs.push(made(Ingredient::Unknown, None)),
+    }
+    decoded.time_ticks = find(["time", "processing_time"]).or_else(|| find(["cooking_time", "cookingtime"])).and_then(Value::as_u64);
+    decoded.energy = json.get("energy").and_then(Value::as_u64);
+    Some(decoded)
+}
+
 impl Decoded {
     fn note(mut self, reason: impl Into<String>) -> Self {
         self.diagnostics.push(reason.into());

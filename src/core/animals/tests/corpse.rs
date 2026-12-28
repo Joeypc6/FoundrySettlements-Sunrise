@@ -230,13 +230,21 @@ fn every_mob_kind_except_player_and_colonist_is_corpse_eligible() {
 #[test]
 fn a_boss_leaves_no_body() {
     for boss in ["minecraft:ender_dragon", "minecraft:wither", "minecraft:warden"] {
-        assert!(!leaves_body(boss), "{boss}");
+        assert!(!leaves_body(boss, false), "{boss}");
         assert!(is_corpse_eligible_kind(boss), "a saved {boss} body stays one");
     }
     for other in ["minecraft:cow", "minecraft:zombie", "minecraft:elder_guardian", "minecraft:ravager"] {
-        assert!(leaves_body(other), "{other}");
+        assert!(leaves_body(other, false), "{other}");
     }
-    assert!(!leaves_body("minecraft:player"));
+    assert!(!leaves_body("minecraft:player", false));
+}
+
+#[test]
+fn a_risen_colonist_leaves_no_mob_body_beside_their_own() {
+    for kind in ["minecraft:zombie", "minecraft:husk", "minecraft:drowned"] {
+        assert!(!leaves_body(kind, true), "{kind}");
+        assert!(leaves_body(kind, false), "a wild {kind} still does");
+    }
 }
 
 #[test]

@@ -209,10 +209,12 @@ fn a_walkout_is_a_lost_colonist() {
 
 #[test]
 fn one_who_leaves_takes_its_gear_and_leaves_the_colonys_goods() {
-    for banished in [true, false] {
+    // A guard's sword is its own; anybody else leaves a spare one with the colony.
+    for (banished, guard) in [(true, true), (false, true), (true, false), (false, false)] {
         let mut m = Mock::default();
         let mut camp = camp_with(2, &mut m);
         let id = camp.colonists[0].id;
+        camp.colonists[0].hired = guard.then_some(crate::core::Work::Guard);
         m.pos.insert(id, [4.0, 64.0, 4.0]);
         let pack = m.cargo.entry(id).or_default();
         for (item, n) in [("minecraft:wheat", 10), ("minecraft:bread", 3), ("minecraft:iron_sword", 1), ("minecraft:iron_helmet", 1)] {
@@ -227,7 +229,11 @@ fn one_who_leaves_takes_its_gear_and_leaves_the_colonys_goods() {
         }
         let mut left: Vec<_> = m.loose.iter().map(|l| (l.item.as_str(), l.count)).collect();
         left.sort();
-        assert_eq!(left, [("minecraft:bread", 3), ("minecraft:wheat", 10)], "banished {banished}");
+        let mut goods = vec![("minecraft:bread", 3), ("minecraft:wheat", 10)];
+        if !guard {
+            goods.insert(1, ("minecraft:iron_sword", 1));
+        }
+        assert_eq!(left, goods, "banished {banished} guard {guard}");
         assert!(m.dismissed.contains(&id));
     }
 }

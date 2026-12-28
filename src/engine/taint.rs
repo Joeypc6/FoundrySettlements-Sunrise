@@ -26,7 +26,20 @@ pub fn kinds(host: &dyn Host, stack: &ItemStack) -> Kinds {
     let mut kinds = taint::kinds(id);
     kinds.armour |= super::armour_data::resolve_stack(host, stack).is_some();
     kinds.weapon |= super::weapon_stats::registered_melee_rank(host, stack).is_some() || super::weapon_profiles::is_bow(id);
+    kinds.weapon |= shoots(stack.use_animation(host), |tag| {
+        Identifier::parse(tag)
+            .ok()
+            .and_then(|id| host.tags().key(&id))
+            .is_some_and(|key| host.tags().is_in_tag(stack.item(), key.typed::<ItemKey>()) == Some(true))
+    });
     kinds
+}
+
+/// A bow or crossbow by what using it does or by the mod's weapon tags, whatever it is called.
+fn shoots(animation: UseAnimation, in_tag: impl Fn(&str) -> bool) -> bool {
+    matches!(animation, UseAnimation::Bow | UseAnimation::Crossbow)
+        || in_tag(crate::core::ranged::WEAPONS)
+        || in_tag(crate::core::ranged::CROSSBOWS)
 }
 
 fn data(res: &ItemResource) -> Option<Compound> {
@@ -250,6 +263,17 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_bow_is_a_weapon_by_its_use_or_its_tag() {
+        let untagged = |_: &str| false;
+        assert!(shoots(UseAnimation::Bow, untagged));
+        assert!(shoots(UseAnimation::Crossbow, untagged));
+        assert!(shoots(UseAnimation::None, |tag| tag == crate::core::ranged::WEAPONS));
+        assert!(shoots(UseAnimation::None, |tag| tag == crate::core::ranged::CROSSBOWS));
+        assert!(!shoots(UseAnimation::Eat, untagged));
+        assert!(!shoots(UseAnimation::None, untagged));
     }
 
     #[test]

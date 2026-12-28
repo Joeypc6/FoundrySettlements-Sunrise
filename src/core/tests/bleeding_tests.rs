@@ -48,6 +48,17 @@ fn the_rate_follows_the_exponential_curve() {
 }
 
 #[test]
+fn a_wound_only_bandaged_reads_bandaged_until_a_doctor_tends_it() {
+    let mut b = wounded(Kind::Arm, 2.0, Damage::Cut);
+    let word = |b: &Body| body_sheet::wounds(b).into_iter().map(|w| (w.1, w.2.to_english())).collect::<Vec<_>>();
+    b.bandage();
+    assert_eq!(word(&b), [(Flow::Bandaged, "Bandaged".to_owned())]);
+    let arm = at(&b, Kind::Arm, Side::Left);
+    b.parts[arm].injuries[0].tended = Some(0.5);
+    assert_eq!(word(&b), [(Flow::Tended, "Tended".to_owned())]);
+}
+
+#[test]
 fn big_wounds_clot_slowly_or_barely() {
     let six = Injury::new(Damage::Cut, 6.0, 0.002).clot_tau().unwrap();
     assert!((six - 12.0).abs() < 1e-4, "{six}");

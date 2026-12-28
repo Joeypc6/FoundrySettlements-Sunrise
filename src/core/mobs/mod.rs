@@ -350,6 +350,12 @@ pub enum Note {
     PiglinKilled { killer: u128, brute: bool },
 }
 
+/// Whether a check that saves something from Peaceful runs on this tick. Sunrise asks mods about a despawn
+/// before a mob's turn and then removes it in that turn all the same, so on Peaceful every tick counts.
+pub fn peaceful_due(peaceful: bool, now: u64, every: u64) -> bool {
+    peaceful || now % every == 0
+}
+
 pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
     pack::plan(camp, w, board);
     apiary::plan(camp, w, board);
@@ -401,8 +407,9 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
 }
 
 pub fn action_target(action: &Action) -> Option<u64> {
+    // Not the pack stages: they are done at the source and the store, with the animal led along.
     match action {
-        Action::PackLoad { target, .. } | Action::PackUnload { target, .. } | Action::CureMob { target, .. } | Action::RepairGolem { target } => Some(*target),
+        Action::CureMob { target, .. } | Action::RepairGolem { target } => Some(*target),
         Action::BreedBees { pair, .. } => Some(pair[0]),
         _ => None,
     }

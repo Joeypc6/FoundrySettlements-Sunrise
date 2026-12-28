@@ -14,7 +14,7 @@ const POLL_TICKS: u32 = 20;
 const REACH: i32 = 2;
 
 pub(crate) fn lit(w: &dyn World, at: Pos) -> bool {
-    w.block(at).id() == Some(CAMPFIRE) && w.property(at, "lit").as_deref() != Some("false")
+    w.block(at).id().is_some_and(|id| w.machines().runs(CAMPFIRE, id)) && w.property(at, "lit").as_deref() != Some("false")
 }
 
 impl MachineRun {

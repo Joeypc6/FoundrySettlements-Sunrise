@@ -546,3 +546,17 @@ fn every_concrete_food_in_animal_json_is_in_animal_food_json() {
         }
     }
 }
+
+#[test]
+fn a_starving_colony_animal_gives_nothing() {
+    let def = cow_def();
+    let starving = AnimalData { owner: Some(Owner::Colony(1)), fed_at: 40, ..Default::default() };
+    assert!(hunger::gives_nothing(&starving, &def, false));
+    let not_yet_fed = AnimalData { fed_at: 0, ..starving.clone() };
+    assert!(!hunger::gives_nothing(&not_yet_fed, &def, false), "no hunger pass has reached it");
+    let urgent = AnimalData { food: 0.1, ..starving.clone() };
+    assert!(!hunger::gives_nothing(&urgent, &def, false));
+    for owner in [None, Some(Owner::Player(7))] {
+        assert!(!hunger::gives_nothing(&AnimalData { owner, ..starving.clone() }, &def, false), "{owner:?}");
+    }
+}

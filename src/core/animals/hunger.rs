@@ -1,7 +1,7 @@
 //! Hunger, troughs and feed jobs (spec 5A). N1.
 
 use super::data::{self, AnimalDef, DEFAULT_FOOD};
-use super::{AnimalData, FEED_TROUGH, Settings, pens};
+use super::{AnimalData, FEED_TROUGH, Owner, Settings, pens};
 use crate::core::camp::{Camp, ZoneKind, block_of};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::{Counts, Creature, Line, Pos, Reason, Work, World, manhattan};
@@ -228,6 +228,13 @@ pub fn is_starvation_downed(data: &AnimalData) -> bool {
 /// Whether starvation severity has reached the lethal threshold (1.0).
 pub fn is_starvation_dead(data: &AnimalData) -> bool {
     data.malnutrition >= MALNUTRITION_DEATH
+}
+
+/// A starving colony animal gives nothing (spec 5A). A new tame that no hunger pass has reached is not starving.
+pub fn gives_nothing(data: &AnimalData, def: &AnimalDef, baby: bool) -> bool {
+    matches!(data.owner, Some(Owner::Colony(_)))
+        && (data.fed_at > 0 || data.malnutrition > 0.0)
+        && hunger_stage(data, def, baby) == Hunger::Starving
 }
 
 /// The stage of an animal's food (spec 5A).

@@ -104,6 +104,7 @@ pub mod infest;
 pub mod jade;
 pub mod keys;
 pub mod lids;
+pub mod machine_data;
 pub mod frontier;
 pub mod lights;
 pub mod map;
@@ -357,6 +358,17 @@ static HITS: std::sync::Mutex<Option<HashMap<i32, (f32, f32)>>> = std::sync::Mut
 /// Whether all damage to an entity of `kind` is cancelled: a paused world runs no body system for colonists.
 pub fn colonist_shielded(kind: &str) -> bool {
     kind == COLONIST && state::paused()
+}
+
+/// A colonist is built on the villager: refused mob griefing, it leaves lying items (the feed it laid out) and crops alone.
+pub fn colonist_griefing(host: &dyn Host, event: &mut EntityMobGriefingEvent) {
+    if event.can_grief {
+        event.can_grief = colonist_may_grief(&kind_of(host, event.entity));
+    }
+}
+
+fn colonist_may_grief(kind: &str) -> bool {
+    kind != COLONIST
 }
 
 /// A colonist is hit: its traits scale the damage, or it dodges.
@@ -1410,6 +1422,12 @@ mod tests {
         }
         set_protected(entity, false);
         assert!(!death_held(entity, "minecraft:generic"));
+    }
+
+    #[test]
+    fn only_a_colonist_is_refused_villager_griefing() {
+        assert!(!colonist_may_grief(COLONIST));
+        assert!(colonist_may_grief(COLONIST_TEMPLATE));
     }
 
     #[test]

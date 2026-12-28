@@ -162,7 +162,7 @@ impl Camp {
     /// Forgets held tools that a player has taken out; an unloaded machine is left as remembered.
     pub(crate) fn prune_held_tools(&mut self, w: &dyn World) {
         for run in &mut self.machine_runs {
-            let Some(inside) = run.at.and_then(|p| w.container(p)) else {
+            let Some(inside) = run.at.and_then(|p| super::run::input_contents(w, p)) else {
                 continue;
             };
             run.held.retain(|(item, _)| inside.contains_key(item));

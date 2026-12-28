@@ -1,11 +1,15 @@
 //! Data-only snapshot of the server's recipe graph.
 
 use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
+
+use self::machines::Machines;
 
 pub mod campfire;
 pub mod fuel;
 pub mod gather;
 pub mod jobs;
+pub mod machines;
 pub mod mod_decode;
 pub mod plan;
 pub mod planning;
@@ -148,6 +152,9 @@ pub enum GenerationError {
 pub struct RecipeRegistry {
     graph: RecipeGraph,
     tags: TagSnapshot,
+    machines: Arc<Machines>,
+    /// Recipes by the item or fluid they make, built on first use.
+    made_by: OnceLock<HashMap<String, Vec<usize>>>,
 }
 
 impl RecipeRegistry {
@@ -155,7 +162,7 @@ impl RecipeRegistry {
         if graph.generation != tags.generation {
             return Err(GenerationError::Mismatch);
         }
-        Ok(Self { graph, tags })
+        Ok(Self { graph, tags, machines: Arc::clone(Machines::builtin()), made_by: OnceLock::new() })
     }
 
     pub fn publish(
@@ -171,11 +178,39 @@ impl RecipeRegistry {
         }
         self.graph = graph;
         self.tags = tags;
+        self.made_by = OnceLock::new();
         Ok(())
+    }
+
+    /// The recipes of the graph that make `id`.
+    pub fn makers(&self, id: &str) -> &[usize] {
+        let index = self.made_by.get_or_init(|| {
+            let mut index = HashMap::<String, Vec<usize>>::new();
+            for (i, recipe) in self.graph.recipes.iter().enumerate() {
+                for output in recipe.outputs.iter().flatten() {
+                    if let Ingredient::Item { id, .. } | Ingredient::Fluid { id, .. } = &output.ingredient {
+                        let makers = index.entry(id.clone()).or_default();
+                        if makers.last() != Some(&i) {
+                            makers.push(i);
+                        }
+                    }
+                }
+            }
+            index
+        });
+        index.get(id).map_or(&[], Vec::as_slice)
     }
 
     pub fn graph(&self) -> &RecipeGraph {
         &self.graph
+    }
+
+    pub fn machines(&self) -> &Arc<Machines> {
+        &self.machines
+    }
+
+    pub fn set_machines(&mut self, machines: Arc<Machines>) {
+        self.machines = machines;
     }
 
     fn check_generation(&self, generation: u64) -> Result<(), GenerationError> {

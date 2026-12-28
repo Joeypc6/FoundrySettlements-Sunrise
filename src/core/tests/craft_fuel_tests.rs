@@ -162,6 +162,8 @@ fn a_fuel_too_weak_for_the_batch_is_taken_out_for_one_that_lasts() {
         outputs: vec![(GLASS.into(), 8)],
         ticks: 1600,
         powered: false,
+        runs: 1,
+        planned_on: None,
         reusable: Vec::new(),
         fuel: None,
     });
@@ -182,6 +184,8 @@ fn a_fuel_is_never_the_thing_the_batch_makes() {
         outputs: vec![("minecraft:charcoal".into(), 1)],
         ticks: 200,
         powered: false,
+        runs: 1,
+        planned_on: None,
         reusable: Vec::new(),
         fuel: None,
     });

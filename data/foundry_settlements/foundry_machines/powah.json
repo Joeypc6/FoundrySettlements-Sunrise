@@ -1,0 +1,3 @@
+[
+    {"block": "powah:energizing_orb", "recipe": "powah:energizing", "input": [1, 2, 3, 4, 5, 6], "output": [0], "power": true, "one_craft": true, "one_per_slot": true}
+]
