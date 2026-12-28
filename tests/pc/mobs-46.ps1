@@ -215,12 +215,26 @@ if ($part -eq '2') {
         $mine = Health-Of '@s'
         Cmd 'summon minecraft:zombie -12 100 14 {PersistenceRequired:1b,equipment:{head:{id:"minecraft:iron_helmet"}}}' | Out-Null
         Cmd 'gamemode survival' | Out-Null
-        $fought = Wait-Until { (Count-Of '@e[type=minecraft:zombie,tag=!foundry.corpse]') -eq 0 } 600 20
+        # A killing blow may knock the zombie down instead: it then lies there, and the ravager leaves it alone.
+        $fought = Wait-Until { (Count-Of '@e[type=minecraft:zombie,tag=!foundry.corpse,tag=!foundry.downed]') -eq 0 } 600 20
+        $down = Count-Of '@e[type=minecraft:zombie,tag=foundry.downed]'
+        Note "fight: won $fought, zombies down $down, bodies $(Count-Of '@e[type=minecraft:zombie,tag=foundry.corpse]')"
         $unhurt = (Health-Of '@s') -ge $mine
         Cmd 'gamemode creative' | Out-Null
         $checks['46 a tamed ravager fights a zombie and leaves its owner alone'] = $fought -and $unhurt -and (Count-Of '@e[type=minecraft:ravager]') -eq 1
-        Face '@e[type=minecraft:ravager,limit=1]' 6
+        if ($down -gt 0) {
+            # Both in the picture: the ravager and the zombie it knocked down.
+            $r = Pos-Of '@e[type=minecraft:ravager,limit=1]'
+            $z = Pos-Of '@e[type=minecraft:zombie,tag=foundry.downed,limit=1]'
+            $mid = @((($r[0] + $z[0]) / 2), (($r[2] + $z[2]) / 2))
+            $back = 5 + [Math]::Max([Math]::Abs($r[0] - $z[0]), [Math]::Abs($r[2] - $z[2])) / 2
+            Cmd ([string]::Format([Globalization.CultureInfo]::InvariantCulture, 'tp @s {0} 102 {1} 180 20', $mid[0], $mid[1] + $back)) | Out-Null
+            Ctl wait 30 | Out-Null
+        } else {
+            Face '@e[type=minecraft:ravager,limit=1]' 6
+        }
         Evidence-Shot '41-tamed-ravager'
+        Try-Cmd 'kill @e[type=minecraft:zombie]'
         Try-Cmd 'kill @e[type=minecraft:ravager]'
     }
 
