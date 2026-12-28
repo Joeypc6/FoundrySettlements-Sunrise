@@ -189,6 +189,7 @@ pub fn reset() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mod_api::prelude::{EntityDataBackend, EntityDataClientBackend};
     use mod_api::testing::FakeHost;
 
     /// A host that answers the tag read and nothing else.
