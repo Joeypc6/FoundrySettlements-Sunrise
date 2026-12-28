@@ -918,6 +918,8 @@ pub struct Runtime {
     pub last_tick: Option<u64>,
     /// How far the world's day clock is ahead of the game time.
     pub day_ahead: i64,
+    /// The game time the risen dead were last rolled for.
+    pub risen_rolled: Option<u64>,
     /// SCALE2: the id its passes are spread by (`scheduler::mark`); the world sets it.
     pub stagger: Option<u32>,
     /// SCALE2: what this tick costs, while the world times it.

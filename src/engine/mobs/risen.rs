@@ -103,6 +103,7 @@ fn rise_queued(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) {
             if let Some(m) = host.mob(mob) {
                 let _ = m.set_persistence_required(host);
             }
+            keep_hands(host, mob);
             table::set_mob_tag(host, mob, MobTag::Risen, true);
             if let Some(living) = host.living(mob) {
                 if let Ok(id) = Identifier::parse(SLOW_MOD) {
@@ -115,7 +116,28 @@ fn rise_queued(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) {
     }
 }
 
-pub fn joined(_host: &mut dyn ServerHost, _entity: EntityRef, _kind: &str) {}
+/// A risen one keeps what it rose with: a swap for something on the ground would destroy the colonist's own.
+fn keep_hands(host: &mut dyn ServerHost, entity: EntityRef) {
+    if let Some(mob) = host.mob(entity) {
+        let _ = mob.set_can_pick_up_loot(host, false);
+    }
+}
+
+/// One saved before that rule may still pick things up: it loses that as it loads.
+pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, _kind: &str) {
+    if entity.tags(&*host).is_some_and(|tags| tags.contains(TAG_RISEN)) {
+        keep_hands(host, entity);
+    }
+}
+
+/// A risen one stays in its own dimension, where its body is looked for when Peaceful gives it back.
+pub fn travel(host: &dyn Host, event: &EntityTravelToDimensionEvent<'_>) -> Flow {
+    if event.entity.tags(host).is_some_and(|tags| tags.contains(TAG_RISEN)) {
+        Flow::Cancel
+    } else {
+        Flow::Continue
+    }
+}
 
 pub fn mob_despawn(host: &dyn Host, event: &mut MobDespawnEvent<'_>) {
     if event.mob.entity().tags(host).is_some_and(|tags| tags.contains(crate::core::mobs::TAG_RISEN)) {

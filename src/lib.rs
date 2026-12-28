@@ -460,6 +460,10 @@ impl Hooks for Mod {
         engine::mobs::living_incoming_damage(level, event)
     }
 
+    fn entity_travel_to_dimension(&self, host: &mut dyn ServerHost, event: &mut EntityTravelToDimensionEvent<'_>) -> Flow {
+        engine::mobs::entity_travel(&*host, event)
+    }
+
     fn living_conversion_pre(&self, host: &mut dyn ServerHost, event: &mut LivingConversionPreEvent<'_>) -> Flow {
         if matches!(engine::animals::conversion(host, event), Flow::Cancel) {
             return Flow::Cancel;

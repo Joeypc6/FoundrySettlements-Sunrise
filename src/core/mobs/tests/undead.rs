@@ -354,6 +354,34 @@ fn night_is_read_from_the_day_clock_after_a_slept_night() {
 }
 
 #[test]
+fn a_night_after_the_clock_is_set_back_rolls_again() {
+    let mut camp = camp_with_bodies(1);
+    run(&mut camp, &mut Night::at(14_000), 0);
+    assert_eq!(std::mem::take(&mut camp.rt.rising).len(), 1);
+    run(&mut camp, &mut Night::at(14_000), 1);
+    assert!(camp.rt.rising.is_empty(), "once a night");
+    run(&mut camp, &mut Night::at(1_000), 2);
+    run(&mut camp, &mut Night::at(14_000), 3);
+    assert_eq!(camp.rt.rising.len(), 1);
+}
+
+#[test]
+fn a_clock_stopped_at_night_still_rolls_once_a_day() {
+    let mut camp = camp_with_bodies(1);
+    // The game time goes on while the sun's clock stands.
+    let mut w = Night { slept: 30_000, ..Night::at(14_000) };
+    let pass = |w: &mut Night, ticks: u64| (w.time, w.slept) = (w.time + ticks, w.slept - ticks);
+    run(&mut camp, &mut w, 0);
+    assert_eq!(std::mem::take(&mut camp.rt.rising).len(), 1);
+    pass(&mut w, 23_999);
+    run(&mut camp, &mut w, 0);
+    assert!(camp.rt.rising.is_empty());
+    pass(&mut w, 1);
+    run(&mut camp, &mut w, 0);
+    assert_eq!(camp.rt.rising.len(), 1);
+}
+
+#[test]
 fn a_rescue_from_peaceful_runs_every_tick() {
     assert!((0..40).all(|now| crate::core::mobs::peaceful_due(true, now, 20)));
     assert_eq!((0..40).filter(|&now| crate::core::mobs::peaceful_due(false, now, 20)).count(), 2);
