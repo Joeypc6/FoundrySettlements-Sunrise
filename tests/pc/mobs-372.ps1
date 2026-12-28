@@ -14,6 +14,16 @@ function Gap($a, $b) { [math]::Sqrt([math]::Pow($a[0] - $b[0], 2) + [math]::Pow(
 function Flat-Gap($a, $b) { [math]::Sqrt([math]::Pow($a[0] - $b[0], 2) + [math]::Pow($a[2] - $b[2], 2)) }
 function Pack-Lines { @((Cmd 'foundry debug mobs pack').chat) }
 function Chest-Text([string] $pos) { Chat "data get block $pos" }
+# The client is far behind after a sprint: it shows old scenes and misses what is summoned next, so it rejoins.
+function Rejoin {
+    foreach ($try in 1..3) { try { Ctl pause | Out-Null; break } catch { if ($try -eq 3) { throw }; Ctl wait 20 | Out-Null } }
+    Ctl click-button 'Save and Quit' | Out-Null
+    Ctl wait-for screen title --timeout 120 | Out-Null
+    Ctl open $world | Out-Null
+    Ctl wait-for screen playing --timeout 120 | Out-Null
+    Ctl wait-ready | Out-Null
+    Ctl wait 100 | Out-Null
+}
 function Game-Time { if ((Chat 'time query gametime') -notmatch '(\d+)') { throw 'No game time' }; [long] $Matches[1] }
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'time set 1000', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4 true', 'gamemode creative') { Try-Cmd $c }
@@ -31,14 +41,7 @@ Cmd 'tick sprint 24600' | Out-Null
 while ((Game-Time) -le 24500 -and $sprint.Elapsed.TotalSeconds -lt 240) { Ctl wait 40 | Out-Null }
 Try-Cmd 'tick sprint stop'
 Note "world age $(Game-Time) ticks after $([int] $sprint.Elapsed.TotalSeconds) s of sprint"
-# The client is far behind after a sprint and does not see what is summoned next, so it rejoins.
-foreach ($try in 1..3) { try { Ctl pause | Out-Null; break } catch { if ($try -eq 3) { throw }; Ctl wait 20 | Out-Null } }
-Ctl click-button 'Save and Quit' | Out-Null
-Ctl wait-for screen title --timeout 120 | Out-Null
-Ctl open $world | Out-Null
-Ctl wait-for screen playing --timeout 120 | Out-Null
-Ctl wait-ready | Out-Null
-Ctl wait 100 | Out-Null
+Rejoin
 
 Say 'foundry found MobTest' | Out-Null
 $joined = Say 'foundry recruit'
@@ -84,9 +87,15 @@ foreach ($poll in 1..200) {
     if ($line) {
         $step = if ($line[0] -match ' by \w+: (\w+)') { $Matches[1] } else { 'open' }
         if (-not $seen.Contains($step)) { $seen[$step] = $line[0]; Note $line[0] }
-        if ($step -eq 'carrying' -and -not $shot) { $shot = $true; Evidence-Shot '10-donkey-carrying' }
     }
     $donkey = @(Entities 'minecraft:donkey')
+    # The picture is taken part of the way back, where the load and the walk can be seen.
+    if (-not $shot -and $donkey -and $line -and $line[0] -match ': carrying' -and $donkey[0].pos[0] -lt 28) {
+        $shot = $true
+        $p = $donkey[0].pos
+        Ctl look-at $p[0] ($p[1] + 1) $p[2] | Out-Null
+        Evidence-Shot '10-donkey-carrying'
+    }
     if ($donkey) { $far = [math]::Max($far, (Flat-Gap $donkey[0].pos $start)) }
     if ($seen.Contains('returning') -and -not $line) { break }
 }
@@ -176,6 +185,9 @@ while ((Game-Time) - $from -lt 14400 -and $sprint.Elapsed.TotalSeconds -lt 150) 
 Note "phantom wait: $((Game-Time) - $from) ticks, $($phantoms.Count) phantom(s)"
 Try-Cmd 'tick sprint stop'
 Check 'sleepless colonist draws a phantom' ($phantoms.Count -gt 0)
+Rejoin
+Keep-Awake
+$phantoms = @(Entities 'minecraft:phantom')
 if ($phantoms) {
     $p = $phantoms[0].pos
     Ctl look-at $p[0] $p[1] $p[2] | Out-Null
