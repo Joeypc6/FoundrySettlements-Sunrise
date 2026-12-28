@@ -10,7 +10,7 @@ use super::view::Txt;
 use super::wire::{Reader, Writer};
 use crate::core::camp::Camp;
 use crate::core::damage::GhostBlock;
-use crate::core::line::{Arg, Line};
+use crate::core::line::Arg;
 use crate::core::modules::{Request, RequestKind, Scope};
 use crate::core::screens::{Live, asker, request_status};
 use crate::core::work_orders_ui as wo;
@@ -279,12 +279,12 @@ pub fn orders(camp: &Camp, live: &Live, t: &mut Ext) -> Orders {
         } else {
             let mut list: Vec<(String, u32)> = items.into_iter().collect();
             list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-            Txt::from(Line::joined(
+            super::stock::joined(
                 list.into_iter()
-                    .map(|(item, n)| Line { key: "", en: "%s %s".into(), args: vec![n.to_string().into(), Arg::item(item)] })
+                    .map(|(item, n)| Txt::Template { en: "%s %s".into(), args: vec![Txt::lit(n.to_string()), Txt::item(&item)] })
                     .collect(),
                 ", ",
-            ))
+            )
         };
         let ordered = camp.ghost_order(building).is_some() || camp.orders.iter().any(|o| !o.done && !o.ghosts && o.origin == building);
         let row = DamagedRow {
