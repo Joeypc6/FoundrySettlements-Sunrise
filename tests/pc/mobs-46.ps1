@@ -200,7 +200,8 @@ if ($part -eq '2') {
     }
 
     Run-Group '46 tamed ravager' {
-        Cmd 'summon minecraft:ravager -14 100 14 {PersistenceRequired:1b}' | Out-Null
+        # A loose ravager charges off at once, out of the command's reach: it waits without a mind until it is tame.
+        Cmd 'summon minecraft:ravager -14 100 14 {PersistenceRequired:1b,NoAI:1b}' | Out-Null
         Go -13.5 100 17.5 180 20
         Ctl wait 40 | Out-Null
         # The command takes the nearest animal within 8 blocks, so say where both are.
@@ -209,6 +210,7 @@ if ($part -eq '2') {
         Ctl wait 40 | Out-Null
         Say 'foundry animal tame' | Out-Null
         Say 'foundry animal wake' | Out-Null
+        Cmd 'data merge entity @e[type=minecraft:ravager,limit=1] {NoAI:0b}' | Out-Null
         Ctl wait 100 | Out-Null
         $mine = Health-Of '@s'
         Cmd 'summon minecraft:zombie -12 100 14 {PersistenceRequired:1b,equipment:{head:{id:"minecraft:iron_helmet"}}}' | Out-Null
