@@ -4,8 +4,10 @@
 
 The vanilla rows are read from a prepared game (default: `SUNRISE_TEST_RESOURCES`); no vanilla file goes into the repository.
 """
+import io
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,9 +21,11 @@ ROOT = render.ROOT
 ITEMS = "assets/foundry_settlements/textures/item"
 SHEET = ROOT / "docs/art/weapons-496.png"
 NAMES = list(WEAPONS)
+BEFORE = "7b3a6a3a"  # the last commit with the weapons the owner rejected
 BOWS = ["short_bow", "recurve_bow", "greatbow"]
 PULLS = ["", "_pulling_0", "_pulling_1", "_pulling_2"]
 VANILLA = ["iron_sword", "golden_sword", "diamond_sword", "copper_sword", "iron_spear", "iron_axe", "golden_axe", "netherite_axe", "mace", "trident"]
+IRON = ["iron_sword", "iron_axe", "iron_spear", "iron_pickaxe", "iron_hoe", "iron_shovel", "iron_ingot", "iron_chestplate", "bucket", "shears"]
 LIGHT, DARK, INK, PALE = (139, 139, 139, 255), (43, 44, 47, 255), (20, 20, 20, 255), (225, 225, 225, 255)
 CELL, LEFT = 136, 76
 WIDTH = LEFT + CELL * len(NAMES)
@@ -36,6 +40,12 @@ def vanilla(name):
     return Image.open(GAME / "textures/item" / f"{name}.png").convert("RGBA")
 
 
+def before(name):
+    """The rejected sprite, out of the history, so that no copy of it stays in the repository."""
+    shown = subprocess.run(["git", "show", f"{BEFORE}:{ITEMS}/{name}.png"], cwd=ROOT, check=True, capture_output=True)
+    return Image.open(io.BytesIO(shown.stdout)).convert("RGBA")
+
+
 def strip(rows, ground, ink, heads=NAMES, scale=8):
     """Rows of (label, sprites) on one ground, with the names over them."""
     step = 16 * scale + 8
@@ -48,6 +58,14 @@ def strip(rows, ground, ink, heads=NAMES, scale=8):
         for column, image in enumerate(images):
             out.alpha_composite(image.resize((16 * scale, 16 * scale), Image.Resampling.NEAREST), (LEFT + column * CELL + 4, 20 + row * step + 4))
     return out
+
+
+def before_and_now():
+    """Each shape in steel, over it the sprite it replaces."""
+    title = Image.new("RGBA", (WIDTH, 18), LIGHT)
+    ImageDraw.Draw(title).text((6, 5), "Steel: before (rejected by the owner), and now", fill=INK)
+    names = [f"steel_{name}" for name in NAMES]
+    return stack([title, strip([("before", [before(name) for name in names]), ("now", [sprite(name) for name in names])], LIGHT, INK)], 0)
 
 
 def melee(ground, ink):
@@ -71,8 +89,8 @@ def bow_rows(ground, ink):
 
 
 def true_size():
-    """Everything at 1x and 2x on both grounds, as an inventory shows it."""
-    rows = [[vanilla(name) for name in [*VANILLA, "bow"]]]
+    """Everything at 1x and 2x on both grounds, as an inventory shows it; steel stands between iron and plasteel."""
+    rows = [[vanilla(name) for name in names] for names in ([*VANILLA, "bow"], IRON)]
     rows += [[sprite(f"{material}_{name}") for name in NAMES] for material in MATERIALS]
     rows += [[sprite(name + pull) for name in BOWS for pull in PULLS]]
     out = Image.new("RGBA", (WIDTH, 20 + 36 * len(rows)), LIGHT)
@@ -81,7 +99,7 @@ def true_size():
     draw.rectangle((half, 0, WIDTH, out.height), fill=DARK)
     for left, ink in ((0, INK), (half, PALE)):
         for x, scale in ((left + 10, 1), (left + 260, 2)):
-            draw.text((x, 4), f"true size, {scale}x (vanilla on top)", fill=ink)
+            draw.text((x, 4), f"true size, {scale}x (vanilla and its iron on top)", fill=ink)
             for row, images in enumerate(rows):
                 for column, image in enumerate(images):
                     image = image.resize((16 * scale, 16 * scale), Image.Resampling.NEAREST)
@@ -97,18 +115,20 @@ def guard_model():
 def hands():
     """Vanilla's tools, then each weapon as a guard holds it and as the player sees it, a different material in each."""
     guard, skin = guard_model()
-    shown = [(name, vanilla(name), "mace_" if name == "mace" else "") for name in ("iron_sword", "golden_sword", "iron_axe", "golden_axe", "mace")]
+    shown = [("iron_sword", vanilla("iron_sword"), ""), ("iron_axe", vanilla("iron_axe"), ""), ("golden_axe", vanilla("golden_axe"), ""),
+             ("iron_spear", vanilla("iron_spear_in_hand"), "spear_"), ("mace", vanilla("mace"), "mace_")]
     shown += [(f"{list(MATERIALS)[i % len(MATERIALS)]}_{name}", None, "") for i, name in enumerate(NAMES)]
     wide, high = WIDTH // 5, 250
     out = Image.new("RGBA", (WIDTH, high * 3), LIGHT)
     draw = ImageDraw.Draw(out)
     for index, (name, image, kind) in enumerate(shown):
-        grips = [kind + view if image else render.grip_of(name, view) for view in ("third_person", "first_person")]
-        pixels = np.asarray(image or sprite(name))
+        shape = None if image else render.held_model(name)
+        grips = [kind + view if image else render.grip_of(shape, view) for view in ("third_person", "first_person")]
+        pixels = np.asarray(image or sprite(shape))
         scene = render.Scene()
         scene.citizen(guard, skin, {"right_arm": -18}, pixels, grips[0])
         x, y = index % 5 * wide, index // 5 * high
-        out.alpha_composite(scene.render((150, high - 20), render.orbit(-62, 12, (-4, -11, 6)), 6.5), (x, y + 20))
+        out.alpha_composite(scene.render((160, high - 20), render.orbit(-62, 12, (-2, -11, 6)), 5.2), (x, y + 20))
         view = render.first_person(pixels, (430, 190), grip=grips[1])
         out.alpha_composite(view.crop((296, 0, 430, 190)), (x + 150, y + 40))
         draw.text((x + 6, y + 4), f"vanilla {name}" if image else name, fill=INK)
@@ -150,7 +170,7 @@ def main():
         raise SystemExit(__doc__)
     GAME = Path(resources) / "assets/minecraft"
     assert set(FRAMES) == {name + pull for name in BOWS for pull in PULLS}
-    parts = [melee(LIGHT, INK), melee(DARK, PALE), bow_rows(LIGHT, INK), bow_rows(DARK, PALE), true_size(), hands(), held_bows()]
+    parts = [before_and_now(), melee(LIGHT, INK), melee(DARK, PALE), bow_rows(LIGHT, INK), bow_rows(DARK, PALE), true_size(), hands(), held_bows()]
     stack(parts).convert("RGB").save(SHEET, optimize=True)
     print(f"Wrote {SHEET}")
 

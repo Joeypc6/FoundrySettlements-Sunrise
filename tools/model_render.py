@@ -16,6 +16,8 @@ HANDHELD = {
     "bow": ((-80, 260, -40), (-1, -2, 2.5), 0.9),
     "mace_third_person": ((0, -90, 55), (0, 4.0, 1), 1),
     "mace_first_person": ((0, -90, 25), (0, 3, 0.8), 0.9),
+    "spear_third_person": ((5, 270, -40), (0, 2, 2), (1.7, 1.7, 0.85)),
+    "spear_first_person": ((-20, 90, -35), (3.13, 2, 0.13), (1.36, 1.36, 0.68)),
 }
 
 
@@ -103,15 +105,17 @@ class Scene:
             self.box(base @ element_matrix(part), part["from"], part["to"], faces, turned="rotation" in part)
 
     def item(self, image, matrix):
-        """A flat sprite, one texel thick, in the model's 0..16 space."""
+        """A flat sprite of any size, one sixteenth thick, in the model's 0..16 space."""
         solid = image[..., 3] > 0
+        side = len(image)
+        last, matrix = side - 1, matrix @ scale(16 / side, 16 / side, 1)
         for y, x in zip(*np.nonzero(solid)):
             flat = [(x + 0.5, y + 0.5)] * 4
             open_to = {
-                "up": y == 0 or not solid[y - 1, x], "down": y == 15 or not solid[y + 1, x],
-                "west": x == 0 or not solid[y, x - 1], "east": x == 15 or not solid[y, x + 1], "north": True, "south": True,
+                "up": y == 0 or not solid[y - 1, x], "down": y == last or not solid[y + 1, x],
+                "west": x == 0 or not solid[y, x - 1], "east": x == last or not solid[y, x + 1], "north": True, "south": True,
             }
-            self.box(matrix, (x, 15 - y, 7.5), (x + 1, 16 - y, 8.5), {side: (image, flat) for side, shown in open_to.items() if shown})
+            self.box(matrix, (x, last - y, 7.5), (x + 1, side - y, 8.5), {face: (image, flat) for face, shown in open_to.items() if shown})
 
     def citizen(self, model, image, poses, held=None, grip="third_person"):
         """A citizen from `citizen_models.json`; `poses` turns parts about x (degrees), `held` is its right hand's sprite, in the `grip` pose."""
@@ -198,6 +202,14 @@ class Scene:
         depth[y0:y1, x0:x1][hit] = zed[hit]
 
 
+def held_model(name):
+    """The model an item's definition shows in the hand."""
+    model = load("items", name)["model"]
+    while "fallback" in model:
+        model = model["fallback"]
+    return model["model"].split("/", 1)[1]
+
+
 def grip_of(name, view):
     """How the item model `name` sits in the right hand in `view` (`third_person`, `first_person`): its own display, else its vanilla parent's."""
     parent = f"foundry_settlements:item/{name}"
@@ -205,7 +217,7 @@ def grip_of(name, view):
         model = load("models/item", parent.split("/", 1)[1])
         own = model.get("display", {}).get(f"{view.replace('_', '')}_righthand")
         if own:
-            return tuple(own["rotation"]), tuple(own["translation"]), own["scale"][0]
+            return tuple(own["rotation"]), tuple(own["translation"]), tuple(own["scale"])
         parent = model["parent"]
     return HANDHELD["bow" if parent.endswith("item/bow") and view == "third_person" else view]
 
@@ -213,7 +225,7 @@ def grip_of(name, view):
 def display(kind):
     """A display transform for a sprite in 0..16 space: one of `HANDHELD` by name, or the values themselves."""
     (rx, ry, rz), offset, size = HANDHELD[kind] if isinstance(kind, str) else kind
-    return shift(*offset) @ turn("x", rx) @ turn("y", ry) @ turn("z", rz) @ scale(size) @ shift(-8, -8, -8)
+    return shift(*offset) @ turn("x", rx) @ turn("y", ry) @ turn("z", rz) @ scale(*np.atleast_1d(size)) @ shift(-8, -8, -8)
 
 
 def orbit(yaw, pitch, target):

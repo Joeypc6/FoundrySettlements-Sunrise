@@ -24,8 +24,11 @@ other. We do the same with two outline colours, and never draw a ring of light a
 
 **Hues shift along the ramp.** Vanilla gold goes from brown orange shadows to lemon light, not from dark yellow to light
 yellow; [this tutorial](https://www.planetminecraft.com/blog/tutorial-palettes-and-hue-shifting/) explains why. Jade now
-goes from blue green to mint, uranium from olive to lime, plasteel from navy to ice, and steel is a little blue, so it is
-not mistaken for iron.
+goes from blue green to mint, uranium from olive to lime and plasteel from navy to ice.
+
+**Steel between iron and plasteel.** Our first steel was a neutral grey with a white edge, and at true size it was iron.
+Vanilla's iron has no hue at all, so steel is now slate blue in every tone, its middle is darker, and only a few pixels
+come near white. The sheet's true-size rows put it between iron and plasteel to compare without labels.
 
 **Bands, not noise.** [Jappa](https://minecraft.net/article/try-new-minecraft-textures) describes the current vanilla
 look as one consistent set of rules. Diagonal blades are bands along the blade. Our old script worked out stripes by
@@ -33,16 +36,26 @@ formula and got zigzags. Every pixel is now placed by hand.
 
 **Weapons differ by proportion.** [Simply Swords](https://modrinth.com/mod/simply-swords) tells its swords apart by blade
 width, guard and grip. Hence the knife has no guard, the gladius a broad blade with a wooden guard and ball pommel, the
-longsword a narrow blade with a long grip and wide metal guard, the ikwa a leaf blade on a short shaft.
+longsword a narrow blade with a long grip and wide metal guard. The
+[ikwa](https://en.wikipedia.org/wiki/Iklwa) had a long broad blade on a short shaft. Ours is a leaf: both edges run out
+into the socket, as a flat heel made it a trowel, and a bright ridge runs down the middle.
 
 **Long weapons have small heads.** [Spartan Weaponry](https://modrinth.com/mod/spartan-weaponry-unofficial),
 [Epic Knights](https://modrinth.com/mod/epic-knights-shields-armor-and-weapons) and vanilla's
-[spear](https://minecraft.wiki/w/Spear) use a thin shaft and a small head. Our spear has a small barbed head on a shaft
-that fills the slot. In the hand it is held further up, not by its end.
+[spear](https://minecraft.wiki/w/Spear) use a thin shaft and a small head. Without barbs ours was a trimmed vanilla spear,
+so it has two swept-back barbs with a gap to the neck. Vanilla also keeps a second, longer picture of its spear for the
+hand. Ours does the same: the script lengthens the shaft of the same map by twelve steps, so nothing is drawn twice.
 
 **Heavy heads need faces.** Vanilla's [mace](https://minecraft.wiki/w/Mace) is a block with a light and a dark side. The
-warhammer is now a block with a lit front, a bright edge and a dark side. Our mace is a spiked ball, so it is not taken
-for vanilla's. The club is a wooden cudgel shod with a studded metal head, as the material has to show.
+warhammer is one long block across the shaft. Its tones step from a lit striking face to a dark back, and no seam cuts it
+in two.
+
+**Spikes need air.** A mace with spikes inside vanilla's outline is vanilla's mace at true size. Ours has a small ball and
+eight spikes with gaps between them. Each spike has a bright tip and a dark root, so ball and spikes stay apart in one
+colour. Its outline differs from vanilla's by 26 pixels, against 12 before.
+
+**A cudgel is wood.** A metal head with dots read as a seed or an acorn. The club is now wood from grip to crown, wider at
+the top, and shows its material in a cap and one band with bare wood between them.
 
 **Axes hang across the shaft.** [Dungeons-style](https://modrinth.com/mod/mcdw) and
 [Take's Armory](https://modrinth.com/mod/takesarmory) axes read because the edge stands clear of the shaft. The axe has a
