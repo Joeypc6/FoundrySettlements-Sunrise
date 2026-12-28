@@ -1,7 +1,7 @@
 # #43 and #44, what the earlier animal runs had not covered, and the starving-milking refusal (#42). Dot-sourced by the
 # maintainer's game driver in -Mode scenario. Fresh flat world, op player, a stone floor, no colonists (none competes
 # with an animal's work). $env:AN_PART = 1 (milking, hostile taming and allegiance, volatile oil, creeper livestock)
-# or 2 (trained behaviours, and the allies and volatile oil guide pages). `look-*` pictures must be looked at.
+# or 2 (trained behaviours, and the animal guide pages). `look-*` pictures must be looked at.
 
 $part = [int] $env:AN_PART
 if ($part -notin 1, 2) { throw 'AN_PART must be 1 or 2' }
@@ -402,6 +402,8 @@ if ($part -eq 2) {
             Animal-On 't_cow' 'tame'
         }
         Open-Window 't_cow' 'cow'
+        # A colony animal follows its master only, so the player takes it first.
+        Press 'SetMaster 1'
         Press 'SetOrder 0'
         Evidence-Shot 'look-44-window-orders'
         Close-Screen
@@ -505,12 +507,13 @@ if ($part -eq 2) {
         Note "guide $page ${lang}: $($missing.Count) of $($expected.Count) lines missing"
         $all.Count -gt $since.Count -and $missing.Count -eq 0
     }
-    foreach ($lang in 'en_us', 'de_de', 'ar_sa', 'tr_tr') { foreach ($page in 'allies', 'volatile_oil') { $checks["G2 the $page guide page in $lang"] = $false } }
+    $pages = 'pens', 'training', 'allies', 'hostile', 'creepers', 'volatile_oil', 'animal_tab', 'animal_window'
+    foreach ($lang in 'en_us', 'de_de', 'ar_sa', 'tr_tr') { foreach ($page in $pages) { $checks["G2 the $page guide page in $lang"] = $false } }
     foreach ($lang in 'en_us', 'de_de', 'ar_sa', 'tr_tr') {
         if ((Seconds-Left) -lt 30) { Note "guide $lang not run"; continue }
         Ctl options-set lang $lang | Out-Null
         Ctl wait 40 | Out-Null
-        foreach ($page in 'allies', 'volatile_oil') {
+        foreach ($page in $pages) {
             try { $checks["G2 the $page guide page in $lang"] = Guide-In $lang $page } catch { Note "guide $page $lang stopped: $_" }
         }
     }
