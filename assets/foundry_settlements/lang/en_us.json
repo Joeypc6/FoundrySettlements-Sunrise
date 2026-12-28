@@ -6466,5 +6466,13 @@
   "ui.foundry_settlements.tutorial_dark": "A lamp or machine is dark. Panel, cable and lamp must touch side to side; corners do not connect. A solar panel needs daylight and open sky.",
   "screen.foundry_settlements.flow_bandaged": "Bandaged",
   "thought.foundry_settlements.tainted_clothes": "Tainted clothes",
-  "message.foundry_settlements.animal_starving": "A starving animal gives nothing."
+  "message.foundry_settlements.animal_starving": "A starving animal gives nothing.",
+  "subtitles.foundry_settlements.raid_horn": "Raid horn sounds",
+  "subtitles.foundry_settlements.victory_fanfare": "Victory fanfare plays",
+  "subtitles.foundry_settlements.raid_music": "Raid music plays",
+  "subtitles.foundry_settlements.victory_music": "Victory music plays",
+  "subtitles.foundry_settlements.raid_warning": "Raid warning plays",
+  "subtitles.foundry_settlements.barbarian_say": "Barbarian grunts",
+  "subtitles.foundry_settlements.barbarian_hurt": "Barbarian hurts",
+  "subtitles.foundry_settlements.barbarian_death": "Barbarian dies"
 }
