@@ -22,6 +22,12 @@ pub fn effective_pack_slots(def: &AnimalDef, breed: u8) -> u8 {
     def.pack_slots().saturating_add(bonus).min(9)
 }
 
+/// #43: what a tamed monster holds for the colony: its pack's key and the stack it hauls. Both are taken, so a second ask gets nothing.
+pub fn owed_before_peaceful<S>(pack_key: &mut u128, hauling: &mut bool, hand: &mut Option<S>) -> (u128, Option<S>) {
+    let held = if std::mem::take(hauling) { hand.take() } else { None };
+    (std::mem::take(pack_key), held)
+}
+
 pub fn eligible_for_haul(kind: &str, slots: u8) -> bool {
     slots > 0 && kind != "minecraft:strider"
 }

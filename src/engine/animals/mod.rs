@@ -329,6 +329,7 @@ pub fn apply(host: &mut dyn ServerHost, note: &Note) {
 // ---- hooks (`lib.rs`). None locks the state here.
 
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    creeper::joined(entity, kind);
     crate::engine::health::meet(host, entity, kind);
     volatile_oil::joined(entity, kind);
     table::join(host, entity, kind);
@@ -482,6 +483,7 @@ pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -
 
 pub fn explosion_detonate(host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_>) {
     volatile_oil::detonate(host, event);
+    creeper::detonate(event);
 }
 
 pub fn reset() {
