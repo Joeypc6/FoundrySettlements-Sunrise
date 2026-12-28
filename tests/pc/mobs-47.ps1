@@ -83,7 +83,7 @@ if ($part -eq '1') {
     Run-Group '47 Enderman theft' {
         Cmd "item replace block $chest container.0 with minecraft:bread 32" | Out-Null
         Say 'foundry config enderman_theft_percent 100' | Out-Null
-        Cmd 'time set midnight' | Out-Null
+        Try-Cmd 'time set midnight'
         Ctl wait 40 | Out-Null
         # Colonists stock their own packs from this chest first, so count from after that.
         Ctl wait 600 | Out-Null
@@ -143,7 +143,7 @@ if ($part -eq '1') {
         Cmd "item replace block $chest container.1 with minecraft:dirt 8" | Out-Null
         Say "foundry priority $($names[0]) build 1" | Out-Null
         Say "foundry priority $($names[0]) haul 1" | Out-Null
-        Cmd 'time set noon' | Out-Null
+        Try-Cmd 'time set noon'
         Say 'foundry repair now' | Out-Null
         $mended = Wait-Until { (Ask "execute if block $hole minecraft:dirt") -match 'Test passed' } 2400 40
         $checks['47 a builder puts the block back from stock'] = $mended -and (Chest-Count 'minecraft:dirt') -eq 7
@@ -252,7 +252,7 @@ if ($part -eq '2') {
         Cmd "tp $(Selector $dead) 10 100 10" | Out-Null
         Fall $dead
         Say 'foundry corpses' | Out-Null
-        Cmd 'time set midnight' | Out-Null
+        Try-Cmd 'time set midnight'
         $rose = Wait-Until { (Count-Of $risen) -eq 1 } 600 20
         if (-not $rose) { throw 'nothing rose' }
         Try-Cmd "data merge entity @e[tag=foundry.risen,limit=1] {NoAI:1b}"
@@ -298,7 +298,7 @@ if ($part -eq '2') {
         Fall $dead
         Cmd 'time add 24000' | Out-Null
         Ctl wait 20 | Out-Null
-        Cmd 'time set midnight' | Out-Null
+        Try-Cmd 'time set midnight'
         $rose = Wait-Until { (Count-Of $risen) -eq 1 } 600 20
         if (-not $rose) {
             Cmd 'time add 24000' | Out-Null
@@ -355,7 +355,7 @@ if ($part -eq '3') {
         Cmd "item replace block $chest container.0 with minecraft:golden_apple 1" | Out-Null
         Cmd "item replace block $chest container.1 with foundry_settlements:herbal_medicine 4" | Out-Null
         Cmd "item replace block $chest container.2 with minecraft:bread 32" | Out-Null
-        Cmd 'time set noon' | Out-Null
+        Try-Cmd 'time set noon'
         $zombie = '@e[type=minecraft:zombie_villager,limit=1]'
         Cmd 'summon minecraft:zombie_villager 14 100 8 {PersistenceRequired:1b,equipment:{head:{id:"minecraft:iron_helmet"}}}' | Out-Null
         Go 14.5 100 6.5 0 15
