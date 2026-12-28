@@ -370,10 +370,9 @@ if ($part -eq '3') {
         Evidence-Shot '41-doctor-treats'
         $checks['47 the doctor carries the zombie villager to the hospital bed'] = $laid
         Note "apple left $(Chest-Count 'minecraft:golden_apple'), medicine left $(Chest-Count 'foundry_settlements:herbal_medicine')"
-        # 6000 ticks of treatment, run as fast as the server can.
-        Cmd 'tick sprint 7000' | Out-Null
-        $cured = Wait-Until { (Count-Of '@e[type=minecraft:zombie_villager]') -eq 0 } 12000 100
-        Try-Cmd 'tick sprint stop'
+        # 6000 ticks of treatment, at the normal speed: after a `tick sprint` the client stopped taking packets and
+        # every later picture showed the old scene.
+        $cured = Wait-Until { (Count-Of '@e[type=minecraft:zombie_villager]') -eq 0 } 7600 200
         Ctl wait 200 | Out-Null
         $used = (Chest-Count 'minecraft:golden_apple') -eq 0 -and (Chest-Count 'foundry_settlements:herbal_medicine') -lt 4
         Go 8.5 102 6.5 0 30
