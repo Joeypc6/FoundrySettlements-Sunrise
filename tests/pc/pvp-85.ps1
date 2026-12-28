@@ -92,13 +92,15 @@ if ($part -eq 1) {
     # A newcomer with a fighting past takes guard work by itself, and then fights instead of sheltering.
     Note (Answer "foundry priority $civilian guard 0")
 
-    # Home's people wait west of the wall, the party comes from the east: cornered inside it they would fight it.
-    Try-Cmd 'tp @e[tag=fs_home] -14 -60 -8'
+    # Home's people wait far off and without AI: on the party's way round the wall they would beat it before the
+    # player and the guard are tested.
+    Try-Cmd 'tp @e[tag=fs_home] -30 -60 -30'
+    Try-Cmd 'execute as @e[tag=fs_home] run data merge entity @s {NoAI:1b}'
     Ring 'minecraft:stone'
     $mark = Send-Party 2 'part1'
-    Ctl wait 40 | Out-Null
+    $lit = Wait-Until { @(Camp-Xz (Fire-Camp)).Count -eq 2 } 200 20
     $xz = @(Camp-Xz (Fire-Camp))
-    Note "camp fire: $($xz -join ' ')"
+    Note "camp fire ($lit): $($xz -join ' ')"
     Check 'a camp fire stands outside the claim' ($xz.Count -eq 2 -and [math]::Max([math]::Abs($xz[0]), [math]::Abs($xz[1])) -gt 16)
     Check 'the party does not march during the preparation' (-not (Told-Since $mark 'are attacking'))
     Evidence-Shot 'pvp85-preparing'
@@ -140,13 +142,16 @@ if ($part -eq 1) {
     Check 'an attacker is named for its colony' ($plate -match 'Rival')
     Cmd 'gamemode creative' | Out-Null
 
-    $sheet = Say "foundry info $civilian"
-    Check 'a civilian shelters at home during the attack' ($sheet -match 'Sheltering')
+    # Home's people get their AI back, west of the middle. The party wins by holding it for 30 s, so no long waits.
+    Try-Cmd 'execute as @e[tag=fs_home] run data merge entity @s {NoAI:0b}'
+    Try-Cmd 'tp @e[tag=fs_home] -12 -60 -6'
     # The guard, let go before the party set out, is taken back on for the fight.
     Note (Answer "foundry priority $guard guard 1")
     Note (Answer "foundry hire $guard guard")
     $fights = Wait-Until { (Say "foundry info $guard") -match 'Doing: Fighting' } 200 20
     Check 'a home guard goes to fight the attackers' $fights
+    $sheet = Say "foundry info $civilian"
+    Check 'a civilian shelters at home during the attack' ($sheet -match 'Sheltering')
     Note (Answer 'foundry rally')
     Go 0 -52 -14 0 30
     Evidence-Shot 'pvp85-boss-bar-and-flags'
