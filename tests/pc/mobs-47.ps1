@@ -374,12 +374,19 @@ if ($part -eq '3') {
         Cmd 'tick sprint 7000' | Out-Null
         $cured = Wait-Until { (Count-Of '@e[type=minecraft:zombie_villager]') -eq 0 } 12000 100
         Try-Cmd 'tick sprint stop'
-        Ctl wait 100 | Out-Null
-        $guests = Say 'foundry guests'
+        Ctl wait 200 | Out-Null
         $used = (Chest-Count 'minecraft:golden_apple') -eq 0 -and (Chest-Count 'foundry_settlements:herbal_medicine') -lt 4
-        $checks['47 the cure takes a golden apple and medicine and makes a Wanderer'] = $cured -and $used -and $guests -match 'Wanderer'
         Go 8.5 102 6.5 0 30
-        Evidence-Shot '42-cured-wanderer'
+        Evidence-Shot '42-bed-after-cure'
+        # A Wanderer is a guest until they reach the meeting spot, and then a colonist of that name.
+        $guests = Say 'foundry guests'
+        $wanderer = '@e[type=foundry_settlements:colonist,name=Wanderer]'
+        $left = Count-Of '@e[type=minecraft:zombie_villager]'
+        $there = Count-Of $wanderer
+        Note "zombie villagers left $left, Wanderers $there, guests: $guests"
+        $checks['47 the cure takes a golden apple and medicine and makes a Wanderer'] = $cured -and $used -and $left -eq 0 -and $there -eq 1
+        Face '@e[type=foundry_settlements:colonist,name=Wanderer,limit=1]' 4
+        Evidence-Shot '43-cured-wanderer'
     }
 }
 
