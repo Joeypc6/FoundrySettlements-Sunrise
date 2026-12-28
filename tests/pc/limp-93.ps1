@@ -123,7 +123,7 @@ if ($there) {
         Cmd 'gamemode creative' | Out-Null
         # A blow from beside at a point of the drawn body (`side` -1 from the west, 1 from the east); what was told.
         function Poke([int] $side, [double] $dx, [double] $dz) {
-            Try-Cmd "data merge entity $res {Health:20f}"
+            # No health top-up here: `data merge` reloads the entity, which stands it up for a moment.
             Go ($p[0] + 2 * $side) $p[1] ($p[2] + $dz) (90 * $side) 30
             Ctl look-at ($p[0] + $dx) ($p[1] + 0.15) ($p[2] + $dz) | Out-Null
             Ctl wait 3 | Out-Null
