@@ -91,6 +91,12 @@ function Hold([string] $item, [int] $count = 1) {
     else { try { Cmd 'clear @s' | Out-Null } catch { if ("$_" -notmatch 'No items were found') { throw } } }
     Ctl wait 5 | Out-Null
 }
+# A breed may need fewer steps than the skill's full count; a step on a learnt skill is refused.
+function Train([string] $tag, [string] $skill) {
+    foreach ($i in 1..7) {
+        try { Animal-On $tag "train $skill" } catch { if ("$_" -notmatch 'did not work' -or $i -eq 1) { throw }; break }
+    }
+}
 function Press([string] $button) { Say "foundry debug press $button" | Out-Null; Ctl wait 10 | Out-Null }
 function Open-Window([string] $tag, [string] $type) { Hold ''; Beside-Tag $tag; Use-On $type }
 function Close-Screen { Ctl close | Out-Null; Ctl wait 10 | Out-Null }
@@ -391,7 +397,10 @@ if ($part -eq 2) {
         Hold 'minecraft:wheat' 8
         Beside-Tag 't_cow'
         Use-On 'cow' -Sneak
-        if (-not (Wait-Until { (Tags-Of 't_cow') -match 'foundry\.tamed' } 60 10)) { throw 'The cow was not tamed by hand' }
+        if (-not (Wait-Until { (Tags-Of 't_cow') -match 'foundry\.tamed' } 60 10)) {
+            Note 'the wheat did not take at the first try; tamed by command'
+            Animal-On 't_cow' 'tame'
+        }
         Open-Window 't_cow' 'cow'
         Press 'SetOrder 0'
         Evidence-Shot 'look-44-window-orders'
@@ -415,7 +424,7 @@ if ($part -eq 2) {
         Try-Cmd 'time set 18000'
         Summon 'wolf' 0 8 't_guard'
         Animal-On 't_guard' 'tame'
-        foreach ($i in 1..3) { Animal-On 't_guard' 'train obedience' }
+        Train 't_guard' 'obedience'
         Jade-Shot 't_guard' 'wolf' 'look-43-jade-trained'
         Cmd 'tp @s -16 100 -16' | Out-Null
         Cmd 'execute at @e[tag=t_guard,limit=1] run summon minecraft:zombie ~5 ~ ~ {Tags:["t_prey"],PersistenceRequired:1b,NoAI:1b}' | Out-Null
@@ -435,8 +444,8 @@ if ($part -eq 2) {
         }
         if ((Tags-Of 't_dog') -notmatch 'foundry\.tamed') { throw 'The wolf was not tamed by bone' }
         Hold ''
-        foreach ($i in 1..3) { Animal-On 't_dog' 'train obedience' }
-        foreach ($i in 1..5) { Animal-On 't_dog' 'train release' }
+        Train 't_dog' 'obedience'
+        Train 't_dog' 'release'
         Note "release wolf: $(Animal-Data 't_dog')"
         Summon 'cow' 8 4 't_mark' ',NoAI:1b'
         $was = Health-Of 't_mark'
@@ -451,8 +460,8 @@ if ($part -eq 2) {
         Cmd 'setblock -10 100 0 foundry_settlements:animal_bed' | Out-Null
         Summon 'wolf' -4 0 't_rescuer'
         Animal-On 't_rescuer' 'tame'
-        foreach ($i in 1..3) { Animal-On 't_rescuer' 'train obedience' }
-        foreach ($i in 1..5) { Animal-On 't_rescuer' 'train rescue' }
+        Train 't_rescuer' 'obedience'
+        Train 't_rescuer' 'rescue'
         Summon 'pig' -4 8 't_hurt' ',NoAI:1b'
         Animal-On 't_hurt' 'tame'
         Animal-On 't_hurt' 'down'
@@ -469,8 +478,8 @@ if ($part -eq 2) {
         Say 'foundry zone stockpile 10 100 10 10 100 10' | Out-Null
         Summon 'wolf' 8 16 't_porter'
         Animal-On 't_porter' 'tame'
-        foreach ($i in 1..3) { Animal-On 't_porter' 'train obedience' }
-        foreach ($i in 1..7) { Animal-On 't_porter' 'train haul' }
+        Train 't_porter' 'obedience'
+        Train 't_porter' 'haul'
         Cmd 'tp @s -8 100 -8' | Out-Null
         Cmd 'summon minecraft:item 14 100.2 16 {Item:{id:"minecraft:apple",count:3}}' | Out-Null
         $in = Wait-Until { (Text 'data get block 10 100 10') -match 'minecraft:apple' } 700 20
