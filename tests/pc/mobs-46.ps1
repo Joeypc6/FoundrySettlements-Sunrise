@@ -202,6 +202,9 @@ if ($part -eq '2') {
     Run-Group '46 tamed ravager' {
         Cmd 'summon minecraft:ravager -14 100 14 {PersistenceRequired:1b}' | Out-Null
         Go -13.5 100 17.5 180 20
+        Ctl wait 40 | Out-Null
+        # The command takes the nearest animal within 8 blocks, so say where both are.
+        Note "ravagers $(Count-Of '@e[type=minecraft:ravager]'); ravager at $((Pos-Of '@e[type=minecraft:ravager,limit=1]') -join ' '), player at $((Pos-Of '@s') -join ' ')"
         Say 'foundry animal down' | Out-Null
         Ctl wait 40 | Out-Null
         Say 'foundry animal tame' | Out-Null
@@ -220,19 +223,29 @@ if ($part -eq '2') {
     }
 
     Run-Group '46 apiary' {
-        $keeper = $names[0]
         Say 'foundry learn husbandry' | Out-Null
         Cmd 'tp @s 14 110 24' | Out-Null
         Finish-Hut 'acacia.beekeeper1' 16 100 24 0 4 100 6 | Out-Null
         Say 'foundry workplaces' | Out-Null
-        Say "foundry hire $keeper ranch" | Out-Null
-        Say "foundry priority $keeper haul 1" | Out-Null
+        # A backstory can rule a kind of work out, so recruit until someone takes both.
+        $keeper = $null
+        $camp = @($names)
+        foreach ($i in 0..5) {
+            if ($i -ge $camp.Count) { $camp += @(Recruit 1)[0] }
+            try {
+                Say "foundry hire $($camp[$i]) ranch" | Out-Null
+                Say "foundry priority $($camp[$i]) haul 1" | Out-Null
+                $keeper = $camp[$i]; break
+            } catch { Note "$($camp[$i]) will not keep bees: $_" }
+        }
+        if (-not $keeper) { throw 'nobody will keep the bees' }
         Cmd "item replace block $chest container.0 with minecraft:glass_bottle 4" | Out-Null
         Cmd "item replace block $chest container.1 with minecraft:bread 32" | Out-Null
-        Cmd 'setblock 2 100 16 minecraft:beehive[honey_level=5,facing=south]' | Out-Null
-        Go 2.5 101 20.5 180 25
+        # Just west of the hut, so within the 16 blocks the beekeeper looks from the work spot.
+        Cmd 'setblock 7 100 24 minecraft:beehive[honey_level=5,facing=west]' | Out-Null
+        Go 3.5 101 24.5 -90 25
         Evidence-Shot '50-full-hive'
-        $harvested = Wait-Until { (Ask 'execute if block 2 100 16 minecraft:beehive[honey_level=0]') -match 'Test passed' } 3600 40
+        $harvested = Wait-Until { (Ask 'execute if block 7 100 24 minecraft:beehive[honey_level=0]') -match 'Test passed' } 3600 40
         $stored = Wait-Until { (Chest-Count 'minecraft:honey_bottle') -ge 1 } 1200 40
         Note "chest: $(Ask "data get block $chest Items")"
         $checks['46 the beekeeper takes honey from a full hive with a bottle from stock'] = $harvested -and $stored -and (Chest-Count 'minecraft:glass_bottle') -eq 3

@@ -368,6 +368,13 @@ if ($part -eq '3') {
         Ctl wait 100 | Out-Null
         Go 8.5 102 6.5 0 30
         Evidence-Shot '41-doctor-treats'
+        # The bed faces south with its head at z 11: the patient lies along it, head to the pillow.
+        $turn = Ask "data get entity $zombie Rotation"
+        $p = Pos-Of $zombie
+        Note "patient at $($p -join ' '), $turn"
+        $checks['47 the patient lies along the hospital bed'] = $turn -match '\[90(\.0)?f' -and $p[2] -ge 11 -and $p[2] -lt 11.2
+        Go 4.5 102 11 -90 30
+        Evidence-Shot '41b-patient-from-side'
         $checks['47 the doctor carries the zombie villager to the hospital bed'] = $laid
         Note "apple left $(Chest-Count 'minecraft:golden_apple'), medicine left $(Chest-Count 'foundry_settlements:herbal_medicine')"
         # 6000 ticks of treatment, at the normal speed: after a `tick sprint` the client stopped taking packets and

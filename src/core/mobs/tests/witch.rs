@@ -113,7 +113,7 @@ fn the_shipped_row_is_usable_and_priced() {
     let def: crate::core::mobs::seller::SellerDef = ::serde_json::from_value(shipped["values"][KIND].clone()).unwrap();
     let data = def.clone().seed(KIND, 1);
     assert!(data.usable());
-    assert_eq!(def.buys, ["minecraft:brown_mushroom", "minecraft:red_mushroom", EYE, "foundry_settlements:healing_herb"]);
+    assert_eq!(def.buys, ["minecraft:brown_mushroom", "minecraft:red_mushroom", EYE, "foundry_settlements:calming_herb"]);
     for item in data.goods() {
         assert!(value(&item).is_some(), "{item}");
     }
