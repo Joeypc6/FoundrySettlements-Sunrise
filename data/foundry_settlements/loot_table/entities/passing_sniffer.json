@@ -8,9 +8,9 @@
         {
           "type": "minecraft:item",
           "name": "minecraft:emerald",
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
+              "type": "minecraft:set_count",
               "count": {
                 "type": "minecraft:uniform",
                 "min": 12.0,
@@ -28,9 +28,9 @@
         {
           "type": "minecraft:item",
           "name": "minecraft:torchflower_seeds",
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
+              "type": "minecraft:set_count",
               "count": {
                 "type": "minecraft:uniform",
                 "min": 1.0,
@@ -48,9 +48,9 @@
         {
           "type": "minecraft:item",
           "name": "minecraft:pitcher_pod",
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
+              "type": "minecraft:set_count",
               "count": {
                 "type": "minecraft:uniform",
                 "min": 1.0,
