@@ -113,6 +113,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     risen::joined(host, entity, kind);
     illagers::joined(host, entity, kind);
     constructs::joined(host, entity, kind);
+    phantom::joined(&*host, entity, kind);
 }
 
 pub fn left(entity: u32) {
