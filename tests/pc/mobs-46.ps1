@@ -134,25 +134,27 @@ if ($part -eq '1') {
 
     Run-Group '46 fox thief' {
         Try-Cmd 'kill @e[type=minecraft:wolf]'
-        Cmd "item replace block $chest container.0 with minecraft:bread 10" | Out-Null
-        $messagesBefore = "$(Ctl messages 8)"
+        Cmd "item replace block $chest container.0 with minecraft:bread 32" | Out-Null
+        # Colonists stock their own packs from this chest first, so count from after that.
+        Ctl wait 600 | Out-Null
+        $bread = Chest-Count 'minecraft:bread'
         Cmd 'time set midnight' | Out-Null
         Cmd 'summon minecraft:fox 12 100 4 {PersistenceRequired:1b}' | Out-Null
         Go 8.5 101 9.5 180 25
-        $took = Wait-Until { (Chest-Count 'minecraft:bread') -eq 9 } 1200 20
+        $took = Wait-Until { (Chest-Count 'minecraft:bread') -eq ($bread - 1) } 1200 20
         $mouth = Ask 'data get entity @e[type=minecraft:fox,limit=1] equipment'
-        Note "bread $(Chest-Count 'minecraft:bread'); fox holds: $mouth; messages: $(Ctl messages 8)"
+        Note "bread $bread -> $(Chest-Count 'minecraft:bread'); fox holds: $mouth; messages: $(Ctl messages 8)"
         $checks['46 a fox takes one piece of food from the stockpile at night'] = $took -and $mouth -match 'minecraft:bread'
         Try-Cmd 'data merge entity @e[type=minecraft:fox,limit=1] {NoAI:1b}'
         Face '@e[type=minecraft:fox,limit=1]' 2.5
         Evidence-Shot '20-fox-with-bread'
         Ctl wait 200 | Out-Null
-        $checks['46 a fox robs only once a night'] = (Chest-Count 'minecraft:bread') -eq 9
+        $checks['46 a fox robs only once a night'] = (Chest-Count 'minecraft:bread') -eq ($bread - 1)
         Try-Cmd 'kill @e[type=minecraft:fox]'
     }
 
     Run-Group '46 witch sale' {
-        Cmd 'time set noon' | Out-Null
+        Try-Cmd 'time set noon'
         Try-Cmd 'clear @s'
         Cmd 'summon minecraft:witch 16 100 16 {PersistenceRequired:1b,NoAI:1b}' | Out-Null
         foreach ($c in 'inventory.0 with minecraft:spider_eye 32', 'inventory.1 with minecraft:red_mushroom 32', 'inventory.2 with minecraft:brown_mushroom 32') { Cmd "item replace entity @s $c" | Out-Null }
@@ -208,7 +210,7 @@ if ($part -eq '2') {
         $mine = Health-Of '@s'
         Cmd 'summon minecraft:zombie -12 100 14 {PersistenceRequired:1b,equipment:{head:{id:"minecraft:iron_helmet"}}}' | Out-Null
         Cmd 'gamemode survival' | Out-Null
-        $fought = Wait-Until { (Count-Of '@e[type=minecraft:zombie]') -eq 0 } 600 20
+        $fought = Wait-Until { (Count-Of '@e[type=minecraft:zombie,tag=!foundry.corpse]') -eq 0 } 600 20
         $unhurt = (Health-Of '@s') -ge $mine
         Cmd 'gamemode creative' | Out-Null
         $checks['46 a tamed ravager fights a zombie and leaves its owner alone'] = $fought -and $unhurt -and (Count-Of '@e[type=minecraft:ravager]') -eq 1

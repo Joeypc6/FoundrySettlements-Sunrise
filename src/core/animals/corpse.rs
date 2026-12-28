@@ -223,8 +223,9 @@ pub fn death_keeps_body(damage_type: &str) -> bool {
 
 /// Whether a death may leave a body. A boss dies as the game has it, with its drops and no lingering boss
 /// bar (MOBS 12), whatever other mobs do; a boss body an old save holds stays one (`is_corpse_eligible_kind`).
-pub fn leaves_body(kind: &str) -> bool {
-    is_corpse_eligible_kind(kind) && !crate::core::mobs::traits::HARD_BOSSES.contains(&kind)
+/// A risen colonist (`risen`) leaves none either: their own body is laid where they fall.
+pub fn leaves_body(kind: &str, risen: bool) -> bool {
+    !risen && is_corpse_eligible_kind(kind) && !crate::core::mobs::traits::HARD_BOSSES.contains(&kind)
 }
 
 /// Whether this entity kind uses the mob corpse system (players die normally; colonists have their own; a construct falls apart into its husk).
