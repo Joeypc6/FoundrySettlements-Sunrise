@@ -402,7 +402,8 @@ if ($part -eq 1) {
     foreach ($slot in 0..9) { Cmd "item replace block 92 -60 4 container.$slot with minecraft:bricks 64" | Out-Null }
 
     Finish-Hut 'medievaloak.prison1' 16 -60 0 3 -1 -60 0 | Out-Null
-    foreach ($spot in '-12 10', '-12 -10', '-24 0') {
+    # Two huts have workplaces enough for three guards.
+    foreach ($spot in '-12 10', '-12 -10') {
         $x, $z = $spot -split ' '
         Finish-Hut 'guard_hut' $x -61 $z 0 -1 -60 0 | Out-Null
     }
