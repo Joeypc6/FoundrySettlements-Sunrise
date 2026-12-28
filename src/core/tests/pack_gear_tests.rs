@@ -176,3 +176,54 @@ fn tainted_clothes_are_a_line_on_the_mood_page_with_their_number() {
     m.tainted_slots.clear();
     assert!(run(&mut camp, &mut m, 500, |c, _| line(c).is_none()), "{:?}", line(&camp));
 }
+
+#[test]
+fn a_hunter_with_a_blade_that_is_no_sword_does_not_go_for_one() {
+    use crate::core::jobs::{Action, Detail, Job};
+    let hunt = Job { key: JobKey::Hunt { target: 1 }, at: [0, 64, 0], urgent: false, detail: Detail::Hunt { kind: "cow".into() } };
+    for (held, carried, goes) in [(Some("minecraft:iron_axe"), None, false), (None, Some("minecraft:iron_axe"), false), (None, None, true)] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        camp.rt.stockpiles.push(STOCK);
+        stock(&mut m, SWORD, 1);
+        camp.colonists[0].hired = Some(Work::Hunt);
+        if let Some(item) = held {
+            wear(&mut m, &camp, 0, Slot::MainHand, item);
+        }
+        if let Some(item) = carried {
+            carry(&mut m, &camp, 0, item, 1);
+        }
+        let task = camp.stage_job(0, &hunt, &m, 0).unwrap();
+        assert_eq!(task.stages.iter().any(|s| matches!(s.action, Action::Take { .. })), goes, "{held:?} {carried:?}");
+    }
+}
+
+#[test]
+fn a_defender_keeps_its_blade_while_there_are_threats() {
+    use crate::core::hostility::Response;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    carry(&mut m, &camp, 0, SWORD, 1);
+    assert!(camp.unwanted_cargo(0, &m).contains_key(SWORD), "handed in in peacetime");
+    camp.rt.threats.push(Creature { handle: 7, hostile: true, ..Default::default() });
+    assert!(camp.unwanted_cargo(0, &m).is_empty());
+    camp.colonists[0].response = Some(Response::Flee);
+    assert!(camp.unwanted_cargo(0, &m).contains_key(SWORD), "one who runs has no use for it");
+}
+
+#[test]
+fn a_tainted_tool_in_the_hand_is_not_tainted_clothes() {
+    let after = |tainted: bool| {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let id = camp.colonists[0].id;
+        wear(&mut m, &camp, 0, Slot::MainHand, "minecraft:iron_pickaxe");
+        if tainted {
+            m.tainted_slots.insert((id, Slot::MainHand));
+        }
+        run(&mut camp, &mut m, 500, |_, _| false);
+        let line = camp.colonists[0].mood_lines(0).into_iter().any(|(l, _)| l.to_english() == "Tainted clothes");
+        (line, camp.colonists[0].mood)
+    };
+    assert_eq!(after(true), after(false));
+}

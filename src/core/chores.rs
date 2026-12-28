@@ -411,8 +411,9 @@ impl Camp {
                 });
             }
             (JobKey::Hunt { target }, Detail::Hunt { .. }) => {
-                // A sword if the stock has one; bare hands otherwise.
-                let armed = cargo.keys().any(|k| ToolKind::Sword.matches(k)) || w.equipment(self.colonists[i].id).get(&Slot::MainHand).is_some_and(|k| ToolKind::Sword.matches(k));
+                // Any blade it holds or carries does; else a sword if the stock has one, or bare hands.
+                let blade = |k: &String| super::camp::melee_rank(w, k).is_some();
+                let armed = cargo.keys().any(blade) || w.equipment(self.colonists[i].id).get(&Slot::MainHand).is_some_and(blade);
                 if !armed && self.stock_all(w).keys().any(|k| ToolKind::Sword.matches(k)) {
                     self.fetch_tool(i, w, ToolKind::Sword, cargo, stages, reserved)?;
                 }

@@ -1,9 +1,10 @@
 //! What of its pack a colonist keeps and what it puts away: gear it picked up and has no use for goes to stock.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::camp::{Camp, keeps, keeps_profiled_melee, melee_rank};
 use super::fire_fighting::{BUCKET, WATER_BUCKET};
+use super::hostility::Response;
 use super::ranged::{AMMO, BUNDLE, is_ranged};
 use super::{Counts, Slot, ToolKind, Work, World, gear_rank};
 
@@ -33,13 +34,13 @@ impl Camp {
     }
 
     /// `None` where no armour from stock or pack goes: no foot for a boot, or a head or elytra put on by hand.
-    pub(crate) fn armour_slot<'a>(&self, i: usize, w: &dyn World, slot: Slot, worn: &BTreeMap<Slot, String>, cargo: &'a Counts) -> Option<ArmourSlot<'a>> {
+    pub(crate) fn armour_slot<'a>(&self, i: usize, w: &dyn World, slot: Slot, worn: &BTreeMap<Slot, String>, tainted: &BTreeSet<Slot>, cargo: &'a Counts) -> Option<ArmourSlot<'a>> {
         let c = &self.colonists[i];
         // BN2: no boots without a foot to wear them, no leggings without a leg.
         if !super::body_look::can_wear(&c.body, slot) || worn.get(&slot).is_some_and(|a| Slot::of_curio(a).is_some()) {
             return None;
         }
-        let have = worn.get(&slot).map(|a| (!w.tainted_worn(c.id).contains(&slot), w.armour_rank(a)));
+        let have = worn.get(&slot).map(|a| (!tainted.contains(&slot), w.armour_rank(a)));
         let carried = cargo
             .iter()
             .filter(|(k, _)| Slot::of_armour(k) == Some(slot))
@@ -58,8 +59,9 @@ impl Camp {
         let mut one = |item: &str| {
             keep.insert(item.to_owned(), 1);
         };
+        let tainted = w.tainted_worn(c.id);
         for slot in Slot::ARMOUR {
-            let Some(s) = self.armour_slot(i, w, slot, &worn, cargo) else { continue };
+            let Some(s) = self.armour_slot(i, w, slot, &worn, &tainted, cargo) else { continue };
             if let Some((_, item)) = s.carried.filter(|(rank, _)| Some(*rank) > s.have) {
                 one(item);
             }
@@ -77,7 +79,8 @@ impl Camp {
                 one(bucket);
             }
         }
-        let fighter = c.drafted || c.guards() || c.hired == Some(Work::Hunt);
+        // With threats about, whoever would attack them keeps what it has to do it with.
+        let fighter = c.drafted || c.guards() || c.hired == Some(Work::Hunt) || (!self.rt.threats.is_empty() && self.response_of(c) == Response::Attack);
         let stowed = w.stowed_ranged(c.id);
         let bow_in_hand = held.is_some_and(|h| is_ranged(w, h));
         let has_bow = bow_in_hand || stowed.is_some();
@@ -120,6 +123,9 @@ impl Camp {
     pub(crate) fn unwanted_cargo(&self, i: usize, w: &dyn World) -> Counts {
         let c = &self.colonists[i];
         let cargo = w.cargo(c.id);
+        if cargo.is_empty() {
+            return cargo;
+        }
         if c.prisoner.is_some() {
             let gear = |k: &str| keeps(k, c.hired, c.guards()) || self.keeps_ranged(i, w, k) || keeps_profiled_melee(w, k, c.hired, c.guards());
             return cargo.into_iter().filter(|(k, _)| !gear(k)).collect();

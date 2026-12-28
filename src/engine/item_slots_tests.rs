@@ -330,3 +330,17 @@ fn a_two_tier_compacting_drawer_counts_the_raw_material() {
     };
     assert_eq!(counted(&mut host, &drawer), [(1, 10)]);
 }
+
+#[test]
+fn a_bow_put_aside_is_stored_after_another_of_its_kind() {
+    let (mut host, iron, _) = fixture();
+    let used = iron.with_component(&host, &ComponentId::new("minecraft:damage").unwrap(), Tag::Int(5)).unwrap();
+    let chest = Slots::new(vec![slot(None, 0, false, 64)]);
+    let mut cargo = Cargo::default();
+    cargo.inv_add(&host, &used.to_stack(1).unwrap());
+    cargo.inv_add(&host, &iron.to_stack(1).unwrap());
+    cargo.stowed_ranged = Some(used.clone());
+    assert_eq!(put_into(&mut host, &chest, &mut cargo, "minecraft:iron_ingot", 1, false), 1);
+    assert_eq!((cargo.inv_count(&used), cargo.inv_count(&iron)), (1, 0));
+    assert_eq!(put_into(&mut host, &chest, &mut cargo, "minecraft:iron_ingot", 1, false), 0, "the chest slot now holds the plain one");
+}

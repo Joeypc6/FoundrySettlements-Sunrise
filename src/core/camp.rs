@@ -6574,8 +6574,10 @@ impl Camp {
                 now,
                 memory: &c.memory,
             };
-            c.tainted_on = super::garments::tainted_count(c.apparel.worn(), w.tainted_worn(c.id).len()).min(u8::MAX.into()) as u8;
-            c.mood = (people::mood(c.hunger, c.rest, frac, bonds, owner) + traits::mood_offset(&c.traits, &cx) + c.room_mood.mood + super::recreation::mood_input(&c.recreation) + guilt + c.mind.mood_effect(now) + c.thoughts.total(now, &c.traits) + super::garments::mood_offset(c.apparel.worn(), w.tainted_worn(c.id).len()) + research_mood + c.tonics.effects(now).mood).clamp(-100, 100);
+            // Only armour is worn: a tainted tool or weapon in the hand is no clothing.
+            let tainted_armour = w.tainted_worn(c.id).iter().filter(|s| Slot::ARMOUR.contains(s)).count();
+            c.tainted_on = super::garments::tainted_count(c.apparel.worn(), tainted_armour).min(u8::MAX.into()) as u8;
+            c.mood = (people::mood(c.hunger, c.rest, frac, bonds, owner) + traits::mood_offset(&c.traits, &cx) + c.room_mood.mood + super::recreation::mood_input(&c.recreation) + guilt + c.mind.mood_effect(now) + c.thoughts.total(now, &c.traits) + super::garments::mood_offset(c.apparel.worn(), tainted_armour) + research_mood + c.tonics.effects(now).mood).clamp(-100, 100);
         }
     }
 
@@ -7848,8 +7850,9 @@ impl Camp {
         let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
         let mut stages = Vec::new();
         let mut reserved = Vec::new();
+        let tainted = w.tainted_worn(id);
         for slot in Slot::ARMOUR {
-            let Some(super::pack_gear::ArmourSlot { have, carried }) = self.armour_slot(i, w, slot, &worn, &cargo) else { continue };
+            let Some(super::pack_gear::ArmourSlot { have, carried }) = self.armour_slot(i, w, slot, &worn, &tainted, &cargo) else { continue };
             let stored = self.source_ranked(w, here, |p, k| {
                 (Slot::of_armour(k) == Some(slot)).then(|| self.armour_value(i, w, self.available(w, p, k) > w.tainted_in(p, k), k)).flatten()
             });
