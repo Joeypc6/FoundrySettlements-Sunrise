@@ -186,7 +186,7 @@ pub fn death_filth(kind: &str) -> Option<(Kind, u8)> {
         "spider" | "cave_spider" | "silverfish" | "endermite" | "bee" => Kind::InsectBlood,
         "slime" | "magma_cube" => Kind::Slime,
         "zombie" | "husk" | "drowned" | "zombie_villager" | "zombified_piglin" | "zoglin" | "giant" | "piglin" | "piglin_brute" | "pillager" | "vindicator" | "evoker" | "illusioner" | "witch" => Kind::Blood,
-        "cow" | "mooshroom" | "pig" | "sheep" | "goat" | "chicken" | "rabbit" | "horse" | "donkey" | "mule" | "llama" | "trader_llama" | "camel" | "wolf" | "cat" | "fox" | "ocelot" | "polar_bear" | "panda" | "hoglin" => Kind::Blood,
+        "cow" | "mooshroom" | "pig" | "sheep" | "goat" | "chicken" | "rabbit" | "horse" | "donkey" | "mule" | "llama" | "trader_llama" | "camel" | "wolf" | "cat" | "fox" | "ocelot" | "polar_bear" | "panda" | "hoglin" | "ravager" => Kind::Blood,
         _ => return None,
     };
     Some((filth, 2))

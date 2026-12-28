@@ -335,7 +335,7 @@ fn the_shipped_witch_and_piglin_are_usable_with_every_item_priced() {
             assert!(worth(item).is_some() && data.unit_prices(item).is_some(), "{kind} {item}");
         }
     }
-    for item in ["minecraft:spider_eye", "minecraft:sugar", "minecraft:brown_mushroom", "minecraft:red_mushroom", "foundry_settlements:healing_herb"] {
+    for item in ["minecraft:spider_eye", "minecraft:sugar", "minecraft:brown_mushroom", "minecraft:red_mushroom", "foundry_settlements:calming_herb"] {
         assert!(value(item).is_some() && worth(item) == value(item), "{item}");
     }
 }

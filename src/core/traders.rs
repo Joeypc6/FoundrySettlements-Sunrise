@@ -304,7 +304,7 @@ pub fn listed(item: &str) -> Option<u32> {
         "foundry_settlements:vigor_draught" => 160,
         "foundry_settlements:everflame_elixir" => 600,
         "minecraft:apple" | "minecraft:oak_log" | "foundry_settlements:strawberry" | "minecraft:sugar" | "minecraft:brown_mushroom" | "minecraft:red_mushroom" => 3,
-        "minecraft:spider_eye" | "foundry_settlements:healing_herb" | "foundry_settlements:calming_herb" => 4,
+        "minecraft:spider_eye" | "foundry_settlements:calming_herb" => 4,
         "minecraft:string" | "minecraft:white_wool" | "minecraft:bread" | "foundry_settlements:rice_bowl" => 5,
         "minecraft:coal" | "minecraft:redstone" | "minecraft:gunpowder" | "minecraft:glowstone_dust" | "minecraft:lapis_lazuli" | "foundry_settlements:roasted_corn" => 6,
         "minecraft:cooked_beef" | "minecraft:cooked_porkchop" | "minecraft:cooked_mutton" | "minecraft:leather" | "minecraft:copper_ingot" | "minecraft:slime_ball" | "foundry_settlements:soybean_stew" => 8,
