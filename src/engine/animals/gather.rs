@@ -5,6 +5,7 @@ use crate::core::animals::gather as core_gather;
 use crate::core::{ColonistId, Reason};
 use crate::engine::world::SunriseWorld;
 use crate::engine::state::Cargo;
+use crate::tr;
 use mod_api::*;
 
 fn reusable_tool(item: &str) -> bool {
