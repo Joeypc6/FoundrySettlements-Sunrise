@@ -1,0 +1,76 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "foundry_settlements:item/steel_spear_in_hand"
+  },
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [
+        0,
+        -90,
+        42
+      ],
+      "translation": [
+        0,
+        3.2,
+        0.5
+      ],
+      "scale": [
+        1.7,
+        1.7,
+        0.85
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        0,
+        90,
+        -42
+      ],
+      "translation": [
+        0,
+        3.2,
+        0.5
+      ],
+      "scale": [
+        1.7,
+        1.7,
+        0.85
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        -10,
+        -90,
+        40
+      ],
+      "translation": [
+        2,
+        2,
+        -1
+      ],
+      "scale": [
+        1.36,
+        1.36,
+        0.68
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        -10,
+        90,
+        -40
+      ],
+      "translation": [
+        2,
+        2,
+        -1
+      ],
+      "scale": [
+        1.36,
+        1.36,
+        0.68
+      ]
+    }
+  }
+}

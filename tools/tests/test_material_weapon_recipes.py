@@ -241,12 +241,16 @@ class MaterialWeaponRecipes(unittest.TestCase):
                 self.assertEqual([row for row in new if row in old], list(old), 'nothing already there moved or changed')
             tag = json.loads((data / 'tags/item/guard_weapons.json').read_text(encoding='utf-8'))['values']
             self.assertEqual([item for item in tag if 'fixturite' in item], ['foundry_settlements:fixturite_longsword', 'foundry_settlements:fixturite_spear'])
-            for weapon in weapons:
+            for weapon in (*weapons, 'spear_in_hand'):
                 sprite = Image.open(assets / f'textures/item/fixturite_{weapon}.png')
                 steel = Image.open(assets / f'textures/item/steel_{weapon}.png').convert('RGBA')
                 self.assertEqual(sprite.getchannel('A').tobytes(), steel.getchannel('A').tobytes(), 'the shape stays')
                 used = {colour for _, colour in sprite.getcolors()}
                 self.assertTrue(len(used & set(shades)) >= 3, f'{weapon} wears the material: {used}')
+                for folder in ('items', 'models/item'):
+                    if (assets / folder / f'steel_{weapon}.json').is_file():
+                        like_steel = (assets / folder / f'steel_{weapon}.json').read_text(encoding='utf-8').replace('steel_', 'fixturite_')
+                        self.assertEqual(json.loads((assets / folder / f'fixturite_{weapon}.json').read_text(encoding='utf-8')), json.loads(like_steel), 'shown as the steel one is')
 
     def test_shipped_rows_name_every_shipped_weapon_as_the_locales_do(self):
         for locale in ('en_us', 'de_de', 'ar_sa', 'tr_tr'):

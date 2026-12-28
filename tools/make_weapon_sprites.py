@@ -1,175 +1,144 @@
-"""Draw the ten melee weapon sprites in every material (#496). Shapes are ours; the ramps come from Foundry's ingots."""
+"""Draw the ten melee weapons in every material (#496) and the three bows with their pulls (#237).
+
+The shapes are the hand-placed pixel maps in `weapon_shapes.py`; the colours are the ramps below. Nothing is read from
+the game or from another mod. `palette_from` makes the ramp of a material that has only an ingot.
+"""
 from pathlib import Path
 
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "assets/foundry_settlements/textures/item"
+try:
+    from tools.generate_material_weapons import item_definition, write
+    from tools.weapon_shapes import BOWS, WEAPONS
+except ImportError:
+    from generate_material_weapons import item_definition, write
+    from weapon_shapes import BOWS, WEAPONS
 
-# Dark to light: outline, soft outline, shadow, middle, light, shine.
+ASSETS = Path(__file__).resolve().parents[1] / "assets/foundry_settlements"
+OUT = ASSETS / "textures/item"
+METAL, WOOD, GRIP = "Kk123456", "DdwW", "QqrR"
+
+
+def ramp(text):
+    return tuple(tuple(int(colour[i:i + 2], 16) for i in (0, 2, 4)) for colour in text.split())
+
+
+# Outline in the shade and in the light, then the fill from dark to shine.
 MATERIALS = {
-    "steel": ((40, 41, 43), (61, 63, 67), (82, 85, 90), (110, 113, 120), (149, 154, 160), (200, 204, 210)),
-    "plasteel": ((49, 63, 69), (79, 94, 106), (108, 130, 146), (151, 177, 191), (190, 212, 221), (234, 246, 249)),
-    "uranium": ((39, 48, 36), (60, 70, 46), (84, 100, 60), (119, 138, 86), (158, 181, 129), (206, 224, 170)),
-    "jade": ((27, 46, 35), (31, 79, 52), (54, 111, 80), (83, 157, 117), (125, 196, 160), (190, 236, 212)),
-    "gold": ((92, 48, 4), (138, 75, 6), (192, 125, 16), (230, 172, 28), (250, 214, 74), (255, 247, 184)),
+    "steel": ramp("161a22 364051 4a576c 5a6a81 6b7c93 8596ad a9b8ca e4ebf3"),
+    "plasteel": ramp("16222f 36506a 4c6c88 6990ac 80aac4 a2cbde cfeaf4 ffffff"),
+    "uranium": ramp("1a1f13 3a4427 4a5630 5f6d39 6d7b3f 85944a a7bb55 dff67c"),
+    "jade": ramp("0c2a20 1c5039 286848 36855f 4faf83 6cc59a a2e0bf e6faec"),
+    "gold": ramp("48240a 86500f b4690c d5880f e3a21a f5c731 ffe45e fffcd2"),
 }
-WOOD = ((43, 30, 19), (74, 53, 35), (106, 78, 52), (142, 107, 72))
-LEATHER = ((44, 24, 18), (78, 42, 30), (116, 66, 46), (150, 92, 64))
-
-CELLS = [(x, y) for y in range(16) for x in range(16)]
-
-
-def along(x, y):
-    """Distance along the weapon, from the grip (0) in the lower left to the tip (30) in the upper right."""
-    return x - y + 15
-
-
-def across(x, y):
-    """Distance across it: negative is the lit upper left side."""
-    return x + y - 15
-
-
-def band(start, end, low, high):
-    return {c for c in CELLS if start <= along(*c) <= end and low <= across(*c) <= high}
-
-
-class Sprite:
-    def __init__(self):
-        self.pixels = {}
-
-    def shaft(self, start, end, ramp, ring=0):
-        """A round handle three cells across; `ring` winds a dark turn round it every so many steps."""
-        for cell in band(start, end, -1, 1):
-            a, s = along(*cell), across(*cell)
-            tone = 1 if s < 0 else 0 if s > 0 else 3 if (a // 2) % 2 else 2
-            if ring and s <= 0 and (a // 2) % ring == 0:
-                tone = 0 if s else 1
-            if a in (start, start + 1) or a >= end:
-                tone = min(tone, 1)
-            self.pixels[cell] = ramp[tone]
-
-    def part(self, mask, ramp, tone):
-        """A solid part: a dark edge (softer where the light falls) round cells toned by `tone(a, s)`."""
-        for x, y in mask:
-            open_lit = (x - 1, y) not in mask or (x, y - 1) not in mask
-            open_dark = (x + 1, y) not in mask or (x, y + 1) not in mask
-            shade = 0 if open_dark else 1 if open_lit else tone(along(x, y), across(x, y))
-            self.pixels[(x, y)] = ramp[shade]
-
-    def image(self):
-        out = Image.new("RGBA", (16, 16))
-        for cell, colour in self.pixels.items():
-            out.putpixel(cell, (*colour, 255))
-        return out
-
-
-def spans(rows):
-    """The cells between `low` and `high` along the weapon, for each distance across it."""
-    return {c for c in CELLS if across(*c) in rows and rows[across(*c)][0] <= along(*c) <= rows[across(*c)][1]}
-
-
-def knife(metal):
-    s = Sprite()
-    s.shaft(4, 11, LEATHER, 2)
-    back = {-2: 21, -1: 22, 0: 25, 1: 26, 2: 25}
-    s.part({c for c in band(12, 26, -2, 2) if along(*c) <= back[across(*c)]}, metal, lambda a, c: 3 if c < 0 else 5)
-    s.part(band(11, 13, -3, 3), WOOD, lambda a, c: 3)
-    return s
-
-
-def gladius(metal):
-    s = Sprite()
-    s.shaft(3, 9, LEATHER, 2)
-    point = {26: 2, 27: 1, 28: 0}
-    s.part({c for c in band(11, 28, -3, 3) if abs(across(*c)) <= point.get(along(*c), 3)}, metal, lambda a, c: 5 if c < 0 else 2 if c == 0 else 4)
-    s.part(band(9, 12, -5, 5), WOOD, lambda a, c: 3 if c < 0 else 2)
-    s.part(band(1, 4, -2, 2), WOOD, lambda a, c: 3)
-    return s
-
-
-def longsword(metal):
-    s = Sprite()
-    s.shaft(2, 8, LEATHER, 2)
-    s.part(band(9, 30, -2, 2), metal, lambda a, c: 5 if c < 0 else 4 if c == 0 else 3)
-    s.part(band(8, 10, -7, 7), metal, lambda a, c: 4 if c < 0 else 2)
-    s.part(band(0, 2, -2, 2), metal, lambda a, c: 4)
-    return s
-
-
-def ikwa(metal):
-    s = Sprite()
-    s.shaft(2, 14, WOOD)
-    leaf = {14: 1, 15: 2, 16: 2, 17: 3, 18: 3, 19: 3, 20: 3, 21: 3, 22: 3, 23: 3, 24: 3, 25: 2, 26: 2, 27: 2, 28: 2, 29: 1}
-    s.part({c for c in band(14, 29, -4, 4) if abs(across(*c)) <= leaf[along(*c)]}, metal, lambda a, c: 5 if c < 0 else 1 if c == 0 else 3)
-    s.part(band(11, 14, -1, 1), LEATHER, lambda a, c: 3)
-    return s
-
-
-def spear(metal):
-    s = Sprite()
-    s.shaft(0, 20, WOOD)
-    leaf = {21: 2, 22: 3, 23: 3, 24: 3, 25: 3, 26: 2, 27: 2, 28: 2, 29: 1, 30: 0}
-    s.part({c for c in band(21, 30, -3, 3) if abs(across(*c)) <= leaf[along(*c)]}, metal, lambda a, c: 5 if c < 0 else 4 if c == 0 else 2)
-    s.part(band(18, 21, -1, 1), LEATHER, lambda a, c: 3)
-    return s
-
-
-def axe(metal):
-    s = Sprite()
-    s.shaft(2, 25, WOOD)
-    s.part(spans({-7: (17, 23), -6: (15, 24), -5: (15, 25), -4: (16, 24), -3: (17, 23), **{s: (17, 23) for s in range(-2, 3)}}), metal, lambda a, c: 5 if c <= -5 else 4 if c <= -3 else 3 if c < 0 else 2)
-    return s
-
-
-BREACH_ROWS = {
-    -9: (11, 21), -8: (9, 22), -7: (8, 23), -6: (9, 24), -5: (11, 24), -4: (14, 23), -3: (16, 22), -2: (16, 22), -1: (16, 22),
-    0: (16, 22), 1: (16, 22), 2: (16, 22), 3: (17, 21), 4: (17, 21), 5: (18, 21), 6: (18, 20), 7: (18, 20),
+WOODEN = ramp("2a1c0d 4c3517 6d4f22 91692e")
+# What a material's grips and lashings are wound with; a new material takes leather.
+LEATHER = ramp("2c150e 53291b 7a4029 a05c3a")
+GRIPS = {
+    "plasteel": ramp("14171f 2a303d 414a5c 5f6b80"),
+    "uranium": ramp("16150f 2e2c21 47442f 635f42"),
+    "jade": ramp("2b0d10 571a1e 82292b ab4440"),
+    "gold": ramp("270d1c 4e1a33 762a48 9c4460"),
 }
+ARROW = dict(zip("abczyx", ramp("4c3517 6d4f22 91692e 4b4845 cfcfcf f6f6f6")))
+# Each bow's wood, dark to light, and the winding of its grip.
+BOW_COLOURS = {
+    "short_bow": (ramp("33200f 573a19 87602c b38945"), LEATHER),
+    "recurve_bow": (ramp("2a1410 522b1d 804b30 ad7048"), ramp("14251f 23443a 38695a 55907c")),
+    "greatbow": (ramp("1b130e 3a281c 573d2a 775639"), ramp("41291a 6d482e 9c7046 c89a66")),
+}
+# Shapes with a longer picture for the hand, as vanilla's spears have, and the steps of shaft it adds to the inventory's.
+LONG = {"spear": 12}
+# Where the hand sits when vanilla's own pose is wrong: a spear and an ikwa are held along the shaft, not by its end, with the
+# whole head in the player's own view, and the greatbow is larger than a bow: (view, rotation, translation, scale), right hand.
+POSES = {
+    "spear": (("thirdperson", (0, -90, 55), (0, 2, 0.5), 1.2), ("firstperson", (0, -90, 30), (1.5, 2.9, -3), 0.85)),
+    "spear_in_hand": (("thirdperson", (0, -90, 42), (0, 3.2, 0.5), 1.7), ("firstperson", (-10, -90, 40), (2, 2, -1), 1.36)),
+    "ikwa": (("thirdperson", (0, -90, 55), (0, 3.2, 0.5), 1), ("firstperson", (0, -90, 30), (1.5, 2.8, -2.5), 0.8)),
+    "greatbow": (("thirdperson", (-80, 260, -40), (-1, -2, 2.5), 1.1), ("firstperson", (0, -90, 25), (1.13, 3.2, 1.13), 0.8)),
+}
+HORN_AND_STRING = dict(zip("hHs", ramp("c2ad84 efe3c4 4b4845")))
 
 
-def breach_axe(metal):
-    s = Sprite()
-    s.shaft(0, 25, WOOD)
-    s.part(spans(BREACH_ROWS), metal, lambda a, c: 5 if c <= -6 else 4 if c <= -3 else 3 if c < 1 else 2)
-    return s
+def paint(shape, colours):
+    """The sprite of a pixel map; `colours` gives each sign its colour."""
+    rows = shape.split()
+    assert len(rows) == 16 and all(len(row) == 16 for row in rows), shape
+    image = Image.new("RGBA", (16, 16))
+    for y, row in enumerate(rows):
+        for x, sign in enumerate(row):
+            if sign != ".":
+                image.putpixel((x, y), (*colours[sign], 255))
+    return image
 
 
-def club(metal):
-    s = Sprite()
-    s.shaft(1, 9, LEATHER, 2)
-    wide = lambda a: 2 if a < 15 else 3 if a < 20 else 4 if a < 28 else 3
-    s.part({c for c in band(9, 29, -4, 4) if abs(across(*c)) <= wide(along(*c))}, metal, lambda a, c: 1 if a in (18, 19) else 5 if c < -1 else 4 if c < 0 else 3 if c < 2 else 2)
-    return s
+def weapon(name, metal, grip=LEATHER):
+    return paint(WEAPONS[name], {**dict(zip(METAL, metal)), **dict(zip(WOOD, WOODEN)), **dict(zip(GRIP, grip))})
 
 
-# Half the mace head's width at each step along it: flanges that swell out and draw in to a knob.
-MACE_HEAD = {16: 1, 17: 2, 18: 3, 19: 4, 20: 5, 21: 6, 22: 5, 23: 6, 24: 5, 25: 4, 26: 3, 27: 2, 28: 2, 29: 1}
+def material_weapon(material, name):
+    return weapon(name, MATERIALS[material], GRIPS.get(material, LEATHER))
 
 
-def mace(metal):
-    s = Sprite()
-    s.shaft(1, 15, WOOD)
-    s.part({c for c in CELLS if abs(across(*c)) <= MACE_HEAD.get(along(*c), -1)}, metal, lambda a, c: 1 if c in (-2, 2) else 5 if c < -2 else 4 if c < 1 else 3 if c < 2 else 2)
-    s.part(band(13, 15, -2, 2), metal, lambda a, c: 4)
-    return s
+def in_hand(sprite, steps):
+    """The sprite on a 32x32 canvas with a shaft `steps` pixels longer: the two rows above the butt go on, then the butt."""
+    long = Image.new("RGBA", (32, 32))
+    grain, butt = sprite.crop((1, 12, 5, 14)), sprite.crop((0, 14, 3, 16))
+    long.paste(sprite.crop((0, 0, 16, 14)), (16, 0))
+    for step in range(2, steps + 1, 2):
+        long.paste(grain, (17 - step, 12 + step))
+    long.paste(butt, (16 - steps, 14 + steps))
+    return long
 
 
-def warhammer(metal):
-    s = Sprite()
-    s.shaft(0, 29, WOOD)
-    s.part(band(18, 26, -7, 5), metal, lambda a, c: 1 if c in (-4, 2) else 5 if c < -4 else 4 if c < 0 else 3 if c < 2 else 2)
-    return s
+def bow(frame):
+    wood, grip = BOW_COLOURS[frame.split("_pulling_")[0]]
+    return paint(BOWS[frame], {**dict(zip(WOOD, wood)), **dict(zip(GRIP, grip)), **ARROW, **HORN_AND_STRING})
 
 
-WEAPONS = (knife, gladius, longsword, ikwa, spear, axe, breach_axe, club, mace, warhammer)
+def palette_from(ingot):
+    """The ramp of a material without one: its item's own shades, with the outline deeper and the shine nearer white."""
+    light = lambda c: 299 * c[0] + 587 * c[1] + 114 * c[2]
+    raw = ingot.convert("RGBA").tobytes()
+    shades = sorted({tuple(raw[i:i + 3]) for i in range(0, len(raw), 4) if raw[i + 3]}, key=light)
+    pick = lambda part: shades[round(part * (len(shades) - 1))]
+    mix = lambda colour, other, part: tuple(round(a + (b - a) * part) for a, b in zip(colour, other))
+    fill = [pick(part) for part in (0.2, 0.4, 0.6, 0.8, 1)]
+    return (mix(shades[0], (0, 0, 0), 0.4), pick(0), *fill, mix(shades[-1], (255, 255, 255), 0.6))
+
+
+def display(name):
+    """The model's `display`, for a shape with a pose of its own. The left hand mirrors the right, as in vanilla's models."""
+    shown = {}
+    # A 32x32 picture has half the texel, so its model is scaled up, but not in depth.
+    depth = 0.5 if name and name.endswith("_in_hand") else 1
+    for view, (x, y, z), offset, size in POSES.get(name, ()):
+        for hand, turn in (("right", [x, y, z]), ("left", [x, -y if view == "firstperson" or x == 0 else y - 540, -z])):
+            shown[f"{view}_{hand}hand"] = {"rotation": turn, "translation": list(offset), "scale": [size, size, size * depth]}
+    return {"display": shown} if shown else {}
+
+
+def write_model(name, parent, shape=None):
+    write(ASSETS / "models/item" / f"{name}.json", {"parent": parent, "textures": {"layer0": f"foundry_settlements:item/{name}"}, **display(shape)})
 
 
 def main():
-    for material, ramp in MATERIALS.items():
-        for weapon in WEAPONS:
-            weapon(ramp).image().save(OUT / f"{material}_{weapon.__name__}.png")
-    print(f"Wrote {len(MATERIALS) * len(WEAPONS)} weapon sprites")
+    for material in MATERIALS:
+        for shape in WEAPONS:
+            name = f"{material}_{shape}"
+            sprite = material_weapon(material, shape)
+            sprite.save(OUT / f"{name}.png")
+            write_model(name, "minecraft:item/handheld", shape)
+            if shape in LONG:
+                in_hand(sprite, LONG[shape]).save(OUT / f"{name}_in_hand.png")
+                write_model(f"{name}_in_hand", "minecraft:item/handheld", f"{shape}_in_hand")
+            write(ASSETS / "items" / f"{name}.json", item_definition(name, shape in LONG))
+    for frame in BOWS:
+        bow(frame).save(OUT / f"{frame}.png")
+        base = frame.split("_pulling_")[0]
+        # A pull takes the pose of its bow at rest.
+        write_model(frame, *(("minecraft:item/bow", base) if frame == base else (f"foundry_settlements:item/{base}",)))
+    print(f"Wrote {len(MATERIALS) * len(WEAPONS)} weapon and {len(BOWS)} bow sprites with their models")
 
 
 if __name__ == "__main__":
