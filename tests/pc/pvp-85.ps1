@@ -8,7 +8,8 @@
 #      ransom, then Home raids Rival and the loot arrives.
 #   4: (needs Frontier) Home takes a downed Rival colonist: the R marker from the attacker's side, the captive in Home's
 #      prison, the price Home asks and the mood after the raid.
-#   5: the horn's subtitle, a store walled in all round that the party has to break into, and the defender's mood.
+#   5: a store walled in all round that the party has to break into, and the defender's mood. The horn and its
+#      subtitle can't be checked: the test game has no sound, and Sunrise shows no subtitle for a sound it skips.
 # Not covered: two players over LAN. A ransom can't be paid with one player: only the captor colony's own people can
 # ask a price for a colony's captive, and nobody but its owner can give a player a rank in Rival.
 
@@ -486,16 +487,11 @@ if ($part -eq 1) {
     $resident = Join-Home
     Ctl wait 100 | Out-Null
 
-    # Subtitles show the horn: the driver plays every sound silent, so turn these two up a little.
-    Ctl options-set showSubtitles true | Out-Null
-    foreach ($cat in 'soundCategory_master', 'soundCategory_hostile') { try { Ctl options-set $cat 0.05 | Out-Null } catch { Note "setup: $cat $_" } }
     $before = Chest-Stacks
     Go 0 -60 -12 0 10
     Ctl wait 40 | Out-Null
     $mark = Mark-Chat
     Note (Say 'foundry debug pvpraid Rival 3')
-    Ctl wait 15 | Out-Null
-    Evidence-Shot 'pvp85-horn-subtitle'
     Check 'the defender is warned that a party set out' (Heard $mark 'has sent a raid party against Home' 30)
     Check 'the walls stand before the party is there' (-not (Wall-Broken))
     Watch-Home
