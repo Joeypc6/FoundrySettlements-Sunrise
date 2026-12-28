@@ -41,7 +41,7 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
         let item = row["item"].as_str().unwrap();
         assert!(profiles.for_item(item).is_none(), "{item}");
     }
-    for (item, expected) in [("minecraft:wooden_sword", Some(1)), ("minecraft:iron_axe", Some(4)), ("minecraft:netherite_sword", Some(7)), ("minecraft:iron_pickaxe", None), ("minecraft:iron_spear", None), ("minecraft:bow", None), ("minecraft:trident", None), ("minecraft:mace", None)] {
+    for (item, expected) in [("minecraft:wooden_sword", Some(1)), ("minecraft:iron_axe", Some(4)), ("minecraft:netherite_sword", Some(7)), ("minecraft:iron_pickaxe", None), ("minecraft:iron_spear", Some(4)), ("minecraft:bow", None), ("minecraft:trident", None), ("minecraft:mace", None)] {
         assert_eq!(camp::melee_rank(&world, item), expected, "{item}");
     }
     let ordered = |ranks: &[Option<u32>]| {
@@ -70,8 +70,15 @@ struct Mock {
     registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
+    /// #706: what was put into named machine slots.
+    slot_puts: Vec<(String, Vec<u32>)>,
+    /// #706: machines that keep what they hold slot by slot; no face gives it up, a listed slot does.
+    slotted: HashMap<Pos, std::collections::BTreeMap<u32, (String, u32)>>,
+    /// #706: the server's machine rows where they differ from the recipe snapshot's.
+    rows: Option<std::sync::Arc<recipes::machines::Machines>>,
     /// A `find_blocks` filter runs: it may not ask the world for more.
     searching: std::cell::Cell<bool>,
+    block_searches: std::cell::Cell<u32>,
     /// #706: fuels a mod adds, with their burn times.
     burns: HashMap<String, u32>,
     /// #706: the food lying on each campfire.
@@ -336,6 +343,50 @@ struct Mock {
     soft: std::collections::HashSet<Pos>,
     /// Water as the game shows it: a block with an id that reads as air.
     wet: std::collections::HashSet<Pos>,
+}
+
+impl Mock {
+    /// Shows what a slotted machine holds as its container.
+    fn mirror_slots(&mut self, p: Pos) {
+        let mut counts = Counts::new();
+        for (item, n) in self.slotted.get(&p).into_iter().flat_map(|held| held.values()) {
+            add(&mut counts, item, *n);
+        }
+        self.containers.insert(p, counts);
+    }
+
+    fn set_slot(&mut self, p: Pos, slot: u32, item: &str, n: u32) {
+        let held = self.slotted.entry(p).or_default();
+        if n == 0 {
+            held.remove(&slot);
+        } else {
+            held.insert(slot, (item.to_owned(), n));
+        }
+        self.mirror_slots(p);
+    }
+
+    fn in_slot(&self, p: Pos, slot: u32) -> (&str, u32) {
+        self.slotted.get(&p).and_then(|held| held.get(&slot)).map_or(("", 0), |(item, n)| (item.as_str(), *n))
+    }
+
+    fn take_listed(&mut self, c: ColonistId, from: Pos, slots: &[u32], item: &str, n: u32) -> u32 {
+        let mut got = 0;
+        if let Some(held) = self.slotted.get_mut(&from) {
+            for slot in slots {
+                if let Some(lies) = held.get_mut(slot).filter(|lies| lies.0 == item) {
+                    let take = lies.1.min(n - got);
+                    lies.1 -= take;
+                    got += take;
+                }
+            }
+            held.retain(|_, lies| lies.1 > 0);
+        }
+        self.mirror_slots(from);
+        if got > 0 {
+            add(self.cargo.entry(c).or_default(), item, got);
+        }
+        got
+    }
 }
 
 fn add(c: &mut Counts, item: &str, n: u32) {
@@ -885,6 +936,7 @@ impl World for Mock {
     // The engine holds the world while it filters, so the filter may not ask it for more.
     fn find_blocks(&self, lo: Pos, hi: Pos, wanted: &dyn Fn(&str) -> bool) -> Vec<Pos> {
         self.searching.set(true);
+        self.block_searches.set(self.block_searches.get() + 1);
         let found = (lo[1]..=hi[1])
             .flat_map(|y| (lo[0]..=hi[0]).flat_map(move |x| (lo[2]..=hi[2]).map(move |z| [x, y, z])))
             .filter(|&p| self.block_id(p).is_some_and(|id| wanted(&id)))
@@ -915,7 +967,10 @@ impl World for Mock {
     }
     fn cargo_free_slots(&self, c: ColonistId) -> usize { self.free_slots.get(&c).copied().unwrap_or(usize::MAX) }
     fn max_stack(&self, item: &str) -> u32 { self.stack_sizes.get(item).copied().unwrap_or(64) }
-    fn take_by_hand(&mut self, c: ColonistId, from: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+    fn take_by_hand(&mut self, c: ColonistId, from: Pos, slots: &[u32], item: &str, n: u32) -> Result<u32, Reason> {
+        if self.slotted.contains_key(&from) {
+            return Ok(self.take_listed(c, from, slots, item, n));
+        }
         let Some(machine) = self.machines.get_mut(&from) else { return Ok(0) };
         let got = machine.hand_take(item, n);
         self.containers.insert(from, machine.counts());
@@ -925,6 +980,9 @@ impl World for Mock {
         Ok(got)
     }
     fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        if self.slotted.contains_key(&from) {
+            return Err(Reason::NoStation);
+        }
         if let Some(machine) = self.machines.get_mut(&from) {
             let got = machine.extract(item, n);
             self.containers.insert(from, machine.counts());
@@ -1029,6 +1087,43 @@ impl World for Mock {
         let n = n.min(*worn);
         *worn -= n;
         self.take(c, from, f, item, n)
+    }
+    fn machines(&self) -> std::sync::Arc<recipes::machines::Machines> {
+        self.rows.clone().unwrap_or_else(|| {
+            self.recipe_registry().map_or_else(
+                || recipes::machines::Machines::builtin().clone(),
+                |r| r.machines().clone(),
+            )
+        })
+    }
+    fn slot_contents(&self, p: Pos, slots: &[u32]) -> Option<Counts> {
+        let Some(held) = self.slotted.get(&p) else { return self.container(p) };
+        let mut counts = Counts::new();
+        for (item, n) in slots.iter().filter_map(|s| held.get(s)) {
+            add(&mut counts, item, *n);
+        }
+        Some(counts)
+    }
+    fn put_slots(&mut self, c: ColonistId, to: Pos, slots: &[u32], face: Face, item: &str, n: u32, apart: bool) -> Result<u32, Reason> {
+        self.slot_puts.push((item.to_owned(), slots.to_vec()));
+        if let Some(held) = self.slotted.get_mut(&to) {
+            let mut left = n.min(self.cargo.get(&c).and_then(|have| have.get(item)).copied().unwrap_or(0));
+            let mut moved = 0;
+            for &slot in slots {
+                let lies = held.get(&slot);
+                if left == 0 || lies.is_some_and(|(other, _)| apart || other != item) {
+                    continue;
+                }
+                let into = held.entry(slot).or_insert_with(|| (item.to_owned(), 0));
+                let got = if apart { 1 } else { left.min(64 - into.1) };
+                into.1 += got;
+                (left, moved) = (left - got, moved + got);
+            }
+            sub(self.cargo.entry(c).or_default(), item, moved);
+            self.mirror_slots(to);
+            return Ok(moved);
+        }
+        if apart { self.put_apart(c, to, face, item, n) } else { self.put(c, to, face, item, n) }
     }
     fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
         self.apart.push((item.to_owned(), n));
@@ -1141,7 +1236,7 @@ impl World for Mock {
             self.blocks.insert(pos, BlockView::Block { id: "minecraft:farmland".into(), mature: false });
             return Ok(());
         }
-        if self.block(pos).id() == Some("minecraft:campfire") {
+        if matches!(self.block(pos).id(), Some("minecraft:campfire" | "minecraft:soul_campfire")) {
             let food = self.campfires.entry(pos).or_default();
             if food.len() < 4 && sub(self.cargo.entry(c).or_default(), item, 1) > 0 {
                 food.push(item.to_owned());
@@ -2817,6 +2912,25 @@ fn guard_equips_registered_weapon_from_stock() {
     camp.colonists[0].hired = Some(Work::Guard);
     stock(&mut m, "test:bronze_blade", 1);
     assert!(run(&mut camp, &mut m, 2000, |_, m| m.equipment(guard).get(&Slot::MainHand).is_some_and(|item| item == "test:bronze_blade")));
+}
+
+#[test]
+fn a_guard_arms_with_a_vanilla_spear_and_holds_on_to_it() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let guard = camp.colonists[0].id;
+    camp.colonists[0].hired = Some(Work::Guard);
+    stock(&mut m, "minecraft:iron_spear", 2);
+    let hand = |m: &Mock| m.equipment(guard).get(&Slot::MainHand).cloned();
+    assert!(run(&mut camp, &mut m, 2000, |_, m| hand(m).as_deref() == Some("minecraft:iron_spear")), "{:?}", hand(&m));
+    // An idle pass stows what the work does not use: not the spear, and no second one is taken.
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert_eq!(hand(&m).as_deref(), Some("minecraft:iron_spear"));
+    assert_eq!((in_stock(&m, "minecraft:iron_spear"), m.cargo(guard).get("minecraft:iron_spear").copied()), (1, None));
+    // Off guard duty it hands the spear back, as it does an axe.
+    camp.colonists[0].hired = None;
+    camp.colonists[0].priorities.set(Work::Guard, 0);
+    assert!(run(&mut camp, &mut m, 2000, |_, m| in_stock(m, "minecraft:iron_spear") == 2), "{:?}", hand(&m));
 }
 
 fn in_stock(m: &Mock, item: &str) -> u32 {
@@ -5629,6 +5743,7 @@ mod craft_fuel_tests;
 mod craft_gather_tests;
 mod craft_planning_tests;
 mod craft_station_tests;
+mod craft_table_tests;
 mod craft_job_tests;
 mod craft_machine_tests;
 mod craft_pack_tests;
@@ -5727,6 +5842,7 @@ mod revival_tests;
 mod food_rebalance_tests;
 mod haul_trip_tests;
 mod pack_food_tests;
+mod pack_gear_tests;
 mod net_cells_tests;
 mod bed_convert_tests;
 mod bed_definition_tests;

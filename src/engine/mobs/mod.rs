@@ -130,6 +130,10 @@ pub fn finalize_spawn(host: &dyn Host, event: &mut FinalizeSpawnEvent<'_>) -> Fl
     witch::finalize_spawn(host, event)
 }
 
+pub fn entity_travel(host: &dyn Host, event: &EntityTravelToDimensionEvent<'_>) -> Flow {
+    risen::travel(host, event)
+}
+
 pub fn mob_despawn(host: &dyn Host, event: &mut MobDespawnEvent<'_>) {
     beasts::mob_despawn(host, event);
     risen::mob_despawn(host, event);
@@ -174,6 +178,7 @@ pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>)
 }
 
 pub fn living_drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
+    risen::living_drops(host, event);
     beasts::living_drops(host, event)
 }
 

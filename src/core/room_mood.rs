@@ -16,6 +16,7 @@
 use super::beauty;
 use super::camp::{Camp, Colonist, block_of};
 use super::line::Line;
+use crate::line;
 use super::rooms::{Role, Room, RoomBook, impressiveness_name};
 use super::{BlockView, Pos, World};
 use serde::{Deserialize, Serialize};
@@ -242,6 +243,9 @@ impl Colonist {
     pub fn mood_lines(&self, now: u64) -> Vec<(Line, i32)> {
         let mut lines = self.thoughts.lines(now);
         lines.extend(self.tonics.mood_lines(now));
+        if self.tainted_on > 0 {
+            lines.push((line!("thought.foundry_settlements.tainted_clothes", "Tainted clothes"), super::garments::tainted_mood(self.tainted_on.into())));
+        }
         lines.extend(self.room_mood.thoughts(now).into_iter().map(|(line, raw)| (line, raw * SCALE)));
         lines
     }

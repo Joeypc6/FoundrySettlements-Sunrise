@@ -1,5 +1,6 @@
 //! Offline planning over a single immutable recipe and tag generation.
 
+use super::machines::Machines;
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe, RecipeRegistry, TagMembership};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -192,7 +193,7 @@ impl Plan {
             if recipes.next().is_some() || recipe.station.as_ref() != Some(&step.machine.kind) {
                 return Err(Blocker::UnknownSemantics);
             }
-            let kind = operation_kind(&recipe.kind, &step.machine.kind, step_index)
+            let kind = operation_kind(registry.machines(), &recipe.kind, &step.machine.kind, step_index)
                 .ok_or(Blocker::UnknownSemantics)?;
             step_operations.push(operations.len());
             operations.push(Operation {
@@ -207,19 +208,12 @@ impl Plan {
     }
 }
 
-fn operation_kind(kind: &str, station: &BlockId, step: usize) -> Option<OperationKind> {
+fn operation_kind(machines: &Machines, kind: &str, station: &BlockId, step: usize) -> Option<OperationKind> {
     match (kind, station.0.as_str()) {
         ("minecraft:crafting", "minecraft:crafting_table") => Some(OperationKind::Craft { step }),
-        ("minecraft:smelting", "minecraft:furnace")
-        | ("minecraft:blasting", "minecraft:blast_furnace")
-        | ("minecraft:smoking", "minecraft:smoker")
-        | ("minecraft:campfire_cooking", "minecraft:campfire")
-        | ("minecraft:stonecutting", "minecraft:stonecutter")
-        | ("minecraft:smithing", "minecraft:smithing_table")
-        | ("powah:energizing", "powah:energizing_orb")
-        | ("ae2:inscriber", "ae2:inscriber")
-        | ("ae2:charger", "ae2:charger") => Some(OperationKind::MachineRun { step }),
-        _ => None,
+        ("minecraft:stonecutting", "minecraft:stonecutter")
+        | ("minecraft:smithing", "minecraft:smithing_table") => Some(OperationKind::MachineRun { step }),
+        (kind, station) => machines.row(station).filter(|r| r.recipe == kind).map(|_| OperationKind::MachineRun { step }),
     }
 }
 
@@ -565,11 +559,8 @@ fn feeding(registry: &RecipeRegistry, item: &str) -> (BTreeSet<String>, BTreeSet
     let mut stations = BTreeSet::new();
     for _ in 0..STATION_DEPTH {
         let mut next = BTreeSet::new();
-        for recipe in &registry.graph().recipes {
-            let feeds = recipe.outputs.iter().flatten().any(|o| matches!(&o.ingredient, Ingredient::Item { id, .. } | Ingredient::Fluid { id, .. } if frontier.contains(id)));
-            if !feeds {
-                continue;
-            }
+        let feeding: BTreeSet<usize> = frontier.iter().flat_map(|id| registry.makers(id)).copied().collect();
+        for recipe in feeding.iter().map(|&i| &registry.graph().recipes[i]) {
             stations.extend(recipe.station.iter().map(|s| s.0.clone()));
             for input in recipe.inputs.iter().flatten() {
                 ingredient_ids(registry, &input.ingredient, &mut next);
@@ -627,16 +618,29 @@ pub fn reachable<'a>(
     stations: &[Machine],
 ) -> bool {
     let mut have: BTreeSet<&str> = have.collect();
-    let mut waiting: Vec<&Recipe> = registry
-        .graph()
-        .recipes
-        .iter()
-        .filter(|r| {
-            r.station.as_ref().is_some_and(|station| {
-                operation_kind(&r.kind, station, 0).is_some() && stations.iter().any(|m| &m.kind == station)
-            })
+    let runs = |r: &Recipe| {
+        r.station.as_ref().is_some_and(|station| {
+            operation_kind(registry.machines(), &r.kind, station, 0).is_some() && stations.iter().any(|m| &m.kind == station)
         })
-        .collect();
+    };
+    // Only the recipes on the way down from `item` can bring it.
+    let mut needed: BTreeSet<String> = [item.to_owned()].into();
+    let mut todo = vec![item.to_owned()];
+    let mut picked = BTreeSet::new();
+    while let Some(id) = todo.pop() {
+        for &i in registry.makers(&id) {
+            let recipe = &registry.graph().recipes[i];
+            if !runs(recipe) || !picked.insert(i) {
+                continue;
+            }
+            let mut inputs = BTreeSet::new();
+            for input in recipe.inputs.iter().flatten() {
+                ingredient_ids(registry, &input.ingredient, &mut inputs);
+            }
+            todo.extend(inputs.into_iter().filter(|input| needed.insert(input.clone())));
+        }
+    }
+    let mut waiting: Vec<&Recipe> = picked.iter().map(|&i| &registry.graph().recipes[i]).collect();
     loop {
         if have.contains(item) {
             return true;
@@ -1019,7 +1023,7 @@ fn partial_has_blocker(node: &PartialNode) -> bool {
     node.blocker.is_some() || node.children.iter().any(partial_has_blocker)
 }
 
-fn dominates_producer(preferred: &Recipe, other: &Recipe, stations: &[Machine]) -> bool {
+fn dominates_producer(machines: &Machines, preferred: &Recipe, other: &Recipe, stations: &[Machine]) -> bool {
     matches!((preferred.time_ticks, other.time_ticks), (Some(a), Some(b))
         if (a, &preferred.id) < (b, &other.id))
         && preferred.inputs == other.inputs
@@ -1031,7 +1035,7 @@ fn dominates_producer(preferred: &Recipe, other: &Recipe, stations: &[Machine]) 
                 .all(|input| input.consumption == Consumption::Consumed)
         })
         && preferred.station.as_ref().is_some_and(|station| {
-            operation_kind(&preferred.kind, station, 0).is_some()
+            operation_kind(machines, &preferred.kind, station, 0).is_some()
                 && stations.iter().any(|machine| &machine.kind == station)
         })
 }
@@ -1164,7 +1168,7 @@ fn satisfy_inner(
         .filter(|candidate| {
             !candidates
                 .iter()
-                .any(|other| dominates_producer(other, candidate, stations))
+                .any(|other| dominates_producer(registry.machines(), other, candidate, stations))
         })
         .collect::<Vec<_>>();
     let candidate_count = candidates.len();
@@ -1196,7 +1200,7 @@ fn satisfy_inner(
             failure = Blocker::UnknownSemantics;
             continue;
         };
-        if operation_kind(&recipe.kind, station, 0).is_none() {
+        if operation_kind(registry.machines(), &recipe.kind, station, 0).is_none() {
             failure = Blocker::UnknownSemantics;
             continue;
         }

@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::*;
 use crate::core::recipes::jobs::{CraftError, Requester};
 use crate::core::recipes::plan::{Machine, Producers, Searching, Slice, Stack, clock, test_clock};
-use crate::core::recipes::planning::{ANSWER_TICKS, IDLE_TICKS};
+use crate::core::recipes::planning::{ANSWER_TICKS, IDLE_TICKS, Planner};
 use crate::core::recipes::{
     BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
     RecipeRegistry, TagSnapshot,
@@ -114,6 +114,37 @@ fn quarried(m: &mut Mock, camp: &mut Camp, blocks: i32) {
     camp.add_zone(ZoneKind::Mine, [2, 63, 2], [1 + blocks, 63, 2])
         .unwrap();
     stock(m, "minecraft:wooden_pickaxe", 1);
+}
+
+#[test]
+fn what_can_be_gathered_is_not_counted_in_a_slice_already_used_up() {
+    let (mut m, mut camp) = slab();
+    quarried(&mut m, &mut camp, 6);
+    let mut planner = Planner::new(&camp, &m, SLAB, 1, true, false).unwrap();
+    let mut spent = Slice { steps: 0, until: None };
+    let before = m.block_searches.get();
+    assert!(camp.run_planner(&m, &mut planner, &mut spent).is_none());
+    assert_eq!(m.block_searches.get(), before);
+    let mut fresh = Slice::UNLIMITED;
+    assert!(matches!(camp.run_planner(&m, &mut planner, &mut fresh), Some(Ok(_))));
+    assert!(m.block_searches.get() > before);
+}
+
+#[test]
+fn job_steps_are_not_built_in_a_slice_the_search_used_up() {
+    let (mut m, mut camp) = slab();
+    stock(&mut m, COBBLE, 3);
+    for steps in 1..100 {
+        let mut planner = Planner::new(&camp, &m, SLAB, 1, true, false).unwrap();
+        let mut slice = Slice { steps, until: None };
+        if camp.run_planner(&m, &mut planner, &mut slice).is_some() {
+            assert!(slice.steps > 0, "the job steps had no time left");
+            return;
+        }
+        let mut fresh = Slice::UNLIMITED;
+        assert!(matches!(camp.run_planner(&m, &mut planner, &mut fresh), Some(Ok(_))));
+    }
+    panic!("no slice finished the order");
 }
 
 #[test]
@@ -450,13 +481,15 @@ fn an_order_worked_out_later_uses_the_count_taken_a_moment_ago() {
         recipe("test:wall", &[(COBBLE, 1)], "test:wall"),
     ]);
     quarried(&mut m, &mut camp, 6);
-    order(&mut camp, &m, SLAB, 1).unwrap();
     camp.rt.craft_plans.step_limit = Some(0);
+    order(&mut camp, &m, SLAB, 1).unwrap();
     order(&mut camp, &m, "test:wall", 1).unwrap();
+    // As after a reload: both searches start over, one a tick.
+    camp.rt.craft_plans = Default::default();
+    step(&mut camp, &mut m, 1);
     for x in 0..6 {
         m.blocks.remove(&[2 + x, 63, 2]);
     }
-    camp.rt.craft_plans.step_limit = None;
     step(&mut camp, &mut m, 1);
     assert_eq!(camp.craft_jobs[1].wants.get(COBBLE), Some(&1));
 }

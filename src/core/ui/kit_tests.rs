@@ -557,3 +557,40 @@ fn no_page_is_a_wall_of_text() {
     }
     assert!(walls.is_empty(), "{}", walls.join("\n"));
 }
+
+#[test]
+fn the_lamp_step_says_corners_do_not_connect_only_while_a_lamp_stands_dark() {
+    use super::tutorial::{self as tab, TutorialLive};
+    use crate::core::tutorial::{Book, Mods, Progress};
+    let shipped = crate::core::tutorial::tutorial_tests::SHIPPED;
+    let (book, _) = Book::load(shipped.iter().map(|(id, json)| ((*id).to_owned(), (*json).to_owned())).collect());
+    let mods = Mods::new();
+    let mut progress = Progress::default();
+    {
+        let steps = book.steps(&mods);
+        progress.open_chapter(&steps, "foundry_settlements:materials_power");
+        (0..3).for_each(|_| progress.skip(&steps));
+        assert_eq!(steps[progress.shown(&steps).expect("a step")].key, "foundry_settlements:materials_power/machine");
+    }
+    let live = Live { tutorial: Some(TutorialLive { book: std::sync::Arc::new(book), mods, progress }), ..Default::default() };
+    let mut failures = Vec::new();
+    // Nothing that draws power yet, a lamp nothing reaches, the same lamp once it is fed.
+    for (demand, powered, hinted) in [(0, 0, false), (2, 0, true), (2, 1, false)] {
+        let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+        camp.rt.power.demand_eu = demand;
+        camp.rt.power.powered = powered;
+        let (view, _) = build::view(&camp, tab::screen(), 7, &live, 0).expect("the tutorial tab");
+        for language in LANGUAGES {
+            let hint = load_lang(language).get("ui.foundry_settlements.tutorial_dark").unwrap_or_else(|| panic!("{language}: no hint"));
+            for screen in [FULL, SMALLEST] {
+                let frame = frame_in(&view, 0, screen, language);
+                let drawn = texts(&frame).join(" ");
+                assert_eq!(drawn.contains(hint.as_str()), hinted, "{language} {screen:?} {demand}/{powered}: {drawn}");
+                let label = format!("{language} dark={hinted} {screen:?}");
+                check_frame(&label, &frame, &mut failures);
+                check_layout(&label, &frame, &mut failures);
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

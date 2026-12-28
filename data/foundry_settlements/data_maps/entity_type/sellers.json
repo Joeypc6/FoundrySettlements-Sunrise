@@ -9,7 +9,7 @@
         { "item": "minecraft:spider_eye", "lot": 4, "left": 4 },
         { "item": "foundry_settlements:herbal_medicine", "lot": 1, "left": 4 }
       ],
-      "buys": ["minecraft:brown_mushroom", "minecraft:red_mushroom", "minecraft:spider_eye", "foundry_settlements:healing_herb"],
+      "buys": ["minecraft:brown_mushroom", "minecraft:red_mushroom", "minecraft:spider_eye", "foundry_settlements:calming_herb"],
       "purse": [600, 1500]
     },
     "minecraft:piglin": {

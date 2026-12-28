@@ -67,8 +67,11 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     if !camp.rt.rules.undead_rise || w.peaceful() {
         return;
     }
-    let (day, day_time) = (now / 24_000 + 1, now % 24_000);
+    // The sun's clock: it jumps over a slept-through night, the age of the world (`now`) does not.
+    let (day, day_time) = (w.day_clock() / 24_000 + 1, w.day_time());
     if !(DUSK..DAWN).contains(&day_time) {
+        // Daylight ends the night, so the next one rolls even if the clock was set back to the same day.
+        (camp.risen_warned, camp.risen_night) = (0, 0);
         return;
     }
     let (after, percent, cap) = (camp.rt.rules.undead_rise_after_hours, camp.rt.rules.undead_rise_percent, camp.rt.rules.undead_rise_cap);
@@ -77,17 +80,24 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
         camp.risen_warned = day;
         camp.rt.jail.notes.push(crate::line!("message.foundry_settlements.risen_dusk_warning", "%s bodies lie unburied. Bury them before they rise.", ready.len()));
     }
-    if day_time < NIGHT || camp.risen_night == day {
+    if day_time < NIGHT {
+        return;
+    }
+    // A clock stopped at night makes it last for ever: a day of game time later it counts as a new one.
+    let stopped = camp.risen_night == day && now.saturating_sub(*camp.rt.risen_rolled.get_or_insert(now)) >= 24_000;
+    if camp.risen_night == day && !stopped {
         return;
     }
     camp.risen_night = day;
+    camp.rt.risen_rolled = Some(now);
+    let seed = if stopped { day ^ (now / 24_000) << 32 } else { day };
     let owner = camp.owner;
     let mut chosen = Vec::new();
     for id in ready {
         if chosen.len() >= cap.max(0) as usize {
             break;
         }
-        if roll(owner, id, day) < percent.clamp(0, 100) as u64 {
+        if roll(owner, id, seed) < percent.clamp(0, 100) as u64 {
             let at = camp.corpses.iter().find(|c| c.id == id).map(|c| c.pos).unwrap_or(camp.center);
             let kind = risen_kind(near_water(w, at), hot_dry(w, at));
             chosen.push(Rise { corpse: id, kind });

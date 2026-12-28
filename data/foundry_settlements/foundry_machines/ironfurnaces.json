@@ -1,0 +1,15 @@
+[
+    {"block": "ironfurnaces:iron_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:copper_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:silver_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:gold_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:diamond_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:emerald_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:crystal_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:obsidian_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:netherite_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:million_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:allthemodium_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:vibranium_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]},
+    {"block": "ironfurnaces:unobtainium_furnace", "recipe": "minecraft:smelting", "input": [0], "fuel": 1, "output": [2]}
+]

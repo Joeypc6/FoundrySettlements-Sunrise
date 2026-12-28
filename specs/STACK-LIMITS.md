@@ -50,4 +50,4 @@ So silver stays at 99 until the engine keeps larger counts.
 - `modify_default_components` cannot read datapacks, so a pack's rows reach only the colonists' trip planning (above).
 - It cannot read item tags, so the bundled defaults name items one by one; modded logs and ingots are not covered unless listed (a data pack's tag rows reach only the colonists' trip planning).
 - Item defaults are set once at load: no reload for them, and client and server each read their own toggle, so set both alike.
-- Not verified in game: save, load and container moves of the raised stacks.
+- In game (`tests/pc/stacks-230.ps1`, pinned SDK): 75 planks, ingots and logs and 99 silver and gold stayed whole through a shift-click, a hopper and Save and Quit. Not tried: trade, a dedicated server with other players.

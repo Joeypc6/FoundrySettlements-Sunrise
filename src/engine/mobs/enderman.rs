@@ -4,7 +4,7 @@ use crate::core::mobs::enderman as rules;
 use crate::engine::mobs::pack::{carrier_of, drop_pack, pack_key_of};
 use crate::core::mobs::phantom::is_night_time;
 use crate::core::mobs::traits::MobTag;
-use crate::core::mobs::{Note, TAG_LOOT};
+use crate::core::mobs::{peaceful_due, Note, TAG_LOOT};
 use crate::core::modules::item_name;
 use crate::core::placement::CellState;
 use crate::core::thoughts::DAY;
@@ -23,11 +23,14 @@ pub fn register(_r: &mut dyn Registrar) {}
 
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     crate::engine::damage::set_recording(Settings::of(&state.rules).records());
-    if now % EVERY != 0 || host.level(crate::engine::DIMENSION) != Some(level) {
+    if host.level(crate::engine::DIMENSION) != Some(level) {
+        return;
+    }
+    let peaceful = level.difficulty(&*host) == Some("peaceful");
+    if !peaceful_due(peaceful, now, EVERY) {
         return;
     }
     let day_time = level.day_time(&*host).unwrap_or(0).max(0) as u64;
-    let peaceful = level.difficulty(&*host) == Some("peaceful");
     settle_carriers(host, level, state, peaceful, now);
     if peaceful || !is_night_time(day_time) {
         return;

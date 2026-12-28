@@ -533,13 +533,15 @@ fn plan_site(
     }
 }
 
+/// Whether `item` is a pickaxe that gets something out of `id`.
+pub(crate) fn good_pick(w: &dyn World, id: &str, item: &str) -> bool {
+    let tier = super::dig_time::break_rule(w, id).drop_tier;
+    ToolKind::Pickaxe.matches(item) && tier.is_none_or(|t| super::dig_time::harvests(w, item, id, t))
+}
+
 /// Whether some colonist can get a pickaxe that takes `id`.
 pub(crate) fn pick_for(camp: &Camp, w: &dyn World, id: &str) -> bool {
-    let tier = super::dig_time::break_rule(w, id).drop_tier;
-    let good = |item: &str| {
-        ToolKind::Pickaxe.matches(item)
-            && tier.is_none_or(|t| super::dig_time::harvests(w, item, id, t))
-    };
+    let good = |item: &str| good_pick(w, id, item);
     camp.colonists.iter().any(|c| {
         w.cargo(c.id).keys().any(|k| good(k)) || w.equipment(c.id).values().any(|k| good(k))
     }) || camp.source_where(w, camp.center, good).is_some()
