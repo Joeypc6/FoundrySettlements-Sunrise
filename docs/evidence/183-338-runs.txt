@@ -43,3 +43,24 @@ TABS 338 the player holds nothing before looting PASS
 TABS 338 Take moves one stack to the player PASS
 TABS 338 Take all moves the rest PASS
 RUN PASS: s-tabs-p4
+
+## Wave 40 (tree 44ad584c, patched engine; the two new lang keys of w40-s-lang.json added to the build, not committed)
+## picture: 338-loot-mood-health.jpg (chest, second colonist, Mood tab, Health tab)
+
+## part 5: run s-w40-p5c
+TABS 338 looted armour and a sword picked up reach stock PASS
+TABS 338 another colonist takes the stored armour and puts it on PASS
+TABS 338 the armour stays on and the sword stays in stock PASS
+TABS 233 an unskilled colonist bandages its cut PASS
+RUN PASS: s-w40-p5c
+
+## part 3: run s-w40-p3a
+TABS 338 the dead colonist leaves a dressed body PASS
+TABS 338 with stripping off nothing is taken PASS
+TABS 338 a colonist body is left dressed while marked Don't strip PASS
+TABS 338 a colonist strips the body and stores the tool, marked tainted PASS
+TABS 338 and wears the stripped armour, marked tainted PASS
+TABS 338 tainted armour protects a player a quarter less PASS
+TABS 338 the tainted stack records whose body it came from PASS
+TABS 338 a colonist wears the tainted piece (mood: compare 60 and 62) PASS
+RUN PASS: s-w40-p3a
