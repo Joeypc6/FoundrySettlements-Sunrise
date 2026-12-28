@@ -38,6 +38,11 @@ pub fn unit_id(kind: &str) -> Option<&'static str> {
         .or_else(|| [WITCH, EVOKER, RAVAGER, PILLAGER, VINDICATOR].into_iter().find(|&k| k == kind))
 }
 
+/// [`unit_id`] for a body in a fight: a tamed ravager is the colony's animal, not a raider.
+pub fn unit_of(kind: &str, tamed: bool) -> Option<&'static str> {
+    unit_id(kind).filter(|&k| !(tamed && k == RAVAGER))
+}
+
 /// Raider kinds no tame or downing rule may take. The ravager marches with raids but is a beast (MOBS section 3):
 /// only one a raid has tagged is refused.
 pub fn is_people(kind: &str) -> bool {

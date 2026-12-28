@@ -6,7 +6,7 @@ use crate::core::body_armour::{Armour, ArmourOutcome, PartWear, raider_roll};
 use crate::core::downed_fate::{HIT_WINDOW, HitCtx};
 use crate::core::hitboxes::HitRay;
 use crate::core::raid_fate;
-use crate::core::raiders::{innate_reduction, unit_id};
+use crate::core::raiders::innate_reduction;
 use crate::core::raids::{self, Note};
 use crate::core::body::{Damage, HitKind, Rng};
 use crate::core::{Hit, Vec3};
@@ -26,7 +26,7 @@ struct Env {
 #[derive(Clone)]
 enum CapturedHit {
     Resolved(HitCtx),
-    Raw { source: String, weapon: Option<ItemKey>, enchanted: bool, amount: f32, by_kind: Option<EntityTypeKey>, struck_as: Option<String> },
+    Raw { source: String, weapon: Option<ItemKey>, enchanted: bool, amount: f32, by_kind: Option<EntityTypeKey>, tamed: bool, struck_as: Option<String> },
 }
 
 /// By entity id.
@@ -342,7 +342,8 @@ fn capture(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>, amount: f32) 
     let stack = causing.and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten());
     let weapon = stack.as_ref().map(|s| s.item());
     let enchanted = stack.as_ref().is_some_and(|s| ComponentId::new("minecraft:enchantments").and_then(|c| ItemResource::of(s).component(&c)).is_some());
-    CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, struck_as: super::weapon_profiles::struck_as(event.entity, event.source) }
+    let tamed = u32::try_from(event.source.causing).is_ok_and(tamed);
+    CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, tamed, struck_as: super::weapon_profiles::struck_as(event.entity, event.source) }
 }
 
 /// Records a captured hit for `entity` and queues the raid hurt note.
@@ -396,13 +397,28 @@ fn wound_of(hit: &Hit) -> Damage {
     }
 }
 
+/// Whether the animal table has this entity as tamed. Takes no state lock.
+fn tamed(id: u32) -> bool {
+    super::animals::table::get(id).tamed
+}
+
+/// [`crate::core::raiders::unit_of`] for an entity as it is now.
+pub fn unit_of(kind: &str, id: u32) -> Option<&'static str> {
+    crate::core::raiders::unit_of(kind, tamed(id))
+}
+
+/// A raider's blow on its own side wounds nobody; a tamed ravager's is an animal's blow.
+fn raiders_own_blow(attacker: Option<&str>, tamed: bool) -> bool {
+    attacker.is_some_and(|k| crate::core::raiders::unit_of(k, tamed).is_some())
+}
+
 /// A captured hit with its wound named; None for a raider's own blow.
 fn resolve(host: &dyn ServerHost, cap: CapturedHit) -> Option<HitCtx> {
     match cap {
         CapturedHit::Resolved(hit) => Some(hit),
-        CapturedHit::Raw { source, weapon, enchanted, amount, by_kind, struck_as } => {
+        CapturedHit::Raw { source, weapon, enchanted, amount, by_kind, tamed, struck_as } => {
             let attacker = by_kind.and_then(|k| k.id(host).map(|n| n.as_str().to_owned()));
-            if attacker.as_deref().is_some_and(|k| unit_id(k).is_some()) {
+            if raiders_own_blow(attacker.as_deref(), tamed) {
                 return None;
             }
             super::weapon_profiles::note_weapon(host, weapon);
@@ -415,7 +431,7 @@ fn resolve(host: &dyn ServerHost, cap: CapturedHit) -> Option<HitCtx> {
 
 /// `living_death` of a raider or tier extra: noted for the tick (a kill may come from inside our own tick).
 pub fn death(host: &mut dyn ServerHost, event: &LivingDeathEvent<'_>) {
-    let Some(kind) = unit_id(event.kind) else { return };
+    let Some(kind) = unit_of(event.kind, event.entity) else { return };
     if let Ok(mut recent) = RECENT_HITS.lock() {
         recent.remove(&event.entity);
     }
@@ -607,10 +623,19 @@ mod tests {
         }
         assert_ne!(dealt[0], dealt[1], "iron stops a cut and a blunt blow differently");
         let _ = take_wear(61_004);
-        let captured = CapturedHit::Raw { source: "minecraft:mob_attack".into(), weapon: None, enchanted: false, amount: 10.0, by_kind: None, struck_as: Some("foundry_settlements:stab".into()) };
+        let captured = CapturedHit::Raw { source: "minecraft:mob_attack".into(), weapon: None, enchanted: false, amount: 10.0, by_kind: None, tamed: false, struck_as: Some("foundry_settlements:stab".into()) };
         let stab = resolve(&mod_api::testing::FakeHost::new(), captured).unwrap();
         assert_eq!(turned(stab.clone(), false).kind, Damage::Stab);
         assert_eq!(turned(stab, true).kind, Damage::Blunt, "halved by armour");
+    }
+
+    #[test]
+    fn a_tamed_ravagers_blow_wounds_and_a_raid_ravagers_does_not() {
+        let ravager = Some("minecraft:ravager");
+        assert!(!raiders_own_blow(ravager, true), "an animal's blow");
+        assert!(raiders_own_blow(ravager, false));
+        assert!(raiders_own_blow(Some("minecraft:pillager"), true), "only the ravager is a beast");
+        assert!(!raiders_own_blow(Some("minecraft:wolf"), false));
     }
 
     #[test]

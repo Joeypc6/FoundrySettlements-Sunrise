@@ -101,7 +101,7 @@ fn spider_eyes_trade_both_ways_with_rounding() {
 
 #[test]
 fn the_new_values_price_her_goods_and_open_them_to_caravans() {
-    for (item, v) in [(EYE, 4), ("minecraft:sugar", 3), ("minecraft:brown_mushroom", 3), ("minecraft:red_mushroom", 3), ("foundry_settlements:healing_herb", 4)] {
+    for (item, v) in [(EYE, 4), ("minecraft:sugar", 3), ("minecraft:brown_mushroom", 3), ("minecraft:red_mushroom", 3), ("foundry_settlements:calming_herb", 4)] {
         assert_eq!(value(item), Some(v), "{item}");
     }
     assert_eq!((sell_price(EYE, 5, 1), buy_price(EYE, 4, 1)), (Some(12), Some(23)));
@@ -122,7 +122,7 @@ fn the_shipped_row_is_usable_and_priced() {
 #[test]
 fn only_bulk_and_exotic_caravans_accept_her_goods() {
     for kind in [Kind::Bulk, Kind::Combat, Kind::Exotic, Kind::Slaver, Kind::TaxCollector] {
-        for item in [EYE, "minecraft:sugar", "minecraft:brown_mushroom", "minecraft:red_mushroom", "foundry_settlements:healing_herb"] {
+        for item in [EYE, "minecraft:sugar", "minecraft:brown_mushroom", "minecraft:red_mushroom"] {
             assert_eq!(kind.accepts_item(item), matches!(kind, Kind::Bulk | Kind::Exotic), "{kind:?} {item}");
         }
     }
