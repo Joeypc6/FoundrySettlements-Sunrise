@@ -260,6 +260,17 @@ if ($part -eq '2') {
         $gear = Ask "data get entity @e[tag=foundry.risen,limit=1] equipment"
         Note "risen name: $label; gear: $gear"
         $checks['47 an unburied body rises at night with its name and gear'] = $label -match "Risen|$dead" -and $gear -match 'iron_sword' -and $gear -match 'iron_chestplate'
+        $checks['47 a risen one picks nothing up'] = (Count-Of '@e[tag=foundry.risen,nbt={CanPickUpLoot:0b}]') -eq 1
+        # Sent to another dimension, it stays where its body is looked for.
+        # The pig shows that the command does send an unmarked mob away.
+        Cmd 'summon minecraft:pig 10 100 8 {NoAI:1b,Tags:["probe"]}' | Out-Null
+        Try-Cmd 'execute in minecraft:the_nether run tp @e[tag=probe] 0 100 0'
+        Try-Cmd 'execute in minecraft:the_nether run tp @e[tag=foundry.risen,limit=1] 0 100 0'
+        Ctl wait 40 | Out-Null
+        $pig = Count-Of '@e[tag=probe,x=10,y=100,z=10,distance=..24]'
+        $stayed = Count-Of '@e[tag=foundry.risen,x=10,y=100,z=10,distance=..24]'
+        Note "after the nether tp: pig $pig, risen $stayed here"
+        $checks['47 a risen one cannot leave its dimension'] = $pig -eq 0 -and $stayed -eq 1
         Face '@e[tag=foundry.risen,limit=1]' 4
         Evidence-Shot '30-risen'
         Try-Cmd 'kill @e[type=minecraft:item]'
@@ -311,23 +322,34 @@ if ($part -eq '2') {
         Go -9.5 100 7.5 0 40
         Evidence-Shot '32-peaceful-body-back'
         $checks['47 on Peaceful a risen one is its body again'] = $gone -and $list -match $dead -and (Marked-Risen $dead)
-        # Stripping the returned body shows its gear came back with it.
-        Say 'foundry corpse stripping on' | Out-Null
-        $third = @(Recruit 1)[0]
-        Say "foundry priority $third haul 1" | Out-Null
-        Cmd 'time set 1000' | Out-Null
-        $back = Wait-Until { (Chest-Count 'minecraft:iron_sword') -eq 1 -and (Chest-Count 'minecraft:iron_chestplate') -eq 1 } 2400 40
-        Note "chest: $(Ask "data get block $chest Items")"
-        $checks['47 the returned body still has its gear'] = $back
+        # Stripping the returned body shows its gear came back with it: it comes off onto the ground. Six blocks
+        # off, so the player picks none of it up.
+        Try-Cmd 'kill @e[type=minecraft:item]'
+        Cmd 'tp @s -9.5 100 16.5 180 20' | Out-Null
+        Ctl wait 30 | Out-Null
+        Note "strip: $(Say 'foundry corpse strip')"
+        Ctl wait 40 | Out-Null
+        $swords = Count-Of '@e[type=minecraft:item,nbt={Item:{id:"minecraft:iron_sword"}}]'
+        $plates = Count-Of '@e[type=minecraft:item,nbt={Item:{id:"minecraft:iron_chestplate"}}]'
+        Note "off the body: $swords sword, $plates chestplate"
+        $checks['47 the returned body still has its gear'] = $swords -eq 1 -and $plates -eq 1
+        Evidence-Shot '33-returned-body-stripped'
     }
 }
 
 if ($part -eq '3') {
     Run-Group '47 cure' {
-        $doctor = $names[0]
+        # A backstory can rule doctoring out (a Mercenary never works as one), so recruit until someone will.
+        $doctor = $null
+        $camp = @($names)
+        foreach ($i in 0..5) {
+            if ($i -ge $camp.Count) { $camp += @(Recruit 1)[0] }
+            try { Say "foundry priority $($camp[$i]) doctor 1" | Out-Null; $doctor = $camp[$i]; break }
+            catch { Note "$($camp[$i]) will not doctor: $_" }
+        }
+        if (-not $doctor) { throw 'nobody will work as a doctor' }
+        foreach ($other in $camp | Where-Object { $_ -ne $doctor }) { Try-Cmd "foundry priority $other doctor 0" }
         Say "foundry skill set $doctor doctor 10" | Out-Null
-        Say "foundry priority $doctor doctor 1" | Out-Null
-        Say "foundry priority $($names[1]) doctor 0" | Out-Null
         Cmd 'setblock 8 100 10 foundry_settlements:hospital_bed[facing=south,part=foot]' | Out-Null
         Cmd 'setblock 8 100 11 foundry_settlements:hospital_bed[facing=south,part=head]' | Out-Null
         Cmd "item replace block $chest container.0 with minecraft:golden_apple 1" | Out-Null
