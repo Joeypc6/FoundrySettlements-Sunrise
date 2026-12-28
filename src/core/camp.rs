@@ -8062,7 +8062,8 @@ pub(crate) fn standable(w: &dyn World, p: Pos) -> bool {
 }
 
 pub fn is_weapon(item: &str) -> bool {
-    ToolKind::Sword.matches(item) || ToolKind::Axe.matches(item)
+    // Vanilla's rows rank no weapon, so a spear left out here is none to anyone and an idle guard stows it.
+    ToolKind::Sword.matches(item) || ToolKind::Axe.matches(item) || item.starts_with("minecraft:") && item.ends_with("_spear")
 }
 
 /// The weapons guards prefer (spears and longswords).
