@@ -196,8 +196,40 @@ pub fn gather(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, pr
     Ok(())
 }
 
+/// Milking or shearing a starving colony animal: nothing, in either hand, sneaking too (vanilla would still give).
+fn refuse_starving(host: &mut HostSide<'_>, event: &EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    let HostSide::Server(host) = host else { return None };
+    let host: &mut dyn ServerHost = *host;
+    let settings = super::tame::snapshot_settings();
+    if !settings.animals || !settings.hunger {
+        return None;
+    }
+    let held = event.stack?.item().id(&*host)?.to_owned();
+    let entity = host.entity(u32::try_from(event.entity).ok()?)?;
+    let def = super::def(&*host, event.kind)?;
+    let takes = def.products().iter().any(|p| {
+        matches!(p.kind, ProductType::Interact | ProductType::Shear) && p.tool.as_deref() == Some(held.as_str())
+    });
+    if !takes {
+        return None;
+    }
+    let data = super::read(host, entity)?;
+    let flags = super::tame::live_flags(&*host, entity);
+    if flags.downed || flags.corpse || !crate::core::animals::hunger::gives_nothing(&data, &def, flags.baby) {
+        return None;
+    }
+    let player = host.players().acting_player()?;
+    let _ = player.tell(host, tr!("message.foundry_settlements.animal_starving", "A starving animal gives nothing."));
+    // The client has already filled the bucket or worn the shears.
+    crate::engine::resync::refused(player.uuid());
+    Some(InteractionResult::Fail)
+}
+
 /// Player right-click on a tamed animal to take a due `interact` product (e.g. milk, stew, empty-hand sac) (spec 1.2, 5.3, 9B). H2.
 pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    if let Some(refused) = refuse_starving(host, event) {
+        return Some(refused);
+    }
     if event.hand != Hand::Main {
         return None;
     }

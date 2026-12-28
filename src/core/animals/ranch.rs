@@ -20,13 +20,16 @@ pub fn herd_cap(camp: &Camp, def: Option<&AnimalDef>) -> usize {
 /// herder hut level raises the herd cap by 4 x level).
 pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
     let mut herds: std::collections::BTreeMap<(u32, String), Vec<&Creature>> = Default::default();
+    let check_hunger = camp.rt.animal_rules.animals && camp.rt.animal_rules.hunger;
     for (zone, a) in &camp.rt.animals {
         herds.entry((*zone, a.kind.clone())).or_default().push(a);
-        if a.woolly && !a.baby && !a.downed && !a.corpse {
+        let starving = check_hunger && a.woolly && a.tamed && w.animal_def(&a.kind)
+            .zip(w.animal_data(a.handle))
+            .is_some_and(|(def, data)| hunger::gives_nothing(&data, &def, a.baby));
+        if a.woolly && !a.baby && !a.downed && !a.corpse && !starving {
             board.push(Job { key: JobKey::Shear { target: a.handle }, at: block_of(a.pos), urgent: false, detail: Detail::Shear });
         }
     }
-    let check_hunger = camp.rt.animal_rules.animals && camp.rt.animal_rules.hunger;
     for ((zone, kind), herd) in herds {
         let def = w.animal_def(&kind);
         if herd.len() >= herd_cap(camp, def.as_ref()) {
