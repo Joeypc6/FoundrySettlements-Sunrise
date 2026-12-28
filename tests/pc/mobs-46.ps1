@@ -197,6 +197,20 @@ if ($part -eq '2') {
         $checks['46 a passing sniffer arrives, hardy'] = $count -eq 1 -and $health -eq 100
         if ($count) { Face '@e[type=minecraft:sniffer,limit=1]' 6; Evidence-Shot '40-passing-sniffer' }
         Try-Cmd 'kill @e[type=minecraft:sniffer]'
+        Ctl wait 5 | Out-Null
+        # The extra loot as it lies, before anyone picks it up.
+        $dropped = 0
+        foreach ($i in 1..8) {
+            if (-not (Count-Of '@e[type=minecraft:item,tag=!seen]')) { break }
+            $item = Ask 'data get entity @e[type=minecraft:item,tag=!seen,limit=1] Item'
+            Try-Cmd 'tag @e[type=minecraft:item,tag=!seen,limit=1] add seen'
+            Note "on the ground: $item"
+            if ($item -match 'minecraft:emerald' -and $item -match 'count: (\d+)') { $dropped += [int] $Matches[1] }
+        }
+        $checks['46 the passing sniffer leaves 12 to 24 emeralds'] = $dropped -ge 12 -and $dropped -le 24
+        $stored = Wait-Until { (Chest-Count 'minecraft:emerald') -ge $dropped } 1200 40
+        Note "emeralds: $dropped dropped, $(Chest-Count 'minecraft:emerald') in the stockpile; chest: $(Ask "data get block $chest Items")"
+        $checks['46 the sniffer emeralds all reach the stockpile'] = $dropped -gt 0 -and $stored -and (Chest-Count 'minecraft:emerald') -eq $dropped
     }
 
     Run-Group '46 tamed ravager' {
