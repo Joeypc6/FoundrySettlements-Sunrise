@@ -27,14 +27,21 @@ pub(super) fn is_arrow(kind: &str) -> bool {
 /// Extracts a target entity's world transform (position, body yaw, pose) for hitbox lookup.
 pub fn target_transform(host: &dyn ServerHost, entity: EntityRef, fallback_pos: [f64; 3]) -> TargetTransform {
     let pos = entity.position(host).unwrap_or(fallback_pos);
-    let yaw_deg = entity.body_yaw(host).or_else(|| entity.rotation(host).map(|r| r[0])).unwrap_or(0.0);
     let (cautious, swimming) = super::pathing::motion_mode(entity);
     let pose = Pose::from_name(
         entity.pose(host),
         cautious || entity.is_crouching(host).unwrap_or(false),
         swimming || entity.is_swimming(host).unwrap_or(false),
     );
+    let down = pose == Pose::Prone && host.mob(entity).and_then(|m| m.no_ai(host)) == Some(true);
+    let yaw_deg = box_yaw(down, entity.head_yaw(host), entity.body_yaw(host).or_else(|| entity.rotation(host).map(|r| r[0])));
     TargetTransform { pos, yaw_deg, pose }
+}
+
+/// The way a body's boxes are turned. One down on the ground is drawn along its head's yaw (`citizens::lay_on_ground`):
+/// that one reaches the client, while each side turns a body's yaw on its own.
+fn box_yaw(down: bool, head: Option<f32>, body: Option<f32>) -> f32 {
+    head.filter(|_| down).or(body).unwrap_or(0.0)
 }
 
 /// Stages a resolved body part for victim entity `entity_id` (consumed by `living_damage_post`).
@@ -168,4 +175,16 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEven
     ray.force = hitboxes::arrow_force(speed);
     debug::record(target_entity.level(&*host), target, ray);
     record_ray(target_id, ray, Struck::Arrow(event.projectile));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_body_down_on_the_ground_is_turned_with_its_head() {
+        assert_eq!(box_yaw(true, Some(210.0), Some(180.0)), 210.0);
+        assert_eq!(box_yaw(false, Some(210.0), Some(180.0)), 180.0, "a crawler looking round keeps its boxes along its body");
+        assert_eq!(box_yaw(true, None, Some(180.0)), 180.0);
+    }
 }

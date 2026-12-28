@@ -849,8 +849,11 @@ fn lie_in_bed(bed: Direction, top: f32) -> ([f32; 3], f32) {
 /// its box. The boxes lie face down, so their left and right are the mirror of the drawn ones.
 const ON_GROUND: ([f32; 3], f32, f32) = ([0.0, 0.15, -0.85], 180.0, -90.0);
 
-pub(super) fn lay_on_ground(draw: &mut dyn BlockEntityDrawContext) {
+/// `head_turn` is the head's yaw from the body as the client has it: the body lies along the head, which is where the
+/// server's boxes are (`hitscan::box_yaw`).
+pub(super) fn lay_on_ground(draw: &mut dyn BlockEntityDrawContext, head_turn: f32) {
     let (at, yaw, pitch) = ON_GROUND;
+    draw.rotate_about([0.0, 1.0, 0.0], -head_turn, [0.0; 3]);
     draw.translate(at);
     draw.rotate_about([0.0, 1.0, 0.0], yaw, [0.0; 3]);
     draw.rotate_about([1.0, 0.0, 0.0], pitch, [0.0; 3]);
@@ -1175,7 +1178,7 @@ impl EntityRenderLayer for CitizenLayer {
             draw.rotate_about([0.0, 1.0, 0.0], -yaw, [0.0; 3]);
         }
         let grounded = body_pose == Pose::Lie as u8 && living.bed_orientation.is_none() && matches!(living.pose, mod_api::Pose::Swimming) && !living.is_in_water;
-        if grounded { lay_on_ground(draw) } else { lower(draw, body_pose) }
+        if grounded { lay_on_ground(draw, living.y_rot) } else { lower(draw, body_pose) }
         // Both legs gone: the torso rests on the ground (render only; hitbox and eye height stay). Seated, lying and crawling poses place the body themselves.
         if !matches!(body_pose, 1 | 2 | 3 | 5 | 7 | 9) {
             draw.translate([0.0, -body_look::model_drop_sig(&sig) / 16.0 * SCALE, 0.0]);
