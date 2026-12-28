@@ -279,7 +279,7 @@ if ($part -eq 1) {
     $mods = @((Get-Content -LiteralPath (Join-Path $build 'native-mods.json') -Raw | ConvertFrom-Json).libraries | ForEach-Object { $_.mod })
     if ($mods -notcontains 'frontier') { throw "Part 3 needs Frontier; the build holds: $($mods -join ', ')" }
     # Rival's owner is never online: the long grace keeps it open to raids through the sprints.
-    foreach ($rule in 'pvp_allow_kidnap true', 'pvp_allow_arson false', 'pvp_target_cooldown_hours 24', 'pvp_attacker_cooldown_hours 0', 'pvp_offline_grace_minutes 10000') {
+    foreach ($rule in 'pvp_allow_kidnap true', 'pvp_allow_arson false', 'pvp_target_cooldown_hours 24', 'pvp_attacker_cooldown_hours 0', 'pvp_offline_grace_minutes 1440') {
         Note (Say "foundry config $rule")
     }
     Cmd 'forceload add 64 -32 128 32' | Out-Null
