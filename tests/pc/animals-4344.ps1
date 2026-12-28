@@ -229,6 +229,8 @@ if ($part -eq 1) {
         $released = (Tags-Of 't_spider') -notmatch 'foundry\.tamed'
         Hold ''
         Beside-Tag 't_spider' 3
+        # Spiders leave a player alone by daylight.
+        Cmd 'time set 18000' | Out-Null
         Cmd 'gamemode survival' | Out-Null
         Heal
         # A released spider goes on until the player is dead, and the death screen would stop every later step.
@@ -237,6 +239,7 @@ if ($part -eq 1) {
         Note "released $released, then lowest health $low"
         $checks['128 released, it hunts again'] = $released -and $low -lt 20
         Cmd 'gamemode creative' | Out-Null
+        Cmd 'time set 1000' | Out-Null
         Heal
         # Last, on a second tamed spider: the released one is wild again, and Peaceful rightly takes a wild one.
         Try-Cmd 'kill @e[tag=t_spider]'
@@ -246,11 +249,14 @@ if ($part -eq 1) {
         Animal-On 't_calm' 'tame'
         if ((Tags-Of 't_calm') -notmatch 'foundry\.tamed') { throw 'No second tamed spider' }
         # Its pack is loaded by hand, so Peaceful has something of the player's to give back.
-        Open-Window 't_calm' 'spider'
-        Cmd 'give @s minecraft:iron_ingot 5' | Out-Null
-        Ctl wait 30 | Out-Null
-        Press 'PackLoad'
+        Animal-On 't_calm' 'wake'
+        Hold ''
+        # In the inventory before the window opens: its Load rows are built from what is carried then.
+        Cmd 'item replace entity @s inventory.0 with minecraft:iron_ingot 5' | Out-Null
+        Beside-Tag 't_calm'
+        Use-On 'spider'
         Evidence-Shot 'look-43-spider-pack'
+        Press 'PackLoad'
         Close-Screen
         $held = Item-Count 'minecraft:iron_ingot'
         if ($held -ne 0) { throw "The pack was not loaded: $held iron still on me" }
