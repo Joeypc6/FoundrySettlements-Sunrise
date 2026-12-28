@@ -100,6 +100,12 @@ if ($there) {
         Aim ($p[0] - 3.5) ([math]::Floor($p[1]) + 1) $p[2] @($p[0], ($p[1] + 0.2), $p[2])
         Ctl wait 20 | Out-Null
         Evidence-Shot 'down'
+        # From straight above, with the hit boxes: head and body must lie where the boxes are.
+        Cmd 'gamemode spectator' | Out-Null
+        Aim $p[0] ($p[1] + 1.2) ($p[2] + 0.05) @($p[0], $p[1], $p[2])
+        Ctl wait 40 | Out-Null
+        Clean-Shot 'down-top'
+        Cmd 'gamemode creative' | Out-Null
     }
     $down = (Count-Entity $res) -eq 1 -and (Lies)
     Note "after the blows: lying $down; blows on legs or feet $(Leg-Hits)"

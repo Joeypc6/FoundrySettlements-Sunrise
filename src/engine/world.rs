@@ -2989,6 +2989,7 @@ impl World for SunriseWorld<'_, '_> {
     fn set_downed_body(&mut self, c: ColonistId, prone: bool, crawling: bool) {
         let Some(&e) = self.entities.get(&c) else { return };
         super::prone::lie(&mut super::prone::Mob { host: &mut **self.host.get_mut(), entity: e }, prone, crawling);
+        super::prone::mark(&mut **self.host.get_mut(), e, prone && !crawling);
         let (Some(&uuid), Some(living)) = (self.uuids.get(&c), self.living(c)) else { return };
         let Ok(mut guard) = LAST_JUMP_STRENGTH.lock() else { return };
         let cache = guard.get_or_insert_with(HashMap::new);
