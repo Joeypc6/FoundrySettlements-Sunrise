@@ -35,6 +35,16 @@ pub struct Cargo {
 impl Cargo {
     pub const SLOTS: usize = 15;
 
+    /// The bow put aside for a blade, if the pack still has it; a record of one that is gone is dropped.
+    pub(crate) fn stowed_bow(&mut self) -> Option<ItemResource> {
+        let bow = self.stowed_ranged.clone()?;
+        if self.stacks.iter().any(|s| bow.matches(s)) {
+            return Some(bow);
+        }
+        self.stowed_ranged = None;
+        None
+    }
+
     pub(crate) fn take_exact_slot(&mut self, slot: usize, snapshot: &ItemStack) -> Option<ItemStack> {
         if slot >= Self::SLOTS { return None; }
         let current = self.stacks.get(slot)?;

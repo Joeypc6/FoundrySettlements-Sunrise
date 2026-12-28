@@ -372,6 +372,8 @@ pub enum Flow {
     /// Still losing blood, but noticeably less than at first.
     Clotting,
     Clotted,
+    /// Bound up, but no doctor has tended it.
+    Bandaged,
     Tended,
 }
 
@@ -425,8 +427,10 @@ impl Injury {
         let f = self.clot_factor();
         if self.rate <= 0.0 {
             Flow::Dry
-        } else if self.tended.is_some() || self.bandaged {
+        } else if self.tended.is_some() {
             Flow::Tended
+        } else if self.bandaged {
+            Flow::Bandaged
         } else if f <= 0.0 {
             Flow::Clotted
         } else if f <= CLOTTING_BELOW {

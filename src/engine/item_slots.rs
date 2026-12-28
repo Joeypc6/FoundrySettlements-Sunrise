@@ -97,10 +97,16 @@ pub(super) fn put_into(
 ) -> u32 {
     let mut moved = 0;
     let mut emptied = Vec::new();
-    for (i, stack) in cargo.stacks.iter_mut().enumerate() {
+    // A bow put aside for a blade goes last, so another of its kind is stored first.
+    let mut order: Vec<usize> = (0..cargo.stacks.len()).collect();
+    if let Some(bow) = &cargo.stowed_ranged {
+        order.sort_by_key(|&i| bow.matches(&cargo.stacks[i]));
+    }
+    for i in order {
         if moved >= n {
             break;
         }
+        let stack = &mut cargo.stacks[i];
         let res = ItemResource::of(stack);
         if logical_item_id(host, &res).as_deref() != Some(item) {
             continue;
@@ -130,6 +136,7 @@ pub(super) fn put_into(
             }
         }
     }
+    emptied.sort_unstable();
     for i in emptied.into_iter().rev() {
         cargo.stacks.remove(i);
     }
