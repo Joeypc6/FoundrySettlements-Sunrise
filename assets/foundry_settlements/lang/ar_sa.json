@@ -6461,13 +6461,5 @@
   "ui.foundry_settlements.tutorial_dark": "هناك مصباح أو آلة بلا طاقة. يجب أن يتلامس اللوح والكابل والمصباح وجهًا بوجه؛ الزوايا لا توصل. يحتاج اللوح الشمسي إلى ضوء النهار وسماء مكشوفة.",
   "screen.foundry_settlements.flow_bandaged": "مضمَّد",
   "thought.foundry_settlements.tainted_clothes": "ملابس ملوَّثة",
-  "message.foundry_settlements.animal_starving": "الحيوان المتضوّر جوعًا لا يعطي شيئًا.",
-  "subtitles.foundry_settlements.raid_horn": "بوق الغارة يدوي",
-  "subtitles.foundry_settlements.victory_fanfare": "تعزف أبواق النصر",
-  "subtitles.foundry_settlements.raid_music": "تعزف موسيقى الغارة",
-  "subtitles.foundry_settlements.victory_music": "تعزف موسيقى النصر",
-  "subtitles.foundry_settlements.raid_warning": "يدوي إنذار الغارة",
-  "subtitles.foundry_settlements.barbarian_say": "همجي يزمجر",
-  "subtitles.foundry_settlements.barbarian_hurt": "همجي يتأذى",
-  "subtitles.foundry_settlements.barbarian_death": "همجي يموت"
+  "message.foundry_settlements.animal_starving": "الحيوان المتضوّر جوعًا لا يعطي شيئًا."
 }
