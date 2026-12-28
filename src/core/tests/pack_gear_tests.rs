@@ -221,7 +221,9 @@ fn a_tainted_tool_in_the_hand_is_not_tainted_clothes() {
         if tainted {
             m.tainted_slots.insert((id, Slot::MainHand));
         }
-        run(&mut camp, &mut m, 500, |_, _| false);
+        // The first tick runs the mood pass, before the hand can change.
+        camp.tick(&mut m);
+        assert_eq!(m.equipment[&id].get(&Slot::MainHand).map(String::as_str), Some("minecraft:iron_pickaxe"));
         let line = camp.colonists[0].mood_lines(0).into_iter().any(|(l, _)| l.to_english() == "Tainted clothes");
         (line, camp.colonists[0].mood)
     };
