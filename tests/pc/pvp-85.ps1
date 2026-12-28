@@ -349,12 +349,11 @@ if ($part -eq 1) {
     # Rival's store is an ice box: it is stock without a zone, which only Rival's own people could mark.
     Cmd 'setblock 92 -60 4 foundry_settlements:ice_box' | Out-Null
     Fill-Store '92 -60 4' 'bricks'
-    # What Rival took from Home waited for Rival to have a store: it lands in this one.
-    $arrived = Wait-Until { (Stock-At '92 -60 4' 'cobblestone') -eq 384 } 2400 100
-    Check "what Rival's party took from Home arrives in Rival's store" $arrived
+    Ctl wait 300 | Out-Null
+    # What Rival took from Home (384 cobblestone) waits in Rival's save for a store and lands in this box too, when
+    # Rival's colony next runs: so the loot is counted by item, and nothing may be lost or made.
     $home1 = @((Stock-At '6 -60 0' 'cobblestone'), (Stock-At '6 -60 0' 'bricks'))
-    $rival1 = @((Stock-At '92 -60 4' 'cobblestone'), (Stock-At '92 -60 4' 'bricks'))
-    Note "before the raid (cobblestone, bricks): Home $($home1 -join ', '), Rival $($rival1 -join ', ')"
+    Note "before the raid (cobblestone, bricks): Home $($home1 -join ', '), Rival's box $(Stock-At '92 -60 4' 'cobblestone'), $(Stock-At '92 -60 4' 'bricks')"
     foreach ($who in $party) { Note (Answer "foundry pvpraid pick $who") }
     $mark = Mark-Chat
     Note (Answer 'foundry pvpraid launch Rival')
@@ -366,10 +365,10 @@ if ($part -eq 1) {
     $home2 = @((Stock-At '6 -60 0' 'cobblestone'), (Stock-At '6 -60 0' 'bricks'))
     $rival2 = @((Stock-At '92 -60 4' 'cobblestone'), (Stock-At '92 -60 4' 'bricks'))
     Note "after the raid (cobblestone, bricks): Home $($home2 -join ', '), Rival $($rival2 -join ', ')"
-    $lost = @(($rival1[0] - $rival2[0]), ($rival1[1] - $rival2[1]))
     $gained = @(($home2[0] - $home1[0]), ($home2[1] - $home1[1]))
-    Check "Rival's store is plundered" (($lost[0] + $lost[1]) -gt 0)
-    Check "the loot arrives in Home's store, item for item" ($gained[0] -eq $lost[0] -and $gained[1] -eq $lost[1] -and ($gained[0] + $gained[1]) -gt 0)
+    Check "Home's party brings loot home" (($gained[0] + $gained[1]) -gt 0)
+    Check "what Home gained is what Rival's store is short" ($gained[1] + $rival2[1] -eq 640 -and $gained[0] + $rival2[0] -eq 384)
+    Check "what Rival's party took from Home arrived in Rival's store" ($rival2[0] + $gained[0] -eq 384)
     Go 3 -58 3 135 30
     Cmd "data get block 6 -60 0 Items" | Out-Null
     Evidence-Shot 'pvp85-loot-home'
