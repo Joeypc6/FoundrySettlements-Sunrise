@@ -324,7 +324,7 @@ try {
     Look-Colonist -2.2 0 -90 '81-guard-right-side'
     Look-Colonist 2.2 0 90 '82-guard-left-side'
     Look-Colonist -1.6 1.6 -135 '83-guard-front-right'
-    # #496: the same colonist with every shape and the bows in the hand. Its own armoury may still take an item away once.
+    # #496: the same colonist with every shape and the bows in the hand. An item can be taken from the hand meanwhile, so it gets three tries.
     $row = @($held) + 'minecraft:bow' + @($bows | ForEach-Object { Bow-Item $_ })
     $names = @($held | ForEach-Object { $_.Split(':')[1] }) + 'bow' + $bows
     $missing = @(for ($i = 0; $i -lt $row.Count; $i++) {
@@ -332,10 +332,11 @@ try {
         foreach ($try in 1..3) {
             Cmd "item replace entity $colonist weapon.mainhand with $($row[$i])" | Out-Null
             Ctl wait 10 | Out-Null
+            Look-Colonist -2.2 0 -90 "84-colonist-$($names[$i])"
+            # Only a hand that still holds the item after the picture counts.
             $has = Holds "entity $colonist equipment.mainhand.id" $row[$i].Split('[')[0]
             if ($has) { break }
         }
-        Look-Colonist -2.2 0 -90 "84-colonist-$($names[$i])"
         if (-not $has) { $names[$i] }
     })
     if ($missing) { Note "the colonist did not hold $($missing -join ', ')" }
