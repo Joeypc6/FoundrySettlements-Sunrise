@@ -13,9 +13,9 @@
           "type": "minecraft:item",
           "name": "foundry_settlements:plasteel",
           "weight": 8,
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
+              "type": "minecraft:set_count",
               "add": false,
               "count": {
                 "type": "minecraft:uniform",
@@ -29,9 +29,9 @@
           "type": "minecraft:item",
           "name": "foundry_settlements:steel",
           "weight": 10,
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
+              "type": "minecraft:set_count",
               "add": false,
               "count": {
                 "type": "minecraft:uniform",
@@ -45,9 +45,9 @@
           "type": "minecraft:item",
           "name": "foundry_settlements:silver",
           "weight": 10,
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
+              "type": "minecraft:set_count",
               "add": false,
               "count": {
                 "type": "minecraft:uniform",
@@ -61,9 +61,9 @@
           "type": "minecraft:item",
           "name": "foundry_settlements:uranium",
           "weight": 4,
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
+              "type": "minecraft:set_count",
               "add": false,
               "count": {
                 "type": "minecraft:uniform",
@@ -77,9 +77,9 @@
           "type": "minecraft:item",
           "name": "foundry_settlements:jade",
           "weight": 4,
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
+              "type": "minecraft:set_count",
               "add": false,
               "count": {
                 "type": "minecraft:uniform",
@@ -93,9 +93,9 @@
           "type": "minecraft:item",
           "name": "foundry_settlements:medicine",
           "weight": 6,
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
+              "type": "minecraft:set_count",
               "add": false,
               "count": {
                 "type": "minecraft:uniform",
@@ -109,9 +109,9 @@
           "type": "minecraft:item",
           "name": "foundry_settlements:advanced_medicine",
           "weight": 4,
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
+              "type": "minecraft:set_count",
               "add": false,
               "count": {
                 "type": "minecraft:uniform",

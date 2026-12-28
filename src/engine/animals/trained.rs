@@ -15,6 +15,8 @@ use crate::core::camp::{Camp, TaskKind};
 use crate::core::claims::Claim;
 use crate::core::jobs::JobKey;
 use crate::core::{ColonistId, Pos};
+use crate::core::mobs::pack::owed_before_peaceful;
+use crate::engine::mobs::pack::drop_pack;
 use crate::engine::state::State;
 use mod_api::*;
 use std::collections::HashMap;
@@ -854,7 +856,38 @@ fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: 
     }
 }
 
+/// #43: Sunrise removes a tamed monster on Peaceful although the mod says `Deny`, so what it holds for the colony comes off first.
+fn give_back_before_peaceful(host: &mut dyn ServerHost, level: LevelRef, state: &mut State) {
+    if level.difficulty(&*host) != Some("peaceful") {
+        return;
+    }
+    for id in super::tame::tracked_ids() {
+        let Some(animal) = host.entity(id) else { continue };
+        if animal.level(&*host) != Some(level) || animal.classification(&*host) != Some(MobCategory::Monster) {
+            continue;
+        }
+        let Some(mut data) = super::read(host, animal) else { continue };
+        let tagged = animal.tags(&*host).is_some_and(|t| t.contains(HAULING_TAG));
+        let mut hauling = tagged;
+        let mut hand = host.living(animal).and_then(|l| l.with_equipment(&*host, EquipmentSlot::MainHand, |v| v.project()).flatten());
+        let (key, held) = owed_before_peaceful(&mut data.pack_key, &mut hauling, &mut hand);
+        if key != 0 {
+            let at = animal.position(&*host).unwrap_or_default();
+            drop_pack(host, level, state, key, at);
+            let _ = super::write(host, animal, &data);
+        }
+        if tagged {
+            with_rt(|rt| rt.haul.remove(&id));
+            let _ = animal.remove_tag(host, HAULING_TAG);
+        }
+        if held.is_some() {
+            drop_main_hand(host, level, animal);
+        }
+    }
+}
+
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
+    give_back_before_peaceful(host, level, state);
     let settings = Settings::of(&state.rules);
     if !settings.animals {
         return;

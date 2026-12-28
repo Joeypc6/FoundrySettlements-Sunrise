@@ -527,13 +527,13 @@ def main():
             "entries": [{
                 "type": "minecraft:item",
                 "name": f"{NS}:prisoner_cot",
-                "conditions": [{
-                    "condition": "minecraft:block_state_property",
-                    "block": f"{NS}:prisoner_cot",
-                    "properties": {"part": "head"},
-                }],
+                "condition": {
+                    "type": "minecraft:match_block",
+                    "blocks": f"{NS}:prisoner_cot",
+                    "state": {"part": "head"},
+                },
             }],
-            "conditions": [{"condition": "minecraft:survives_explosion"}],
+            "condition": {"type": "minecraft:survives_explosion"},
         }],
         "random_sequence": f"{NS}:blocks/prisoner_cot",
     })

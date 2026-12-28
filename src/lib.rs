@@ -331,7 +331,7 @@ impl Hooks for Mod {
         if event.kind != engine::COLONIST {
             let _ = engine::mobs::living_death(host, event);
         }
-        if crate::core::raiders::unit_id(event.kind).is_some() {
+        if engine::raid_damage::unit_of(event.kind, event.entity).is_some() {
             engine::raid_damage::death(host, event);
             let has_tag = host.entity(event.entity).and_then(|e| e.tags(&*host)).is_some_and(|t| t.contains(engine::raid_world::RAID_TAG));
             if engine::evolution::counts_for_evolution(event.kind, has_tag) {
@@ -528,7 +528,7 @@ impl Hooks for Mod {
                 engine::raid_damage::npc_damage_post(level, event, ray);
             }
         }
-        if event.entity > 0 && crate::core::raiders::unit_id(event.kind).is_some() {
+        if event.entity > 0 && engine::raid_damage::unit_of(event.kind, event.entity as u32).is_some() {
             engine::raid_damage::damage_post(level, event);
         }
         // FACTIONS-EVO S3: hits on faction presence NPCs (deferred; never locks state).

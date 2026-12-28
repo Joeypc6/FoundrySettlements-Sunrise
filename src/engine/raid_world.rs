@@ -161,7 +161,7 @@ pub fn apply(host: &mut dyn ServerHost, note: &Note) {
         // Only a hit by somebody ends the waiting: not the camp fire, not another raider.
         Note::Hurt { entity, by, .. } => {
             let Some(by) = by.and_then(|id| host.entity(id)) else { return };
-            if unit_id(&super::kind_of(host, by)).is_some() {
+            if !ends_waiting(&super::kind_of(host, by), super::animals::table::get(by.id().get()).tamed) {
                 return;
             }
             if let Some(uuid) = host.entity(entity).and_then(|e| e.uuid(host)) {
@@ -194,4 +194,20 @@ pub(super) fn each_camp(mut change: impl FnMut(&mut crate::core::camp::Camp) -> 
 /// The server stopped.
 pub fn reset() {
     BARS_SWEPT.store(false, Ordering::Relaxed);
+}
+
+/// Whether a hit by this kind ends the raiders' waiting: anybody's but another raider's.
+fn ends_waiting(by: &str, tamed: bool) -> bool {
+    crate::core::raiders::unit_of(by, tamed).is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_tamed_ravagers_hit_on_a_raider_ends_the_waiting() {
+        assert!(super::ends_waiting("minecraft:ravager", true));
+        assert!(!super::ends_waiting("minecraft:ravager", false), "the raid's own ravager is no somebody");
+        assert!(!super::ends_waiting("foundry_settlements:barbarian", false));
+        assert!(super::ends_waiting("minecraft:player", false));
+    }
 }

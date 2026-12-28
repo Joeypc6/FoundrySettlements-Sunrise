@@ -94,9 +94,9 @@ fn blocks_items_and_loot_tables_match_hardness_hp_and_no_fortune_40_yield() {
         let loot = read_json(&format!("data/foundry_settlements/loot_table/blocks/{short}.json"));
         let entry = &loot["pools"][0]["entries"][0];
         assert_eq!(entry["name"].as_str(), Some(b.material_id.as_str()));
-        let funcs = entry["functions"].as_array().unwrap();
-        assert!(funcs.iter().any(|f| f["function"] == "minecraft:set_count" && f["count"] == b.base_yield));
-        assert!(!funcs.iter().any(|f| f["function"] == "minecraft:apply_bonus"), "fortune must not apply to {short}");
+        let funcs = entry["modifier"].as_array().unwrap();
+        assert!(funcs.iter().any(|f| f["type"] == "minecraft:set_count" && f["count"] == b.base_yield));
+        assert!(!funcs.iter().any(|f| f["type"] == "minecraft:apply_bonus"), "fortune must not apply to {short}");
 
         assert!(repo_path(&format!("assets/foundry_settlements/blockstates/{short}.json")).exists());
         assert!(repo_path(&format!("assets/foundry_settlements/models/block/{short}.json")).exists());
@@ -283,4 +283,34 @@ fn fixture_ore_from_another_namespace_and_datapack_override_work_with_zero_rust_
     assert_eq!(live_drop, Some(DropKind::Ore));
     assert!(live_rock);
     assert_eq!(live_trade, Some(22));
+}
+
+/// 26.3 reads `modifier`, `condition` and `type`; it drops the older keys without a word (every stack was 1).
+#[test]
+fn every_loot_table_uses_the_keys_the_engine_reads() {
+    fn old_key(value: &serde_json::Value) -> Option<&'static str> {
+        match value {
+            serde_json::Value::Array(list) => list.iter().find_map(old_key),
+            serde_json::Value::Object(map) => ["functions", "conditions", "function"]
+                .into_iter()
+                .find(|&k| map.contains_key(k) && !(k == "functions" && map.get("type").is_some_and(|t| t == "minecraft:sequence")))
+                .or_else(|| map.values().find_map(old_key)),
+            _ => None,
+        }
+    }
+    let mut dirs = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/data"))];
+    let mut tables = 0;
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.components().any(|c| c.as_os_str() == "loot_table") {
+                let table: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                assert_eq!(old_key(&table), None, "{}", path.display());
+                tables += 1;
+            }
+        }
+    }
+    assert!(tables > 100, "only {tables} loot tables found");
 }

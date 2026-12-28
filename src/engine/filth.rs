@@ -378,10 +378,15 @@ pub fn learn_species(host: &dyn Host) {
     SPECIES_KNOWN.store(true, Ordering::Relaxed);
 }
 
+/// Whether the raid code paints this body's blood itself. A tamed ravager is an animal like any other.
+fn raider_blood(kind: &str, tamed: bool) -> bool {
+    crate::core::raiders::unit_of(kind, tamed).is_some()
+}
+
 /// `living_damage_post`: captures combat hits on colonists, players and bleeding mobs without locking `STATE`.
 /// Raiders have their own hit-blood path in `core::raid_fate`.
 pub fn damage_post(event: &LivingDamagePostEvent<'_>) {
-    if event.entity <= 0 || crate::core::raiders::unit_id(event.kind).is_some() {
+    if event.entity <= 0 || raider_blood(event.kind, super::animals::table::get(event.entity as u32).tamed) {
         return;
     }
     note_combat_hit(event.entity as u32, event.kind, event.source.damage_type, event.container.new_damage());
@@ -586,6 +591,14 @@ fn weather_around(camp: &mut Camp, w: &mut dyn World, at: Pos) -> u32 {
 mod tests {
     use super::*;
     use crate::core::recreation::Weather as SkyWeather;
+
+    #[test]
+    fn a_tamed_ravager_bleeds_as_other_animals_do() {
+        let ravager = "minecraft:ravager";
+        assert!(!raider_blood(ravager, true) && crate::core::filth_sources::combat_bleeds(ravager));
+        assert!(raider_blood(ravager, false), "a raid's ravager is painted by the raid code");
+        assert!(!raider_blood("minecraft:cow", false));
+    }
     use crate::core::rooms::pasted_bounds;
     use crate::core::{BlockView, ColonistId, Counts, Face, Vec3};
     use std::collections::HashMap;

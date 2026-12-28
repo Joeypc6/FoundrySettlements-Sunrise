@@ -7,19 +7,17 @@
         {
           "type": "minecraft:item",
           "name": "foundry_settlements:plasteel",
-          "functions": [
+          "modifier": [
             {
-              "function": "minecraft:set_count",
+              "type": "minecraft:set_count",
               "count": 40
             }
           ]
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
   ],
   "random_sequence": "foundry_settlements:blocks/deepslate_compacted_plasteel"
