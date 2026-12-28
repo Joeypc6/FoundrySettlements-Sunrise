@@ -4,7 +4,10 @@
 #   1: refused declarations, warning, camp, preparation, march, ladders, the fight, shelter, rally, beaten back,
 #      and both raid cooldowns.
 #   2: a hut door broken (repair ghost), the stores sacked and plundered, a downed colonist carried off, arson off and on.
-# Not covered: loot arriving at the attacker's stores and ransom between players (both need a second player).
+#   3: (needs Frontier, -ExtraSmods) a downed colonist close up, the R map marker, three attackers, a captive and its
+#      ransom, then Home raids Rival and the loot arrives.
+# Not covered: two players over LAN. A ransom can't be paid with one player: only the captor colony's own people can
+# ask a price for a colony's captive.
 
 $part = if ($env:PVP_PART) { [int] $env:PVP_PART } else { 1 }
 $evidence = Join-Path $PSScriptRoot '../evidence/pvp-85'
@@ -207,7 +210,7 @@ if ($part -eq 1) {
     Say 'foundry config pvp_offline_grace_minutes 0' | Out-Null
     Note (Answer "foundry hire $guard guard")
     Refused 'refused while the other owner is offline past the grace time' 'foundry pvpraid launch Rival' 'protected while its owner and officers are offline'
-} else {
+} elseif ($part -eq 2) {
     foreach ($rule in 'pvp_allow_kidnap true', 'pvp_allow_arson false', 'pvp_target_cooldown_hours 0', 'pvp_attacker_cooldown_hours 0') {
         Note (Say "foundry config $rule")
     }
@@ -272,4 +275,97 @@ if ($part -eq 1) {
     Ctl wait 20 | Out-Null
     Evidence-Shot 'pvp85-guide'
     Ctl close | Out-Null
+} else {
+    $mods = @((Get-Content -LiteralPath (Join-Path $build 'native-mods.json') -Raw | ConvertFrom-Json).libraries | ForEach-Object { $_.mod })
+    if ($mods -notcontains 'frontier') { throw "Part 3 needs Frontier; the build holds: $($mods -join ', ')" }
+    # Rival's owner is never online: the long grace keeps it open to raids through the sprints.
+    foreach ($rule in 'pvp_allow_kidnap true', 'pvp_allow_arson false', 'pvp_target_cooldown_hours 24', 'pvp_attacker_cooldown_hours 0', 'pvp_offline_grace_minutes 10000') {
+        Note (Say "foundry config $rule")
+    }
+    Cmd 'forceload add 64 -32 128 32' | Out-Null
+    function Stock-At([string] $pos) {
+        $said = (Cmd "data get block $pos Items").chat -join ' '
+        $sum = 0
+        foreach ($m in [regex]::Matches($said, '[Cc]ount: (\d+)')) { $sum += [int] $m.Groups[1].Value }
+        $sum
+    }
+    function Fill-Store([string] $pos) { foreach ($slot in 0..9) { Cmd "item replace block $pos container.$slot with minecraft:cobblestone 64" | Out-Null } }
+
+    $victim = Join-Home
+    foreach ($leg in 'left_leg', 'right_leg') { Say "foundry body set $victim $leg missing" | Out-Null }
+    Cmd 'setblock 6 -60 0 minecraft:chest' | Out-Null
+    Fill-Store '6 -60 0'
+    Say 'foundry zone stockpile 6 -60 0 6 -60 0' | Out-Null
+    Ctl wait 100 | Out-Null
+
+    # The downed colonist close up, with the mod's own hit boxes drawn.
+    $at = Entity-Pos '@e[tag=fs_home,limit=1]'
+    Say 'foundry debug hitboxes on' | Out-Null
+    Cmd 'gamemode spectator' | Out-Null
+    Aim ($at[0] - 2.2) ($at[1] - 0.4) $at[2] @($at[0], $at[1], $at[2])
+    Ctl wait 40 | Out-Null
+    Clean-Shot 'pvp85-downed-side'
+    Aim $at[0] ($at[1] + 1.2) ($at[2] + 0.05) @($at[0], $at[1], $at[2])
+    Ctl wait 40 | Out-Null
+    Clean-Shot 'pvp85-downed-top'
+    Say 'foundry debug hitboxes off' | Out-Null
+    Cmd 'gamemode creative' | Out-Null
+
+    $mark = Mark-Chat
+    Note (Say 'foundry debug pvpraid Rival 3')
+    Check 'part3 the defender is warned that a party set out' (Heard $mark 'has sent a raid party against Home' 30)
+    # The map marker, before any sprint.
+    Go 30 -60 0 -90 0
+    Ctl wait 200 | Out-Null
+    Evidence-Shot 'pvp85-r-minimap'
+    Cmd 'frontier map' | Out-Null
+    Ctl wait 40 | Out-Null
+    Evidence-Shot 'pvp85-r-map'
+    Ctl close | Out-Null
+    Watch-Home
+    Sprint 600
+    Check 'part3 the defender is told the party has arrived' (Heard $mark 'The raid party of Rival has arrived at Home' 90)
+    Sprint 3000
+    Check 'the downed colonist is carried off' (Heard $mark "$victim was captured by Rival" 90)
+    $reply = Answer "foundry ransom pay $victim"
+    Check "a colony's captive has no ransom until its captor asks one" ($reply -match 'No ransom has been demanded')
+
+    # Rival's party walks home, and Rival is emptied of people again.
+    Sprint 3000
+    Try-Cmd 'kill @e[type=foundry_settlements:colonist,tag=!fs_home]'
+
+    # Home's three attackers, each with a guard hut.
+    Cmd 'gamemode creative' | Out-Null
+    Go 0 -60 0
+    foreach ($spot in '-12 10', '12 10', '-12 -10') {
+        $x, $z = $spot -split ' '
+        Finish-Hut 'guard_hut' $x -61 $z 0 -1 -60 0 | Out-Null
+    }
+    Ctl close | Out-Null
+    $party = @(foreach ($i in 1..3) { $who = Join-Home -Guard; Say "foundry hire $who guard" | Out-Null; $who })
+    # Rival's store is an ice box: it is stock without a zone, which only Rival's own people could mark.
+    Cmd 'setblock 92 -60 4 foundry_settlements:ice_box' | Out-Null
+    Fill-Store '92 -60 4'
+    Ctl wait 300 | Out-Null
+    $ours = Stock-At '6 -60 0'
+    $theirs = Stock-At '92 -60 4'
+    Note "before the raid: Home's store $ours, Rival's $theirs"
+    foreach ($who in $party) { Note (Answer "foundry pvpraid pick $who") }
+    $mark = Mark-Chat
+    Note (Answer 'foundry pvpraid launch Rival')
+    Check "Home's three attackers set out" (Heard $mark 'Your raid party set out for Rival' 10)
+    Sprint 2500
+    Sprint 2500
+    Check 'the party comes home' (Heard $mark 'Your raid party is home' 90)
+    Ctl wait 200 | Out-Null
+    $ours2 = Stock-At '6 -60 0'
+    $theirs2 = Stock-At '92 -60 4'
+    Note "after the raid: Home's store $ours2, Rival's $theirs2"
+    Check "Rival's store is plundered" ($theirs2 -lt $theirs)
+    Check "the loot arrives in Home's store" (($ours2 - $ours) -eq ($theirs - $theirs2) -and $ours2 -gt $ours)
+    Go 3 -58 3 135 30
+    Cmd "data get block 6 -60 0 Items" | Out-Null
+    Evidence-Shot 'pvp85-loot-home'
+    foreach ($who in $party) { Note (Answer "foundry pvpraid pick $who") }
+    Refused 'the raided colony is protected by the target cooldown' 'foundry pvpraid launch Rival' 'protected by its recent raid cooldown'
 }
