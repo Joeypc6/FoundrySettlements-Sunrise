@@ -401,8 +401,9 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
 }
 
 pub fn action_target(action: &Action) -> Option<u64> {
+    // Not the pack stages: they are done at the source and the store, with the animal led along.
     match action {
-        Action::PackLoad { target, .. } | Action::PackUnload { target, .. } | Action::CureMob { target, .. } | Action::RepairGolem { target } => Some(*target),
+        Action::CureMob { target, .. } | Action::RepairGolem { target } => Some(*target),
         Action::BreedBees { pair, .. } => Some(pair[0]),
         _ => None,
     }

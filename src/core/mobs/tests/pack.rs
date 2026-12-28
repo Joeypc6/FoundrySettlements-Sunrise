@@ -498,6 +498,22 @@ fn a_running_pack_haul_counts_as_coming_and_is_reported() {
 }
 
 #[test]
+fn a_pack_load_is_done_at_the_source_not_beside_the_animal() {
+    let (mut camp, mut w, donkey, _, site) = hauling_town();
+    camp.enlist(55, "Ada", 0);
+    camp.rt.tamed_animals.push(w.creatures[0].clone());
+    w.containers.insert(site, vec![TaggedStack { item: "minecraft:oak_log".into(), count: 64, tag: String::new() }]);
+    let load = Action::PackLoad { target: donkey, from: site, item: "minecraft:oak_log".into(), count: 64 };
+    let key = crate::core::camp::TaskKind::Job(JobKey::PackHaul { animal: donkey });
+    camp.colonists[0].task = Some(crate::core::camp::Task::new(key, vec![Stage::timed(site, load, 20)], Vec::new(), 0));
+    for now in (10..200).step_by(10) {
+        camp.run_stage(0, &mut w, [3.5, 64.0, 0.5], now);
+    }
+    assert!(w.packs.is_empty(), "loaded from 27 blocks away");
+    assert_eq!(camp.colonists[0].task.as_ref().and_then(|t| t.stages.front()).map(|s| s.at), Some(site));
+}
+
+#[test]
 fn an_empty_pack_load_fails_the_haul() {
     let (mut camp, mut w, donkey, stock, _) = hauling_town();
     camp.enlist(55, "Ada", 0);
