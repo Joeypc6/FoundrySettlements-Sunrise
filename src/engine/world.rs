@@ -2275,7 +2275,7 @@ impl World for SunriseWorld<'_, '_> {
         let host: &mut dyn ServerHost = &mut **host;
         let cap = self.level.capability(host, &ITEMS, p, None)?;
         tell_bad_slots(&block, slots, cap.size(host));
-        let listed = super::item_slots::Listed { inner: &*cap, listed: slots };
+        let listed = super::item_slots::Listed::whole(host, &*cap, slots)?;
         let mut counts = Counts::new();
         for i in 0..listed.size(host) {
             let n = listed.amount(host, i);

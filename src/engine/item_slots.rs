@@ -29,7 +29,17 @@ pub(super) struct Listed<'a> {
     pub listed: &'a [u32],
 }
 
-impl Listed<'_> {
+impl<'a> Listed<'a> {
+    /// `None` when the handler lacks a listed slot: such a row is never used.
+    pub(super) fn whole(
+        host: &mut dyn ServerHost,
+        inner: &'a dyn ResourceHandler<ItemResource>,
+        listed: &'a [u32],
+    ) -> Option<Self> {
+        let size = inner.size(host);
+        listed.iter().all(|&slot| (slot as usize) < size).then_some(Self { inner, listed })
+    }
+
     fn slot(&self, host: &mut dyn ServerHost, index: usize) -> Option<usize> {
         let slot = *self.listed.get(index)? as usize;
         (slot < self.inner.size(host)).then_some(slot)
