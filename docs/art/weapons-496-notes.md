@@ -51,7 +51,7 @@ warhammer is one long block across the shaft. Its tones step from a lit striking
 in two.
 
 **Spikes need air.** A mace with spikes inside vanilla's outline is vanilla's mace at true size. Ours has a small ball and
-eight spikes with gaps between them. Each spike has a bright tip and a dark root, so ball and spikes stay apart in one
+eight spikes with gaps between them. Each spike has a bright tip and a darker root, so ball and spikes stay apart in one
 colour. Its outline differs from vanilla's by 26 pixels, against 12 before.
 
 **A cudgel is wood.** A metal head with dots read as a seed or an acorn. The club is now wood from grip to crown, wider at
