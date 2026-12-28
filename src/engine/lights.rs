@@ -50,6 +50,7 @@ static PENDING_ALARM_LIT: Mutex<Vec<(Pos, bool)>> = Mutex::new(Vec::new());
 static CLIENT_START: OnceLock<Instant> = OnceLock::new();
 static ASH: OnceLock<ParticleKey> = OnceLock::new();
 static ASH_TICK: AtomicU64 = AtomicU64::new(0);
+static LAST_ASH_GAME_TIME: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
 
 fn push_note(note: LightNote) {
     if let Ok(mut q) = QUEUE.lock() {
@@ -669,12 +670,33 @@ pub fn visuals(host: &dyn ClientHost, event: &mut VisualsEvent<'_>) {
     }
 }
 
+/// Client: snapshots active skies and their grounds once for reuse across a tick.
+fn sky_snapshot() -> Option<(Vec<WireSky>, Vec<Ground>)> {
+    let guard = CLIENT_LIGHTS.lock().ok()?;
+    let skies = guard.as_ref().filter(|f| !f.skies.is_empty())?.skies.clone();
+    let grounds = skies.iter().map(WireSky::ground).collect();
+    Some((skies, grounds))
+}
+
+fn sky_at<'a>(skies: &'a [WireSky], grounds: &[Ground], at: [f64; 3]) -> Option<&'a WireSky> {
+    event_scope::owner_of(grounds, [at[0].floor() as i32, at[2].floor() as i32]).map(|i| &skies[i])
+}
+
 /// Client: the settlement sky over `at`. Touches no server state.
 fn sky_over(at: [f64; 3]) -> Option<WireSky> {
-    let guard = CLIENT_LIGHTS.lock().ok()?;
-    let skies = &guard.as_ref().filter(|f| !f.skies.is_empty())?.skies;
-    let grounds: Vec<Ground> = skies.iter().map(WireSky::ground).collect();
-    event_scope::owner_of(&grounds, [at[0].floor() as i32, at[2].floor() as i32]).map(|i| skies[i].clone())
+    let (skies, grounds) = sky_snapshot()?;
+    sky_at(&skies, &grounds, at).cloned()
+}
+
+/// Client: whether the ash particle pass should skip this tick (paused or `/tick freeze`).
+fn ash_tick_should_skip(paused: bool, game_time: Option<i64>) -> bool {
+    if paused {
+        return true;
+    }
+    let Some(now) = game_time.filter(|&t| t >= 0) else {
+        return true;
+    };
+    LAST_ASH_GAME_TIME.swap(now, Ordering::Relaxed) == now
 }
 
 /// Client: the percent of the fog's light left over `camera` by an eclipse, haze or ash.
@@ -698,16 +720,28 @@ fn ash_flakes(here: [f64; 3], tick: u64) -> [[f64; 3]; ASH_FLAKES] {
 
 /// Client `client_tick_post`: toxic ash drifts down wherever the sky is open around the player.
 pub fn client_tick(host: &mut dyn ClientHost) {
-    let tick = ASH_TICK.fetch_add(1, Ordering::Relaxed);
-    let Some(&key) = ASH.get() else { return };
-    let Some(player) = host.local_player() else { return };
-    let Some(here) = player.body(&*host).and_then(|b| b.entity().position(&*host)) else { return };
-    let h: &dyn Host = &*host;
-    if !ash_over(here) || player.dimension(h).is_none_or(|d| d.to_string() != DIMENSION) {
+    if host.is_paused() {
         return;
     }
+    let Some(&key) = ASH.get() else { return };
+    let Some(player) = host.local_player() else { return };
+    let h: &dyn Host = &*host;
     let Some(level) = player.level(h) else { return };
-    let open = ash_flakes(here, tick).into_iter().filter(|p| ash_over(*p) && level.can_see_sky(h, p.map(|c| c.floor() as i32)) == Some(true));
+    if ash_tick_should_skip(false, level.game_time(h)) {
+        return;
+    }
+    let Some(here) = player.body(&*host).and_then(|b| b.entity().position(&*host)) else { return };
+    if player.dimension(h).is_none_or(|d| d.to_string() != DIMENSION) {
+        return;
+    }
+    let Some((skies, grounds)) = sky_snapshot() else { return };
+    if !sky_at(&skies, &grounds, here).is_some_and(|s| s.ash) {
+        return;
+    }
+    let tick = ASH_TICK.fetch_add(1, Ordering::Relaxed);
+    let open = ash_flakes(here, tick)
+        .into_iter()
+        .filter(|p| sky_at(&skies, &grounds, *p).is_some_and(|s| s.ash) && level.can_see_sky(h, p.map(|c| c.floor() as i32)) == Some(true));
     let flake = ParticleOptions::simple(key);
     for at in open.collect::<Vec<_>>() {
         let _ = host.add_particle(&flake, at, [0.0; 3]);
@@ -747,6 +781,7 @@ pub fn reset() {
     if let Ok(mut g) = PENDING_ALARM_LIT.lock() {
         g.clear();
     }
+    LAST_ASH_GAME_TIME.store(-1, Ordering::Relaxed);
 }
 
 /// Test helper: the client state an eclipse over the camp at `center` leaves.
@@ -799,6 +834,13 @@ mod tests {
             assert!((at[0] - here[0]).abs() <= ASH_REACH && (at[2] - here[2]).abs() <= ASH_REACH && (0.0..=10.0).contains(&(at[1] - here[1])));
         }
         assert_ne!(ash_flakes(here, 7), ash_flakes(here, 8));
+        reset();
+        // Paused or frozen ticks must not enqueue ash particles.
+        assert!(ash_tick_should_skip(true, Some(10)));
+        assert!(ash_tick_should_skip(false, None));
+        assert!(!ash_tick_should_skip(false, Some(10)));
+        assert!(ash_tick_should_skip(false, Some(10)));
+        assert!(!ash_tick_should_skip(false, Some(11)));
         reset();
     }
 }

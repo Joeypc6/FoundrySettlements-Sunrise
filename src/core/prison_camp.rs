@@ -484,7 +484,7 @@ fn guard_kind(culture: Culture, index: u8, total: u8) -> &'static str {
     crate::core::raiders::kind_of(culture, role)
 }
 
-/// Beside the middle, twice as far out where the place itself has a block there.
+/// Beside the middle, preferring open 2-tall cells with solid ground below across all offsets.
 fn guard_spawn_pos(w: &dyn World, origin: Pos, idx: u8) -> Vec3 {
     const OFFSETS: [[i32; 2]; 8] = [
         [0, -2],
@@ -496,10 +496,17 @@ fn guard_spawn_pos(w: &dyn World, origin: Pos, idx: u8) -> Vec3 {
         [1, 1],
         [-1, -1],
     ];
-    let off = OFFSETS[(idx as usize) % OFFSETS.len()];
-    let cell = |k: i32| [origin[0] + k * off[0], origin[1], origin[2] + k * off[1]];
+    let start = (idx as usize) % OFFSETS.len();
     let open = |p: Pos| w.block(p) == BlockView::Air || w.block(p).id().is_some_and(is_replaceable_natural);
-    let at = [cell(1), cell(2)].into_iter().find(|&p| open(p) && open([p[0], p[1] + 1, p[2]])).unwrap_or(cell(1));
+    let cell = |off: [i32; 2], k: i32| [origin[0] + k * off[0], origin[1], origin[2] + k * off[1]];
+    let candidates = (0..OFFSETS.len())
+        .map(|j| OFFSETS[(start + j) % OFFSETS.len()])
+        .flat_map(|off| [cell(off, 1), cell(off, 2)]);
+    let at = candidates
+        .clone()
+        .find(|&p| open(p) && open([p[0], p[1] + 1, p[2]]) && !open([p[0], p[1] - 1, p[2]]))
+        .or_else(|| candidates.clone().find(|&p| open(p) && open([p[0], p[1] + 1, p[2]])))
+        .unwrap_or_else(|| cell(OFFSETS[start], 1));
     [f64::from(at[0]) + 0.5, f64::from(at[1]), f64::from(at[2]) + 0.5]
 }
 

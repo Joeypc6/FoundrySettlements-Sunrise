@@ -666,6 +666,15 @@ fn hut_requests_trade_rows_and_goods_lines_name_items_in_the_viewers_language() 
     let goods = [(traders::SILVER.to_owned(), 5), (stick.to_owned(), 3)].into();
     let line = Txt::from(&crate::core::comms::goods_line(&goods)).render(&tr);
     assert!(line.contains("3 Çubuk") && line.contains("5 ") && !line.contains("stick"), "{line}");
+    // Damaged building repair needs in Orders also render item names in the viewer's language.
+    let origin = f.camp.workplaces[0].origin;
+    let cells = (0..3)
+        .map(|dx| crate::core::damage::Seen { pos: [origin[0] + dx, origin[1], origin[2]], block: "minecraft:oak_log".to_owned(), props: Vec::new(), turned: false })
+        .collect();
+    assert!(f.camp.record_removed_with(origin, cells, crate::core::damage::Cause::Explosion, 1));
+    let Body::Orders(orders) = f.view(Screen::WorkOrders(0), f.camp.owner).0.body else { panic!("expected orders") };
+    let needs = orders.damaged[0].needs.render(&tr);
+    assert!(needs.contains("3 Meşe kütüğü") && !needs.contains("oak_log") && !needs.contains("oak log"), "{needs}");
 }
 
 #[test]

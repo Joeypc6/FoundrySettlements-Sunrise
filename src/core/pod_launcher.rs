@@ -263,7 +263,7 @@ fn gathering() -> Line {
 }
 
 fn no_tube() -> Line {
-    line!("message.foundry_settlements.pod_no_tube", "Build a Launch Tube under the open sky first, within 16 blocks of the settlement's center.")
+    line!("message.foundry_settlements.pod_no_tube", "Build a Launch Tube under the open sky first, within 16 blocks horizontally and 4 vertically of the settlement's center.")
 }
 
 /// The tubes under the open sky, when there are enough for the pods.

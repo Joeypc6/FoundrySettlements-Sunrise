@@ -245,6 +245,17 @@ impl LongShot {
         let host = cx.host();
         let me = cx.mob().entity();
         let foe = lock(&FOES).as_ref().and_then(|f| f.get(&me.id().get()).copied()).and_then(|id| host.entity(id))?;
+        if foe.is_alive(host) != Some(true) {
+            return None;
+        }
+        if let Some(player) = host.living(foe).and_then(|l| l.player(host))
+            && !matches!(player.game_mode(host), Some(GameMode::Survival | GameMode::Adventure))
+        {
+            return None;
+        }
+        if !holds(&quarry_of(me.id().get()), &target(host, foe)) {
+            return None;
+        }
         if host.living(me)?.has_line_of_sight(host, foe) != Some(true) {
             return None;
         }

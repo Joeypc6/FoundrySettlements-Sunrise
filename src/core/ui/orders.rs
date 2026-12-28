@@ -10,7 +10,7 @@ use super::view::Txt;
 use super::wire::{Reader, Writer};
 use crate::core::camp::Camp;
 use crate::core::damage::GhostBlock;
-use crate::core::line::Arg;
+use crate::core::line::{Arg, Line};
 use crate::core::modules::{Request, RequestKind, Scope};
 use crate::core::screens::{Live, asker, request_status};
 use crate::core::work_orders_ui as wo;
@@ -271,7 +271,7 @@ pub fn orders(camp: &Camp, live: &Live, t: &mut Ext) -> Orders {
         let mut items: BTreeMap<String, u32> = BTreeMap::new();
         for g in &ghosts {
             if let Some(item) = g.item.as_ref().filter(|_| !g.turned) {
-                *items.entry(crate::core::modules::item_name(item)).or_default() += 1;
+                *items.entry(item.clone()).or_default() += 1;
             }
         }
         let needs = if items.is_empty() {
@@ -279,7 +279,12 @@ pub fn orders(camp: &Camp, live: &Live, t: &mut Ext) -> Orders {
         } else {
             let mut list: Vec<(String, u32)> = items.into_iter().collect();
             list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-            Txt::lit(list.into_iter().map(|(item, n)| format!("{n} {item}")).collect::<Vec<_>>().join(", "))
+            Txt::from(Line::joined(
+                list.into_iter()
+                    .map(|(item, n)| Line { key: "", en: "%s %s".into(), args: vec![n.to_string().into(), Arg::item(item)] })
+                    .collect(),
+                ", ",
+            ))
         };
         let ordered = camp.ghost_order(building).is_some() || camp.orders.iter().any(|o| !o.done && !o.ghosts && o.origin == building);
         let row = DamagedRow {

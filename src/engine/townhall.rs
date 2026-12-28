@@ -463,6 +463,9 @@ pub(crate) fn found_named(host: &mut dyn ServerHost, uuid: u128, level: LevelRef
         let result = match claims::founding(&list, uuid, pos, &s.rules) {
             Ok(Founding::Hall(i)) => {
                 s.camps[i].hall = Some(pos);
+                if s.camps[i].owner == uuid && s.camps[i].owner_name.is_empty() {
+                    s.camps[i].owner_name = player_name.clone();
+                }
                 Ok((s.camps[i].name.clone(), false))
             }
             Ok(Founding::New) => {

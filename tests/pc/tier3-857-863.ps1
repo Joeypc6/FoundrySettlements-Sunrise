@@ -222,7 +222,9 @@ function Part-Remnant {
         Expect 'they come to blows' $close "$shots pictures"
         Note "state: $(Raid-State)"
         foreach ($n in $names) { Note "${n}: $((Info $n))" }
-        Expect 'no shell broke a block' ((Is-Block '0 -61 8' 'minecraft:grass_block'))
+        $broken = 0
+        foreach ($gx in -2..2) { foreach ($gz in 6..10) { if (-not (Is-Block "$gx -61 $gz" 'minecraft:grass_block')) { $broken++ } } }
+        Expect 'no shell broke a block' ($broken -eq 0) "$broken of 25 impact-area grass blocks broken"
         foreach ($id in $u) { Try-Cmd "damage $id 2000 minecraft:player_attack by @s" }
         Expect 'beaten, the raid is over' (Wait-Until { (Raid-State) -notmatch ' of \d+' } 1200 20) (Raid-State)
         Expect 'none of them is a body or a captive' (@((Read-Camp).raid_ai.fates.downed).Count -eq 0)
@@ -439,7 +441,7 @@ function Part-Console {
         $said = Ask "foundry comms call $($now.name -replace ' ', '_')"
         Expect 'a second one is refused' ($said -match 'still on its way') $said
         Sprint 24000
-        Expect 'the caravan comes' ((Read-Camp).trade.caravan -or (Told 'caravan')) "$(Json (Read-Camp).trade.called)"
+        Expect 'the caravan comes' ([bool]((Read-Camp).trade.caravan) -or ((Chat-Text) -match 'A caravan of .+ came to')) "$(Json (Read-Camp).trade.called)"
         Evidence-Shot 'console-4-caravan-letter'
     }
     Block-Of 'a load by hand' {
@@ -478,7 +480,7 @@ function Part-Aid {
         Expect 'the same ally is tired for two days' ((Ask "foundry comms aid $word") -match 'not long ago')
         $n = @((Read-Camp).factions.list | Where-Object { $_.id -eq $f.id })[0]
         Expect 'it cost 20 goodwill' ([math]::Abs(95 - $n.goodwill - 20) -lt 2) "$($n.goodwill)"
-        Expect 'raiders fall to them' (Wait-Until { (Raid-State) -notmatch ' of 8' -or (Raid-State) -match '[1-9]\d* of' } 2400 40) (Raid-State)
+        Expect 'raiders fall to them' (Wait-Until { $st = Raid-State; ($st -notmatch ' of 8') -or ($st -match '(\d+) of 8' -and [int]$Matches[1] -lt 8) } 2400 40) (Raid-State)
         Say 'foundry raid end' | Out-Null
     }
 }
@@ -943,14 +945,15 @@ function Part-Skies {
         Expect 'it is colder' ($is -lt $was - 3) "$was to $is"
         Camera 0.5 -58 2.5 0 5; Clean-Shot 'skies-2-haze'
     }
-    foreach ($h in @('eerie_hum', 'A dread hum settles', 'dread'), @('calm_wind', 'A soothing hum drifts', 'soothing')) {
+    foreach ($h in @('eerie_hum', 'A dread hum settles', 'dread', 'Dread hum'), @('calm_wind', 'A soothing hum drifts', 'soothing', 'Soothing hum')) {
         Block-Of "the $($h[2]) hum" {
             $was = Info $names[2]
             Fire $h[0] $h[1]
             Ctl wait 260 | Out-Null
             Note "before: $was"; Note "after: $(Info $names[2])"
-            $t = Mood-Of $names[2]
-            Expect 'everybody at home feels it' ($t -match 'hum') $t
+            $moods = @(0..2 | ForEach-Object { Mood-Of $names[$_] })
+            $allFelt = ($moods | Where-Object { $_ -match [regex]::Escape($h[3]) }).Count -eq 3
+            Expect 'everybody at home feels it' $allFelt ($moods -join ' || ')
             Open-Window "foundry menu $($names[2]) mood"; Away; Evidence-Shot "skies-3-$($h[2])"; Close-Windows
         }
     }
@@ -1012,7 +1015,7 @@ function Part-Relic {
                 Cmd "fill $($at[0] - 6) -60 $($at[2] - 4) $($at[0] - 3) -60 $($at[2] + 4) minecraft:poppy" | Out-Null
                 Sprint 1200
                 $left = 0; foreach ($x in ($at[0] - 6)..($at[0] - 3)) { foreach ($z in ($at[2] - 4)..($at[2] + 4)) { if (Is-Block "$x -60 $z" 'minecraft:poppy') { $left++ } } }
-                Expect 'plants round it wither' ($left -lt 36) "$left of 36 poppies left"
+                Expect 'plants round it wither' ($left -le 12) "$left of 36 poppies left"
                 Aim ($mid[0] - 9) -55 ($mid[2] - 9) $mid; Clean-Shot 'relic-hulk-3-blight'
             }
             Aim ($mid[0]) -60 ($mid[2] - 4.5) $mid
