@@ -220,13 +220,22 @@ if ($part -eq '2') {
     }
 
     Run-Group '46 apiary' {
-        $keeper = $names[0]
         Say 'foundry learn husbandry' | Out-Null
         Cmd 'tp @s 14 110 24' | Out-Null
         Finish-Hut 'acacia.beekeeper1' 16 100 24 0 4 100 6 | Out-Null
         Say 'foundry workplaces' | Out-Null
-        Say "foundry hire $keeper ranch" | Out-Null
-        Say "foundry priority $keeper haul 1" | Out-Null
+        # A backstory can rule a kind of work out, so recruit until someone takes both.
+        $keeper = $null
+        $camp = @($names)
+        foreach ($i in 0..5) {
+            if ($i -ge $camp.Count) { $camp += @(Recruit 1)[0] }
+            try {
+                Say "foundry hire $($camp[$i]) ranch" | Out-Null
+                Say "foundry priority $($camp[$i]) haul 1" | Out-Null
+                $keeper = $camp[$i]; break
+            } catch { Note "$($camp[$i]) will not keep bees: $_" }
+        }
+        if (-not $keeper) { throw 'nobody will keep the bees' }
         Cmd "item replace block $chest container.0 with minecraft:glass_bottle 4" | Out-Null
         Cmd "item replace block $chest container.1 with minecraft:bread 32" | Out-Null
         Cmd 'setblock 2 100 16 minecraft:beehive[honey_level=5,facing=south]' | Out-Null
