@@ -283,18 +283,21 @@ if ($part -eq 1) {
         Note (Say "foundry config $rule")
     }
     Cmd 'forceload add 64 -32 128 32' | Out-Null
-    function Stock-At([string] $pos) {
+    # How many of one item a container holds. Stores stack higher than 64, so stacks don't say how much.
+    function Stock-At([string] $pos, [string] $item) {
         $said = (Cmd "data get block $pos Items").chat -join ' '
         $sum = 0
-        foreach ($m in [regex]::Matches($said, '[Cc]ount: (\d+)')) { $sum += [int] $m.Groups[1].Value }
+        foreach ($stack in [regex]::Matches($said, '\{[^{}]*\}')) {
+            if ($stack.Value -match "`"minecraft:$item`"" -and $stack.Value -match 'count: (\d+)') { $sum += [int] $Matches[1] }
+        }
         $sum
     }
-    function Fill-Store([string] $pos) { foreach ($slot in 0..9) { Cmd "item replace block $pos container.$slot with minecraft:cobblestone 64" | Out-Null } }
+    function Fill-Store([string] $pos, [string] $item) { foreach ($slot in 0..9) { Cmd "item replace block $pos container.$slot with minecraft:$item 64" | Out-Null } }
 
     $victim = Join-Home
     foreach ($leg in 'left_leg', 'right_leg') { Say "foundry body set $victim $leg missing" | Out-Null }
     Cmd 'setblock 6 -60 0 minecraft:chest' | Out-Null
-    Fill-Store '6 -60 0'
+    Fill-Store '6 -60 0' 'cobblestone'
     Say 'foundry zone stockpile 6 -60 0 6 -60 0' | Out-Null
     Ctl wait 100 | Out-Null
 
@@ -345,11 +348,13 @@ if ($part -eq 1) {
     $party = @(foreach ($i in 1..3) { $who = Join-Home -Guard; Say "foundry hire $who guard" | Out-Null; $who })
     # Rival's store is an ice box: it is stock without a zone, which only Rival's own people could mark.
     Cmd 'setblock 92 -60 4 foundry_settlements:ice_box' | Out-Null
-    Fill-Store '92 -60 4'
-    Ctl wait 300 | Out-Null
-    $ours = Stock-At '6 -60 0'
-    $theirs = Stock-At '92 -60 4'
-    Note "before the raid: Home's store $ours, Rival's $theirs"
+    Fill-Store '92 -60 4' 'bricks'
+    # What Rival took from Home waited for Rival to have a store: it lands in this one.
+    $arrived = Wait-Until { (Stock-At '92 -60 4' 'cobblestone') -eq 384 } 2400 100
+    Check "what Rival's party took from Home arrives in Rival's store" $arrived
+    $home1 = @((Stock-At '6 -60 0' 'cobblestone'), (Stock-At '6 -60 0' 'bricks'))
+    $rival1 = @((Stock-At '92 -60 4' 'cobblestone'), (Stock-At '92 -60 4' 'bricks'))
+    Note "before the raid (cobblestone, bricks): Home $($home1 -join ', '), Rival $($rival1 -join ', ')"
     foreach ($who in $party) { Note (Answer "foundry pvpraid pick $who") }
     $mark = Mark-Chat
     Note (Answer 'foundry pvpraid launch Rival')
@@ -358,11 +363,13 @@ if ($part -eq 1) {
     Sprint 2500
     Check 'the party comes home' (Heard $mark 'Your raid party is home' 90)
     Ctl wait 200 | Out-Null
-    $ours2 = Stock-At '6 -60 0'
-    $theirs2 = Stock-At '92 -60 4'
-    Note "after the raid: Home's store $ours2, Rival's $theirs2"
-    Check "Rival's store is plundered" ($theirs2 -lt $theirs)
-    Check "the loot arrives in Home's store" (($ours2 - $ours) -eq ($theirs - $theirs2) -and $ours2 -gt $ours)
+    $home2 = @((Stock-At '6 -60 0' 'cobblestone'), (Stock-At '6 -60 0' 'bricks'))
+    $rival2 = @((Stock-At '92 -60 4' 'cobblestone'), (Stock-At '92 -60 4' 'bricks'))
+    Note "after the raid (cobblestone, bricks): Home $($home2 -join ', '), Rival $($rival2 -join ', ')"
+    $lost = @(($rival1[0] - $rival2[0]), ($rival1[1] - $rival2[1]))
+    $gained = @(($home2[0] - $home1[0]), ($home2[1] - $home1[1]))
+    Check "Rival's store is plundered" (($lost[0] + $lost[1]) -gt 0)
+    Check "the loot arrives in Home's store, item for item" ($gained[0] -eq $lost[0] -and $gained[1] -eq $lost[1] -and ($gained[0] + $gained[1]) -gt 0)
     Go 3 -58 3 135 30
     Cmd "data get block 6 -60 0 Items" | Out-Null
     Evidence-Shot 'pvp85-loot-home'
