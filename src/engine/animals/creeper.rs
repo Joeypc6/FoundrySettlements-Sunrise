@@ -8,7 +8,7 @@ use crate::core::permissions::Action;
 use crate::engine::state::{State, try_with_state};
 use super::volatile_oil::{bypasses, fire_setting, shielded};
 use mod_api::*;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Mutex, RwLock};
 
 struct DeathBlast {
@@ -27,10 +27,25 @@ struct SwellBody {
     powered: bool,
 }
 
+/// What a creeper's body keeps. Sunrise takes an exploding creeper out of the level before any hook of its blast, so it is noted beforehand.
+#[derive(Clone, Default)]
+struct Seen {
+    name: Option<Text>,
+    powered: bool,
+}
+
+const LOOK_EVERY: u64 = 10;
+const SEEN_MAX: usize = 1024;
+
+static SEEN: Mutex<BTreeMap<u32, Seen>> = Mutex::new(BTreeMap::new());
 static SETTINGS: RwLock<Option<Settings>> = RwLock::new(None);
 static DEATHS: Mutex<VecDeque<DeathBlast>> = Mutex::new(VecDeque::new());
 static SWELLS: Mutex<VecDeque<SwellBody>> = Mutex::new(VecDeque::new());
 static BURNING: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+fn seen() -> std::sync::MutexGuard<'static, BTreeMap<u32, Seen>> {
+    SEEN.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn settings() -> Settings {
     SETTINGS.read().unwrap_or_else(|e| e.into_inner()).unwrap_or_default()
@@ -151,21 +166,55 @@ pub fn griefing(host: &dyn Host, event: &mut EntityMobGriefingEvent) {
 }
 
 /// K1.
-pub fn explosion_start(host: &mut dyn ServerHost, event: &mut ExplosionStartEvent<'_>) -> Flow {
-    let blast = event.explosion;
-    let rules = settings();
-    if !core::keeps_body(&rules) || blast.dimension != DimensionKey::OVERWORLD || blast.damage_type == BURST {
-        return Flow::Continue;
+pub fn joined(entity: EntityRef, kind: &str) {
+    let mut seen = seen();
+    if kind == KIND && seen.len() < SEEN_MAX {
+        seen.entry(entity.id().get()).or_default();
     }
-    let Some(entity) = blast.source else { return Flow::Continue };
-    if !is_creeper(&*host, entity) || super::table::get(entity.id().get()).corpse || entity.is_alive(&*host) != Some(true) {
-        return Flow::Continue;
+}
+
+/// Renames and lightning are picked up here; a creeper that has gone is forgotten.
+fn look(host: &mut dyn ServerHost) {
+    let ids: Vec<u32> = seen().keys().copied().collect();
+    for id in ids {
+        let Some(entity) = host.entity(id) else {
+            seen().remove(&id);
+            continue;
+        };
+        let name = entity.custom_name(&*host).ok().flatten();
+        let powered = powered(host, entity);
+        seen().insert(id, Seen { name, powered });
     }
-    let Some(at) = entity.position(&*host) else { return Flow::Continue };
-    let name = entity.custom_name(&*host).ok().flatten();
-    let powered = powered(host, entity);
-    push(&SWELLS, SwellBody { id: entity.id().get(), at, name, powered });
+}
+
+/// The body a creeper's own blast leaves, from what was noted: the creeper itself cannot be asked any more.
+fn swell_body(blast: &ExplosionStart<'_>) -> Option<SwellBody> {
+    if blast.dimension != DimensionKey::OVERWORLD || blast.damage_type == BURST {
+        return None;
+    }
+    let id = blast.source?.id().get();
+    let noted = seen().get(&id).cloned()?;
+    (!super::table::get(id).corpse).then_some(SwellBody { id, at: blast.center, name: noted.name, powered: noted.powered })
+}
+
+/// K1.
+pub fn explosion_start(_host: &mut dyn ServerHost, event: &mut ExplosionStartEvent<'_>) -> Flow {
+    if let Some(body) = swell_body(event.explosion) {
+        push(&SWELLS, body);
+    }
     Flow::Continue
+}
+
+fn spares(rules: &Settings, swells: &VecDeque<SwellBody>, center: [f64; 3]) -> bool {
+    core::swell_spares_blocks(rules, false, 1.0) && swells.iter().any(|body| body.at == center)
+}
+
+/// K1: the griefing question is never asked for a creeper that has already left the level, so its blocks are taken off the list.
+pub fn detonate(event: &mut ExplosionDetonateEvent<'_>) {
+    let swells = SWELLS.lock().unwrap_or_else(|e| e.into_inner());
+    if event.dimension == "minecraft:overworld" && spares(&settings(), &swells, event.center) {
+        event.blocks.clear();
+    }
 }
 
 fn lay_body(host: &mut dyn ServerHost, level: LevelRef, body: SwellBody) {
@@ -210,7 +259,7 @@ fn burst(host: &mut dyn ServerHost, level: LevelRef, state: &State, death: Death
 }
 
 /// K1.
-pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, _now: u64) {
+pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = Some(Settings::of(&state.rules));
     if host.level(crate::engine::DIMENSION) != Some(level) {
         return;
@@ -225,6 +274,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     }
     for death in take(&DEATHS) {
         burst(host, level, state, death);
+    }
+    if now % LOOK_EVERY == 0 {
+        look(host);
     }
 }
 
@@ -243,12 +295,47 @@ pub fn reset() {
     *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = None;
     DEATHS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SWELLS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    seen().clear();
     BURNING.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mod_api::prelude::EntitiesHost;
+    use mod_api::testing::FakeHost;
+
+    #[test]
+    fn a_creeper_already_out_of_the_level_still_leaves_a_body() {
+        let mut fake = FakeHost::new();
+        fake.level.entity(9_071, KIND);
+        let creeper = fake.entity(9_071).expect("in the level");
+        joined(creeper, KIND);
+        let blast = |source| ExplosionStart {
+            dimension: DimensionKey::OVERWORLD,
+            center: [4.5, 100.0, 4.5],
+            radius: 3.0,
+            fire: false,
+            interaction: BlockInteraction::Destroy,
+            damage_type: "minecraft:player_explosion",
+            source,
+            owner: None,
+        };
+        let body = swell_body(&blast(Some(creeper))).expect("a body for the creeper");
+        assert_eq!((body.id, body.at), (9_071, [4.5, 100.0, 4.5]));
+        fake.level.entity(9_072, "minecraft:tnt");
+        assert!(swell_body(&blast(fake.entity(9_072))).is_none());
+    }
+
+    #[test]
+    fn a_swell_blast_keeps_its_blocks_only_when_the_rule_says_so() {
+        let swells = VecDeque::from([SwellBody { id: 1, at: [4.5, 100.0, 4.5], name: None, powered: false }]);
+        let mut rules = Settings { animals: true, creeper_swell_block_damage: false, ..Default::default() };
+        assert!(spares(&rules, &swells, [4.5, 100.0, 4.5]));
+        assert!(!spares(&rules, &swells, [8.5, 100.0, 4.5]));
+        rules.creeper_swell_block_damage = true;
+        assert!(!spares(&rules, &swells, [4.5, 100.0, 4.5]));
+    }
 
     #[test]
     fn a_nether_or_butchered_creeper_does_not_blast() {
