@@ -172,8 +172,8 @@ if ($part -eq 1) {
 
     # The other way round: Home's guard sets out against Rival and is called back. Another raid is refused, first for
     # Home's own cooldown, and with that one off for Rival's.
+    # Still picked from the start of the run: `pick` again would take the guard off the party.
     Note (Answer "foundry hire $guard guard")
-    Note (Answer "foundry pvpraid pick $guard")
     Note (Answer 'foundry pvpraid launch Rival')
     Ctl wait 100 | Out-Null
     Note (Answer 'foundry pvpraid recall')
