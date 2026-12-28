@@ -46,6 +46,8 @@ pub(super) struct Shown {
     pub wounds: Vec<u16>,
     /// As `citizens::encode_bleed` puts it.
     pub bleed: u8,
+    /// As `citizens::limbs_of` puts them: what is missing or fitted.
+    pub limbs: Vec<u8>,
 }
 
 pub(super) fn shown_of(body: &Body) -> Shown {
@@ -53,6 +55,7 @@ pub(super) fn shown_of(body: &Body) -> Shown {
         limp: super::citizens::encode_limp(body),
         wounds: super::wound_wire::encode_body(body),
         bleed: super::citizens::encode_bleed(body),
+        limbs: super::citizens::limbs_of(body),
     }
 }
 
@@ -441,5 +444,11 @@ mod tests {
         let leg = wounds.body.find(Kind::Leg, Side::Right).unwrap();
         wounds.body.hurt(leg, 15.0, Damage::Stab);
         assert!(shown_of(&wounds.body).limp != 0);
+        // A leg that is gone is sent, so that a resident is not drawn with it.
+        wounds.body.force_state(leg, State::Missing);
+        let sig = crate::core::body_look::decode(&shown_of(&wounds.body).limbs);
+        let dims = crate::core::body_look::dims(&sig);
+        assert_eq!(dims.leg[0], crate::core::body_look::Len::Hidden, "the right leg");
+        assert_ne!(dims.leg[1], crate::core::body_look::Len::Hidden, "the left leg stays");
     }
 }

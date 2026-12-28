@@ -1835,7 +1835,7 @@ fn looks(host: &mut dyn ServerHost, level: LevelRef, time: u64) -> Looks {
             }
         }
         // #219-#224: faction colony NPCs show their wounds too; the rest of their look stays the default one.
-        all.extend(super::raider_body::wounded_npcs().into_iter().map(|(id, shown)| Look { limp: shown.limp, wounds: super::wound_wire::of_person(shown.wounds, host.entity(id).and_then(|e| e.uuid(host)).unwrap_or(u128::from(id))), bleed: shown.bleed, ..default_look(id) }));
+        all.extend(super::raider_body::wounded_npcs().into_iter().map(|(id, shown)| Look { limp: shown.limp, wounds: super::wound_wire::of_person(shown.wounds, host.entity(id).and_then(|e| e.uuid(host)).unwrap_or(u128::from(id))), bleed: shown.bleed, limbs: shown.limbs, ..default_look(id) }));
         Looks { all }
     })
 }
