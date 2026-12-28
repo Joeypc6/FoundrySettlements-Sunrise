@@ -58,8 +58,24 @@ pub fn decode(kind: &str, json: &Value) -> Option<Decoded> {
     Some(decoded)
 }
 
+/// A field for something colonists cannot put into a machine, anywhere in the recipe.
+fn needs_more_than_items(json: &Value) -> bool {
+    match json {
+        Value::Object(fields) => fields.iter().any(|(key, value)| {
+            let key = key.to_ascii_lowercase();
+            key.contains("fluid") || key.contains("catalyst") || needs_more_than_items(value)
+        }),
+        Value::Array(list) => list.iter().any(needs_more_than_items),
+        _ => false,
+    }
+}
+
 /// A recipe type only a machine row names, read by the common field names; one item where no count is said.
-pub fn generic(json: &Value) -> Decoded {
+/// `None`: it names a fluid or a catalyst, so its items alone would never make the machine produce.
+pub fn generic(json: &Value) -> Option<Decoded> {
+    if needs_more_than_items(json) {
+        return None;
+    }
     let mut decoded = empty(None);
     let find = |names: [&str; 2]| names.iter().find_map(|&name| json.get(name));
     let amount = |v: &Value| v.get("count").map_or(Some(1), Value::as_u64);
@@ -85,7 +101,7 @@ pub fn generic(json: &Value) -> Decoded {
     }
     decoded.time_ticks = find(["time", "processing_time"]).or_else(|| find(["cooking_time", "cookingtime"])).and_then(Value::as_u64);
     decoded.energy = json.get("energy").and_then(Value::as_u64);
-    decoded
+    Some(decoded)
 }
 
 impl Decoded {

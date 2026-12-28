@@ -1124,8 +1124,9 @@ fn extract_using(
         if result.station.as_ref().is_none_or(|s| table.row(&s.0).is_none()) {
             result.station = Some(BlockId(block.to_owned()));
         }
-        if result.inputs.is_none() && let Some(json) = core_json(&recipe.json) {
-            let decoded = crate::core::recipes::mod_decode::generic(&json);
+        if result.inputs.is_none()
+            && let Some(decoded) = core_json(&recipe.json).and_then(|json| crate::core::recipes::mod_decode::generic(&json))
+        {
             mod_decoded = true;
             result.inputs = Some(decoded.inputs);
             result.outputs = Some(decoded.outputs);

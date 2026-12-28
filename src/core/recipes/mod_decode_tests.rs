@@ -392,7 +392,8 @@ fn generator_fuel_and_living_downgrade_make_no_item() {
 #[test]
 fn a_machine_rows_recipe_is_read_by_the_common_field_names() {
     let d = generic(&json!({"ingredients": ["test:clay", {"ingredient": "#test:sand", "count": 2}],
-        "results": [{"id": "test:brick", "count": 3}, {"item": "test:ash", "chance": 0.5}], "time": 40, "energy": 9}));
+        "results": [{"id": "test:brick", "count": 3}, {"item": "test:ash", "chance": 0.5}], "time": 40, "energy": 9}))
+    .unwrap();
     assert_eq!(
         inputs(&d),
         [
@@ -403,9 +404,20 @@ fn a_machine_rows_recipe_is_read_by_the_common_field_names() {
     assert_eq!(outputs(&d), [(item("test:brick"), Some(3)), (item("test:ash"), Some(1))]);
     assert_eq!((d.outputs[1].chance, d.time_ticks, d.energy), (Some(0.5), Some(40), Some(9)));
     // `ingredient` is one slot: a list there is a choice.
-    let d = generic(&json!({"ingredient": ["test:clay", "test:mud"], "result": "test:brick"}));
+    let d = generic(&json!({"ingredient": ["test:clay", "test:mud"], "result": "test:brick"})).unwrap();
     assert_eq!(inputs(&d).len(), 1);
     assert_eq!(outputs(&d), [(item("test:brick"), Some(1))]);
-    let d = generic(&json!({}));
+    let d = generic(&json!({})).unwrap();
     assert_eq!((&d.inputs[0].ingredient, &d.outputs[0].ingredient), (&Ingredient::Unknown, &Ingredient::Unknown));
+}
+
+#[test]
+fn a_recipe_that_needs_a_fluid_or_a_catalyst_is_left_unread() {
+    for json in [
+        json!({"ingredients": ["test:clay"], "fluid_input": {"fluid": "minecraft:water"}, "result": "test:brick"}),
+        json!({"ingredients": ["test:clay"], "catalyst": {"item": "test:seed"}, "result": "test:brick"}),
+        json!({"inputs": [{"item": "test:clay"}, {"fluidTag": "c:water"}], "result": "test:brick"}),
+    ] {
+        assert_eq!(generic(&json), None, "{json}");
+    }
 }
