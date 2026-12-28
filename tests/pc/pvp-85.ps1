@@ -417,7 +417,7 @@ if ($part -eq 1) {
     Check "Home's party set out" (Heard $mark 'Your raid party set out for Rival' 10)
 
     # The attacker's side of the map marker, before any sprint.
-    Go 30 -60 0 -90 0
+    Go 30 -60 14 -90 0
     Ctl wait 200 | Out-Null
     Evidence-Shot 'pvp85-r-attacker-minimap'
     Cmd 'frontier map' | Out-Null
@@ -444,22 +444,27 @@ if ($part -eq 1) {
     Check 'the party comes home' (Heard $mark 'Your raid party is home' 60)
     Ctl wait 400 | Out-Null
 
-    $reply = Answer "foundry ransom demand $rivalName 5"
-    Note "ransom demand: $reply"
-    Check "Home holds Rival's colonist and asks a price for it" ($reply -notmatch 'refused|No captive|not held|no such')
+    Check "Rival's colonist is locked in a cell of Home's" (Told-Since $mark "$rivalName was locked in a cell")
+    $asked = Mark-Chat
+    Note (Answer "foundry ransom demand $rivalName 5")
+    Check 'Home asks a price for the captive' (Heard $asked "Demanded 5 silver for $rivalName" 10)
     foreach ($who in $party) {
         $said = Answer "foundry thoughts $who"
         Note "${who}: $said"
-        if ($who -eq $party[0]) { Check 'the raid that paid off is in the mood' ($said -match 'Our raid paid off') }
+        if ($who -eq $party[-1]) { Check 'the raid that paid off is in the mood' ($said -match 'Our raid paid off') }
     }
-    $at = Entity-Pos "@e[type=foundry_settlements:colonist,name=$rivalName,limit=1,sort=nearest]"
+    # A colonist of Home can have the captive's name: only Home's own carry fs_home.
+    $at = Entity-Pos "@e[type=foundry_settlements:colonist,name=$rivalName,tag=!fs_home,limit=1]"
     Note "the captive stands at $at"
     Check 'the captive is in the prison hut' ($at -and [math]::Abs($at[0] - 16) -le 9 -and [math]::Abs($at[2]) -le 9)
     if ($at) {
         Cmd 'gamemode spectator' | Out-Null
-        Aim ($at[0] - 1.6) ($at[1] - 0.4) ($at[2] - 1.6) @($at[0], ($at[1] + 0.8), $at[2])
+        Aim ($at[0] - 1.3) ($at[1] - 0.2) ($at[2] - 1.3) @($at[0], ($at[1] + 0.8), $at[2])
         Ctl wait 40 | Out-Null
         Clean-Shot 'pvp85-captive-in-prison'
+        Aim ($at[0] + 1.3) ($at[1] - 0.2) ($at[2] + 1.3) @($at[0], ($at[1] + 0.8), $at[2])
+        Ctl wait 40 | Out-Null
+        Clean-Shot 'pvp85-captive-in-prison-other-side'
         Cmd 'gamemode creative' | Out-Null
     }
 } elseif ($part -eq 5) {
