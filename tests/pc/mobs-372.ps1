@@ -189,7 +189,6 @@ Note "phantom wait: $((Game-Time) - $from) ticks, $($phantoms.Count) phantom(s)"
 Try-Cmd 'tick sprint stop'
 Check 'sleepless colonist draws a phantom' ($phantoms.Count -gt 0)
 
-$script:seenPhantom = $false
 # The dive: the nearest the phantom gets to the colonist, and the health it takes, per player mode.
 function Watch-Dive([string] $mode) {
     Try-Cmd "gamemode $mode"
@@ -204,13 +203,6 @@ function Watch-Dive([string] $mode) {
         $near = @(Entities 'minecraft:phantom')
         if (-not $c -or -not $near) { continue }
         foreach ($ph in $near) { $min = [math]::Min($min, (Gap $ph.pos $c[0].pos)) }
-        # Late in the sprint backlog the client shows old scenes, so the picture waits for a few seconds of play.
-        if ($poll -ge 40 -and -not $script:seenPhantom -and (Gap $near[0].pos $c[0].pos) -lt 14) {
-            $script:seenPhantom = $true
-            $p = $near[0].pos
-            Ctl look-at $p[0] $p[1] $p[2] | Out-Null
-            Evidence-Shot '40-phantom'
-        }
         if ((Say "foundry body list $name") -match 'health (\d+)%' -and [int] $Matches[1] -lt 100) { $hurt = $true; break }
     }
     Note "$mode player: nearest phantom $([math]::Round($min, 1)) blocks, colonist hurt $hurt"
@@ -218,8 +210,14 @@ function Watch-Dive([string] $mode) {
 }
 $watched = @(Watch-Dive 'survival')[-1]
 Check 'phantom dives with a survival player in sight' ($watched.hurt -or $watched.near -lt 3)
-Evidence-Shot '41-dive-survival'
 $alone = @(Watch-Dive 'creative')[-1]
+# Only now: the client lags far behind the server for a while after a sprint, and an earlier picture shows old scenes.
+$phantoms = @(Entities 'minecraft:phantom')
+if ($phantoms) {
+    $p = $phantoms[0].pos
+    Ctl look-at $p[0] $p[1] $p[2] | Out-Null
+    Evidence-Shot '40-phantom'
+}
 # Sunrise tests the selected player instead of the phantom's own target; this line stays FAIL until that is fixed.
 Check 'phantom dives with no survival player (Sunrise phantom can_attack)' ($alone.hurt -or $alone.near -lt 3)
 

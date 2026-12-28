@@ -325,7 +325,7 @@ pub fn decode(value: &serde_json::Value) -> Option<AnimalDef> {
 
 /// Players, colonists and Foundry raiders are never tameable animals (spec 1.3).
 pub fn is_refused_kind(kind: &str) -> bool {
-    kind == "minecraft:player" || kind == "foundry_settlements:colonist" || crate::core::raiders::unit_id(kind).is_some()
+    kind == "minecraft:player" || kind == "foundry_settlements:colonist" || crate::core::raiders::is_people(kind)
 }
 
 /// A kind some other mod added: neither vanilla nor Foundry's own.

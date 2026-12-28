@@ -162,7 +162,7 @@ pub fn forbidden_kind(kind: &str) -> bool {
     matches!(
         kind,
         "minecraft:player" | "foundry_settlements:colonist" | "minecraft:ender_dragon" | "minecraft:wither" | "minecraft:warden"
-    ) || crate::core::raiders::unit_id(kind).is_some()
+    ) || crate::core::raiders::is_people(kind)
 }
 
 pub fn forbidden_tag(tag: &str) -> bool {

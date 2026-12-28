@@ -370,3 +370,11 @@ fn a_slot_the_block_lacks_is_told_once() {
     assert_eq!(new_bad_slots(&mut told, "test:kiln", &[0, 3, 7], 3), [] as [u32; 0]);
     assert_eq!(new_bad_slots(&mut told, "test:oven", &[3], 3), [3]);
 }
+
+#[test]
+fn a_row_listing_a_slot_the_block_lacks_is_not_read() {
+    let (mut host, ..) = fixture();
+    let machine = Slots::new(vec![slot(None, 0, false, 64), slot(None, 0, false, 64)]);
+    assert!(Listed::whole(&mut host, &machine, &[0, 1]).is_some());
+    assert!(Listed::whole(&mut host, &machine, &[0, 2]).is_none());
+}
