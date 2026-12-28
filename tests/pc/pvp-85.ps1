@@ -1,7 +1,8 @@
 # Colony against colony (#85) with one player, dot-sourced by the maintainer's game driver in a fresh superflat world.
 # The player's colony "Home" is raided by "Rival", a colony of another owner made by /foundry debug. One run per part
 # ($env:PVP_PART), each under 10 minutes.
-#   1: refused declarations, warning, camp, preparation, march, ladders, the fight, shelter, rally, beaten back.
+#   1: refused declarations, warning, camp, preparation, march, ladders, the fight, shelter, rally, beaten back,
+#      and both raid cooldowns.
 #   2: a hut door broken (repair ghost), the stores sacked and plundered, a downed colonist carried off, arson off and on.
 # Not covered, needs a second player: the attacker's own messages, loot arriving at its stores, ransom between players.
 
@@ -168,6 +169,20 @@ if ($part -eq 1) {
     Ctl wait 20 | Out-Null
     Evidence-Shot 'pvp85-mood-after'
     Ctl close | Out-Null
+
+    # The other way round: Home's guard sets out against Rival and is called back. Another raid is refused, first for
+    # Home's own cooldown, and with that one off for Rival's.
+    Note (Answer "foundry hire $guard guard")
+    Note (Answer "foundry pvpraid pick $guard")
+    Note (Answer 'foundry pvpraid launch Rival')
+    Ctl wait 100 | Out-Null
+    Note (Answer 'foundry pvpraid recall')
+    Cmd 'tick sprint 1500' | Out-Null
+    Ctl wait 100 | Out-Null
+    Note "$(Say "foundry info $guard")"
+    Refused 'a second raid is refused during the attacker cooldown' 'foundry pvpraid launch Rival' 'still on its outgoing raid cooldown'
+    Say 'foundry config pvp_attacker_cooldown_hours 0' | Out-Null
+    Refused 'the raided colony is protected by the target cooldown' 'foundry pvpraid launch Rival' 'protected by its recent raid cooldown'
 
     # Rival's owner is never online: with no grace left the colony is protected.
     Say 'foundry config pvp_offline_grace_minutes 0' | Out-Null
