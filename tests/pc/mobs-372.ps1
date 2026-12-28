@@ -31,6 +31,14 @@ Cmd 'tick sprint 24600' | Out-Null
 while ((Game-Time) -le 24500 -and $sprint.Elapsed.TotalSeconds -lt 240) { Ctl wait 40 | Out-Null }
 Try-Cmd 'tick sprint stop'
 Note "world age $(Game-Time) ticks after $([int] $sprint.Elapsed.TotalSeconds) s of sprint"
+# The client is far behind after a sprint and does not see what is summoned next, so it rejoins.
+foreach ($try in 1..3) { try { Ctl pause | Out-Null; break } catch { if ($try -eq 3) { throw }; Ctl wait 20 | Out-Null } }
+Ctl click-button 'Save and Quit' | Out-Null
+Ctl wait-for screen title --timeout 120 | Out-Null
+Ctl open $world | Out-Null
+Ctl wait-for screen playing --timeout 120 | Out-Null
+Ctl wait-ready | Out-Null
+Ctl wait 100 | Out-Null
 
 Say 'foundry found MobTest' | Out-Null
 $joined = Say 'foundry recruit'
