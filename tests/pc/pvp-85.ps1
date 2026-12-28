@@ -469,36 +469,43 @@ if ($part -eq 1) {
     }
 } elseif ($part -eq 5) {
     foreach ($rule in 'pvp_allow_kidnap false', 'pvp_allow_arson false', 'raid_break_blocks true', 'pvp_target_cooldown_hours 0') { Note (Say "foundry config $rule") }
-    # A store in a shell of cobblestone, floor and roof too: no door to break and nowhere for a ladder to lead.
-    Cmd 'fill 6 -61 -2 10 -57 2 cobblestone hollow' | Out-Null
+    # A store in a shell of cobblestone, floor and roof too: no door to break, and walls farther from the chest than a
+    # party can sack it from. A copy of the shell, beside it, is what the walls are compared with.
+    Cmd 'fill 1 -61 -7 15 -52 7 cobblestone hollow' | Out-Null
     Cmd 'setblock 8 -60 0 minecraft:chest' | Out-Null
     foreach ($slot in 0..9) { Cmd "item replace block 8 -60 0 container.$slot with minecraft:bricks 64" | Out-Null }
     Say 'foundry zone stockpile 8 -60 0 8 -60 0' | Out-Null
+    Cmd 'clone 1 -61 -7 15 -52 7 1 -61 30' | Out-Null
+    function Wall-Broken {
+        foreach ($wall in '1 -60 -7 1 -53 7 1 -60 30', '15 -60 -7 15 -53 7 15 -60 30', '2 -60 -7 14 -53 -7 2 -60 30', '2 -60 7 14 -53 7 2 -60 44') {
+            try { Cmd "execute if blocks $wall all" | Out-Null } catch { return $true }
+        }
+        $false
+    }
+    function Chest-Stacks { [regex]::Matches("$((Cmd 'data get block 8 -60 0 Items').chat -join ' ')", 'count: 64').Count }
     $resident = Join-Home
     Ctl wait 100 | Out-Null
 
     # Subtitles show the horn: the driver plays every sound silent, so turn these two up a little.
     Ctl options-set showSubtitles true | Out-Null
-    foreach ($cat in 'soundCategory_master', 'soundCategory_record') { try { Ctl options-set $cat 0.05 | Out-Null } catch { Note "setup: $cat $_" } }
-    $before = [regex]::Matches("$((Cmd 'data get block 8 -60 0 Items').chat -join ' ')", 'count: 64').Count
-    Go 0 -60 -6 0 10
+    foreach ($cat in 'soundCategory_master', 'soundCategory_hostile') { try { Ctl options-set $cat 0.05 | Out-Null } catch { Note "setup: $cat $_" } }
+    $before = Chest-Stacks
+    Go 0 -60 -12 0 10
     Ctl wait 40 | Out-Null
     $mark = Mark-Chat
     Note (Say 'foundry debug pvpraid Rival 3')
     Ctl wait 15 | Out-Null
     Evidence-Shot 'pvp85-horn-subtitle'
     Check 'the defender is warned that a party set out' (Heard $mark 'has sent a raid party against Home' 30)
-    Note "stacks in the walled store before: $before"
+    Check 'the walls stand before the party is there' (-not (Wall-Broken))
     Watch-Home
     $broken = $false
-    foreach ($leg in 1..12) {
-        Sprint 600
-        $open = Is-Block '6 -60 0' 'minecraft:air'
-        foreach ($spot in '10 -60 0', '8 -60 -2', '8 -60 2', '6 -59 0', '10 -59 0', '8 -59 -2', '8 -59 2') { if (Is-Block $spot 'minecraft:air') { $open = $true } }
-        if ($open) { $broken = $true; break }
+    foreach ($leg in 1..16) {
+        Sprint 400
+        if (Wall-Broken) { $broken = $true; break }
     }
     Check 'the party breaks into the walled store' $broken
-    Go 8 -52 -10 0 40
+    Go -10 -50 -18 -55 25
     Ctl wait 60 | Out-Null
     Evidence-Shot 'pvp85-wall-broken'
     Watch-Home
@@ -508,5 +515,6 @@ if ($part -eq 1) {
         if ($said -match 'Raiders broke us|We held off the raid') { break }
     }
     Note "${resident}: $said"
+    Note "stacks in the walled store before and after: $before, $(Chest-Stacks)"
     Check "the raid's end is in the defender's mood" ($said -match 'Raiders broke us|We held off the raid')
 }
