@@ -327,10 +327,8 @@ try {
     Look-Colonist 2.2 0 90 '82-guard-left-side'
     Look-Colonist -1.6 1.6 -135 '83-guard-front-right'
     # #496: the same colonist with every shape and the bows in the hand. An item can be taken from the hand meanwhile, so it gets three tries.
-    # Not vanilla's spear: the mod does not count it as a weapon (`is_combat_weapon`), and it was gone from the hand every time.
-    $melee = @($held | Where-Object { $_ -ne 'minecraft:iron_spear' })
-    $row = $melee + 'minecraft:bow' + @($bows | ForEach-Object { Bow-Item $_ })
-    $names = @($melee | ForEach-Object { $_.Split(':')[1] }) + 'bow' + $bows
+    $row = $held + 'minecraft:bow' + @($bows | ForEach-Object { Bow-Item $_ })
+    $names = @($held | ForEach-Object { $_.Split(':')[1] }) + 'bow' + $bows
     $missing = @(for ($i = 0; $i -lt $row.Count; $i++) {
         $has = $false
         foreach ($try in 1..3) {

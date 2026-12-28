@@ -1,6 +1,6 @@
 # Material weapons and bows in use (#237, #497)
 
-Not run yet. Write the result and screenshots on the issue. Scripted: `tests/pc/weapons-237.ps1` (parts 1 to 3, about 5 to 9 minutes).
+Scripted run 2026-12-25 (r-weapons-3, patched engine): 12 of 12 checks pass. Scripted: `tests/pc/weapons-237.ps1` (parts 1 to 3, about 5 to 9 minutes).
 
 Operator, new superflat creative world, English. `/time set noon`, `/gamerule advance_time false`, `/gamerule spawn_mobs false`.
 
