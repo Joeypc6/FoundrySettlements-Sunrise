@@ -99,6 +99,7 @@ function Run-Group([string] $name, [int] $need, [scriptblock] $body) {
     try { & $body } catch { Note "group $name stopped: $_" }
     finally {
         try {
+            try { Ctl click-button 'Respawn' | Out-Null; Ctl wait 20 | Out-Null } catch { }
             Ctl close | Out-Null
             Cmd 'gamemode creative' | Out-Null
             Try-Cmd 'difficulty easy'
@@ -230,6 +231,8 @@ if ($part -eq 1) {
         Beside-Tag 't_spider' 3
         Cmd 'gamemode survival' | Out-Null
         Heal
+        # A released spider goes on until the player is dead, and the death screen would stop every later step.
+        Cmd 'effect give @s minecraft:resistance 30 3 true' | Out-Null
         $low = Lowest 400
         Note "released $released, then lowest health $low"
         $checks['128 released, it hunts again'] = $released -and $low -lt 20
