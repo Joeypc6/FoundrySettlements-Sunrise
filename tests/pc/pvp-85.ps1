@@ -389,16 +389,14 @@ if ($part -eq 1) {
     # Home may only raid a colony that has opted in, and /foundry debug opts Rival in by sending its party: let it go
     # there and back before Home has anything to take.
     $mark = Mark-Chat
-    Note (Say 'foundry debug pvpraid Rival 1')
+    Note (Say 'foundry debug pvpraid Rival 4')
     Watch-Home
     Sprint 3000
     Sprint 3000
     Cmd 'gamemode creative' | Out-Null
     Go 0 -60 0
     Ctl wait 200 | Out-Null
-    Cmd 'tag @e[type=foundry_settlements:colonist,x=96,y=-60,z=0,distance=..40,limit=1,sort=nearest] add fs_rival' | Out-Null
-    $rivalName = [regex]::Match("$((Cmd 'data get entity @e[tag=fs_rival,limit=1] Pos').chat -join ' ')", '^(\w+)').Groups[1].Value
-    Note "Rival's colonist: $rivalName"
+    Cmd 'tag @e[type=foundry_settlements:colonist,x=96,y=-60,z=0,distance=..40] add fs_spare' | Out-Null
     Cmd 'setblock 92 -60 4 foundry_settlements:ice_box' | Out-Null
     foreach ($slot in 0..9) { Cmd "item replace block 92 -60 4 container.$slot with minecraft:bricks 64" | Out-Null }
 
@@ -431,13 +429,31 @@ if ($part -eq 1) {
     Sprint 400
     function Rival-Down { (Count-Entity '@e[tag=fs_rival,tag=foundry_laid_down]') -gt 0 }
     $down = $false
-    # Cold bites only hands, feet and the face, so it puts the colonist down and never kills.
-    foreach ($blow in 1..40) {
-        Try-Cmd 'data merge entity @e[tag=fs_rival,limit=1] {Health:20f}'
-        Try-Cmd 'damage @e[tag=fs_rival,limit=1] 6 minecraft:freeze'
-        Ctl wait 30 | Out-Null
-        if (Rival-Down) { $down = $true; break }
+    # Which part a blow finds is chance, and one can kill: the next of Rival's people is tried then. The blows come
+    # from something on the ground, so that most of them find the legs.
+    $rivalName = ''
+    foreach ($try in 1..5) {
+        if (-not (Count-Entity '@e[tag=fs_spare]')) { break }
+        Cmd 'tag @e[tag=fs_spare,limit=1] add fs_rival' | Out-Null
+        Cmd 'tag @e[tag=fs_rival] remove fs_spare' | Out-Null
+        $rivalName = [regex]::Match("$((Cmd 'data get entity @e[tag=fs_rival,limit=1] Pos').chat -join ' ')", '^(\w+)').Groups[1].Value
+        $feet = Entity-Pos '@e[tag=fs_rival,limit=1]'
+        Cmd "summon minecraft:armor_stand $($feet[0]) $($feet[1]) $($feet[2]) {Marker:1b,Invisible:1b,Tags:[`"fs_low`"]}" | Out-Null
+        foreach ($blow in 1..25) {
+            if (-not (Count-Entity '@e[tag=fs_rival]')) { break }
+            Try-Cmd 'data merge entity @e[tag=fs_rival,limit=1] {Health:20f}'
+            Try-Cmd 'damage @e[tag=fs_rival,limit=1] 6 minecraft:mob_attack by @e[tag=fs_low,limit=1]'
+            Ctl wait 30 | Out-Null
+            if (Rival-Down) { $down = $true; break }
+        }
+        Cmd 'kill @e[tag=fs_low]' | Out-Null
+        if ($down) { break }
+        Note "setup: $rivalName did not go down alive"
+        Try-Cmd 'kill @e[tag=fs_rival]'
     }
+    Note "Rival's colonist: $rivalName"
+    # The others would only join the fight.
+    Try-Cmd 'kill @e[tag=fs_spare]'
     Check "Rival's colonist is down when the party gets there" $down
     foreach ($leg in 1..6) {
         Sprint 1000
